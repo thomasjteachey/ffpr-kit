@@ -35,6 +35,23 @@ namespace PrKit.Ff6
         static readonly int[] VanillaStartingLores = { 143, 147, 160 };
         static Func<IReadOnlyCollection<int>> startingLores;
 
+        static Func<IReadOnlyCollection<int>> learningExclusions;
+
+        public static void ExcludeBattleLearning(Harmony harmony, Func<IReadOnlyCollection<int>> getExclusions)
+        {
+            learningExclusions = getExclusions;
+            Hooks.Patch(harmony, typeof(Last.Systems.StatusUpProvider), "GetLearningAbility", typeof(StartSkills),
+                postfix: nameof(FilterBattleLearning));
+        }
+
+        public static void FilterBattleLearning(Il2CppSystem.Collections.Generic.List<int> __result)
+        {
+            var excluded = learningExclusions?.Invoke();
+            if (__result == null || excluded == null || excluded.Count == 0) return;
+            for (int i = __result.Count - 1; i >= 0; i--)
+                if (excluded.Contains(__result[i])) __result.RemoveAt(i);
+        }
+
         // The PR grants these slots when Strago is first recruited. Keep the game's first-join check,
         // and let a port or seed supply the abilities that belong in its own starting set.
         public static void ApplyStartingLores(Harmony harmony, Func<IReadOnlyCollection<int>> getStartingLores)
