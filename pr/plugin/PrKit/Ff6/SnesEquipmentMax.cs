@@ -10,7 +10,7 @@ namespace PrKit.Ff6
 {
     // FF6 PR can miss a percentage HP/MP passive granted by equipment's wear function 62.
     // The SNES uses the strongest equipped bonus of each kind, rather than stacking copies.
-    // Shared by FF6 mods whose equipment keeps those abilities.
+    // Shared by FF6 mods whose equipment keeps those abilities (including BNW and WC).
     public static class SnesEquipmentMax
     {
         static readonly Dictionary<int, (int Hp, int Mp)> bonuses = new Dictionary<int, (int, int)>();
@@ -23,7 +23,8 @@ namespace PrKit.Ff6
                 typeof(SnesEquipmentMax), postfix: nameof(GetValue_Postfix));
         }
 
-        // Abilities 244/245 = 12.5%, 286/287 = 25%, 288/289 = 50% (MP/HP).
+        // The menu function groups (200/201, 226–229) define 244/245 as 12.5% MP/HP,
+        // 286/287 as 25% HP/MP, and 288/289 as 50% HP/MP.
         static (int Hp, int Mp) GroupBonus(int groupId)
         {
             if (groupId == 0) return default;
@@ -38,8 +39,8 @@ namespace PrKit.Ff6
                 (group.Function3Id, group.Function3Value1) })
             {
                 if (fn != 62) continue;
-                hp = Math.Max(hp, ability == 245 ? 1 : ability == 287 ? 2 : ability == 289 ? 4 : 0);
-                mp = Math.Max(mp, ability == 244 ? 1 : ability == 286 ? 2 : ability == 288 ? 4 : 0);
+                hp = Math.Max(hp, ability switch { 245 => 1, 286 => 2, 288 => 4, _ => 0 });
+                mp = Math.Max(mp, ability switch { 244 => 1, 287 => 2, 289 => 4, _ => 0 });
             }
             lock (bonuses) bonuses[groupId] = (hp, mp);
             return (hp, mp);
