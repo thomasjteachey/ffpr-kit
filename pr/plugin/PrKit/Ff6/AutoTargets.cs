@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Last.Battle;
+using Serial.FF6.Calc;
 using Serial.FF6.Management;
 
 namespace PrKit.Ff6
@@ -10,9 +11,9 @@ namespace PrKit.Ff6
     // Auto-battle carries remembered targets across encounters. GetDefaultTarget can draw from the party
     // when the staging action has a weapon ability substitution and the remembered target counts as an ally.
     // At selection, keep enemy-targeting replays on the current formation.
-    // FF6 also resolves targets at execution, where ChangeTargetUnits can reclassify a misdirected Fight as
-    // party-targeting. Check ordinary auto Fight by command and ability after that pass. This also catches
-    // the Deck case where Terra's Fight missed Locke and the action never finished (formation 144).
+    // FF6 picks the Hawk Eye action function from its target before it finishes target extraction.
+    // Repair an enemy-directed Fight before creating the function and keep the late guard for other
+    // rewrites by the extractor. On the Deck, Celes's throw kept a Celes from the previous battle.
     public static class AutoTargets
     {
         public static bool Guard = true;
@@ -33,6 +34,8 @@ namespace PrKit.Ff6
             var m = AccessTools.Method(typeof(ActSelectAuto), "CreateActDataAuto", new[] { typeof(BattleActData) });
             if (m == null) { Kit.Warn($"{tag} autobattle: ActSelectAuto.CreateActDataAuto(BattleActData) not found: auto acts unguarded"); return; }
             h.Patch(m, postfix: new HarmonyMethod(typeof(AutoTargets), nameof(CreateActDataAuto_Postfix)));
+            Hooks.Patch(h, AccessTools.DeclaredMethod(typeof(FunctionProvider), nameof(FunctionProvider.CreateActFunction)),
+                typeof(AutoTargets), prefix: nameof(CreateActFunction_Prefix), priority: Priority.First);
             var resolve = AccessTools.DeclaredMethod(typeof(SerialBattleUtility), nameof(SerialBattleUtility.CommonExtractTarget));
             if (resolve == null) Kit.Warn($"{tag} autobattle: FF6 target resolution hook unavailable");
             else h.Patch(resolve, postfix: new HarmonyMethod(typeof(AutoTargets), nameof(CommonExtractTarget_Postfix)));
@@ -46,26 +49,37 @@ namespace PrKit.Ff6
             {
                 if (__result == null || __result.AttackUnitData?.TryCast<BattlePlayerData>() == null) return;
                 if (forceAt >= 0 && Force(__result, forceAt, false)) forceAt = -1;
-                if (Guard && EnemyType(__result))
-                    Check(__result, __result.CurrentTargetType is BattleActData.TargetType.AllEnemy or BattleActData.TargetType.AllEnemyBySide, false);
+                if (Guard && IsAutoFight(__result)) Check(__result, false, "", true);
+                else if (Guard && EnemyType(__result))
+                    Check(__result, __result.CurrentTargetType is BattleActData.TargetType.AllEnemy or BattleActData.TargetType.AllEnemyBySide, "");
             }
             catch (Exception e) { Hooks.WarnOnce("autotargets", e); }
+        }
+
+        public static void CreateActFunction_Prefix(BattleActData __0)
+        {
+            try
+            {
+                if (Guard && IsAutoFight(__0)) Check(__0, false, " before action creation", true);
+            }
+            catch (Exception e) { Hooks.WarnOnce("autotargets-create-function", e); }
         }
 
         public static void CommonExtractTarget_Postfix(BattleActData __result)
         {
             try
             {
-                if (__result == null || !__result.IsAutoBattleAct || __result.Command?.Id != 1 ||
-                    __result.AttackUnitData?.TryCast<BattlePlayerData>() == null) return;
-                var abilities = __result.abilityList;
-                if (abilities == null || abilities.Count != 1 || abilities[0]?.Id != 1) return;
-
+                if (!IsAutoFight(__result)) return;
                 if (forceAtExecution >= 0 && Force(__result, forceAtExecution, true)) forceAtExecution = -1;
-                if (Guard) Check(__result, false, true);
+                if (Guard) Check(__result, false, " after target resolution", true);
             }
             catch (Exception e) { Hooks.WarnOnce("autotargets-execution", e); }
         }
+
+        static bool IsAutoFight(BattleActData act) =>
+            act != null && act.IsAutoBattleAct && act.Command?.Id == 1 &&
+            act.abilityList is { Count: 1 } abilities && abilities[0]?.Id == 1 &&
+            act.AttackUnitData?.TryCast<BattlePlayerData>() != null;
 
         static bool EnemyType(BattleActData act)
         {
@@ -73,7 +87,7 @@ namespace PrKit.Ff6
                 or BattleActData.TargetType.RandomEnemy or BattleActData.TargetType.AllEnemyBySide;
         }
 
-        static void Check(BattleActData act, bool allEnemies, bool atExecution)
+        static void Check(BattleActData act, bool allEnemies, string phase, bool plainFight = false)
         {
             var foes = BattlePlugManager.Instance()?.GetEnemyUnits();
             if (foes == null || foes.Length == 0) return;
@@ -102,11 +116,15 @@ namespace PrKit.Ff6
                 for (int i = 0; i < valid.Count; i++) arr[i] = valid[i];
             else
                 arr[0] = valid[Rng.Next(valid.Count)];
-            if (atExecution) act.ChangeTargetUnits(arr);
+            if (plainFight)
+            {
+                act.ChangeTargetUnits(arr);
+                act.SetBeforeTargetUnitDatas(arr);
+            }
             else act.TargetUnitDatas = arr;
             fixedCount++;
             last = $"{Name(act.AttackUnitData)}'s auto act (target type {t}) was aimed at {what}: now at {arr.Length} monster(s)";
-            if (atExecution) last += " after target resolution";
+            last += phase;
             Kit.Info($"{tag} autobattle: {last}");
         }
 
