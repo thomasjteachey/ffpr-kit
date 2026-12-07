@@ -20,6 +20,8 @@ bit; c2.asm:2256 SpecialAttStam):
 Damage = functions 2 (physical) + 23 (special attack), system 3. Monsters whose byte mod
 kept keep the PR's version. Names follow the profile's text policy. Abilities with different
 SNES names can get separate text keys even when the PR shares one key between them.
+Rebuilt specials also get separate abilities when their SNES names differ, even if their
+effects are identical.
 """
 from collections import Counter
 
@@ -29,6 +31,7 @@ import prdata as P
 
 SPECIAL_NAMES = 0x0FD0D0, 10, 384  # CF/D0D0
 COPY_BASE = 7700   # copies of a shared special for monsters mod gave a different one
+NAME_COPY_BASE = 7900   # keep name splits clear of existing specials and monster item abilities
 DAMAGE = {(2, 0, 0, 0), (23, 0, 0, 0)}
 DRAIN_HP = {(13, 1, 100, 1)}
 DRAIN_MP = {(13, 2, 100, 1), (77, 2, 0, 0)}  # the PR's own MP-drain special
@@ -84,8 +87,9 @@ def pr_specials():
 def plan(van, mod):
     """{SNES monster e: PR ability carrying its mod special}, plus what to write:
     (owner, {ability: (template ability, mod byte, [monsters])}). An ability shared by monsters
-    mod treats alike is rebuilt in place; otherwise each mod byte that changed gets its own copy
-    (COPY_BASE + n, in a fixed order) and the shared one stays the PR's."""
+    the mod treats alike is rebuilt in place; otherwise each mod byte that changed gets its own copy
+    (COPY_BASE + n, in a fixed order) and the shared one stays the PR's. When a rebuilt ability
+    has multiple SNES names, each name after the first gets a further copy of the same effect."""
     key = (id(van), id(mod))
     if key in _PLANS:
         return _PLANS[key]
@@ -116,6 +120,23 @@ def plan(van, mod):
             n += 1
             writes[cid] = (a, byte, who)
             for e in who:
+                owner[e] = cid
+
+    names = [S.decode_name(raw).strip() for raw in mod.table(*SPECIAL_NAMES)]
+    next_name_copy = NAME_COPY_BASE
+    for aid, (template, byte, who) in sorted(writes.items()):
+        by_name = {}
+        for e in who:
+            by_name.setdefault(names[e], []).append(e)
+        if len(by_name) < 2 or "" in by_name:
+            continue
+        first, *others = by_name.values()
+        writes[aid] = (template, byte, first)
+        for group in others:
+            cid = next_name_copy
+            next_name_copy += 1
+            writes[cid] = (template, byte, group)
+            for e in group:
                 owner[e] = cid
     _PLANS[key] = (owner, writes)
     return owner, writes
