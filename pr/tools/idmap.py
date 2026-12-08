@@ -240,10 +240,19 @@ def _match_formation_parties():
         if f + 1 in mp.rows and set(mem) < every and set(E.party_members(mp[f + 1])) == every:
             out[f] = f + 1
             continue
-        cands = set(by_ids.get(mem, [])) | set(by_names.get(tuple(sorted(mname.get(m, "") for m in mem)), []))
+        # the same monsters at the formation's own party, some listed more than once (the opera's
+        # Ultros 2, 475: four copies of Ultros at the places he appears)
+        if f + 1 in mp.rows and set(E.party_members(mp[f + 1])) == set(mem):
+            out[f] = f + 1
+            continue
+        ids = set(by_ids.get(mem, []))
+        cands = ids | set(by_names.get(tuple(sorted(mname.get(m, "") for m in mem)), []))
         if cands:
-            # the one an event script starts (the White Dragon is 482, its line-up's twin 521 unused)
-            out[f] = min(cands, key=lambda p: (used[p] == 0, p != f + 1, p))
+            # the one an event script starts, then the same monsters before a namesake's (Ultros 3, 387,
+            # is party 476's monster; by name alone it went to Ultros 1's 474: WC's boss there never
+            # reached Esper Mountain, GitHub issue 8; the White Dragon is 482, its line-up's
+            # twin 521 unused)
+            out[f] = min(cands, key=lambda p: (used[p] == 0, p not in ids, p != f + 1, p))
     return out
 
 
