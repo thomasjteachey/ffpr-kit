@@ -173,7 +173,9 @@ namespace PrKit
         // class per renderer: 0 not a flash, 1 a dim screen fill, 2 a bright screen fill, 3 a light burst, -1 not yet known
         // (a plain-fill layer before its particles appear)
         static readonly System.Collections.Generic.Dictionary<IntPtr, int> layers = new System.Collections.Generic.Dictionary<IntPtr, int>();
-        static readonly System.Collections.Generic.HashSet<IntPtr> hidden = new System.Collections.Generic.HashSet<IntPtr>();
+        // hidden renderers and their own max particle size (restored when the level lets them show again)
+        static readonly System.Collections.Generic.Dictionary<IntPtr, (ParticleSystemRenderer R, float Max)> hidden =
+            new System.Collections.Generic.Dictionary<IntPtr, (ParticleSystemRenderer, float)>();
         public static float FillBrightness = 0.5f;   // max(r,g,b) * alpha of a fill's start colour that counts as bright
         public static float FillSize = 256f;         // drawn size (world units) from which a fill covers the screen
         public static float GlowSize = 512f;         // drawn size from which one big billboard glow covers it (the view is 512 wide)
@@ -226,6 +228,9 @@ namespace PrKit
 #endif
                 if (root == null) return;
                 if (layers.Count > 4000) layers.Clear();
+                if (hidden.Count > 200)
+                    foreach (var k in new System.Collections.Generic.List<IntPtr>(hidden.Keys))
+                        if (hidden[k].R == null) hidden.Remove(k);
                 foreach (var r in root.GetComponentsInChildren<ParticleSystemRenderer>(true))
                 {
                     if (r == null) continue;
@@ -252,12 +257,37 @@ namespace PrKit
                     bool remove = level == Level.Most || (level == Level.Worst && c == 2);
                     if (remove)
                     {
-                        if (r.enabled) { r.enabled = false; hidden.Add(key); }
+                        // off, and its particles no bigger than nothing (in case an animation turns the renderer back on)
+                        if (!hidden.ContainsKey(key)) hidden[key] = (r, r.maxParticleSize);
+                        if (r.enabled) r.enabled = false;
+                        if (r.maxParticleSize != 0) r.maxParticleSize = 0;
                     }
-                    else if (hidden.Remove(key)) r.enabled = true;
+                    else if (hidden.TryGetValue(key, out var was))
+                    {
+                        hidden.Remove(key);
+                        r.enabled = true;
+                        r.maxParticleSize = was.Max;
+                    }
                 }
             }
             catch (Exception e) { Hooks.WarnOnce("flash.effect", e); }
+        }
+
+        // hidden layers that are drawing anyway (enabled again, or still with particles of some size): tests
+        public static string HiddenDrawing()
+        {
+            var on = new System.Collections.Generic.List<string>();
+            foreach (var kv in hidden)
+            {
+                try
+                {
+                    var r = kv.Value.R;
+                    if (r == null || !r.gameObject.activeInHierarchy) continue;
+                    if (r.enabled || r.maxParticleSize != 0) on.Add($"{r.name} (enabled {r.enabled}, max size {r.maxParticleSize:0.00})");
+                }
+                catch (Exception) { }
+            }
+            return on.Count == 0 ? "none" : string.Join(", ", on);
         }
 
         public static string Report() =>
