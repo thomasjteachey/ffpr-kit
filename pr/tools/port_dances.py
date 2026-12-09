@@ -92,12 +92,84 @@ def describe_steps(mod, messages):
 
 
 RAGE_ABILITY_TYPE = 625   # the PR's Rage abilities (800 + SNES monster id; data_a = the PR monster id)
+RAGES = 0x0F4600          # SNES: 256 monsters x 2 attack bytes (0xEE Battle, 0xEF the monster's special)
+SPECIAL_BYTE = 0x1F       # in a monster's 32-byte record (S.ENEMIES): what its special does
+
+
+def special_words(b, names, tables=None):
+    """What a SNES special byte does, in the PR's words: the status it gives (the PR's own name
+    for it, port_specials.status_condition), "2.5x dmg" for a stronger hit, "Drain HP" /
+    "Drain MP" / "Remove Reflect"; "" where nothing shows (Death without its second bit, Near
+    Fatal, Hide; a no-damage multiplier)."""
+    import re
+    import port_specials
+    n, no_damage = b & 0x3F, b >> 6 & 1
+    if n < 0x20:
+        if n in (7, 9, 29):
+            return ""
+        cond = port_specials.status_condition(n)
+        conds = (tables or {}).get("condition") or P.Table("condition")
+        try:
+            key = conds[cond]["mes_id_name"] if cond is not None else ""
+        except KeyError:
+            key = ""
+        return re.sub(r"<[^>]*>", "", names.get(key, "")).strip()
+    if n < 0x30:
+        return "" if no_damage else f"{1 + (n - 0x1F) / 2:.1f}x dmg"
+    return {0x30: "Drain HP", 0x31: "Drain MP", 0x32: "Remove Reflect"}.get(n, "")
+
+
+def second_attack_texts(van, mod, tables, messages):
+    """Each Rage's second attack as one line, for a mod whose Rage menu shows only that (its first
+    is always Battle: the seed mod's menus/rage.py): a spell by the PR's name for it, the
+    monster's special as "<its PR name>: <special_words>". van / mod: the ROMs (ff6snes images).
+    Returns {SNES monster id: text} for describe_rages (rages it can't name are left out)."""
+    import re
+    import port_specials
+    content = tables.get("content") or P.Table("content")
+    by4 = {int(r["type_value"]): r for r in content if r["type_id"] == "4"}
+    names = dict(P.messages())
+    names.update(messages)
+    mo = tables.get("monster") or P.Table("monster")
+    groups = {}
+    for r in tables.get("ability_random_group") or P.Table("ability_random_group"):
+        if int(r["invocation_rate"]) > 0:
+            groups.setdefault(int(r["group_id"]), []).append(r)
+    base, size, _ = S.ENEMIES
+    out = {}
+    for e in range(256):
+        x = mod.data[RAGES + 2 * e + 1]
+        if x == 0xFF:
+            continue
+        aid = 1 if x == 0xEE else port_specials.special_of(van, mod, e) if x == 0xEF else M.spell(x)
+        row = by4.get(aid) if aid is not None else None
+        name = re.sub(r"<[^>]*>", "", names.get(row["mes_id_name"], "")).strip() if row else ""
+        if not name and x != 0xEE:
+            # a spell the PR gives the Rage under another id (SNES 0x82 Shock): the rage's own rows' attack
+            try:
+                g = int(mo[e + 1]["rage_ability_random_group_id"])
+            except (KeyError, ValueError):
+                g = None
+            for r in groups.get(g, []):
+                a = int(r["ability_id"])
+                key = by4[a]["mes_id_name"] if a != 1 and a in by4 else ""
+                name = re.sub(r"<[^>]*>", "", names.get(key, "")).strip()
+                if name:
+                    break
+        if not name:
+            continue
+        if x == 0xEF:
+            words = special_words(mod.data[base + size * e + SPECIAL_BYTE], names, tables)
+            name = f"{name}: {words}" if words else name
+        out[e] = name
+    return out
 
 
 def describe_rages(texts, tables, messages):
     """Each Rage's two attacks in its description, as the mod's Rage menu shows them (mod 3.0
     ragedance_descriptions.asm). texts: {SNES monster id: (first attack, second attack)}, the
-    mod's own words; any other Rage gets its two abilities' names from its ability_random_group
+    mod's own words, or {SNES monster id: "one line"} shown as it is (second_attack_texts: a
+    menu that shows only the second attack); any other Rage gets its two abilities' names from its ability_random_group
     rows (as ported). The PR's Rage abilities have content rows without a description key: each
     gets MSG_MOD_RAGE_INF_<PR monster id>, which the battle's ability list and the Skills menu show.
     Returns {"content": changed row ids}."""
@@ -132,8 +204,11 @@ def describe_rages(texts, tables, messages):
             continue
         e = mid - 1
         if e in texts:
-            a, b = texts[e]
-            text = f"2/3: {a}; 1/3: {b}"
+            if isinstance(texts[e], str):
+                text = texts[e]
+            else:
+                a, b = texts[e]
+                text = f"2/3: {a}; 1/3: {b}"
             own += 1
         else:
             try:

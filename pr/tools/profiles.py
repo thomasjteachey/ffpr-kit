@@ -83,6 +83,7 @@ class BeyondChaos(Profile):
 class WorldsCollide(Profile):
     name = "worlds-collide"
     mod_name = "WorldsCollide"
+    rage_second_attack = True   # WC's Rage menu (menus/rage.py): each rage's second attack in its description
 
     @property
     def rom(self):

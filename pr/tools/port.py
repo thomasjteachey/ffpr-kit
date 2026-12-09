@@ -1159,9 +1159,13 @@ def _main(profile):
     import port_dances
     if "-dda" in os.environ.get("WC_FLAGS", "").split() or getattr(profile, "dance_descriptions", False):
         log(f"dances: {port_dances.describe_steps(mod, messages)} dance descriptions list their steps")
-    if hasattr(profile, "rage_descriptions"):
-        # each Rage's two attacks in its description (after port_rages: the fallback reads its rows)
-        ch, own, made = port_dances.describe_rages(profile.rage_descriptions(), tables, messages)
+    if hasattr(profile, "rage_descriptions") or getattr(profile, "rage_second_attack", False):
+        # each Rage's two attacks in its description (after port_rages: the fallback reads its rows);
+        # rage_second_attack: only the second, a special with what it does (WC's Rage menu)
+        texts = profile.rage_descriptions() if hasattr(profile, "rage_descriptions") else {}
+        if getattr(profile, "rage_second_attack", False):
+            texts = dict(port_dances.second_attack_texts(van, mod, tables, messages), **texts)
+        ch, own, made = port_dances.describe_rages(texts, tables, messages)
         for name, ids in ch.items():
             changed.setdefault(name, set()).update(ids)
         log(f"rages: {own} descriptions in the mod's words, {made} from their two attacks")
