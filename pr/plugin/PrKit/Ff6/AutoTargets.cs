@@ -60,6 +60,7 @@ namespace PrKit.Ff6
         {
             try
             {
+                if (StaleGuard) RepairStale(__0, " before action creation");
                 if (Guard && IsAutoFight(__0)) Check(__0, false, " before action creation", true);
             }
             catch (Exception e) { Hooks.WarnOnce("autotargets-create-function", e); }
@@ -69,11 +70,73 @@ namespace PrKit.Ff6
         {
             try
             {
-                if (!IsAutoFight(__result)) return;
-                if (forceAtExecution >= 0 && Force(__result, forceAtExecution, true)) forceAtExecution = -1;
-                if (Guard) Check(__result, false, " after target resolution", true);
+                if (__result == null) return;
+                bool autoFight = IsAutoFight(__result);
+                if (autoFight && forceAtExecution >= 0 && Force(__result, forceAtExecution, true)) forceAtExecution = -1;
+                if (StaleGuard) RepairStale(__result, " after target resolution");
+                if (Guard && autoFight) Check(__result, false, " after target resolution", true);
             }
             catch (Exception e) { Hooks.WarnOnce("autotargets-execution", e); }
+        }
+
+        // A battle unit from an earlier battle is never a valid target, in any act (auto or not, replayed, copied
+        // for a combo): the game hits it and then animates against a sprite that no longer exists. A thrown weapon
+        // then threw every frame (2026-12-07 Deck: Celes's Boomerang hit "Gau" for 75 and froze; headless
+        // bnw-stale-target-throw reproduces it with a kept unit). A party member is swapped for the same
+        // character in this battle, a monster for one of this fight's monsters.
+        public static bool StaleGuard = true;
+        static int staleCount;
+
+        static void RepairStale(BattleActData act, string phase)
+        {
+            var targets = act?.TargetUnitDatas;
+            if (targets == null || targets.Length == 0) return;
+            var battle = BattlePlugManager.Instance();
+            var party = battle?.GetPlayerUnits();
+            var foes = battle?.GetEnemyUnits();
+            if (party == null || foes == null) return;
+            Il2CppReferenceArray<BattleUnitData> arr = null;
+            var notes = new List<string>();
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var u = targets[i];
+                if (u == null || Contains(party, u) || Contains(foes, u)) continue;
+                BattleUnitData now = null;
+                var pd = u.TryCast<BattlePlayerData>();
+                if (pd != null)
+                {
+                    int id = pd.ownedCharacterData?.Id ?? -1;
+                    for (int j = 0; now == null && j < party.Length; j++)
+                        if (party[j]?.TryCast<BattlePlayerData>()?.ownedCharacterData?.Id == id) now = party[j];
+                }
+                else
+                {
+                    var valid = new List<BattleUnitData>();
+                    for (int j = 0; j < foes.Length; j++) if (SnesAutobattle.Muggable(foes[j], foes)) valid.Add(foes[j]);
+                    if (valid.Count > 0) now = valid[Rng.Next(valid.Count)];
+                }
+                if (now == null) continue;
+                if (arr == null)
+                {
+                    arr = new Il2CppReferenceArray<BattleUnitData>(targets.Length);
+                    for (int j = 0; j < targets.Length; j++) arr[j] = targets[j];
+                }
+                arr[i] = now;
+                notes.Add($"{Name(u)} -> {Name(now)}");
+            }
+            if (arr == null) return;
+            act.ChangeTargetUnits(arr);
+            act.SetBeforeTargetUnitDatas(arr);
+            staleCount++;
+            last = $"{Name(act.AttackUnitData)}'s act (command {act.Command?.Id ?? -1}, auto {act.IsAutoBattleAct}, copied " +
+                   $"{act.isCopiedAct}, combo {act.continuousCount}) aimed at a unit of an earlier battle: {string.Join(", ", notes)}{phase}";
+            Kit.Info($"{tag} targets: {last}");
+        }
+
+        static bool Contains<T>(Il2CppReferenceArray<T> units, BattleUnitData u) where T : BattleUnitData
+        {
+            for (int i = 0; i < units.Length; i++) if (units[i] != null && units[i].Pointer == u.Pointer) return true;
+            return false;
         }
 
         static bool IsAutoFight(BattleActData act) =>
@@ -102,7 +165,8 @@ namespace PrKit.Ff6
                 if (!here)
                 {
                     stray = true;
-                    what = u == null ? "an empty slot" : u.TryCast<BattlePlayerData>() != null ? $"party member {Name(u)}" : "a unit of an earlier battle";
+                    what = u == null ? "an empty slot" : u.TryCast<BattlePlayerData>() != null
+                        ? $"party member {Name(u)}{(InParty(u) ? "" : " of an earlier battle")}" : "a unit of an earlier battle";
                 }
             }
             if (!stray) return;
@@ -128,17 +192,33 @@ namespace PrKit.Ff6
             Kit.Info($"{tag} autobattle: {last}");
         }
 
+        // Test: a party member's battle unit kept from one battle and aimed at in a later one, as a replay's
+        // remembered target would be.
+        static BattleUnitData stashed;
+        const int StashIndex = 99;
+
         static bool Force(BattleActData act, int index, bool atExecution)
         {
             var party = BattlePlugManager.Instance()?.GetPlayerUnits();
-            if (party == null || index >= party.Length || party[index] == null) return false;
+            BattleUnitData unit = index == StashIndex ? stashed
+                : party != null && index < party.Length ? party[index] : null;
+            if (unit == null) return false;
             var arr = new Il2CppReferenceArray<BattleUnitData>(1);
-            arr[0] = party[index];
+            arr[0] = unit;
             if (atExecution) act.ChangeTargetUnits(arr);
             else act.TargetUnitDatas = arr;
             string phase = atExecution ? " after target resolution" : "";
-            Kit.Info($"{tag} autobattle test: {Name(act.AttackUnitData)}'s auto act aimed at party member {index} ({Name(party[index])}){phase}");
+            string who = index == StashIndex ? "the kept party member" : $"party member {index}";
+            Kit.Info($"{tag} autobattle test: {Name(act.AttackUnitData)}'s auto act aimed at {who} ({Name(unit)}){phase}");
             return true;
+        }
+
+        static bool InParty(BattleUnitData u)
+        {
+            var party = BattlePlugManager.Instance()?.GetPlayerUnits();
+            if (party == null) return false;
+            for (int i = 0; i < party.Length; i++) if (party[i] != null && party[i].Pointer == u.Pointer) return true;
+            return false;
         }
 
         static string Name(BattleUnitData u)
@@ -171,13 +251,28 @@ namespace PrKit.Ff6
         {
             if (a.Length >= 1 && a[0] == "auto") return Auto(a.Length >= 2 && a[1] == "wait");
             if (a.Length >= 2 && a[0] == "guard") { Guard = a[1] != "off"; return $"autoaim guard {(Guard ? "on" : "off")}"; }
+            if (a.Length >= 2 && a[0] == "stale") { StaleGuard = a[1] != "off"; return $"autoaim stale guard {(StaleGuard ? "on" : "off")}"; }
+            if (a.Length >= 2 && a[0] == "stash" && a[1].StartsWith("p") && int.TryParse(a[1].Substring(1), out int keep))
+            {
+                var party = BattlePlugManager.Instance()?.GetPlayerUnits();
+                if (party == null || keep >= party.Length || party[keep] == null) return $"error: no party member {keep}";
+                stashed = party[keep];
+                return $"autoaim: kept party member {keep} ({Name(stashed)}) of this battle";
+            }
+            if (a.Length >= 2 && a[0] == "late" && a[1] == "stash")
+            {
+                if (stashed == null) return "error: nothing kept (autoaim stash p<N> first)";
+                forceAtExecution = StashIndex;
+                return "autoaim: the next auto Fight goes at the kept party member after target resolution";
+            }
             if (a.Length >= 2 && a[0] == "late" && a[1].StartsWith("p") && int.TryParse(a[1].Substring(1), out int lateIndex))
             {
                 forceAtExecution = lateIndex;
                 return $"autoaim: the next auto Fight goes at party member {lateIndex} after target resolution";
             }
             if (a.Length >= 1 && a[0].StartsWith("p") && int.TryParse(a[0].Substring(1), out int n)) { forceAt = n; return $"autoaim: the next party auto act goes at party member {n}"; }
-            return $"autoaim: guard {(Guard ? "on" : "off")}, {fixedCount} re-aimed, last: {last}";
+            return $"autoaim: guard {(Guard ? "on" : "off")}, stale guard {(StaleGuard ? "on" : "off")}, {fixedCount} re-aimed, " +
+                   $"{staleCount} earlier-battle target(s) swapped, last: {last}";
         }
     }
 }
