@@ -44,13 +44,16 @@ namespace PrKit
 
         // what happened (tests, logs)
         public static int Seen, Removed, CriticalSeen, CriticalRemoved, EventSeen, EventRemoved, LayerSeen, LayerRemoved, Hooked;
-        public const int HookCount = 7;
+        public const int HookCount = 6;
         public static string Last = "none yet";
         public static Action<string> OnFlash;   // a background flash reaction's first frame (tests take a picture)
 
         static bool applied;
         static string detail = "";
-        static readonly System.Collections.Generic.Dictionary<IntPtr, bool> decided = new System.Collections.Generic.Dictionary<IntPtr, bool>();
+        // a reaction's decision and the frame it last updated (it updates every frame while it runs; an address
+        // seen again after a gap is a new reaction: no hook on EffectReaction.End, whose native code throws at a
+        // battle's end and must not pass through a managed trampoline)
+        static readonly System.Collections.Generic.Dictionary<IntPtr, (bool Remove, int Frame)> decided = new System.Collections.Generic.Dictionary<IntPtr, (bool, int)>();
 
         public static void Apply(Harmony h, string logTag = "[kit]")
         {
@@ -61,7 +64,6 @@ namespace PrKit
             if (Hooks.Patch(h, typeof(global::Last.Battle.Effect.EffectReactionAddColor), "UpdateReaction", typeof(FlashLimiter), prefix: nameof(AddColor_Prefix))) n++;
             if (Hooks.Patch(h, typeof(global::Last.Battle.Effect.EffectReactionNegativePositive), "UpdateReaction", typeof(FlashLimiter), prefix: nameof(NegaPosi_Prefix))) n++;
             if (Hooks.Patch(h, typeof(global::Last.Battle.Effect.EffectReactionMultiplicationColor), "UpdateReaction", typeof(FlashLimiter), prefix: nameof(Multiply_Prefix))) n++;
-            if (Hooks.Patch(h, typeof(global::Last.Battle.Effect.EffectReaction), "End", typeof(FlashLimiter), postfix: nameof(End_Postfix))) n++;
             if (Hooks.Patch(h, typeof(global::Last.Battle.ActFunctionBase), "Flash", typeof(FlashLimiter), prefix: nameof(Critical_Prefix))) n++;
             if (EventFlashes.Apply(h, EventOpacity)) n++;   // the event flash's opacity, timing kept (PrKit/EventFlashes.cs)
             if (Hooks.Patch(h, typeof(global::Last.Battle.Effect.EffectController), "Update", typeof(FlashLimiter), postfix: nameof(Effect_Postfix))) n++;
@@ -97,11 +99,18 @@ namespace PrKit
             if (level == Level.Off && OnFlash == null) return false;
             if (!OnBackground(r)) return false;
             var key = r.Pointer;
-            if (decided.TryGetValue(key, out bool remove)) return remove;
+            int frame = Time.frameCount;
+            if (decided.TryGetValue(key, out var known) && frame - known.Frame <= 2)
+            {
+                decided[key] = (known.Remove, frame);
+                return known.Remove;
+            }
+            if (decided.Count > 2000) decided.Clear();
+            bool remove;
             detail = "";
             bool isWorst = worst();
             remove = level == Level.Most || (level == Level.Worst && isWorst);
-            decided[key] = remove;
+            decided[key] = (remove, frame);
             Seen++;
             if (remove) Removed++;
             Last = $"{kind} on the background ({(isWorst ? "bright" : "mild")}{detail}): {(remove ? "removed" : "kept")} at {level}";
@@ -134,12 +143,6 @@ namespace PrKit
         {
             try { return !Remove(__instance, "darkening flash", () => false); }
             catch (Exception e) { Hooks.WarnOnce("flash.multiply", e); return true; }
-        }
-
-        public static void End_Postfix(global::Last.Battle.Effect.EffectReaction __instance)
-        {
-            try { if (__instance != null && decided.Count > 0) decided.Remove(__instance.Pointer); }
-            catch (Exception) { }
         }
 
         public static bool Critical_Prefix()
