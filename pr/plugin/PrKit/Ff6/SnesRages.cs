@@ -54,14 +54,18 @@ namespace PrKit.Ff6
             catch (Exception e) { Warn("rages-formation", e); }
         }
 
+        // a PR party's monsters, all nine slots (the porter fills slots past 6: BNW formation 94's Templar is in slot 7)
+        public static IEnumerable<int> PartyMonsters(MonsterParty p) =>
+            p == null ? Enumerable.Empty<int>()
+                : new[] { p.Monster1, p.Monster2, p.Monster3, p.Monster4, p.Monster5, p.Monster6, p.Monster7, p.Monster8, p.Monster9 }
+                    .Where(m => m > 0);
+
         static void ReadFormation()
         {
             var battle = BattlePlugManager.Instance();
             var p = battle?.MonsterParty;
             battleMonsters.Clear();
-            if (p != null)
-                battleMonsters.AddRange(new[] { p.Monster1, p.Monster2, p.Monster3, p.Monster4, p.Monster5, p.Monster6 }
-                                        .Where(m => m > 0).Distinct());
+            battleMonsters.AddRange(PartyMonsters(p).Distinct());
             if (battleMonsters.Count > 0) return;
             var defeated = battle?.BattleAddExpPlug?.expeditionMonsters;
             if (defeated != null)
