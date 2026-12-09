@@ -6,9 +6,9 @@ battle messages, dialog_map's BATTLE + nn), 11 opens the window, 10 closes it, 0
 4-byte animation entries that 0F ends, FF ends the event. Any other opcode stops the reading there
 (the same bytes read the same way in both ROMs, so a comparison is still sound).
 
-Used to find the battle dialogues a mod took for something else: mod rewrote events 08 (Wrexsoul),
+Used to find the battle dialogues a mod took for something else: a mod rewrote events 08 (Wrexsoul),
 0B (Kaiser), 13 (Ziegfried's heart attack, formerly Kefka at the Sealed Gate) and 19 (Wrexsoul), so
-the slots of vanilla's Blitz tutorial and Sealed Gate talk now hold the mod's own lines (mod_dialog).
+the slots of vanilla's Blitz tutorial and Sealed Gate talk now hold the mod's own lines.
 
     .venv/Scripts/python tools/snes_battle_events.py <vanilla.sfc> <mod.sfc>
 """

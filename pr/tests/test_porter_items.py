@@ -1,7 +1,7 @@
 """The porter's equipment and natural-magic decoding: weapon Evade/MBlock (port_effects), worn statuses
 (port_resist), natural-magic learners behind a JSR or a JSL at C0/A182 (port_spells). Offline, seconds:
 synthetic bytes first; the checks against the game's data skip without it (the US ROM in rom/vanilla,
-the PR's tables in vanilla/, the WC / BC test ROMs).
+the PR's tables in vanilla/, a mod / a mod test ROMs).
 
     .venv/Scripts/python -m unittest tests.test_porter_items -v
 """
@@ -129,7 +129,7 @@ class WornStatuses(unittest.TestCase):
 
 
 class NaturalLearners(unittest.TestCase):
-    """C0/A182: vanilla's compares, WC's JSR, a JSL (bug: a JSL fell back to vanilla's learners)."""
+    """C0/A182: vanilla's compares, a mod's JSR, a JSL (bug: a JSL fell back to vanilla's learners)."""
 
     learners = staticmethod(PS.LearningPorter.natural_learners)
 
@@ -197,14 +197,14 @@ class NaturalLearners(unittest.TestCase):
             if bytes(d[0xA182:0xA186]) != bytes([0x22, 0x00, 0x0C, 0xF0]):
                 continue
             out = self.learners(S.Rom(path))
-            # the table bc_codes.natural_magic reads (F0/0C6C, 12 x 16 pairs)
+            # the table a mod's natural-magic reader reads (F0/0C6C, 12 x 16 pairs)
             want = {c: PS.natural_pairs(d[0x300C6C + 32 * c:0x300C6C + 32 * c + 32]) for c in range(12)}
             self.assertEqual(out["table"], {c: p for c, p in want.items() if p})
 
 
 class GroupIds(unittest.TestCase):
     """SpellPorter's new function/condition groups never reuse an id another porter added to the shared table
-    since it started (modded ROM)."""
+    since it started (e.g. four armors' wear effects were overwritten by the MP heal's and the Jackpot's)."""
 
     class Rows:
         def __init__(self, rows):
@@ -255,7 +255,7 @@ class GroupIds(unittest.TestCase):
 
 class VeldtFlags(unittest.TestCase):
     """port_veldt.cap_formations: a mod's Veldt keeps every flag_index under the PR's 400 open flags (an index past
-    them throws in the battle that opens it: Beyond Chaos's Vargas at 434, 2026-11-21)."""
+    them throws in the battle that opens it: a mod's Vargas at 434, 2026-11-21)."""
 
     def test_under_the_limit_unchanged(self):
         import port_veldt as V
@@ -264,7 +264,7 @@ class VeldtFlags(unittest.TestCase):
 
     def test_every_formation(self):
         import port_veldt as V
-        kept, dropped = V.cap_formations(list(range(512)), list(range(371)))   # T-Edition's all formations
+        kept, dropped = V.cap_formations(list(range(512)), list(range(371)))   # a mod's all formations
         self.assertEqual(kept, list(range(400)))
         self.assertEqual(dropped, list(range(400, 512)))
 
@@ -276,13 +276,19 @@ class VeldtFlags(unittest.TestCase):
 
     def test_rage_formations_first(self):
         import port_veldt as V
-        # veldt_rage_first (T-Edition): formations teaching a Rage (a monster below 256) before the rest,
+        # veldt_rage_first: formations teaching a Rage (a monster below 256) before the rest,
         # vanilla's first among each
         kept, dropped = V.cap_formations(list(range(10)), [9, 1], limit=4, rages=[5, 6, 7, 9])
         self.assertEqual(kept, [5, 6, 7, 9])
         self.assertEqual(dropped, [0, 1, 2, 3, 4, 8])
         kept, _ = V.cap_formations(list(range(10)), [9, 1], limit=5, rages=[5, 6, 7, 9])
         self.assertEqual(kept, [1, 5, 6, 7, 9])                               # then vanilla's 1 among the others
+
+    def test_required_formations_make_the_cut(self):
+        import port_veldt as V
+        kept, dropped = V.cap_formations(list(range(10)), [1, 9], limit=4, rages=[5, 6, 7, 9], required=[8])
+        self.assertEqual(kept, [5, 6, 8, 9])
+        self.assertEqual(dropped, [0, 1, 2, 3, 4, 7])
 
 
 if __name__ == "__main__":

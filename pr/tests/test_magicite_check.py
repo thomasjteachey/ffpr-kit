@@ -56,7 +56,7 @@ class MagiciteCheck(unittest.TestCase):
         self.assertEqual(self.run_check("Mod"), [])
 
     def test_a_script_its_package_doesnt_list(self):
-        # T-Edition, 2026-11-20: the script file shipped, the package without it: "didn't start (not in this map's list?)"
+        # A mod, 2026-11-20: the script file shipped, the package without it: "didn't start (not in this map's list?)"
         write(self.folder("Mod"), f"{PKG}/package.json", package("sc_map_20071_1"))
         write(self.folder("Mod"), f"{PKG}/Map_20071_1/sc_new.json", {})
         errs = self.run_check("Mod")
@@ -98,7 +98,7 @@ class MagiciteCheck(unittest.TestCase):
         self.assertTrue(errs and "keys twice" in errs[0], errs)
 
     def test_two_folders_one_package(self):
-        # the mod's map_20071 package hid T-Edition's (2026-11-20): the game reads one copy
+        # A mod's map_20071 package hid a mod's (2026-11-20): the game reads one copy
         for name in ("A", "B"):
             write(self.folder(name), f"{PKG}/package.json", package("sc_map_20071_1"))
         errs = self.run_check("A", "B")
@@ -108,7 +108,7 @@ class MagiciteCheck(unittest.TestCase):
     def test_two_folders_own_files_and_keys_dont_clash(self):
         for name in ("A", "B"):
             write(self.folder(name), "map_20071/keys/k.json", {"keys": []})
-            write(self.folder(name), "mod_data.json", {})
+            write(self.folder(name), "bnw_data.json", {})
         self.assertEqual(self.run_check("A", "B"), [])
 
     def test_the_command_line(self):

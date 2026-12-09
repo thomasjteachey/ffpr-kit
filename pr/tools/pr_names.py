@@ -3,12 +3,12 @@ like R-Ice": no SNES abbreviations where the PR has a full name).
 
 SNES names are cut to fit (12 characters for items with their icon, 10 for monsters, 8 for espers, 7
 for commands), and the PR renamed much of FF6 (Saucer for Titanium, Fang for Dispatch). A name a mod
-changed is often only an SNES name of the same thing with a mark (Beyond Chaos's questionable items:
+changed is often only an SNES name of the same thing with a mark (a mod's questionable items:
 "BehemothSui?" = Behemoth Suit + "?"), or the SNES name of another entry of the same table (a mod
 moving names around). Those get the PR's name; a name of the mod's own (an invented monster or a
 custom item) stays as the mod wrote it.
 """
-MARKS = "?!"         # marks a mod adds after a name (Beyond Chaos: "?" an item that isn't what it was, "!" one with a junction effect)
+MARKS = "?!"         # marks a mod adds after a name (e.g. "?" an item that isn't what it was, "!" one with a junction effect)
 
 
 def _norm(s):

@@ -1,0 +1,8 @@
+# Hook rank 21 (2026-12-02): every producer of a battle CalcResult outside CalcControllerProvider's Fight/Magic/Recovery sites
+Last\.Battle\.Function\.AbsorptionFunction\$\$(Calc|CreateAttackCalc|UpdateParameter)$
+Last\.Battle\.Function\.(BattleFunction13|BattleFunctionMagicDuplation|BattleFunction2|BattleFunction23|BattleBasicFunction)\$\$(HitCalc|PrevCalc|SetupValueToDisplay)$
+Last\.Battle\.Function\.(BattleFunction20|BattleFunction70)\$\$(PrevCalc|HitCalc)$
+Last\.Battle\.Function\.(UniqueFunction|DifferentRangeFunction)\$\$(Calc|UpdateParameter|\.ctor)$
+Last\.Battle\.Function\.FunctionBase\$\$(GetCalcResult|GetAttackCalcResult)$
+Serial\.FF6\.Calc\.UniqueUpdateParameterProvider\$\$SetStatusClacResult$
+Last\.Systems\.CalcControllerProvider\$\$(GetThrowStatus|GetUniqueStatus|GetFixedStatus|GetHolyWaterValue)$

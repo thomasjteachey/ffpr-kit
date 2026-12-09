@@ -7,7 +7,7 @@ namespace PrKit
 {
     // Self-tests found by name (architecture roadmap item 4, 2026-11-20): a mod's in-game check is one static method
     // marked [SelfTest] in any file of its plugin, found by reflection over the plugin's own assembly, so a new check
-    // never means editing a shared test file (WcTest.cs, the mod's probe). Game-free: the runner is driven by the plugin
+    // never means editing a shared test file (a mod's probe). Game-free: the runner is driven by the plugin
     // (Update with its game clock) and PrKit.Tests runs it on a fake clock.
     //
     //   [SelfTest("atb.fill", Needs = "battle", Doc = "the SNES's fill rates")]

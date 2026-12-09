@@ -6,7 +6,7 @@ using System.Reflection;
 namespace PrKit
 {
     // The glue between a mod's [SelfTest] checks (SelfTests.cs) and the kit's test harness (Harness.cs), so a mod
-    // adds two lines instead of writing its own (bc-seeds' list, 2026-11-21):
+    // adds two lines instead of writing its own (a mod's seed list, 2026-11-21):
     //
     //   SelfTestHarness.Install(typeof(Plugin).Assembly, Log.LogInfo);   // once, with the harness (Harness.Start)
     //   SelfTestHarness.Update();                                         // every frame, from the mod's runner
@@ -21,8 +21,8 @@ namespace PrKit
         static Assembly asm;
         static Action<string> log;
 
-        // tests a mod makes at run time beside its [SelfTest] methods (BC: bc-battle's registered battle tests as
-        // bc.battle.<name>), listed with them for `selftest SPEC`
+        // tests a mod makes at run time beside its [SelfTest] methods (e.g. registered battle tests as
+        // <mod>.battle.<name>), listed with them for `selftest SPEC`
         public static Func<IEnumerable<SelfTests.Entry>> Extra;
 
         // every test `selftest` can pick: the mod's [SelfTest] methods and Extra's, by name

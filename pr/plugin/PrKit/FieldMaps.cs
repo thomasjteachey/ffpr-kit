@@ -1,18 +1,15 @@
 using System;
 using System.Diagnostics;
-using Last.Management;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
 namespace PrKit
 {
-    public readonly record struct ActiveField(int MapId, int Revision);
-
     // The field (FieldMap and its fieldController) without searching every loaded object.
     //
     // Object.FindObjectOfType<FieldMap>() walks every object in the scene. On the Steam Deck that takes
-    // ~40 ms a call: the mod's recovery points, Gau's rages and its stray-magic check made field walking
-    // freeze for ~3 frames twice a second (the user, 2026-11-29; measured with Battle Options' walk log).
+    // ~40 ms a call: a mod's recovery points, Gau's rages and its stray-magic check made field walking
+    // freeze for ~3 frames twice a second (the user, 2026-11-29; measured with a mod's walk log).
     // Current reads the field from the game's scene manager instead (its loaded sub-scenes: a short
     // list), keeps it while that object lives, and answers the way FindObjectOfType did: the field map
     // while it's loaded and its GameObject active (not during a battle or the title), else null.
@@ -36,8 +33,6 @@ namespace PrKit
         static bool scenesWork;          // the scene manager's lists have held a field map in this game
         static bool searching;           // fell back to the search (the lists never had it)
         static float nextSearch;
-        static bool loadingMap;
-        static int activeRevision, lastActiveMap, lastActiveObject;
 
         // how many times a different field map object came (a map load that made a new one, the field
         // after the title): callers that keep per-field state can compare it
@@ -60,38 +55,6 @@ namespace PrKit
         }
 
         public static Last.Map.FieldController Controller => Current?.fieldController;
-
-        internal static SubSceneManagerMainGame.State? MainGameState =>
-            Last.Management.SceneManager.Instance?.GetCurrentSubSceneManager()?.TryCast<SubSceneManagerMainGame>()?.GetCurrentState();
-
-        // The field can stay active while the map controller's resources are being exchanged.
-        // Wait out those states before exposing the map to callers that use its coordinates.
-        public static ActiveField? Active
-        {
-            get
-            {
-                var state = MainGameState;
-                if (state is SubSceneManagerMainGame.State.Init or SubSceneManagerMainGame.State.ChangeMap)
-                {
-                    loadingMap = true;
-                    return null;
-                }
-                if (state == SubSceneManagerMainGame.State.FieldReady || Current == null) return null;
-                int map = UserDataManager.Instance()?.CurrentMapId ?? 0;
-                if (map <= 0) return null;
-
-                // A round trip between samples can rebuild a map inside the same FieldMap object.
-                // A battle or menu can hide that object without starting a new map load.
-                if (loadingMap || map != lastActiveMap || Changes != lastActiveObject)
-                {
-                    activeRevision++;
-                    loadingMap = false;
-                    lastActiveMap = map;
-                    lastActiveObject = Changes;
-                }
-                return new ActiveField(map, activeRevision);
-            }
-        }
 
         static bool Alive(FieldMap m) => m != null;   // Unity's ==: false once the object is destroyed
 

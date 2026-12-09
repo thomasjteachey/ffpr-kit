@@ -1,5 +1,5 @@
-"""Merchants a mod adds where the PR has none (mod: a Doma Castle merchant in the World of Ruin,
-SNES shop 86 sold by an NPC mod put on map 126; vanilla's shop 86 is unused).
+"""Merchants a mod adds where the PR has none (for example a Doma Castle merchant in the World of Ruin,
+SNES shop 86 sold by an NPC the mod put on map 126; vanilla's shop 86 is unused).
 
 The PR opens every shop from a script through its own SysCall ("ショップを開く:<town>...", one game
 method per shop holding its product group: Last.Interpreter.Instructions.SystemCall.Current), so a
@@ -7,12 +7,12 @@ new shop needs:
   * its stock as a new product group (product_group + product rows);
   * an NPC entity on the PR map (the PR's own shopkeeper entity as the template);
   * that NPC's script, the PR's shopkeeper script (greeting, the shop, farewell), whose
-    SysCall "mod:shop <group>" the mod plugin answers with the game's own
-    Current.OpenShopCommon(group, isFirstClock) (CustomPlugin ShopCalls.cs);
+    SysCall "<Mod>:shop <group>" the mod's plugin answers with the game's own
+    Current.OpenShopCommon(group, isFirstClock) (the plugin's shop-call code);
   * a script.csv row (the entity's script_id), the script in the map's script list (the map
     group's package.json: a map loads only the scripts listed there, MapModel.GetScript), and
-    asset keys for the new script and the changed entity and package files (keys/mod_npcs.json
-    beside port_chests' keys/mod_chests.json).
+    asset keys for the new script and the changed entity and package files (keys/<mod>_npcs.json
+    beside port_chests' keys/<mod>_chests.json).
 Placement comes from the profile (added_merchants): the PR's rooms aren't the SNES ones (the mod's
 Doma spot sits behind a wall in the PR's room).
 """
@@ -61,12 +61,12 @@ def op(mnemonic, s=None, label=""):
             "operands": {"iValues": [0] * 8, "rValues": [0] * 8, "sValues": sv}, "type": 1, "comment": ""}
 
 
-def shop_script(name, group, call):
+def shop_script(name, group):
     """The PR's shopkeeper script with the plugin's shop call."""
     sc = template_script()
     sc = copy.deepcopy(sc)
     sc["Name"] = name
-    sc["Mnemonics"] = [op("Nop", label="Main"), op("Msg", ["S9999_999_a_10"]), op("SysCall", [call.format(group=group)]),
+    sc["Mnemonics"] = [op("Nop", label="Main"), op("Msg", ["S9999_999_a_10"]), op("SysCall", [f"BNW:shop {group}"]),
                        op("Msg", ["S9999_999_a_11"]), op("Exit")]
     return sc
 
@@ -111,7 +111,7 @@ def port(van, mod, tables, out_dir, log, profile):
         out_map = map_dir(out_dir, gdir, folder, sub)
         os.makedirs(out_map, exist_ok=True)
         with open(os.path.join(out_map, name + ".json"), "w", encoding="utf-8") as fh:
-            json.dump(shop_script(name, group, profile.merchant_shop_call), fh, ensure_ascii=False, separators=(",", ":"))
+            json.dump(shop_script(name, group), fh, ensure_ascii=False, separators=(",", ":"))
         # the entity file: port_chests' copy if it wrote one, else vanilla's
         ent = os.path.join(out_map, "entity_default.json")
         if not os.path.exists(ent):
@@ -122,7 +122,7 @@ def port(van, mod, tables, out_dir, log, profile):
         layer = next(l for l in doc["layers"] if l.get("name") == "UpperObject")
         npc = copy.deepcopy(template_npc())
         npc["id"] = max(o["id"] for l in doc["layers"] for o in (l.get("objects") or [])) + 1
-        npc["name"] = m.get("label", "Merchant")
+        npc["name"] = m.get("label", "BNW merchant")
         npc["x"], npc["y"] = 16 * m["x"], 16 * (m["y"] + 1)   # bottom-anchored like the PR's own
         set_prop(npc, "script_id", sid)
         set_prop(npc, "asset_id", m.get("asset_id", 29))
@@ -141,6 +141,6 @@ def port(van, mod, tables, out_dir, log, profile):
     for gdir, kv in keys.items():
         kdir = os.path.join(out_dir, gdir, "keys")
         os.makedirs(kdir, exist_ok=True)
-        with open(os.path.join(kdir, "mod_npcs.json"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(kdir, "bnw_npcs.json"), "w", encoding="utf-8") as fh:
             json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
     return changed

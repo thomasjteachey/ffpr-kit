@@ -1,0 +1,5 @@
+# Hook rank 20 follow-up (2026-12-02): where an equipped item's content id comes from (lending ids)
+Last\.Data\.User\.OwnedItemData\$\$(get_ContentId|get_Id|\.ctor.*)$
+Last\.Data\.User\.OwnedCharacterData\$\$(get_EquipmentData|.*Copy.*|\.ctor.*)$
+Last\.Management\.UserDataManager\$\$(GetPartyMemberData|GetMemberData|GetOwnedCharactersClone)$
+Last\.Map\.FootMonitoring\$\$SetupCharacterData$

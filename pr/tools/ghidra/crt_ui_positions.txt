@@ -1,0 +1,5 @@
+# Extra Options CRT Filter (2026-12-03): how battle UI (target cursor, damage numbers, status timers) maps a sprite's position to the screen
+Last\.UI\.BattleCursorUtility\$\$.*$
+Last\.Battle\.ViewEntity\$\$GetUIPos$
+Last\.UI\.ConditionEffectTimeUiManager\$\$GetUIPos$
+Last\.Camera\.FrontRenderTarget\$\$(GetCameraRTScale|SetCameraRTScale|GetScreenSize|GetEffectiveScreenSize|GetMainGameLeftOffset|GetMainGameLeftMergin|GetSideSpacerRate|GetSize|GetPPU|CalcMainGameUV|UpdateMainGameUV|CalcMainGameOffset)$

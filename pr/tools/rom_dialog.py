@@ -1,0 +1,168 @@
+"""Any mod's dialogue, read from its ROM, as Pixel Remaster story lines (the porter's dialogue step).
+
+    from rom_dialog import build
+    out = build(mod_bytes, vanilla_bytes, prefix="MyMod")
+    out.story     {PR key: text}      story_mes_en lines (the PR's own timing tags kept)
+    out.speakers  {PR key: name}      story_cha_en, for the mod's new lines
+    out.index     {dialogue: {...}}   each dialogue's keys, for the event translator
+    out.stats     Counter
+
+How:
+  * tools/snes_dialog.py finds every dialogue by running the game's own reader (any pointer layout:
+    vanilla's or a mod's own) and decodes it in FF3usME's caption form.
+  * A dialogue the mod left as vanilla's keeps the PR's translation.
+  * A changed dialogue that is still the same scene (the same speakers, or much of the same words)
+    goes onto the PR lines dialog_map places on that dialogue number, through the same placement as
+    a mod's own scripts (its dialog tool's Placement).
+  * Every other dialogue (the mod's new numbers, and numbers it gave to a scene of its own) gets keys
+    of its own, <prefix>_D<number>_<turn>, one per speaker turn, with the speaker's name, so the event
+    translator can show it (index: {"keys": [...], "placed": bool, "options": [...]}).
+"""
+import collections
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import bnw_dialog as B  # noqa: E402
+import snes_dialog as D  # noqa: E402
+
+SAME_WORDS = 0.3     # word overlap (Dice) that keeps a changed dialogue on its vanilla scene
+TAIL = re.compile(r"((?:<WAIT[0-9a-fA-F]+>|<AUTO_P>|<PRESS>|<P>)+)\s*$")
+BREAK = re.compile(r"((?:<WAIT[0-9a-fA-F]+>)?(?:<AUTO_P>|<PRESS>|<P>))(\\n)")
+NL = "\\n"           # the message files write a line break as backslash-n
+
+
+@dataclass
+class Result:
+    story: dict = field(default_factory=dict)
+    speakers: dict = field(default_factory=dict)
+    index: dict = field(default_factory=dict)
+    stats: collections.Counter = field(default_factory=collections.Counter)
+
+
+def compose(pr, pages):
+    """The mod's pages in the PR line's form: its end tags kept, its page break between pages, a
+    centered line's rows each centered (a plugin's dialog-text Compose, at port time)."""
+    tail, brk = TAIL.search(pr), BREAK.search(pr)
+    sep = brk.group(1) + brk.group(2) if brk else "<P>" + NL
+    centered = pr.startswith("<CT>")
+    parts = []
+    for page in pages:
+        rows = page.split("\n")
+        parts.append(NL.join(("<CT>" + r if centered else r) for r in rows))
+    return sep.join(parts) + (tail.group(1) if tail else "")
+
+
+def unquote(page):
+    """Speech a mod writes in quotes (e.g. Wedge: "So, have you heard...") without them, as the PR
+    writes it. Only an unbalanced quote at either end, or one pair around the whole page, goes."""
+    n = page.count('"')
+    if n == 2 and page.startswith('"') and page.endswith('"'):
+        return page[1:-1].strip()
+    if n % 2:
+        if page.startswith('"'):
+            return page[1:].lstrip()
+        if page.endswith('"'):
+            return page[:-1].rstrip()
+    return page
+
+
+def speakers(caption):
+    out = []
+    for t in B.turns(caption):
+        m = B.SPEAKER.match(t)
+        out.append(m.group(1).strip().lower() if m else "")
+    return out
+
+
+def same_scene(mod_cap, van_cap):
+    import dialog_align as DA
+    a, b = speakers(mod_cap), speakers(van_cap)
+    if a and a == b and any(a):
+        return True
+    x, y = set(DA.toks(mod_cap)), set(DA.toks(van_cap))
+    return 2 * len(x & y) / max(1, len(x) + len(y)) >= SAME_WORDS
+
+
+def speaker_name(turn):
+    m = B.SPEAKER.match(turn)
+    if not m:
+        return ""
+    s = m.group(1).strip()
+    a = re.fullmatch(r"<A(\d+)>", s)
+    if a:
+        i = int(a.group(1))
+        return B.NAMES[i] if i < len(B.NAMES) else ""
+    return s
+
+
+def build(mod, van, prefix, placement=None):
+    res = Result()
+    mod_caps, van_caps = D.captions(mod), D.captions(van)
+    st = res.stats
+    st["dialogues"] = len(mod_caps)
+    same, own = set(), []
+    for n, cap in sorted(mod_caps.items()):
+        if n < D.COUNT and cap == van_caps.get(n):
+            st["kept as vanilla's (the PR's text)"] += 1
+        elif n < D.COUNT and same_scene(cap, van_caps.get(n, "")):
+            same.add(n)
+        else:
+            own.append(n)
+    place = placement or B.Placement()
+    caps = {n: mod_caps[n] for n in same}
+    pst = collections.Counter()
+    lines = place.lines(caps, pst, dialogues=same)
+    options, _ = place.options(caps, pst)
+    lines.update(options)
+    placed_dlg = collections.defaultdict(list)
+    for k, (d, *_rest) in place.dmap.items():
+        if k in lines:
+            placed_dlg[d].append(k)
+    for k, pages in lines.items():
+        res.story[k] = compose(place.pre[k], [unquote(p) for p in pages])
+    st["changed, same scene: onto the PR's lines"] = len(placed_dlg)
+    st["PR lines given the mod's text"] = len(lines)
+    for n in sorted(same - set(placed_dlg)):
+        own.append(n)                              # changed, but no PR line took it: its own keys
+    for n in sorted(set(own)):
+        keys, opts = [], []
+        for t, turn in enumerate(B.turns(mod_caps[n])):
+            text = B.convert(turn)
+            if not text:
+                continue
+            key = f"{prefix}_D{n:04d}_{t:02d}"
+            res.story[key] = compose("", [unquote(text)])
+            res.speakers[key] = speaker_name(turn)
+            keys.append(key)
+        for i, o in enumerate(B.choices(mod_caps[n]) or []):
+            key = f"{prefix}_D{n:04d}_c_{i + 1:02d}"
+            res.story[key] = o
+            res.speakers[key] = ""
+            opts.append(key)
+        if keys or opts:
+            res.index[n] = {"keys": keys, "options": opts, "placed": False}
+    for n, ks in placed_dlg.items():
+        res.index[n] = {"keys": sorted(ks), "options": [], "placed": True}
+    st["the mod's own dialogues: new keys"] = sum(1 for v in res.index.values() if not v["placed"])
+    st["new keys"] = sum(len(v["keys"]) + len(v["options"]) for v in res.index.values() if not v["placed"])
+    return res
+
+
+def write_index(res, path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"dialogues": {str(n): v for n, v in sorted(res.index.items())}, "stats": dict(res.stats)},
+                  f, ensure_ascii=False, indent=1)
+
+
+if __name__ == "__main__":
+    import ff6snes as S
+    import prdata as P
+    r = build(S.rom_bytes(sys.argv[1]), S.rom_bytes(P.VANILLA_ROM), sys.argv[2] if len(sys.argv) > 2 else "MOD")
+    for k, v in r.stats.items():
+        print(f"{k}: {v}")

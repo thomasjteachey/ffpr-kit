@@ -1,5 +1,5 @@
 """Port elemental properties, status immunities/protections and auto-statuses
-for enemies and equipment. A PR group is only rebuilt when the mod's SNES bytes
+for enemies and equipment. A PR group is only rebuilt when a mod's SNES bytes
 differ from vanilla's, so the PR's own quirks survive everywhere else."""
 from collections import Counter
 
@@ -20,7 +20,7 @@ ENEMY_IMMUNE = {0: [9], 1: [15], 2: [10, 85], 4: [33], 5: [13], 6: [11], 7: [5, 
 # Equipment auto-status byte (8) bit -> condition id (learned from vanilla). 2 = Slow (25, status 3's
 # Slow as in ENEMY_IMMUNE): no vanilla item has it, but the SNES keeps it on like the others (C2/26A0's
 # permanent mask #$EE). 4 (Stop) isn't ported: vanilla sets it once at battle start (outside that mask),
-# and the mod makes it a Stop block (its C1/8C2C never sets it, its mask is #$FE): counted.
+# and a mod makes it a Stop block (its C1/8C2C never sets it, its mask is #$FE): counted.
 AUTO_STATUS = {0: [17], 1: [20], 2: [25], 3: [21], 5: [22], 6: [23], 7: [92]}
 # Equipment byte 25 (status byte 2, set at battle start) bit -> condition id, learned from vanilla
 # (Cursed Shield, Thornlet, Mirage Vest; the Cursed Ring's Condemned is a Doom of its own, 75, which
@@ -60,11 +60,11 @@ STOP = 26   # the PR's Stop condition (ENEMY_IMMUNE's status-3 bit 4)
 
 
 class ResistPorter:
-    def __init__(self, van, mod, tables, log, stop_block=False):
+    def __init__(self, van, bnw, tables, log, stop_block=False):
         """stop_block: the mod reads equipment byte 8 bit 4 as a Stop block, not vanilla's auto-Stop
-        (the mod: its C1/8C2C never sets it, its mask is #$FE; White Cape and Ribbon "Block
+        (e.g. its C1/8C2C never sets it, its mask is #$FE; White Cape and Ribbon "Block
         ... Stop"): such armor's resistance group gets Stop (profile.equip_stop_block)."""
-        self.van, self.mod, self.tables, self.log = van, mod, tables, log
+        self.van, self.bnw, self.tables, self.log = van, bnw, tables, log
         self.stop_block = stop_block
         self.ag = G.GroupTable("attribute_group", "attribute_id", ["type_id"],
                                tables.setdefault("attribute_group", P.Table("attribute_group")))
@@ -82,9 +82,9 @@ class ResistPorter:
 
     def enemies(self):
         n = {"elements": 0, "immunity": 0, "initial": 0}
-        for ev, eb in zip(S.enemies(self.van), S.enemies(self.mod)):
-            if S.blank_enemy(self.mod, ev.id) and not S.blank_enemy(self.van, ev.id):
-                continue                  # a slot mod emptied keeps the PR's monster
+        for ev, eb in zip(S.enemies(self.van), S.enemies(self.bnw)):
+            if S.blank_enemy(self.bnw, ev.id) and not S.blank_enemy(self.van, ev.id):
+                continue                  # a slot a mod emptied keeps the PR's monster
             v, b, rid = ev.raw, eb.raw, ev.id + 1
             if v[23:26] != b[23:26]:
                 gid = self.ag.find_or_create(elem_set([(b[23], ABSORB), (b[24], NULL), (b[25], WEAK)]))
@@ -128,7 +128,7 @@ class ResistPorter:
     def equipment(self):
         n = {"elements": 0, "protect": 0, "auto": 0, "weapon_element": 0}
         weapon_worn = 0
-        for iv, ib in zip(S.items(self.van), S.items(self.mod)):
+        for iv, ib in zip(S.items(self.van), S.items(self.bnw)):
             m = M.item(ib.id)
             if not m or m[0] == "item" or iv.type != ib.type:
                 continue

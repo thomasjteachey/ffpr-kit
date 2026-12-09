@@ -35,7 +35,7 @@ else:
         print("[deck] winhttp override already set")
         sys.exit(0)
     lines.insert(end, ENTRY)
-backup = REG + ".bak-before-winhttp"
+backup = REG + ".bak-before-bnw"
 if not os.path.exists(backup):
     shutil.copy2(REG, backup)
 open(REG, "w", encoding="utf-8").write("\n".join(lines))

@@ -5,6 +5,8 @@ using HarmonyLib;
 using Last.Battle;
 using Last.Data;
 using Last.Data.Master;
+using Last.Management;
+using Last.UI;
 
 namespace PrKit.Ff6
 {
@@ -16,23 +18,23 @@ namespace PrKit.Ff6
     // none), reward, hidden, monster] (PR monster = SNES enemy + 1), keyed here by wager content.
     // A match whose monster has no Coliseum party (party 0) fights the game's own party for that
     // wager with its monster swapped for the mod's (restored on the next lookup).
-    // Off unless a mod supplies its wager table and applies it.
+    // Generalized from a mod's own Coliseum code (2026-11-20); a mod keeps its
+    // own until it moves here (the coordinator's call). Off unless a mod applies it.
     public sealed class SnesColiseumMod
     {
         public string Name = "kit";
         public Func<bool> On = () => true;
         // wager content id -> [vanilla party, vanilla reward, party, reward, hidden, monster]
         public Func<int, int[]> Match = _ => null;
-        // The PR pays a monster's drop instead of consulting the displayed reward table.
-        public bool OverridePrizeDrop;
     }
 
     public static class SnesColiseum
     {
         static SnesColiseumMod mod;
+        static Func<bool> manualControl;
+        static Func<int, int?> prizeForWager;
         public static int MatchParty;          // the last match's party ("Win A Coliseum Match")
         public static string Last = "";        // tests: the game's own answer and the mod's
-        public static string LastDrop = "";
         public static int GameMonster, GameReward;
         public static int Hooked;
 
@@ -50,42 +52,85 @@ namespace PrKit.Ff6
             mod = m;
             if (m == null) return;
             var t = typeof(Serial.FF6.Management.ColosseumInfomationData);
-            var hooks = new HookGroup(h, typeof(SnesColiseum), "coliseum");
+            Hooked = 0;
             foreach (var (name, post) in new[] { ("GetMonsterId", nameof(Monster_Postfix)), ("GetRewardItemId", nameof(Reward_Postfix)),
                                                  ("IsRewardNameUnknown", nameof(Hidden_Postfix)) })
-                hooks.Add(t, name, postfix: post);
-            if (m.OverridePrizeDrop)
-                hooks.Add(typeof(BattleItemDropPlug), "LotGilIndividualDropItem", postfix: nameof(Drop_Postfix));
-            var report = hooks.Apply();
-            Hooked = report.Installed;
-            Kit.Info($"[{m.Name}] coliseum: {report.Installed} of {(m.OverridePrizeDrop ? 4 : 3)} hooks installed");
+                if (Hooks.Patch(h, t, name, typeof(SnesColiseum), postfix: post)) Hooked++;
+            Kit.Info($"[{m.Name}] coliseum: {Hooked} of 3 lookups hooked");
         }
 
-        // A changed wager pays the mod's listed reward, rather than the monster's ordinary drop.
-        public static void Drop_Postfix(BattleItemDropPlug __instance)
+        // The FF6 player controller asks the passive provider for its default selector after
+        // checking forced conditions and the Auto setting. Use the normal player selector for
+        // a Coliseum fighter while keeping the arena state available to the native result code.
+        public static void ApplyManualControl(Harmony h, Func<bool> enabled)
         {
-            if (!Hooks.IsA<BattleItemDropPlug>(__instance)) return;
+            manualControl = enabled;
+            Hooks.Patch(h, typeof(Serial.FF6.Management.PassiveContentProvider), "GetActSelectByPassive",
+                typeof(SnesColiseum), postfix: nameof(SelectPlayerCommands));
+            RegisterHarness();
+        }
+
+        public static void RegisterHarness()
+        {
+            Harness.Register("coliseumstate", HarnessState,
+                "coliseumstate [content ids]: native wager screen, battle flag and inventory counts");
+        }
+
+        public static void SelectPlayerCommands(ref ActSelect __result)
+        {
+            if (manualControl?.Invoke() != true || __result?.TryCast<ActSelectColosseum>() == null) return;
+            __result = new ActSelectPlayer();
+            Hooks.NoteOnce("manual-coliseum", () => "Coliseum control: native command selection enabled");
+        }
+
+        // The menu previews the table's reward. The win uses the opponent's drop list, which
+        // has to carry the wager's prize when a mod changes the match.
+        public static void ApplyPrize(Harmony h, Func<int, int?> prize)
+        {
+            prizeForWager = prize;
+            Hooks.Patch(h, typeof(BattleItemDropPlug), "LotGilIndividualDropItem", typeof(SnesColiseum),
+                postfix: nameof(SetPrizeDrop));
+        }
+
+        public static void SetPrizeDrop(BattleItemDropPlug __instance)
+        {
             try
             {
                 var battle = BattlePlugManager.Instance();
                 if (battle == null || !battle.IsColosseumBattle()) return;
-                int wager = battle.ColosseumBetItemId;
-                var match = Match(wager);
-                if (match == null) return;
-                var list = __instance.dropItemList;
-                if (list == null)
-                {
-                    list = new Il2CppSystem.Collections.Generic.List<DropItemData>();
-                    __instance.dropItemList = list;
-                }
-                var game = string.Join(",", Enumerable.Range(0, list.Count)
-                    .Select(i => list[i] == null ? "-" : $"{list[i].ContentId}x{list[i].DropValue}"));
-                list.Clear();
-                if (match[3] > 0) list.Add(new DropItemData(match[3], 1));
-                LastDrop = $"wager {wager}: drop game [{game}] -> {match[3]}";
-                Kit.Info($"[{mod.Name}] coliseum {LastDrop}");
+                int? content = prizeForWager?.Invoke(battle.ColosseumBetItemId);
+                if (!content.HasValue) return;
+
+                var prize = content.Value > 0 ? new DropItemData(content.Value, 1) : null;
+                var drops = __instance.dropItemList ??= new Il2CppSystem.Collections.Generic.List<DropItemData>();
+                drops.Clear();
+                if (prize != null) drops.Add(prize);
             }
-            catch (Exception e) { Hooks.WarnOnce("coliseum-drop", e); }
+            catch (Exception e) { Hooks.WarnOnce("coliseum-prize-drop", e); }
+        }
+
+        static string HarnessState(string[] args)
+        {
+            var window = ColosseumWindowManager.Instance;
+            var controller = window?.controller;
+            var battle = BattlePlugManager.Instance();
+            var state = new List<string> {
+                $"coliseum: window {(window?.IsOpen == true ? "open" : "closed")}",
+                $"arena {battle?.IsBattle() == true && battle.IsColosseumBattle()}",
+            };
+            if (controller != null && window.IsOpen)
+            {
+                var wares = new List<int>();
+                if (controller.contentDataList != null)
+                    foreach (var item in controller.contentDataList)
+                        if (item != null && wares.Count < 12) wares.Add(item.contentId);
+                state.Add($"{controller.colosseumState}, wager {controller.GetSelectItemId()}, items [{string.Join(",", wares)}]");
+            }
+            var inventory = UserDataManager.Instance();
+            foreach (var arg in args)
+                if (int.TryParse(arg, out int content))
+                    state.Add($"content {content} count {inventory?.SearchOwnedItem(content)?.Count ?? 0}");
+            return string.Join("; ", state);
         }
 
         static int[] Match(int wager)

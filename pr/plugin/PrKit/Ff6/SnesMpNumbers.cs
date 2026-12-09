@@ -6,16 +6,16 @@ using Last.Battle;
 namespace PrKit.Ff6
 {
     // MP damage and MP healing in colours of their own (SNES hacks: SilentEnigma's "Decoupled Color-Coded MP Digits",
-    // C2/63A8, in Beyond Chaos's `magicnumbers`; T-Edition's MP digits). The PR shows MP like HP: BattleBasicFunction.
+    // C2/63A8, in a mod's `magicnumbers`; a mod's MP digits). The PR shows MP like HP: BattleBasicFunction.
     // CreateDamageView(unit, value, hitType, isRecovery) passes hit type 5 (MPHit) as damage and 6 (MPRecovery) as
     // healing to BattleUtility.CreateDamageView(unit, value, isRecovery, isMiss), whose ViewDamageEntity has no MP
     // style. The hit type is caught on the first, the popup the second makes is remembered, and Update() tints its
     // digits' materials (_Color: the font shader ignores the Images' colour) every frame for Seconds after it shows.
     // Off unless a mod calls Apply; one mod's colours at a time (each plugin compiles its own kit copy). Every FF6 mod
-    // calls it (the user, 2026-11-28): WC, mod and BC with these defaults, T-Edition with its pink / blue.
+    // calls it (the user, 2026-11-28): some mods with these defaults, a mod with its pink / blue.
     //
-    //   SnesMpNumbers.Apply(harmony, new SnesMpNumbersMod { Name = "T-Edition", MpDamage = pink, MpHeal = blue,
-    //                                                       Enabled = () => TedMode });
+    //   SnesMpNumbers.Apply(harmony, new SnesMpNumbersMod { Name = "a mod", MpDamage = pink, MpHeal = blue,
+    //                                                       Enabled = () => MyModOn });
     //   SnesMpNumbers.Update();   // every frame (the plugin's runner)
     public sealed class SnesMpNumbersMod
     {
@@ -29,7 +29,7 @@ namespace PrKit.Ff6
     public static class SnesMpNumbers
     {
         static SnesMpNumbersMod mod;
-        static int hooks;
+        static int hitType = -1;
         public static int Tinted { get; private set; }
         // a popup being tinted: made at Made; Shown once its object is first active (a Blitz's numbers are made before
         // its animation and appear seconds later); tinted until Shown + Seconds, and never past Made + 30 s
@@ -41,12 +41,17 @@ namespace PrKit.Ff6
         {
             bool first = mod == null;
             mod = m ?? new SnesMpNumbersMod();
-            if (!first) return hooks;
-            hooks = DamagePopups.Observe(h, OnPopup).Installed;
-            Kit.Info($"[mp numbers] {mod.Name}: {hooks} of 2 hooks");
+            if (!first) return 2;
+            int n = 0;
+            if (Hooks.Patch(h, typeof(Last.Battle.Function.BattleBasicFunction), "CreateDamageView", typeof(SnesMpNumbers),
+                            prefix: nameof(Damage_Prefix), postfix: nameof(Basic_Postfix))) n++;
+            var view = AccessTools.Method(typeof(BattleUtility), "CreateDamageView",
+                new[] { typeof(BattleUnitData), typeof(int), typeof(bool), typeof(bool) });
+            if (view != null && Hooks.Patch(h, view, typeof(SnesMpNumbers), postfix: nameof(View_Postfix))) n++;
+            Kit.Info($"[mp numbers] {mod.Name}: {n} of 2 hooks");
             Harness.Register("mpnumbers", Probe, "mpnumbers [make]: in a battle, make: an MP damage (123) and an MP healing (45) " +
                              "popup on the first living monster; then (a moment later) the tint state and how many of each popup's images have the colour");
-            return hooks;
+            return n;
         }
 
         static ViewDamageEntity probeDamage, probeHeal;
@@ -54,7 +59,7 @@ namespace PrKit.Ff6
         // harness: the popups made the way BattleBasicFunction makes MP ones (its hit type, then BattleUtility's view)
         static string Probe(string[] a) => a.Length > 0 && a[0] == "make" ? Make() : Report();
 
-        // a mod's own test (WC's WcTest check=mp_numbers): Make in a battle, Report a moment later
+        // A mod's own headless test (mp_numbers): Make in a battle, Report a moment later
         public static string Make()
         {
             {
@@ -63,8 +68,10 @@ namespace PrKit.Ff6
                 BattleUnitData target = null;
                 foreach (var e in bm.GetEnemyUnits()) if (e != null && e.BattleUnitDataInfo?.Parameter?.CurrentHP > 0) { target = e; break; }
                 if (target == null) return "error: no living monster";
-                probeDamage = DamagePopups.MakeProbePopup(target, 123, false);
-                probeHeal = DamagePopups.MakeProbePopup(target, 45, true);
+                hitType = 5;
+                try { probeDamage = BattleUtility.CreateDamageView(target, 123, false, false); } finally { hitType = -1; }
+                hitType = 6;
+                try { probeHeal = BattleUtility.CreateDamageView(target, 45, true, false); } finally { hitType = -1; }
                 return $"mpnumbers: made (damage {(probeDamage != null)}, healing {(probeHeal != null)}); {State()}";
             }
         }
@@ -99,20 +106,41 @@ namespace PrKit.Ff6
 
         static bool On => mod != null && mod.Enabled();
 
+        // HitType 5 = MPHit (MP damage), 6 = MPRecovery (MP healing)
+        public static void Basic_Prefix(Last.Systems.HitType hitType) => SnesMpNumbers.hitType = (int)hitType;
+        public static void Basic_Postfix() => hitType = -1;
+
+        // Two more MP popups the game draws without an MP hit type (the user 2026-11-28: a mod's Chakra healed MP in green):
+        //  * a recovery function's result is HitType 4 (Recovery) whatever it restores; function type 1 (BattleFunction1)
+        //    restores HP with value 2 2 and MP with value 2 3 (function_group.csv: Tincture / Ether / X-Ether, Elixir's
+        //    second function, a mod's Chakra (1,1,3,0)). Its CreateViewEntity passes the result's hit type and isRecovery.
+        //  * MP drain (Osmose) is HitType 9 (MpAbs): the target's popup is MP damage, the drainer's (isRecovery) MP healing.
+        public static void Damage_Prefix(Last.Battle.Function.BattleBasicFunction __instance, Last.Systems.HitType hitType, bool isRecovery)
+        {
+            int t = (int)hitType;
+            try
+            {
+                if (t == 4 && __instance != null && __instance.TryCast<Last.Battle.Function.BattleFunction1>() != null && __instance.Value2 == 3) t = 6;
+                else if (t == 9) t = isRecovery ? 6 : 5;
+                if (t != (int)hitType) LastRead = $"hit type {(int)hitType} from {__instance?.GetIl2CppType()?.Name} (values {__instance?.Value1} {__instance?.Value2} {__instance?.Value3}) as MP {(t == 5 ? "damage" : "healing")}";
+            }
+            catch (Exception e) { Hooks.WarnOnce("SnesMpNumbers.Damage", e); }
+            SnesMpNumbers.hitType = t;
+        }
+
         public static string LastRead { get; private set; } = "";
         public static string LastShown { get; private set; } = "";
 
-        static void OnPopup(DamagePopup popup)
+        public static void View_Postfix(ViewDamageEntity __result)
         {
-            if (popup.Kind == DamagePopupKind.HpOrUnknown || !On) return;
-            bool recovery = popup.Kind == DamagePopupKind.MpRecovery;
-            string kind = recovery ? "healing" : "damage";
-            var source = popup.SourceFunction;
-            if (popup.SourceHit is Last.Systems.HitType hit && ((int)hit == 4 || (int)hit == 9))
-                LastRead = $"hit type {(int)hit} from {source?.GetIl2CppType()?.Name} (values {source?.Value1} {source?.Value2} {source?.Value3}) as MP {kind}";
-            views.Add(new Tint { View = popup.View, Color = recovery ? mod.MpHeal : mod.MpDamage, Made = UnityEngine.Time.realtimeSinceStartup });
-            Tinted++;
-            Hooks.NoteOnce("mp-numbers-" + mod.Name, () => $"[mp numbers] {mod.Name}: MP {kind} tinted");
+            try
+            {
+                if (__result == null || (hitType != 5 && hitType != 6) || !On) return;
+                views.Add(new Tint { View = __result, Color = hitType == 5 ? mod.MpDamage : mod.MpHeal, Made = UnityEngine.Time.realtimeSinceStartup });
+                Tinted++;
+                Hooks.NoteOnce("mp-numbers-" + mod.Name, () => $"[mp numbers] {mod.Name}: MP {(hitType == 5 ? "damage" : "healing")} tinted");
+            }
+            catch (Exception e) { Hooks.WarnOnce("SnesMpNumbers.View", e); }
         }
 
         // every frame: the remembered popups' images take their colour

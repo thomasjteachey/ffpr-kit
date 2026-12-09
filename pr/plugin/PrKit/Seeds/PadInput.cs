@@ -10,13 +10,13 @@ namespace PrKit.Seeds
 {
     // Gamepad/keyboard for a plugin's own screen through the game's own input (its key config, so
     // A/B/D-pad and Enter/Esc/arrows work as in the menus), and the game's input switched off
-    // while the screen is open so the menu underneath doesn't react too. Worlds Collide's WcInput
+    // while the screen is open so the menu underneath doesn't react too. First written in a seed mod
     // (2026-11-05..12: the Steam Deck's double presses, its pad unseen through the game's check),
     // in the kit since 2026-11-20 for every seed mod's screen.
     public static class PadInput
     {
         public static bool Blocking;
-        public static Action OnCall;        // counted per call (WC's WcPerf)
+        public static Action OnCall;        // counted per call (a mod's perf counter)
         public static string Tag = "[kit]";
         static bool reading;
 

@@ -1,5 +1,5 @@
 """What a randomizer's seed tells the plugin beyond its tables (any SNES FF6 randomizer on the US
-1.0 layout: Worlds Collide's wc_seed.py, Beyond Chaos's bc_seed.py). Each reads the seed's ROM
+1.0 layout: each mod's own seed tool). Each reads the seed's ROM
 bytes (ff6snes.rom_bytes: a file or the in-memory output) next to vanilla's and returns JSON-ready
 PR ids for the seed's json (the kit's seed library reads them in the plugin).
 """
@@ -23,7 +23,7 @@ def coliseum(van_path, seed_path, hidden=lambda b: b != 0):
     reward, reward hidden) next to vanilla's, in PR ids: [wager content, vanilla party, vanilla
     reward, the seed's party (0: none), the seed's reward, hidden, the seed's monster] (PR monster
     = SNES enemy + 1) for each match the seed changed. The ROMs: paths or ff6snes.Rom objects.
-    `hidden(byte 3)`: vanilla hides a reward at $FF (any nonzero); the mod's reversible_bets.asm turned
+    `hidden(byte 3)`: vanilla hides a reward at $FF (any nonzero); a mod's reversible_bets patch turned
     byte 3 into the bet's tile and hides at $00 (its plugin data passes `lambda b: b == 0`)."""
     import idmap as M
 
@@ -128,11 +128,11 @@ def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=Fal
     exit) fights a plain party with the same monsters instead (chest_parties); a boss's mechanics
     (the Whelk's, Ultros's, the Phantom Train's) stay.
     make_missing (with seed_dir): a box whose formation has no PR party (the PR dropped ~40 SNES
-    formations: BC's NP seed 9859608359 put one in chest 207, party 507) fights a party made from
+    formations: one randomizer's seed 9859608359 put one in chest 207, party 507) fights a party made from
     the seed's formation (port_encounters' party_for) on its map's battle look; without it, logged.
-    pools: the randomizer's box pools by tier, {"boss": [event packs], "noboss": [...]} (Worlds Collide's -chrm:
-    wc_seed.box_pools): a box whose pack is blank (blank_formation: no monster, or only the PR's nameless event
-    dummies; WC's pool holds its "Empty" packs) fights another pack of the same tier (reroll_box), picked by the
+    pools: the randomizer's box pools by tier, {"boss": [event packs], "noboss": [...]} (a mod's -chrm flag:
+    its box_pools): a box whose pack is blank (blank_formation: no monster, or only the PR's nameless event
+    dummies; its pool holds its "Empty" packs) fights another pack of the same tier (reroll_box), picked by the
     seed's bytes and the chest's flag, logged (the coordinator's rule, 2026-11-21: match the SNES where the fight
     is real, reroll where it isn't)."""
     import hashlib
@@ -140,7 +140,10 @@ def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=Fal
     van_rom, seed_rom = S.Rom(van_path), S.Rom(rom_path)
     vc, sc = PC.snes_chests(van_rom), PC.snes_chests(seed_rom)
     new_boxes = {k: c for k, c in sc.items() if c["type"] == PC.MONSTER and (k not in vc or vc[k]["type"] != PC.MONSTER)}
-    flags = PC.match_flags(vc)
+    # the porter's own match (its changed chests win a shared one) and its flags for chests the seed keeps apart
+    changed = {k for k, c in sc.items() if k not in vc or (vc[k]["type"], vc[k]["contents"]) != (c["type"], c["contents"])}
+    flags = PC.match_flags(vc, changed=changed)
+    split = PC.split_flags(flags, vc, sc)
     out = {"boxes": PC.box_scripts(flags, vc)}
     log = log or (lambda m: None)
     if new_boxes:
@@ -149,7 +152,7 @@ def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=Fal
         for k, c in new_boxes.items():
             for e in flags.get(k, []):
                 if not e["script"]:
-                    flag, pack = str(e["flag"]), c["contents"]
+                    flag, pack = str(split.get((e["file"], e["obj"]), e["flag"])), c["contents"]
                     if pools and blank_formation(seed_rom, pack_formation(seed_rom, pack), seed_dir):
                         new = reroll_box(seed_rom, pack, pools, f"{key}:{flag}", good, seed_dir)
                         if new is not None:
@@ -252,9 +255,9 @@ _monster_names = None
 def blank_formation(rom, f, seed_dir=None):
     """A formation with no real monster: none at all (0x1f8), or only blank ones. A monster is real when it has a
     picture (monster.monster_asset_id other than the PR's empty 1) or a name in system_en, in the seed's own tables
-    (seed_dir: its monster.csv; Beyond Chaos's porter draws the PR's nameless 311, SNES Colossus, on another
+    (seed_dir: its monster.csv; one mod's porter draws the PR's nameless 311, SNES Colossus, on another
     monster's shape) else vanilla's (the PR's event dummies 367-384, and 311: blank). seed_info won't make a party
-    for a blank formation (party_maker); a randomizer rerolls it from its own pool (the coordinator's rule for WC's
+    for a blank formation (party_maker); a randomizer rerolls it from its own pool (the coordinator's rule for a mod's
     -chrm, 2026-11-21)."""
     import re
     import idmap as M

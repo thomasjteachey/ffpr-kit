@@ -3,12 +3,12 @@
 The PR keeps them in battle_extra_data.json `add_ability_weapon`
 ({weapon_id, ability_id, ability_per}): the weapon casts a proc copy of the spell
 ability_per % of the time. A proc copy is the spell's ability row with type 629, no
-reflect, no wait and no content flags (vanilla 263-276). mod keeps vanilla's 1-in-4
+reflect, no wait and no content flags (vanilla 263-276). A mod keeps vanilla's 1-in-4
 (c2.asm RandomCast; a "High Proc Rate" relic doubles it, which needs the plugin).
 
-Vanilla's procs give each proc copy's spell. the mod's procs reuse those copies, carrying
-over whatever mod changed in the spell itself, and get new copies for spells vanilla
-never procced. Weapons whose proc mod removed lose their entry.
+Vanilla's procs give each proc copy's spell. A mod's procs reuse those copies, carrying
+over whatever a mod changed in the spell itself, and get new copies for spells vanilla
+never procced. Weapons whose proc a mod removed lose their entry.
 """
 import copy
 import json
@@ -18,7 +18,7 @@ import idmap as M
 import prdata as P
 
 PROC_TYPE = "629"
-PROC_RATE = 25  # percent, the mod's 1-in-4
+PROC_RATE = 25  # percent, a mod's 1-in-4
 PROC_OWN = {"type_id": PROC_TYPE, "content_flag_group_id": "0", "invalid_reflection": "1", "ability_wait": "0"}
 GROUP = "battleextradata"
 LAST = {}  # the latest port's {"copies": {PR spell: proc copy}, "rates": {PR weapon: [chance, with High Proc Rate]}}
@@ -40,13 +40,13 @@ def vanilla_extra():
 
 
 class ProcPorter:
-    def __init__(self, van, mod, tables, sp, log, profile=None):
-        self.van, self.mod, self.tables, self.sp, self.log = van, mod, tables, sp, log
+    def __init__(self, van, bnw, tables, sp, log, profile=None):
+        self.van, self.bnw, self.tables, self.sp, self.log = van, bnw, tables, sp, log
         self.special_procs = dict(VANILLA_SPECIAL_PROCS)
         self.special_procs.update(getattr(profile, "special_procs", None) or {})
         self.odds = getattr(profile, "proc_odds", None)
         self.metamorph_monsters = getattr(profile, "metamorph_monsters", False)
-        # proc copies of spells no weapon procs directly (modded ROM)
+        # proc copies of spells no weapon procs directly (e.g. X-Zone, which Doom becomes after an MP-critical swing)
         self.extra_proc_copies = tuple(getattr(profile, "extra_proc_copies", None) or ())
         self.ab = tables["ability"]
         self.vab = P.Table("ability")
@@ -79,7 +79,7 @@ class ProcPorter:
         return copies
 
     def sync(self, proc_id, spell_id):
-        """Carry the mod's changes to the spell over to its existing proc copy."""
+        """Carry a mod's changes to the spell over to its existing proc copy."""
         proc, vspell, bspell = self.ab[proc_id], self.vab[spell_id], self.ab[spell_id]
         new = dict(proc)
         for col in proc:
@@ -103,10 +103,10 @@ class ProcPorter:
     def usage(self):
         """Rods: byte 18 bit 7 = break it from the Item menu to cast its spell (PR
         destroy_rate 100); byte 0 bit 4 = throwable (PR throw_flag). Checked on vanilla,
-        applied where the mod's bits differ."""
+        applied where a mod's bits differ."""
         import ff6snes as S
         wt, odd, changed = self.tables["weapon"], [], []
-        for iv, ib in zip(S.items(self.van), S.items(self.mod)):
+        for iv, ib in zip(S.items(self.van), S.items(self.bnw)):
             m = M.item(iv.id)
             if not m or m[0] != "weapon" or m[1] not in wt.rows:
                 continue
@@ -144,10 +144,10 @@ class ProcPorter:
 
     def own_rules(self):
         """True if the mod clears "cast randomly" on most vanilla proc weapons yet keeps
-        their spells (Beyond Chaos): it decides procs some other way, so keep vanilla's."""
+        their spells: it decides procs some other way, so keep vanilla's."""
         import ff6snes as S
         procs = cleared = 0
-        for iv, ib in zip(S.items(self.van), S.items(self.mod)):
+        for iv, ib in zip(S.items(self.van), S.items(self.bnw)):
             m = M.item(iv.id)
             if m and m[0] == "weapon" and iv.raw[18] & 0x40:
                 procs += 1
@@ -161,13 +161,13 @@ class ProcPorter:
 
     def metamorph(self, extra):
         """The mod's changed metamorph sets onto every PR monster list that held the vanilla set
-        (WC's -pd: no Fenix Down from Metamorph, -nee: no Rename Card...); returns the count."""
+        (the seed flag -pd: no Fenix Down from Metamorph, -nee: no Rename Card...); returns the count."""
         import idmap as M
         lists = extra.get("monster_exchange_item") or []
         done, sets = 0, []
         for g in range(self.MORPH_SET_COUNT):
             at = self.MORPH_SETS + 4 * g
-            a, b = list(self.van.data[at:at + 4]), list(self.mod.data[at:at + 4])
+            a, b = list(self.van.data[at:at + 4]), list(self.bnw.data[at:at + 4])
             if a == b:
                 continue
             pa, pb = [M.item_content(i) for i in a], [M.item_content(i) for i in b]
@@ -190,7 +190,7 @@ class ProcPorter:
     MONSTERS, MONSTER_SIZE, MORPH_BYTE = 0x0F0000, 32, 17
 
     def metamorph_by_monster(self, extra):
-        """(profile.metamorph_monsters: Beyond Chaos, which re-rolls each monster's metamorph) every monster whose
+        """(profile.metamorph_monsters: a mod, which re-rolls each monster's metamorph) every monster whose
         metamorph byte the mod changed (SNES monster byte 17: the set in its low 5 bits, the miss rate in its top 3;
         rate 7 = never) gets its set's items and the rate's weight: weight_id = rate + 1 (the PR's weights 100, 75,
         50, 25, 12.5, 6.25, 3.13 % = the SNES's 99 ... 3 %). A monster the mod left keeps the PR's own entry."""
@@ -200,7 +200,7 @@ class ProcPorter:
         changed = 0
         for i in range(384):
             at = self.MONSTERS + self.MONSTER_SIZE * i + self.MORPH_BYTE
-            v, b = self.van.data[at], self.mod.data[at]
+            v, b = self.van.data[at], self.bnw.data[at]
             if v == b:
                 continue
             rate, g, mid = b >> 5, b & 0x1F, M.monster(i)
@@ -210,7 +210,7 @@ class ProcPorter:
                     changed += 1
                 continue
             at = self.MORPH_SETS + 4 * g
-            items = [M.item_content(x) for x in self.mod.data[at:at + 4]]
+            items = [M.item_content(x) for x in self.bnw.data[at:at + 4]]
             if None in items:
                 continue
             e = by_id.get(mid)
@@ -247,7 +247,7 @@ class ProcPorter:
                 self.write_extra(out_dir, extra)
             return self.changed
         self.usage()
-        vprocs, bprocs = self.weapons(self.van), self.weapons(self.mod)
+        vprocs, bprocs = self.weapons(self.van), self.weapons(self.bnw)
         copies = self.vanilla_copies(vprocs)
         # vanilla's change-ability copies (Tempest -> Wind Slash) count as copies too
         for e in self.extra["change_ability_by_weapon"]:
@@ -258,7 +258,7 @@ class ProcPorter:
         for spell_id, proc_id in copies.items():
             self.sync(proc_id, spell_id)
         entries, changes, new, rates, skipped = [], [], [], {}, []
-        for it in S.items(self.mod):
+        for it in S.items(self.bnw):
             m = M.item(it.id)
             if not m or m[0] != "weapon":
                 continue
@@ -314,5 +314,5 @@ class ProcPorter:
         odd = sorted({e["ability_per"] for e in entries})
         self.log(f"weapon procs: {len(entries)} weapons ({len(gained)} new, {len(swapped)} other spell, "
                  f"{len(lost)} removed; chances {odd}%), {len(changes)} attack swaps (vanilla {len(old_changes)}); "
-                 f"{len(new)} new proc copies; {len(self.changed['ability']) - len(new)} copies synced to the mod's spell")
+                 f"{len(new)} new proc copies; {len(self.changed['ability']) - len(new)} copies synced to BNW's spell")
         return self.changed

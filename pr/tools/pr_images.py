@@ -1,5 +1,5 @@
 """The Pixel Remaster's RGBA32 textures (battle monster images) read with the standard library alone,
-the way CustomPlugin's MonsterImages.cs reads them on a player's machine (plugin/Rules/MonsterImages.cs;
+the way the kit's MonsterImages.cs reads them on a player's machine (plugin/PrKit/MonsterImages.cs;
 both checked against each other and against UnityPy by tests).
 
     from pr_images import textures, bundle_for

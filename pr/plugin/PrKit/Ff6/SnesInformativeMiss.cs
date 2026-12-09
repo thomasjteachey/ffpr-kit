@@ -12,19 +12,18 @@ using UnityEngine;
 
 namespace PrKit.Ff6
 {
-    // Informative misses for any FF6 mod (Bropedio's "Informative Miss", which the mod and Beyond Chaos's
-    // `informativemiss` both carry; 2026-11-20, from CustomPlugin/BattleUi.cs, mod-text-ui's). Beyond Chaos uses it;
-    // the mod from 0.25 (branch mod-v025-items, 2026-11-21: BattleUi.cs keeps only its Config gate and its
-    // tests; its own copy stays in main's BattleUi.cs until that lands). A status attack that changes nothing shows
+    // Informative misses for any FF6 mod (Bropedio's "Informative Miss", which several mods and randomizer
+    // flags (`informativemiss`) carry; 2026-11-20, moved into the kit from a mod's battle UI). Mods use it;
+    // a mod that had its own copy keeps only its Config gate and its
+    // tests once it switches over). A status attack that changes nothing shows
     //   "Null"  when the target is immune to every status it would set (the resistance list: 1 = resists),
     //   "Fail"  when the target was open to a status but a forced miss stopped it (the mod says which forced misses
-    //           count: the mod's Spirit evasion; by default every forced miss but the PR's own special refusals),
+    //           count: a mod's Spirit evasion; by default every forced miss but the PR's own special refusals),
     //   "Miss"  otherwise (hit roll, status already there, the PR's own special refusals).
     // The PR decides a status per target in AddConditionFunction.Calc / AddConditionMultiFunction.Calc (decompiled
-    // tools/decomp/bnw_ui): IsAddable, then the serial provider's CheckForceMissCondition (forced miss), then the
-    // function's resistance list; a miss of all of them makes the function's result HitType.Miss. StatusChanges
-    // reports each condition's outcome. Each miss is sorted as Bropedio's patch does (Fail before Null before Miss)
-    // and kept per target; when the game makes that
+    // tools/decomp): IsAddable, then the serial provider's CheckForceMissCondition (forced miss), then the
+    // target's resistance list; a miss of all of them makes the function's result HitType.Miss. Each such miss is
+    // sorted as Bropedio's patch does (Fail before Null before Miss) and kept per target; when the game makes that
     // target's miss popup (BattleUtility.CreateDamageView(unit, .., isMiss) -> ViewDamageEntity.ViewMiss, which sets
     // the "miss_sprite" image and scales it to the sprite's size in pixels) the image gets FAIL or NULL drawn in
     // the Miss sprite's own style: 7-pixel white letters (240,240,240), a 1-pixel dark outline (24,24,40), 1 pixel
@@ -49,7 +48,9 @@ namespace PrKit.Ff6
         static SnesInformativeMissMod mod;
         // per target parameter: the act's sort of its status misses (Hit: a status function hit it)
         static readonly Dictionary<IntPtr, (Kind Kind, bool Hit, float At, int Frame)> kinds = new Dictionary<IntPtr, (Kind, bool, float, int)>();
-        static Kind? pending;                         // the kind for the miss popup being made
+        static IntPtr calcTarget;
+        static bool calcActive, calcFail, calcNull;
+        static Kind? pending;                          // the kind for the miss popup being made
         public static Kind? Forced;                    // tests: the kind for the next miss popup
         public static int Shown;                       // FAIL/NULL popups drawn (tests)
 
@@ -59,31 +60,59 @@ namespace PrKit.Ff6
         {
             mod = m;
             int n = 0;
-            // the outcomes include forced misses from every policy and postfix on CheckForceMissCondition
-            if (StatusChanges.ObserveAttempts(h, Sort)) n++;
+            if (Hooks.Patch(h, typeof(AddConditionFunction), "Calc", typeof(SnesInformativeMiss), prefix: nameof(Calc_Prefix), postfix: nameof(Calc_Postfix))) n++;
+            if (Hooks.Patch(h, typeof(AddConditionMultiFunction), "Calc", typeof(SnesInformativeMiss), prefix: nameof(Calc_Prefix), postfix: nameof(Calc_Postfix))) n++;
+            // last among the postfixes on CheckForceMissCondition: a mod's own forced misses (such as a Spirit evasion) first
+            var force = AccessTools.Method(typeof(Serial.FF6.Battle.AddConditionFunctionSerial), "CheckForceMissCondition");
+            if (force != null && Hooks.Patch(h, force, typeof(SnesInformativeMiss), postfix: nameof(ForceMiss_Postfix), priority: Priority.Last)) n++;
             if (Hooks.Patch(h, typeof(BattleUtility), "CreateDamageView", typeof(SnesInformativeMiss), prefix: nameof(View_Prefix), postfix: nameof(View_Postfix),
                             args: new[] { typeof(BattleUnitData), typeof(int), typeof(bool), typeof(bool) })) n++;
             if (Hooks.Patch(h, typeof(ViewDamageEntity), "ViewMiss", typeof(SnesInformativeMiss), postfix: nameof(ViewMiss_Postfix))) n++;
             // a new act: the last one's sorts go (its popups are made during its own animation)
-            if (BattleActCreation.Observe(h, _ => kinds.Clear())) n++;
-            Kit.Info($"{m.Tag} {m.Name}: {n} of 4 hooks (Null / Fail in place of Miss, English)");
+            if (Hooks.Patch(h, typeof(Serial.FF6.Calc.FunctionProvider), "CreateActFunction", typeof(SnesInformativeMiss), prefix: nameof(Act_Prefix))) n++;
+            Kit.Info($"{m.Tag} {m.Name}: {n} of 6 hooks (Null / Fail in place of Miss, English)");
         }
 
         // --- the status calc ------------------------------------------------------------------------------
 
-        static void Sort(StatusAttempt attempt)
+        public static void Act_Prefix() => kinds.Clear();
+
+        public static void Calc_Prefix(CharacterParameterBase targetParameter)
         {
-            if (!On || attempt.Target == null) return;
+            calcActive = On && targetParameter != null;
+            calcTarget = targetParameter?.Pointer ?? IntPtr.Zero;
+            calcFail = calcNull = false;
+        }
+
+        public static void ForceMiss_Postfix(CharacterParameterBase targetParameter, Condition condition, bool __result)
+        {
+            if (!calcActive || targetParameter == null || condition == null || targetParameter.Pointer != calcTarget) return;
             try
             {
-                var key = attempt.Target.Pointer;
-                // an Undead redirect makes the function hit, as a landed status does
-                bool hit = attempt.Outcome == StatusOutcome.Landed || attempt.Outcome == StatusOutcome.Redirected;
-                var kind = hit ? Kind.Miss
-                    : attempt.Outcome == StatusOutcome.ForcedMiss ? (mod.ForcedIsFail(attempt.Condition) ? Kind.Fail : Kind.Miss)
-                    : attempt.Outcome == StatusOutcome.Resisted ? Kind.Null : Kind.Miss;
-                // several conditions and status functions of one act (one frame): sorted together, and a status that
-                // landed means the act didn't miss there
+                if (__result)
+                {
+                    if (mod.ForcedIsFail(condition)) calcFail = true;
+                    return;
+                }
+                // not forced: the resistance list decides next (AddConditionFunction.Calc); 1 = resists
+                var res = targetParameter.ConfirmedResistanceCondtionList();
+                if (res != null && res.ContainsKey(condition.Id) && res[condition.Id] == 1) calcNull = true;
+            }
+            catch (Exception e) { Hooks.WarnOnce("kit-informative-miss-force", e); }
+        }
+
+        public static void Calc_Postfix(FunctionBase __instance, CharacterParameterBase targetParameter)
+        {
+            if (!calcActive) return;
+            calcActive = false;
+            try
+            {
+                if (targetParameter == null) return;
+                var key = targetParameter.Pointer;
+                bool hit = __instance.calcResult?.GetHitType() != HitType.Miss;
+                var kind = hit ? Kind.Miss : calcFail ? Kind.Fail : calcNull ? Kind.Null : Kind.Miss;
+                // several status functions of one act (one frame): sorted together, and a status that landed
+                // means the act didn't miss there
                 if (kinds.TryGetValue(key, out var was) && was.Frame == Time.frameCount)
                 {
                     hit |= was.Hit;
@@ -126,7 +155,7 @@ namespace PrKit.Ff6
             pending = null;
             if (!isMiss) return;
             // a forced sort is for the next miss popup, shown or not: cleared before the off / language checks, so
-            // it never waits for a later popup (mod-atb, 2026-11-21)
+            // it never waits for a later popup (2026-11-21)
             var forced = Forced;
             Forced = null;
             if (!On) return;

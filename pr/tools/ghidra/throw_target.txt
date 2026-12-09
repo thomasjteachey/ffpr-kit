@@ -1,0 +1,7 @@
+# Thrown weapons (Boomerang etc.): the animator's throw set-up. 12-07 Deck: InitThrowingToTarget
+# threw a NullReferenceException every frame after a mod's auto-battle guard re-aimed Celes's Fight
+# from Gau to a monster after target resolution (battle stuck "an action playing").
+Last\.Battle\.FF6BattlePlayerAnimatorBase\$\$.*Throw.*
+Last\.Battle\.FF6BattlePlayerAnimatorBase\$\$.*Target.*
+# Who hands the animator its TargetSpriteEntity for a Fight (callers.py 0x91D250).
+Last\.Battle\.FightActFunctionFF6\$\$.*

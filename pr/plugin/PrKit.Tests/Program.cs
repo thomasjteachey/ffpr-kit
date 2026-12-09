@@ -5,6 +5,7 @@ using System.Linq;
 using BepInEx.Configuration;
 using HarmonyLib;
 using PrKit;
+using PrKit.Ff6;
 
 // Tiny test runner (as Rules.Tests): each Test() prints PASS/FAIL; exit code = number of failures.
 // Only the kit's parts that need no game run here: which PR a process name is, request files,
@@ -22,63 +23,22 @@ static class Program
         Test("snake_case table to master type name", Pascal);
         Test("art new groups: art.json parsing, keys and the atlas address", ArtNewGroupsPlan);
         Test("SNES encounter rules: vanilla", EncountersVanilla);
-        Test("SNES encounter rules: the mod's roll and tables", EncountersCustom);
+        Test("SNES encounter rules: BNW's roll and tables", EncountersBnw);
+        Test("SNES battle openings: weighted layouts, relics and forced layouts", BattleOpenings);
         Test("monster images: recipe, pixels, thumbnail", MonsterImagesRecipe);
         Test("monster images: files, keys, marker", MonsterImagesWrite);
         Test("monster images: slot-form color tables", MonsterImagesSlots);
         Test("SNES Suplex: the monsters it misses", SuplexRules);
         Test("SNES ATB: fill rates, waits, Jump's air time", AtbRules);
+        Test("SNES SwdTech: each mod's gauge + wait against the harness", SwdTechRules);
         Test("SNES ATB: which acts wait", AtbChants);
-        Test("SNES ATB: the mod's Speed Balance, Quickfill, time held for actions", AtbCustom);
+        Test("SNES ATB: BNW's Speed Balance, Quickfill, time held for actions", AtbBnw);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
-        Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
-        Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
-    }
-
-    // PrKit/Ff6/BattleCalcRules.cs: the phase order BattleCalcs applies to one calculator result
-    static void BattleCalcPhases()
-    {
-        var none = new List<(string, Func<int, int?>)>();
-        var noF = new List<(string, Func<int, double?>)>();
-        var noO = new List<(string, Func<int, (int, int, int[])?>)>();
-        var noC = new List<(string, Func<int, (int, int)?>)>();
-        const int Hit = 0, Miss = 2, Recovery = 4;
-        var c = PrKit.Ff6.BattleCalcRules.Compose(500, Hit, none, noF, noO, noC);
-        Eq(false, c.Changed, "every policy absent: native stands");
-        c = PrKit.Ff6.BattleCalcRules.Compose(500, Hit, none,
-            new List<(string, Func<int, double?>)> { ("a", v => null), ("b", v => 1.0) }, noO, noC);
-        Eq(false, c.Changed, "abstaining and x1 multipliers: native stands");
-        // base, then the product rounded once (500 x 1.5 x 0.75 = 562.5 -> 562, half to even), then the clamp
-        c = PrKit.Ff6.BattleCalcRules.Compose(400, Hit,
-            new List<(string, Func<int, int?>)> { ("high", v => 500), ("low", v => 1) },
-            new List<(string, Func<int, double?>)> { ("x1.5", v => v == 500 ? 1.5 : 9), ("x0.75", v => 0.75), ("bad", v => double.NaN) }, noO, noC);
-        Eq((true, 562, "high", 1.125), (c.Changed, c.Value, c.Base, c.Factor), "base then one product");
-        // a positive hit stays at least 1 and nothing passes 9999 unless a clamp policy says so
-        c = PrKit.Ff6.BattleCalcRules.Compose(10, Hit, none, new List<(string, Func<int, double?>)> { ("tiny", v => 0.01) }, noO, noC);
-        Eq(1, c.Value, "a landing hit keeps 1");
-        c = PrKit.Ff6.BattleCalcRules.Compose(9000, Recovery, none, new List<(string, Func<int, double?>)> { ("big", v => 3) }, noO, noC);
-        Eq(9999, c.Value, "capped at 9999");
-        c = PrKit.Ff6.BattleCalcRules.Compose(9000, Hit, none, new List<(string, Func<int, double?>)> { ("big", v => 3) }, noO,
-            new List<(string, Func<int, (int, int)?>)> { ("none", v => null), ("mp", v => (0, 999)), ("later", v => (0, 5)) });
-        Eq(999, c.Value, "the first clamp answer");
-        // the override sees the multiplied value; a miss keeps 0; a throwing policy abstains
-        int seen = -1;
-        var errors = new List<string>();
-        c = PrKit.Ff6.BattleCalcRules.Compose(100, Recovery, none, new List<(string, Func<int, double?>)> { ("x2", v => 2) },
-            new List<(string, Func<int, (int, int, int[])?>)> { ("throws", v => throw new Exception("x")), ("miss", v => { seen = v; return (0, Miss, null); }), ("never", v => (7, Hit, null)) },
-            noC, (n, e) => errors.Add(n));
-        Eq((200, 0, Miss, "miss", "throws"), (seen, c.Value, c.HitType, c.Override, string.Join(",", errors)), "override after multipliers");
-        c = PrKit.Ff6.BattleCalcRules.Compose(100, Hit, none, noF,
-            new List<(string, Func<int, (int, int, int[])?>)> { ("same", v => (100, PrKit.Ff6.BattleCalcRules.Keep, null)) }, noC);
-        Eq((false, "same"), (c.Changed, c.Override), "an override that matches the native value writes nothing");
-        c = PrKit.Ff6.BattleCalcRules.Compose(100, Hit, none, noF,
-            new List<(string, Func<int, (int, int, int[])?>)> { ("ko", v => (v, PrKit.Ff6.BattleCalcRules.Keep, new[] { 1 })) }, noC);
-        Eq((true, 100, "1"), (c.Changed, c.Value, string.Join(",", c.AddConditions ?? new int[0])), "an override adding a condition is a change");
     }
 
     static void Test(string name, Action body)
@@ -87,28 +47,33 @@ static class Program
         catch (Exception e) { failures++; Console.WriteLine($"FAIL  {name}: {e.Message}"); }
     }
 
-    // PrKit/Ff6/BattlePhaseRules.cs: how targets, cover and Black Belt policies pick one answer
-    static void BattlePhasePolicies()
-    {
-        var errors = new List<string>();
-        var first = new List<(int, string, Func<string>)> { (5, "abstain", () => null), (5, "throws", () => throw new Exception("x")), (2, "a", () => "A"), (1, "b", () => "B") };
-        Eq(("A", "a", "throws"), (PrKit.Ff6.BattlePhaseRules.First(first, (n, e) => errors.Add(n)) is var r ? (r.Answer, r.By, string.Join(",", errors)) : default), "the first non-null answer; a throw abstains");
-        Eq((null, null), PrKit.Ff6.BattlePhaseRules.First(new List<(int, string, Func<string>)> { (0, "n", () => null) }), "all abstain: native");
-        var vote = new List<(int, string, Func<bool?>)> { (3, "yes", () => true), (3, "no", () => false), (1, "low", () => true) };
-        Eq(((bool?)false, "no"), PrKit.Ff6.BattlePhaseRules.Vote(vote), "a refusal wins at equal priority");
-        vote = new List<(int, string, Func<bool?>)> { (3, "no", () => false), (3, "yes", () => true), (1, "low", () => true) };
-        Eq(((bool?)false, "no"), PrKit.Ff6.BattlePhaseRules.Vote(vote), "a later yes at equal priority doesn't undo it");
-        vote = new List<(int, string, Func<bool?>)> { (3, "skip", () => null), (1, "low", () => true), (1, "low2", () => false) };
-        Eq(((bool?)false, "low2"), PrKit.Ff6.BattlePhaseRules.Vote(vote), "the highest priority that answers");
-        Eq(((bool?)null, (string)null), PrKit.Ff6.BattlePhaseRules.Vote(new List<(int, string, Func<bool?>)>()), "no policy: native");
-        var list = new List<(int Priority, string Name, int Decide)> { (5, "a", 0), (0, "b", 0), (0, "c", 0), (-2, "d", 0) };
-        Eq((1, 3, 4, 0), (PrKit.Ff6.BattlePhaseRules.InsertAt(list, 5), PrKit.Ff6.BattlePhaseRules.InsertAt(list, 0),
-            PrKit.Ff6.BattlePhaseRules.InsertAt(list, -9), PrKit.Ff6.BattlePhaseRules.InsertAt(list, 9)), "after equal priorities, in order");
-    }
-
     static void Eq<T>(T want, T got, string what)
     {
         if (!EqualityComparer<T>.Default.Equals(want, got)) throw new Exception($"{what}: want {want}, got {got}");
+    }
+
+    static void BattleOpenings()
+    {
+        var rules = new SnesBattleOpeningRules(208, 8, 8, 31, 256, 32, 4, 3);
+        const BattleOpeningTypes front = BattleOpeningTypes.Front, back = BattleOpeningTypes.Back,
+            pincer = BattleOpeningTypes.Pincer, side = BattleOpeningTypes.Side, preemptive = BattleOpeningTypes.Preemptive;
+        const BattleOpeningTypes all = front | back | pincer | side | preemptive;
+        void Check(string expected, BattleOpeningTypes allowed, int partyCount, bool guard = false, bool hairpin = false) =>
+            Eq(expected, string.Join(",", rules.Weights(allowed, partyCount, guard, hairpin)),
+                $"{allowed}, party {partyCount}, guard {guard}, preemptive gear {hairpin}");
+
+        Check("46592,6656,2048,0,2048,7936", all, 4);
+        Check("26624,26624,2048,0,2048,7936", all, 4, hairpin: true);
+        Check("46592,6656,0,0,0,7936", all, 4, guard: true);
+        Check("26624,26624,0,0,0,0", all, 2, guard: true, hairpin: true);
+        Check("0,0,2048,0,2048,0", back | pincer | side, 2);
+        Check("0,0,2048,0,0,0", back | pincer, 2, guard: true);
+        Check("0,0,0,0,2048,0", pincer, 4, guard: true);
+        Check("0,0,0,0,0,7936", back | pincer | side, 2, guard: true);
+        Check("0,0,0,0,0,7936", side | preemptive, 3, hairpin: true);
+        Check("53248,0,0,0,0,0", front, 4, hairpin: true);
+        Check("0,1,0,0,0,0", preemptive, 4);
+        Check("1,0,0,0,0,0", 0, 4);
     }
 
     // PrKit/Ff6/SnesSuplexRules.cs (tests/test_snes_rules.py checks the list against the US ROM)
@@ -223,7 +188,7 @@ static class Program
         Eq("MO_TED_S183", gs[0].Atlas, "default atlas name: the group in capitals");
         Eq("MO_X_ATLAS", gs[1].Atlas, "an atlas name given");
         using var none = System.Text.Json.JsonDocument.Parse("{\"sprites\": {}}");
-        Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing (WC, mod, BC)");
+        Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing (WC, BNW, BC)");
         const string dir = "Assets/GameAssets/Serial/Res/Chara/Map/MO_FF6_N001_C00/";
         var like = new Dictionary<string, string>
         {
@@ -247,7 +212,7 @@ static class Program
         Eq("AbilityRandomGroup", LiveData.Pascal("ability_random_group"), "ability_random_group");
     }
 
-    // PrKit/Ff6/SnesEncounterRules.cs: vanilla's numbers (WcTest's encounters check expects these means),
+    // PrKit/Ff6/SnesEncounterRules.cs: vanilla's numbers (a mod's headless encounters check expects these means),
     // a step's danger, the relics
     static void EncountersVanilla()
     {
@@ -267,14 +232,14 @@ static class Program
         Eq(-2, r.WorldCode(1, 0, 0), "no tables: the mod's own RateCode");
     }
 
-    // the mod's (its ROM, tools/port_encounter_rates.py): the roll 4 + random x 233 / 256, so no battle until
-    // the danger's high byte passes 4; a zone byte's terrain groups; the data as mod_data.json has it
-    static void EncountersCustom()
+    // a mod's (its ROM, tools/port_encounter_rates.py): the roll 4 + random x 233 / 256, so no battle until
+    // the danger's high byte passes 4; a zone byte's terrain groups; the data as a mod's data file has it
+    static void EncountersBnw()
     {
         var r = PrKit.Ff6.SnesEncounterRules.Parse(System.Text.Json.JsonDocument.Parse(
-            "{\"name\":\"mod\",\"roll\":{\"add\":4,\"range\":233},\"world_zones\":{\"1\":[" + string.Join(",", new int[64].Select((_, i) => i == 1 ? 0x23 : 0xFF)) + "]}," +
+            "{\"name\":\"bnw\",\"roll\":{\"add\":4,\"range\":233},\"world_zones\":{\"1\":[" + string.Join(",", new int[64].Select((_, i) => i == 1 ? 0x23 : 0xFF)) + "]}," +
             "\"foot_group\":{\"1\":{\"4\":0,\"9\":1,\"15\":2}},\"set_codes\":{\"144\":-1,\"219\":2}}").RootElement);
-        Eq("mod", r.Name, "name");
+        Eq("bnw", r.Name, "name");
         Eq(4, r.Roll(0), "the lowest roll");
         Eq(236, r.Roll(255), "the highest roll");
         Eq(0.0, r.BattleChance(0x4FF), "no battle at $04FF");
@@ -392,12 +357,43 @@ static class Program
     }
 
     // ---- the SNES's battle timing, game-free (architecture roadmap item 3): PrKit/Ff6/SnesAtbRules.cs and
-    // SnesStatusClock.cs on a fake clock. The reference numbers are the BC lead's and WC's (Wc.Tests'
-    // status-clock line, WcTest atb measured against the SNES).
+    // SnesStatusClock.cs on a fake clock. The reference numbers are the mods' own (their test projects'
+    // status-clock line, headless atb timing measured against the SNES).
 
     static void Near(double want, double got, double tol, string what)
     {
         if (double.IsNaN(got) || Math.Abs(want - got) > tol) throw new Exception($"{what}: want {want} (+-{tol}), got {got:0.0000}");
+    }
+
+    // SwdTech's charge per technique (PrKit/Ff6/SnesSwdTechRules.cs) against tools/snes_swdtech_charge.py's frames from
+    // SwdTech chosen to the act ready (2026-12-03), within 3 frames (0.05 s)
+    static void SwdTechRules()
+    {
+        void Charge(string what, PrKit.Ff6.SnesSwdTechRules.Gauge g, int known, int wait, int speed, int[] frames)
+        {
+            for (int n = 0; n < 8; n++)
+                Near(frames[n] / 60.0988, PrKit.Ff6.SnesSwdTechRules.ChargeSeconds(n, g, known, wait, speed, false, false), 3 / 60.0988,
+                     $"{what}: technique {n + 1}");
+        }
+        Charge("vanilla", PrKit.Ff6.SnesSwdTechRules.Gauge.Vanilla, 8, 16, 33, new[] { 67, 193, 321, 447, 577, 705, 833, 959 });
+        Charge("WC -fst", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 16, 33, new[] { 67, 99, 131, 161, 195, 227, 259, 289 });
+        Charge("T-Edition 3.0.7 (wait $40)", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 64, 33, new[] { 223, 253, 285, 317, 349, 381, 413, 445 });
+        Charge("BC swdtechspeed:faster", PrKit.Ff6.SnesSwdTechRules.Gauge.TwoEveryFrame, 8, 16, 33, new[] { 67, 83, 99, 113, 131, 147, 163, 177 });
+        Charge("BC swdtechspeed:fastest", PrKit.Ff6.SnesSwdTechRules.Gauge.FourEveryFrame, 8, 16, 33, new[] { 67, 75, 83, 89, 99, 107, 115, 121 });
+        Eq((7, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8), "BNW, eight known: +7 every 4 frames (the BCC skips the INC)");
+        Eq((9, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 7), "BNW, seven known: +9");
+        Eq((3, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 1), "BNW, one known: +3");
+        int nk = PrKit.Ff6.SnesAtbRules.NormalK, cb = PrKit.Ff6.SnesAtbRules.CharBias;
+        try
+        {
+            PrKit.Ff6.SnesAtbRules.NormalK = 75; PrKit.Ff6.SnesAtbRules.CharBias = 51;     // a mod's own ATB numbers
+            Charge("BNW 3.0 (Speed 30, wait $20)", PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8, 32, 30, new[] { 132, 148, 168, 182, 206, 218, 240, 256 });
+            for (int n = 0; n < 8; n++)
+                Near(new[] { 89, 104, 125, 139, 162, 175, 197, 212 }[n] / 60.0988,
+                     PrKit.Ff6.SnesSwdTechRules.ChargeSeconds(n, PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8, 32, 30, false, false, true), 3 / 60.0988,
+                     $"BNW under Quickfill: technique {n + 1}");
+        }
+        finally { PrKit.Ff6.SnesAtbRules.NormalK = nk; PrKit.Ff6.SnesAtbRules.CharBias = cb; }
     }
 
     static void AtbRules()
@@ -423,7 +419,7 @@ static class Program
         Eq(2, PrKit.Ff6.SnesAtbRules.BattleSpeedOf(2), "the PR's middle battle speed is the SNES's default");
         Eq(5, PrKit.Ff6.SnesAtbRules.BattleSpeedOf(0), "the PR's slowest is Bat.Speed 6");
         Eq(2, PrKit.Ff6.SnesAtbRules.BattleSpeedOf(9), "an unknown setting: the default");
-        // a mod's own values (T-Edition: HasteK 144) take, and go back
+        // a mod's own values (e.g. HasteK 144) take, and go back
         int was = PrKit.Ff6.SnesAtbRules.HasteK;
         try
         {
@@ -433,9 +429,9 @@ static class Program
         finally { PrKit.Ff6.SnesAtbRules.HasteK = was; }
     }
 
-    // the mod's ATB (its c2.asm C2/09D2 ATBMultipliers, ef.asm EF/FBC8 Quickfill, C2/1124 nATB): the kit's
-    // settings for it give the mod's numbers, and the vanilla defaults (WC, BC, T-Edition) are untouched once put back.
-    static void AtbCustom()
+    // a mod's ATB (its c2.asm C2/09D2 ATBMultipliers, ef.asm EF/FBC8 Quickfill, C2/1124 nATB): the kit's
+    // settings for it give a mod's numbers, and the vanilla defaults (some mods) are untouched once put back.
+    static void AtbBnw()
     {
         var R = typeof(PrKit.Ff6.SnesAtbRules);
         int nk = PrKit.Ff6.SnesAtbRules.NormalK, hk = PrKit.Ff6.SnesAtbRules.HasteK, sk = PrKit.Ff6.SnesAtbRules.SlowK;
@@ -570,7 +566,7 @@ static class Program
         EveryGap(RunClock(100, 0, Re | Sa), "Sap", 8.519, "Sap (Regen's flag, C2/5B74)");
         Near(6.487, MeanGap(RunClock(400, 0, Ha | Po | Re), "Regen"), 0.01, "Haste's Regen, on average (12-13 visits)");
         EveryGap(RunClock(300, 0, Sl | Re), "Regen", 2 * 8.519, "Slow's Regen");
-        // a mod's own add (T-Edition: AddHaste 96) takes, and goes back
+        // a mod's own add (e.g. AddHaste 96) takes, and goes back
         int was = PrKit.Ff6.SnesStatusClock.AddHaste;
         try
         {
@@ -581,7 +577,7 @@ static class Program
         StatusClockMods();
     }
 
-    // each mod's clock from its ROM (SnesClockRules): BNW's twice-as-often ticks on a faster clock
+    // each mod's clock from its ROM (SnesClockRules): a mod's twice-as-often ticks on a faster clock
     static void StatusClockMods()
     {
         double fps = PrKit.Ff6.SnesStatusClock.FramesPerSecond;
@@ -621,7 +617,7 @@ static class Program
         Eq(81 - 1, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, new Random(0)), "vanilla Condemned at level 1: 81 - 1");
     }
 
-    // bc-junction's rules (Beyond Chaos) through the clock's hooks; with none, nothing changes (WC, vanilla)
+    // a mod's rules through the clock's hooks; with none, nothing changes (vanilla)
     static void StatusClockHooks()
     {
         string Run(Func<int, int> f, Func<PrKit.Ff6.SnesStatusClock, char, char> kind, PrKit.Ff6.SnesStatus s) =>

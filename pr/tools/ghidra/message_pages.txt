@@ -1,0 +1,4 @@
+# Dialogue lines and pages (2026-12-03): how the message window splits text into lines/pages and sizes
+# itself, for re-breaking lines in a wider Font Style face
+Last\.Message\.MessageWindowManager\$\$(SetContent|Play|PlayInit|PlayingInit|PlayingUpdate|NewPageInit|NewPageUpdate|NewPageExit|NewPageInputWaitInit|ToNextMessage|Create|ReplaceTag|InputAction|Update)$
+Last\.Message\.MessageWindowController\$\$(FitRect|SetMessage|AddMessage|UpdateController|Play|Initialize|Reset|get_NewLineCount|set_ViewMessage|get_ViewMessage|SetDisplayIndex|IsComplete)$

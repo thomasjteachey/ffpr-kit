@@ -1,0 +1,10 @@
+# Hook rank 20 (2026-12-02): readers of FF6's hard-coded item ids (constants vs writable static lists)
+Last\.Map\.Tamanosuzu\$\$
+Serial\.FF6\.Management\.SpcialFlagData\$\$(CanDash|IsEncount|IsMoveHealing|GetEncountValue)$
+Serial\.Template\.Management\.SpcialFlagProvider\$\$(CanDash|IsEncount|IsMoveHealing|GetEncountValue)$
+Serial\.FF6\.Management\.SerialBattleUtility\$\$CanContiniusJumpAttack$
+Serial\.FF6\.Management\.PassiveContentProvider\$\$
+Serial\.FF6\.Management\.ParameterProvider\$\$\.cctor$
+Last\.Battle\.CalcExecuteCorrection\$\$\.cctor$
+Serial\.FF6\.Battle\.BattleActExectionSerial\$\$\.cctor$
+Serial\.FF6\.Calc\.UniqueUpdateParameterProvider\$\$

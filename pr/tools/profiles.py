@@ -17,13 +17,27 @@ class Profile:
     rom = None
     rage_odds = (50, 50)  # vanilla: each Rage attack half the time
     rename_all = False    # True: use the mod's names everywhere; False: only names/text the mod changed
+    spell_bank_only = False  # True: espers teach nothing in battle (learn rate 0); spells come from
+                             # the plugin's SP bank instead (a mod's c2.asm "Remove learning spells")
     fixed_spell_heals = {}  # SNES effect id -> HP per point of spell power, for spells with the healing flag
+    esper_learning = "snes"  # "snes": an esper's 5 (rate, spell) pairs, the PR's learn rate = the SNES
+                             # rate (Ramuh Bolt x10 = 10); "bnw": a mod's 3 (SP cost, spell) pairs
     monster_names = False  # True: the mod's monster names onto the PR's (tools/port_names.py; with
                            # rename_all every monster's, else only those the mod renamed)
     character_names = False  # True: the mod's names for the 14 characters onto MSG_CHAR_NAME_01..14, for those
-                             # it renamed (tools/port_names.port_character_names; Beyond Chaos's c, makeover)
+                             # it renamed (tools/port_names.port_character_names; a mod's c, makeover)
     stat_cap = None  # e.g. 255: raise the PR's 128 caps on Vigor/Stamina/Speed/Magic/magic power
                      # (game_constant_int.csv). Caps are raised anyway where a monster needs it.
+    table_check = True   # find tables the mod moved (tools/snes_tables.py) and read them where they are;
+                         # False for a profile that hands the porter its own US-layout image
+    ignore_moved = False  # True (or port.py --ignore-moved): port even when a moved table can't be followed
+    mod_media = False     # True (port.py --rom sets it): the mod's own songs (tools/snes_music.py -> <port>/music) and
+                          # character sprites and portraits (tools/snes_mod_art.py -> <port>/art), with
+                          # sprite_images = "snes" for its monsters (tools/port_sprites.py)
+    port_maps = False    # True: the mod's new and changed maps too (tools/mod_maps.py); on for a --rom port.
+                         # Off for the released mods (their maps are their own tools')
+    rom_dialogue = True   # the mod's dialogue from its ROM (tools/rom_dialog.py); False: the mod brings its own
+                          # (its own scripts or dialog tool) or keeps the PR's
 
     @property
     def out(self):
@@ -31,47 +45,34 @@ class Profile:
 
     def descriptions(self):
         """{"items": [...], "spells": [...], ...} in the mod's ROM, or None to keep the PR's text."""
-        import snes_descriptions
+        import bnw_text
         try:
-            secs = snes_descriptions.sections(self.rom, only=("items", "spells", "lores"))
+            secs = bnw_text.sections(self.rom, only=("items", "spells", "lores"))
         except Exception:
             return None
         return secs
 
     def vanilla_descriptions(self):
-        import snes_descriptions
-        return snes_descriptions.sections(P.VANILLA_ROM,
+        import bnw_text
+        return bnw_text.sections(P.VANILLA_ROM,
                                  only=("items", "spells", "lores"))
 
     def esper_descriptions(self):
         return None
 
-    def esper_spell_rates(self, raw):
-        """Yield (spell slot, PR learn rate) pairs from one Esper record."""
-        for rate, spell in zip(raw[0:10:2], raw[1:10:2]):
-            if rate and spell != 0xff:
-                yield spell, rate
-
     def extra_data(self, rom):
-        """Mod-specific data exported for a plugin (mod_data.json etc.), or None."""
+        """Mod-specific data exported for a plugin (bnw_data.json etc.), or None."""
         return None
 
     def extra_messages(self, rom):
         """Extra text keys the mod's plugin uses ({key: text}), or None."""
         return None
 
-    def story_lines(self, messages):
-        """Additional story messages supplied by a mod, if any."""
-        return {}
-
-    def boss_event_port(self, out_dir, tables, log, rom_data):
-        """Additional scripted boss events supplied by a mod, if any."""
-        return {}
-
 
 class BeyondChaos(Profile):
     name = "beyond-chaos"
     mod_name = "BeyondChaos"
+    rom_dialogue = False
 
     @property
     def rom(self):
@@ -83,6 +84,8 @@ class BeyondChaos(Profile):
 class WorldsCollide(Profile):
     name = "worlds-collide"
     mod_name = "WorldsCollide"
+    rom_dialogue = False
+    rage_second_attack = True   # a mod's own Rage menu: each rage's second attack in its description
 
     @property
     def rom(self):
@@ -92,7 +95,9 @@ class WorldsCollide(Profile):
 
 
 class _Profiles(dict):
-    """Load a mod repository's profile_<name>.py on demand."""
+    """name -> profile. A mod repository's own profile (profile_<name>.py beside its tools, e.g.
+    A mod's profile_bnw.py) is imported the first time it's asked for, so the kit
+    itself knows no mod's settings."""
 
     def __missing__(self, name):
         import importlib

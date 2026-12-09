@@ -7,13 +7,13 @@ using UnityEngine.UI;
 
 namespace PrKit
 {
-    // Element icons inside a line of text, as SNES mods draw them in descriptions (mod: Fire = one fire icon, Fira two,
+    // Element icons inside a line of text, as SNES mods draw them in descriptions (e.g. Fire = one fire icon, Fira two,
     // Cure 2 "Cures HP" + two Holy icons). The PR's Text draws no pictures (IconTextView is one leading Image + a Text),
     // so a message carries a tag, <EL_Fire>, which this swaps for blank space on the way into a Text (Text.set_text),
     // and draws the game's own attribute icon (UIResourceLoader's AttributeIconSpriteList) over that space, placed with
     // the Text's own layout (a TextGenerator run with its settings). Text without a tag costs one IndexOf.
     //
-    //   TextIcons.Apply(harmony, "the mod");   // once
+    //   TextIcons.Apply(harmony, "a mod");   // once
     //   TextIcons.LateUpdate();                        // every frame (the plugin's runner)
     //
     // Tags: <EL_Fire> <EL_Ice> <EL_Bolt> <EL_Earth> <EL_Water> <EL_Poison> (= <EL_Dark>) <EL_Holy> <EL_Wind>, the PR's
@@ -118,12 +118,12 @@ namespace PrKit
         }
 
         // How many fillers make about a line's height of room in this Text's font: two in FF6's menu font, more where
-        // the space is narrow (Extra Options' SNES menu fonts: a 3-pixel space on an 8-pixel em, where two spaces left
+        // the space is narrow (a mod's SNES menu fonts: a 3-pixel space on an 8-pixel em, where two spaces left
         // the Holy icon over "HP" and "dmg" in Cure's battle help, Deck shot 2026-12-04).
         static readonly HashSet<string> loggedFonts = new HashSet<string>();
 
         // Icons are sized on the letters, not the line: a pixel face's line can be twice its letters' height
-        // (Extra Options' Famicom font: Bolt's icon three letters tall, Deck shot 2026-12-04).
+        // (a mod's Famicom font: Bolt's icon three letters tall, Deck shot 2026-12-04).
         const float Visible = 1.3f;   // the icon's drawn part against a capital letter's height
 
         // height of a capital M's glyph in these settings (no best fit: the size given), 0 if it can't be measured

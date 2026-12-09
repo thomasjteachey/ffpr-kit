@@ -1,0 +1,6 @@
+# Leap that doesn't end the fight (2026-11-27: Gau vanished on the 3 Bombs, his gauge kept filling, the battle went on)
+Last\.Interpreter\.Instructions\.SystemCall\.Current\$\$(BattleFinishIsPlayersFault|RemoveGauInBattle)$
+Last\.Interpreter\.Instructions\.SystemCall\.Current\.<>c\$\$<BattleFinishIsPlayersFault>b__1154_0$
+Last\.Interpreter\.Instructions\.SystemCall\.Current\.<>c\$\$<RemoveGauInBattle>b__1152_0$
+Last\.Battle\.DiveConditionFunction\$\$.*
+Last\.Battle\.BattleConditionController\$\$IsDiveCondition$

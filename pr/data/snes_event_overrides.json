@@ -2,6 +2,20 @@
  "_doc": "SNES event bit -> PR flag ties confirmed by hand (tools/event_translate.py reads them over data/snes_event_maps.json's learned ones): bit (hex) -> [PR flag category, index, why]",
  "flags": {
   "0A4": ["ScenarioFlag2", 41, "the World of Ruin: WC's IN_WOR; the PR's merged towns show their WoR state with it (wc_events COLLAPSED)"],
-  "0CD": ["ScenarioFlag2", 97, "the Falcon obtained: WC's GOT_FALCON (wc_events GOT_FALCON)"]
+  "0CD": ["ScenarioFlag2", 97, "the Falcon obtained: WC's GOT_FALCON (wc_events GOT_FALCON)"],
+  "277": ["ScenarioFlag2", 3, "CC/921E and PR sc_e_0506: banquet reward tier after the Imperial Base message"],
+  "278": ["ScenarioFlag2", 4, "CC/9238 and PR sc_e_0506: banquet reward tier after the bridge message"]
+ },
+ "_se_doc": "SNES sound (decimal) -> PR SE id ties learned() lacks, from dialogue-anchored alignment of paired vanilla scenes (>= 4 votes, >= 75% of the sound's votes; T-Edition's data/ted_se_ties.json until 2026-12-09). Learned ties win.",
+ "se": {
+  "2": 182,
+  "23": 105,
+  "39": 195,
+  "54": 104,
+  "137": 158,
+  "151": 102,
+  "154": 124,
+  "205": 115,
+  "208": 142
  }
 }

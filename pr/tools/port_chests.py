@@ -1,4 +1,4 @@
-"""Port mod chest contents onto the PR's map chest entities.
+"""Port a mod's chest contents onto the PR's map chest entities.
 
 PR chests are entities in map entity_default.json (action_id 6) with content_id
 (content.csv id; 1 = Gil with content_num = amount) and a PR-renumbered flag_id. The PR keeps
@@ -14,10 +14,10 @@ share common items (map 226's Running Shoes took map 378's chest) and filled one
 it is kept as a fallback for chests the layout can't place (one chest alone in a file), when
 its PR group is one the layout match tied to the same SNES map. Every matched vanilla content
 chest lands on PR contents equal to vanilla's.
-the mod's changed chests are written into copies of those JSON files under the mod, keyed via the
-game's AssetsPath.json; a vanilla monster-in-a-box that mod made an item chest loses its battle
+a mod's changed chests are written into copies of those JSON files under the mod, keyed via the
+game's AssetsPath.json; a vanilla monster-in-a-box that a mod made an item chest loses its battle
 script (script_id 0, like every plain chest).
-A box fights the mod's formation as the mod has it (seed_party): mod renumbers formations (its
+A box fights the mod's formation as the mod has it (seed_party): a mod renumbers formations (its
 351 is vanilla's 465), so a formation's number alone names vanilla's fight there. An item chest
 the mod made a box gets a box script of its own (new_box: the PR's box script, its own entry in
 the map's script list). A chest the mod moved (the same event bit, its old spot empty in the
@@ -38,7 +38,7 @@ ITEM, GOLD, EMPTY, MONSTER = 0x40, 0x80, 0x08, 0x20
 
 
 def chest_type(byte):
-    # mod leaves old bits set (e.g. 0x48 = refilled empty chest), so classify by priority.
+    # a mod leaves old bits set (e.g. 0x48 = refilled empty chest), so classify by priority.
     for t in (ITEM, GOLD, MONSTER, EMPTY):
         if byte & t:
             return t
@@ -47,15 +47,17 @@ def chest_type(byte):
 
 def snes_chests(rom):
     """{(map, x, y): chest}. A profile's grown item table can be named by a chest flag (ff6snes.extended
-    "chest_item_bank": (type bit, first item): T-Edition's bit 0x10 = item 256 + the content byte)."""
+    "chest_item_bank": (type bit, first item): a mod's bit 0x10 = item 256 + the content byte)."""
     d = rom.data
     bank = S.extended(rom, "chest_item_bank")
-    ptr = [int.from_bytes(d[PTRS + 2 * m:PTRS + 2 * m + 2], "little") for m in range(MAPS + 1)]
+    # a mod that moved its chests: ff6snes.LAYOUT, from tools/snes_tables.py
+    ptrs, data = S.layout(rom, "chest_ptrs", (PTRS,))[0], S.layout(rom, "chest_data", (DATA,))[0]
+    ptr = [int.from_bytes(d[ptrs + 2 * m:ptrs + 2 * m + 2], "little") for m in range(MAPS + 1)]
     out = {}
     for m in range(MAPS - 1):  # the last pointer is the table end
         for c in range((ptr[m + 1] - ptr[m]) // 5):
-            r = d[DATA + ptr[m] + 5 * c:DATA + ptr[m] + 5 * c + 5]
-            # keyed by place: chests can share an event bit (vanilla) or get new ones (WC re-bits them)
+            r = d[data + ptr[m] + 5 * c:data + ptr[m] + 5 * c + 5]
+            # keyed by place: chests can share an event bit (vanilla) or get new ones (a mod re-bits them)
             out[(m, r[0], r[1])] = {"map": m, "x": r[0], "y": r[1], "type": chest_type(r[3]), "contents": r[4],
                                     "bit": r[2] | (r[3] & 1) << 8, "id": ptr[m] // 5 + c}
             if bank and r[3] & bank[0] and not r[3] & (GOLD | MONSTER):
@@ -71,8 +73,8 @@ _wc_areas = None
 
 
 def wc_areas():
-    """WC's chest areas (its data/area_chests.py: area name -> SNES chest ids in the chest
-    table's order): {chest id: area}; {} without WC's sources (WC's checkout in the project,
+    """a mod's chest areas (its data/area_chests.py: area name -> SNES chest ids in the chest
+    table's order): {chest id: area}; {} without a mod's sources (a mod's checkout in the project,
     wc/ in the generator bundle)."""
     global _wc_areas
     if _wc_areas is None:
@@ -87,7 +89,7 @@ def wc_areas():
                 _wc_areas = {i: area for area, ids in mod.area_chests.items() for i in ids}
                 break
         if not _wc_areas:
-            # the kit's copy of that table (data/snes_chest_areas.json), for a mod without WC's sources
+            # the kit's copy of that table (data/snes_chest_areas.json), for a mod without a mod's sources
             for path in (os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", AREAS_FILE),
                          os.path.join(P.ROOT, "data", AREAS_FILE)):
                 if os.path.exists(path):
@@ -100,8 +102,8 @@ def wc_areas():
 AREAS_FILE = "snes_chest_areas.json"
 
 
-# WC's chest areas (data/area_chests.py) -> the PR's areas (area.csv area_name, English): where
-# a SNES chest may land. An area missing here: anywhere (as before WC's areas were used).
+# a mod's chest areas (data/area_chests.py) -> the PR's areas (area.csv area_name, English): where
+# a SNES chest may land. An area missing here: anywhere (as before a mod's areas were used).
 WC_PR_AREAS = {
     "Narshe School": ["Narshe"], "Narshe Inside WOB": ["Narshe"],
     "Narshe Mines WOB": ["Narshe Mines"], "Narshe Mines WOR": ["Narshe Mines"],
@@ -127,10 +129,10 @@ WC_PR_AREAS = {
     "Fanatic's Tower": ["Cultists' Tower"], "Zone Eater": ["Zone Eater's Belly"], "Umaro's Cave": ["Yeti's Cave"],
     "Kefka's Tower": ["Kefka's Tower"],
 }
-# WC's duplicate chests (data/chests.py duplicates: the second of each pair, a copy of the first
+# a mod's duplicate chests (data/chests.py duplicates: the second of each pair, a copy of the first
 # on a map the SNES keeps twice: Mt. Kolts, Cyan's dream Doma, Kefka's Tower)
 WC_DUPLICATES = {70, 71, 97, 98, 99, 100, 101, 102, 103, 203, 284, 285}
-# A mod's chest on another map at a chest's old spot: the PR chest of where it was. WC moves the
+# A mod's chest on another map at a chest's old spot: the PR chest of where it was. a mod moves the
 # five chests of Thamasa's unused pre-Leo map (343) onto the town's two maps (340 WoB, 344 WoR,
 # the same spots); the PR keeps them in its one Thamasa (Map_20270), matched to 343's
 MOVED_MAPS = {340: 343, 344: 343}
@@ -138,7 +140,7 @@ _area_ids = None
 
 
 def pr_areas_of(wc_area):
-    """The PR area ids a WC chest area may be in (None: unknown, anywhere)."""
+    """The PR area ids a mod's chest area may be in (None: unknown, anywhere)."""
     global _area_ids
     if _area_ids is None:
         sysm = P.messages("system", "en")
@@ -161,12 +163,12 @@ def pr_area(file):
 
 
 # the message a chest shows when opened (system text T0001_*): the PR picks it by the chest's
-# message_key, not its contents, so a chest WC turns from gil into an item (or back) needs the
+# message_key, not its contents, so a chest a mod turns from gil into an item (or back) needs the
 # other key ("Obtained (NUM) gil!" on an item chest showed the raw (NUM): the user's playtest)
 MSG_ITEM, MSG_GIL, MSG_MONSTER, MSG_EMPTY = "T0001_01_01", "T0001_03_01", "T0001_04_01", "T0001_05_01"
 # A scripted gil gift's line. The chests' "Obtained (NUM) gil!" takes (NUM) from the chest entity's
 # content_num; SetGilTag fills (KINGAKU) (the inns' "Rooms are (KINGAKU) gil per night"), so a script's
-# gift said "Obtained (NUM) gil!" raw (mod 0.26.10's Phantom Train rack, the user's playtest 2026-11-27).
+# gift said "Obtained (NUM) gil!" raw (a mod's Phantom Train rack, a playtest 2026-11-27).
 # This story line is the chests' own with (KINGAKU); port.py writes it (gil_gift_texts).
 MSG_GIL_GIFT = "PRKIT_GIL_GIFT"
 
@@ -296,11 +298,11 @@ _contents = None
 
 def gil_price_group(tables, amount, changed):
     """The product group whose price is `amount`, for SetGilTag: its operand is a product group, not an amount
-    (vanilla: the inns' and stables' prices, groups 102-127: one row, content 0, coefficient = the gil; WC's
-    Thamasa inn, wc_events). "Obtained (NUM) gil!" then says `amount`. A group like that already there, else a
+    (vanilla: the inns' and stables' prices, groups 102-127: one row, content 0, coefficient = the gil; a mod's
+    Thamasa inn, set in its event code). "Obtained (NUM) gil!" then says `amount`. A group like that already there, else a
     new one past every product and product_group id (with its product_group row, so a later shop allocator
     numbering from product_group can't take it). `changed`: {table: ids} the port writes. SetGilTag [1000] (no
-    such group) stopped the mod's Phantom Train rack pick-up before its gil and its flag (2026-11-26)."""
+    such group) stopped a mod's Phantom Train rack pick-up before its gil and its flag (2026-11-26)."""
     product = tables.setdefault("product", P.Table("product"))
     groups = tables.setdefault("product_group", P.Table("product_group"))
     members = defaultdict(list)
@@ -320,8 +322,8 @@ def gil_price_group(tables, amount, changed):
 
 
 def gift_ops(cid, num, tables=None, changed=None):
-    """A scripted chest's gift. A WC seed: the WC plugin's WC:item / WC:gil (they set WC_REWARD's
-    line; headless-tested). Any other mod has no WC plugin: the game's own ops, as vanilla's story
+    """A scripted chest's gift. A seed with a plugin giving rewards: the plugin's item / gil calls (they set the reward message's
+    line; headless-tested). Any other mod has no such plugin: the game's own ops, as vanilla's story
     pick-ups give theirs (sc_e_1106: Tag + "Obtained (ITEM_N)!" + GetItem; sc_e_0453 gives gil with
     GetItem content 1, headless-tested: 293 gil); gil's line takes its amount from a price group
     (gil_price_group: needs the porter's tables)."""
@@ -338,9 +340,9 @@ def gift_ops(cid, num, tables=None, changed=None):
     return [S.op("Tag", s=["ITEM_N", _contents[cid]["mes_id_name"]]), S.op("Msg", s=[MSG_ITEM]), S.op("GetItem", i=[cid, num])]
 
 
-def fill_empty(script_rel, gifts, out_dir, tables=None, changed=None):
+def fill_empty(script_rel, gifts, out_dir, tables=None, changed=None, *, quiet_empty=False):
     """A seed's contents in a scripted chest's script (empty_chests): gifts [(content id, num)],
-    each given by the plugin's WC:item / WC:gil with WC_REWARD's line, as a check's reward does
+    each given by the plugin's item / gil calls with the reward message's line, as a check's reward does
     (the script's own GetItem gave nothing in the headless test). They take the place of an empty
     chest's "Empty!" (nothing to give: it stays) or of a pick-up's line and GetItem (nothing to
     give: "Empty!"). Writes the seed's copy; returns whether it changed."""
@@ -351,7 +353,7 @@ def fill_empty(script_rel, gifts, out_dir, tables=None, changed=None):
     ms = sc["Mnemonics"]
     empty = [i for i, m in enumerate(ms) if m["mnemonic"] == "Msg" and m["operands"]["sValues"][0] == EMPTY_LINE]
     if empty:
-        if not gifts:
+        if not gifts and not quiet_empty:
             return False
         at = last = empty[0]
     else:
@@ -362,7 +364,9 @@ def fill_empty(script_rel, gifts, out_dir, tables=None, changed=None):
     give = []
     for cid, num in gifts:
         give += gift_ops(cid, num, tables, changed)
-    S.hook(sc, at, "wc_filled", (give or [S.op("Msg", s=[EMPTY_LINE])]) + [S.op("Jump", i=[last])])
+    if not give and not quiet_empty:
+        give.append(S.op("Msg", s=[EMPTY_LINE]))
+    S.hook(sc, at, "wc_filled", give + [S.op("Jump", i=[last])])
     dest = os.path.join(out_dir, *script_rel.replace("\\", "/").split("/"))
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     with open(dest, "w", encoding="utf-8") as fh:
@@ -446,7 +450,7 @@ def _flags(entities):
 
 
 _pr_sizes = {}
-SIZES_FILE = "pr_map_sizes.json"   # the chest folders' sizes, for the in-game generator (tools/wc_bundle.py:
+SIZES_FILE = "pr_map_sizes.json"   # the chest folders' sizes, for the in-game generator (a mod's bundle tool:
                                    # it carries no tilemaps; without them the Phantom Train's Tents crossed)
 _shipped_sizes = None
 
@@ -515,8 +519,8 @@ def match_flags(vanilla, tol=8, changed=None):
         # Phantom Train's 32x16 car and its 32x32 one each keep a Tent on the same spot)
         sz, pr = next((c.get("size") for _, c in by_map[m]), None), pr_size(d)
         return abs(sz[0] - pr[0]) + abs(sz[1] - pr[1]) if sz and pr else 0
-    # Where a chest may land: WC names each SNES chest's area (wc_areas), the PR each map's
-    # (area.csv), WC_PR_AREAS joins the two. Without it single-chest SNES maps from all over took
+    # Where a chest may land: a mod names each SNES chest's area (its area table), the PR each map's
+    # (area.csv), the porter joins the two. Without it single-chest SNES maps from all over took
     # Narshe's and South Figaro's one-chest houses (common items: Elixir, Potion...) and
     # Narshe's own chests went unrandomized (test_wc_xref).
     areas = wc_areas()
@@ -550,7 +554,7 @@ def match_flags(vanilla, tol=8, changed=None):
                 continue
             for bit, c in by_map[m]:
                 if not strong and c.get("id") in WC_DUPLICATES:
-                    continue                       # WC keeps it a copy of another chest
+                    continue                       # a mod keeps it a copy of another chest
                 x, y = 16 * c["x"] + dx, 16 * c["y"] + dy
                 near = [e for e in by_dir[d] if abs(e["x"] - x) <= tol and abs(e["y"] - y) <= tol and e["flag"] is not None
                         and fits(c, e)]
@@ -606,7 +610,7 @@ def match_flags(vanilla, tol=8, changed=None):
             fl = flag_of.get((e["file"], e["obj"]))
             holder = owner.get((fl, e["file"]))
             # (two versions of one spot only: a content-only pair elsewhere had taken the chests
-            # WC happened to leave as they were, Phoenix Cave's)
+            # a mod happened to leave as they were, Phoenix Cave's)
             if (bit in claim or bit not in changed or fl is None or holder is None or holder in changed or e["battle"]
                     or (vanilla[bit]["x"], vanilla[bit]["y"]) != (vanilla[holder]["x"], vanilla[holder]["y"])
                     or (groups[m] and e["group"] not in groups[m]) or not where_ok(bit, e["file"])):
@@ -631,11 +635,50 @@ def match_flags(vanilla, tol=8, changed=None):
     return out
 
 
+# Treasure flags no PR chest uses and no script reads (the PR's scripts read TreasureFlag2 up to 11 =
+# flag 267); a mod's multiworld tool hands out the same range from the bottom, split_flags from the top.
+SPARE_FLAGS = range(511, 279, -1)
+
+
+def split_flags(flags, vanilla, seed):
+    """{(file, obj): new flag} for chests a seed keeps apart that the PR stores under one flag.
+
+    The SNES and the PR share some chests between a place's two versions (South Figaro outside: SNES
+    maps 74/75 on the same event bits, PR maps 20360/20070 on the same flags; the Narshe mines and
+    South Figaro's cave likewise). A seed that gives the copies their own bits (a mod's fix_shared_bits:
+    "so both can be opened and contents aren't lost") gets a flag per bit here: the chests that kept
+    their vanilla bit keep the PR's flag, each other bit takes a spare one (SPARE_FLAGS, deterministic:
+    the porter and seed_info.monster_chests ask the same question). flags: match_flags' answer."""
+    used = {e["flag"] for e in pr_chests() if e.get("flag") is not None}
+    spare = (f for f in SPARE_FLAGS if f not in used)
+    holders = defaultdict(set)                       # PR flag -> the SNES chests holding it
+    for key, ents in flags.items():
+        for e in ents:
+            if e["flag"] is not None and not e.get("empty"):
+                holders[e["flag"]].add(key)
+    out = {}
+    for fl in sorted(holders):
+        bits = defaultdict(list)
+        for key in sorted(holders[fl]):
+            if key in seed:
+                bits[seed[key]["bit"]].append(key)
+        if len(bits) < 2:
+            continue
+        kept = lambda b: (not any(vanilla.get(k, {}).get("bit") == b for k in bits[b]), min(bits[b]))
+        for b in sorted(bits, key=kept)[1:]:
+            new = next(spare)
+            for key in bits[b]:
+                for e in flags[key]:
+                    if e["flag"] == fl and not e.get("empty"):
+                        out[(e["file"], e["obj"])] = new
+    return out
+
+
 PACK2 = 0xF5000   # SNES event battle groups: 2 formations x 2 bytes; a monster-in-a-box holds its index
 
 
 def same_chest(v, b):
-    """A chest as vanilla had it: the same contents, and a box the same battle (WC's -fer changes
+    """A chest as vanilla had it: the same contents, and a box the same battle (the seed flag -fer changes
     a pack's formations in place, the chest keeping its pack)."""
     return (v["type"], v["contents"]) == (b["type"], b["contents"]) and v.get("formation") == b.get("formation")
 
@@ -657,7 +700,7 @@ _scripts = None
 
 
 def live_seed():
-    """A seed the game applies live (tools/wc_seed.py, bc_seed.py: WC_FLAGS / PR_SEED_LIVE set): no
+    """A seed the game applies live (the mods' seed tools: the seed-flags / PR_SEED_LIVE environment variables set): no
     new files (Magicite only serves files there at startup), so no new box scripts."""
     return "WC_FLAGS" in os.environ or os.environ.get("PR_SEED_LIVE") == "1"
 
@@ -738,7 +781,7 @@ def box_look(tables, f, party, box, made):
 def moved_chests(vc, bc, flags):
     """A mod's chest at a spot where vanilla has none, whose event bit is one vanilla chest's that
     the mod no longer has at its own spot: that chest moved (on its map, or to its map's twin),
-    so its PR chest is the old spot's. mod: WoR Narshe's Moogle Charm two tiles up (inside the
+    so its PR chest is the old spot's. a mod: WoR Narshe's Moogle Charm two tiles up (inside the
     PR room's wall: the PR's chest stays put), the Ancient Castle box from map 406 to its twin 408."""
     out = {}
     for k, b in bc.items():
@@ -762,9 +805,9 @@ _lineups = None
 def seed_party(van, rom, f, party, tables, porter, look):
     """The party fighting the seed's formation f, when the seed edited f (its line-up isn't
     vanilla's f): `party` (idmap.party's, or the PR's own box party) holds vanilla's fight there.
-    A vanilla formation with the seed's line-up: its PR party (the PR's layout and music; the mod's
+    A vanilla formation with the seed's line-up: its PR party (the PR's layout and music; a mod's
     351 is vanilla's 465); else a new party (the encounter porter's party_for, on `look`'s
-    background and music). An unedited formation keeps `party` (every WC seed's)."""
+    background and music). An unedited formation keeps `party` (every seed's)."""
     import port_encounters as E
     want = lineup(rom, f)
     if not want or want == lineup(van, f):
@@ -818,7 +861,7 @@ def new_box(e, party, out_dir):
     entity = next(p["value"] for p in obj["properties"] if p["name"] == "entity_id")
     sub = os.path.basename(os.path.dirname(e["file"]))
     folder = os.path.basename(os.path.dirname(os.path.dirname(e["file"])))
-    name = f"sc_mod_box_{sub[4:].lower()}_{e['obj']}"
+    name = f"sc_bnw_box_{sub[4:].lower()}_{e['obj']}"
     after = name + "_1"
     sc = copy.deepcopy(S.load(BOX_TEMPLATE))
     sc["Name"] = name
@@ -841,12 +884,13 @@ def new_box(e, party, out_dir):
     return name, after, folder, sub
 
 
-def port(van, mod, out_dir, log, tables=None):
-    """the mod's (a seed's) chests onto the PR's; with the porter's tables, a box with other monsters
+def port(van, bnw, out_dir, log, tables=None):
+    """a mod's (a seed's) chests onto the PR's; with the porter's tables, a box with other monsters
     fights them on the box's background (box_look). Returns {table: changed ids}."""
-    vc, bc = snes_chests(van), snes_chests(mod)
+    vc, bc = snes_chests(van), snes_chests(bnw)
     changed_bits = {bit for bit, b in bc.items() if not vc.get(bit) or (vc[bit]["type"], vc[bit]["contents"]) != (b["type"], b["contents"])}
     flags = match_flags(vc, changed=changed_bits)
+    split = split_flags(flags, vc, bc)
     moved = moved_chests(vc, bc, flags)
     porter_ = []
 
@@ -854,10 +898,10 @@ def port(van, mod, out_dir, log, tables=None):
         """The encounter porter (its party_for), made once when a box needs a new party."""
         if not porter_:
             import port_encounters as E
-            porter_.append(E.EncounterPorter(van, mod, tables, log))
+            porter_.append(E.EncounterPorter(van, bnw, tables, log))
             porter_[0].stats = Counter()
         return porter_[0]
-    log(f"chests: vanilla {len(vc)}, mod {len(bc)}; {len(flags)} matched to PR chests by layout"
+    log(f"chests: vanilla {len(vc)}, BNW {len(bc)}; {len(flags)} matched to PR chests by layout"
         f" ({match_flags.fallback} by contents, {match_flags.taken} shared chests given to the changed SNES chest),"
         f" {sum(len(v) > 1 for v in flags.values())} with copies")
     edits = defaultdict(dict)  # file -> {obj_id: (content_id, num, clear script)}
@@ -899,18 +943,18 @@ def port(van, mod, out_dir, log, tables=None):
         if bit in MERGED:
             continue                               # joins its neighbour's pick-up (below)
         if bit not in flags:
-            skipped["no PR chest (new in mod or unmatched)"] += 1
+            skipped["no PR chest (new in BNW or unmatched)"] += 1
             continue
         if b["type"] == ITEM:
             new = (M.item_content(b["contents"]), 1)
         elif b["type"] == GOLD:
             new = (1, b["contents"] * 100)
         elif b["type"] in (EMPTY, 0):
-            new = (1, 0)   # an empty chest (WC's -cce, its random empties; no type = nothing): 0 gil, as the PR's own
+            new = (1, 0)   # an empty chest (the seed flag -cce, its random empties; no type = nothing): 0 gil, as the PR's own
         elif b["type"] == MONSTER and v and v["type"] == MONSTER:
-            # a monster-in-a-box with another monster (WC's -cms): its script's battle changes
-            party = own.get(b["contents"]) if miab_party(mod, b["contents"]) == miab_party(van, b["contents"]) else None
-            party = party or miab_party(mod, b["contents"])
+            # a monster-in-a-box with another monster (the seed flag -cms): its script's battle changes
+            party = own.get(b["contents"]) if miab_party(bnw, b["contents"]) == miab_party(van, b["contents"]) else None
+            party = party or miab_party(bnw, b["contents"])
             party = pr_party.get(party, party)
             for e in flags[bit]:
                 name = script_name(e["script"]) if e["script"] else None
@@ -921,12 +965,12 @@ def port(van, mod, out_dir, log, tables=None):
                 skipped["monster chest without a PR battle script"] += 1
             continue
         elif b["type"] == MONSTER and tables is not None and "WC_FLAGS" not in os.environ and not live_seed():
-            # an item / empty chest the mod made a monster-in-a-box (mod: South Figaro's Earring,
+            # an item / empty chest the mod made a monster-in-a-box (e.g. South Figaro's Earring,
             # Mt. Zozo's Red Cap): each PR copy gets a box script of its own (new_box, below)
             boxes.append((bit, b))
             continue
         else:
-            # an item / empty chest a seed made a monster-in-a-box (WC's -chrm, Beyond Chaos): the PR
+            # an item / empty chest a seed made a monster-in-a-box (seed flag -chrm): the PR
             # chest has no battle script to give it (its chests can't start one without one), so it
             # keeps its contents here and the seed's plugin starts the battle (seed_info.monster_chests;
             # a seed is applied in game, where new script files can't appear: its scripts stay the PR's)
@@ -936,7 +980,7 @@ def port(van, mod, out_dir, log, tables=None):
             if e.get("empty"):
                 fills[e["empty"]] = [new]          # the PR's scripted chest: its script gives it
                 continue
-            # a monster-in-a-box (battle script) that mod turned into an item chest: no battle
+            # a monster-in-a-box (battle script) that a mod turned into an item chest: no battle
             props = {"content_id": new[0], "content_num": new[1], "message_key": chest_message(*new)}
             if e["script"] and v and v["type"] == MONSTER:
                 props["script_id"] = 0
@@ -975,7 +1019,7 @@ def port(van, mod, out_dir, log, tables=None):
         for name in sorted(scripts):
             sc = S.load(name)
             if tables is not None:
-                scripts[name] = seed_party(van, mod, forms[name], scripts[name], tables, porter, miab[name][0])
+                scripts[name] = seed_party(van, bnw, forms[name], scripts[name], tables, porter, miab[name][0])
                 scripts[name] = box_look(tables, forms[name], scripts[name], miab[name][0], made)
             if all(m["operands"]["iValues"][0] == scripts[name] for m in sc.get("Mnemonics", []) if m.get("mnemonic") in BATTLES):
                 kept.append(name)                  # the PR's own battle is the seed's already
@@ -1001,8 +1045,8 @@ def port(van, mod, out_dir, log, tables=None):
                     skipped["an item chest made a box: the PR chest is scripted"] += 1
                     continue
                 look = map_party(os.path.basename(os.path.dirname(e["file"])))
-                party = miab_party(mod, b["contents"])
-                party = seed_party(van, mod, b["formation"], party, tables, porter, look or party)
+                party = miab_party(bnw, b["contents"])
+                party = seed_party(van, bnw, b["formation"], party, tables, porter, look or party)
                 if look:
                     party = box_look(tables, b["formation"], party, look, made)
                 sid = BOX_SCRIPT_IDS + 1 + len(new_ids)
@@ -1018,6 +1062,12 @@ def port(van, mod, out_dir, log, tables=None):
         log(f"chests: {len(made_boxes)} item chests made boxes ({', '.join(made_boxes)})")
     if porter_:
         made |= porter_[0].changed["monster_party"]
+    # chests the seed keeps apart that the PR shares (split_flags): each copy saves its own flag
+    for (f, obj), fl in split.items():
+        edits[f].setdefault(obj, {})["flag_id"] = fl
+    if split:
+        log(f"chests: {len(split)} PR chests on their own flags (the seed gave them their own bits: "
+            f"{', '.join(sorted({os.path.relpath(f, P.VANILLA).split(os.sep)[0] for f, _ in split}))})")
     n = 0
     for f, objs in edits.items():
         doc = json.load(open(f, encoding="utf-8"))
@@ -1045,7 +1095,7 @@ def port(van, mod, out_dir, log, tables=None):
     for group, items in written.items():
         items = list(dict(items).items())          # one entry per key (a map's package: once)
         os.makedirs(os.path.join(out_dir, group, "keys"), exist_ok=True)
-        with open(os.path.join(out_dir, group, "keys", "mod_chests.json"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(out_dir, group, "keys", "bnw_chests.json"), "w", encoding="utf-8") as fh:
             json.dump({"keys": [k for k, _ in items], "values": [v for _, v in items]}, fh, indent=1)
     log(f"chests: {n} PR chests changed in {len(edits)} map files; skipped {dict(skipped)}")
     return {"monster_party": made, "script": new_ids, **prices}

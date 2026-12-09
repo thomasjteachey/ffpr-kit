@@ -40,7 +40,7 @@ namespace PrKit.Snes
         public int PlayedFor(int pr) => played.TryGetValue(pr, out int id) ? id : pr;
 
         // the track whose asset the game loads for a request of pr: the one it was last told to play for it, else the
-        // carrier for a new song's id (newSong: no track of its own, e.g. T-Edition's 1000 + slot), else pr
+        // carrier for a new song's id (newSong: no track of its own, e.g. a mod's 1000 + slot), else pr
         public int AssetFor(int pr, Func<int, bool> newSong, Func<int> carrier)
         {
             int id = PlayedFor(pr);

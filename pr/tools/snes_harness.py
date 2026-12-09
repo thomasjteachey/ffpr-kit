@@ -54,6 +54,8 @@ class SystemInfo(ctypes.Structure):
 
 
 class Snes:
+    MIN_RAM = 0x20000       # the SNES's work RAM; a subclass for another console's core sets its own (a NES has 0x800)
+
     def __init__(self, rom_path, core=CORE):
         if not os.path.exists(core):
             raise FileNotFoundError(f"no libretro SNES core at {core} (FF6_LIBRETRO_CORE)")
@@ -72,7 +74,7 @@ class Snes:
         self._dir = tempfile.mkdtemp(prefix="snes_harness_")
         self._dir_c = ctypes.c_char_p(self._dir.encode())
         # the callbacks must outlive the core's use of them
-        self.audio = None               # a bytearray: the core's sound (int16 stereo) while capturing (bc-music)
+        self.audio = None               # a bytearray: the core's sound (int16 stereo) while capturing (a mod's music tool)
         self._cbs = (ENV_CB(self._env), VIDEO_CB(self._video), AUDIO_CB(self._audio_one),
                      AUDIO_BATCH_CB(self._audio_batch), POLL_CB(lambda: None), STATE_CB(self._state))
         L = self.lib
@@ -96,9 +98,9 @@ class Snes:
         L.retro_get_memory_size.restype = ctypes.c_size_t
         size = L.retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM)
         addr = L.retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM)
-        if (not addr or size < 0x20000) and self._wram:
+        if (not addr or size < self.MIN_RAM) and self._wram:
             addr, size = self._wram
-        if not addr or size < 0x20000:
+        if not addr or size < self.MIN_RAM:
             raise RuntimeError(f"{self.core_name}: no work RAM ({size} bytes)")
         self.ram = (ctypes.c_uint8 * size).from_address(addr)   # WRAM $7E:0000-$7F:FFFF, writable
 
@@ -190,6 +192,23 @@ class Snes:
 
     def wr(self, a, v):
         self.ram[a & 0x1FFFF] = v & 0xFF
+
+    def save_state(self, path):
+        """Write the core's save state to a file (a test fixture: reach a scene once, reload it after)."""
+        L = self.lib
+        L.retro_serialize_size.restype = ctypes.c_size_t
+        n = L.retro_serialize_size()
+        buf = ctypes.create_string_buffer(n)
+        if not L.retro_serialize(buf, ctypes.c_size_t(n)):
+            raise RuntimeError("the core refused to save its state")
+        with open(path, "wb") as f:
+            f.write(buf.raw)
+
+    def load_state(self, path):
+        """Restore a state written by save_state for the same ROM."""
+        data = open(path, "rb").read()
+        if not self.lib.retro_unserialize(ctypes.c_char_p(data), ctypes.c_size_t(len(data))):
+            raise RuntimeError(f"the core refused the state {path}")
 
     def screenshot(self, path, scale=2):
         """The next frame as a PNG (runs one frame to get it)."""

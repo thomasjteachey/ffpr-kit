@@ -5,10 +5,10 @@ namespace PrKit.Ff6
 {
     // FF6's monster AI script interpreter, ported from the SNES game's own code (bank C2 1A2F-2065:
     // everything8215/ff6 src/battle/ai_cmd.asm, ExecMonsterAction/ExecAIRetal in action_1/action_2.asm),
-    // so a monster runs its SNES script exactly as the SNES does. Written for Worlds Collide (the user,
-    // 2026-11-12: "please make all enemies/bosses behave like WC SNES"; WcPlugin/WcEnemyAi*.cs run it
+    // so a monster runs its SNES script exactly as the SNES does. Written for a mod (the user,
+    // 2026-11-12: "please make all enemies/bosses behave like the SNES"; the mod's own enemy-AI code runs it
     // in the PR's battles); in the modding kit since 2026-11-19 so any FF6 mod's plugin can run its
-    // ROM's scripts (the mod next; compiled into FF6 plugins only: PrKit.props, Ff6/). Pure logic: the battle comes in through
+    // ROM's scripts (a mod next; compiled into FF6 plugins only: PrKit.props, Ff6/). Pure logic: the battle comes in through
     // ISnesAiBattle and the result is the list of actions the monster queues, in order (attacks with their
     // targets, variable and switch changes, messages, entries/exits, misc effects).
     //
@@ -27,6 +27,7 @@ namespace PrKit.Ff6
         public int Attack;     // attack index (spell/skill id) or item id
         public int Targets;    // FF6 target mask (bits 0-3 characters, 8-13 monsters); 0 = the attack's default
         public int B1, B2, B3; // the command's data bytes as written in the script
+        public int UntargetableEntrySlots;  // FB 07 targeting a slot brought in earlier in the same pass
         public override string ToString() => Op switch
         {
             SnesAiOp.Attack => $"attack {Attack:x2} (cmd {Command:x2}) -> {Targets:x4}",
@@ -41,36 +42,36 @@ namespace PrKit.Ff6
     public sealed class SnesAiRules
     {
         public string Name = "vanilla";
-        // mod (c2.asm C21BB7, Seibaby): FC 07 "MP low" compares MP with its value x 128, as FC 06 does HP
+        // A mod (c2.asm C21BB7, Seibaby): FC 07 "MP low" compares MP with its value x 128, as FC 06 does HP
         public bool MpTimes128;
-        // mod (c2.asm C21C3B, Bropedio's double-counter fix): FC 01-05 never match a hit by a
+        // A mod (c2.asm C21C3B, Bropedio's double-counter fix): FC 01-05 never match a hit by a
         // counterattack, and FC 05's second byte asks what hit it (Seibaby's melee counter: bit 0
         // melee = physical and respects row, bit 1 MP damage; ISnesAiBattle.RetalFlags)
         public bool CounterRules;
-        // mod (C22002): target $45 (the last attacker) only when that's a character
+        // A mod (C22002): target $45 (the last attacker) only when that's a character
         public bool VindictiveCharactersOnly;
-        // mod (c2.asm C213A1 BossDeath): HP loss never kills a boss (its data's flag, SnesAiData.BossDeath);
+        // A mod (c2.asm C213A1 BossDeath): HP loss never kills a boss (its data's flag, SnesAiData.BossDeath);
         // its counter script's "if HP <= 0" block does (SnesAiHost)
         public bool BossDeathByScript;
-        // GetCmdForAI (C2/1DD8): the first attack of each range and its command (mod: $65-$7C are Lore,
+        // GetCmdForAI (C2/1DD8): the first attack of each range and its command (e.g. $65-$7C are Lore,
         // Lore from $84)
         public int[] AttackFirst = { 0x36, 0x51, 0x55, 0x5D, 0x65, 0x7D, 0x82, 0x83, 0x8B, 0xEE, 0xF0 };
         public int[] AttackCmd = { 0x19, 0x02, 0x07, 0x0A, 0x02, 0x09, 0x1B, 0x1D, 0x0C, 0x00, 0x02 };
 
         public static readonly SnesAiRules Vanilla = new SnesAiRules();
-        static readonly Dictionary<string, SnesAiRules> named = new Dictionary<string, SnesAiRules>(StringComparer.OrdinalIgnoreCase);
+        public static readonly SnesAiRules Bnw = new SnesAiRules
+        {
+            Name = "bnw", MpTimes128 = true, CounterRules = true, VindictiveCharactersOnly = true, BossDeathByScript = true,
+            AttackFirst = new[] { 0x36, 0x51, 0x55, 0x5D, 0x65, 0x7D, 0x82, 0x83, 0x84, 0xEE, 0xF0 },
+            AttackCmd = new[] { 0x19, 0x02, 0x07, 0x0A, 0x0C, 0x09, 0x1B, 0x1D, 0x0C, 0x00, 0x02 },
+        };
 
         // the mod's SNES targeting byte for each attack (spell data byte 0, from its own ROM: the porter's
         // attack_targets; -1 unknown): where an attack its script gives no target goes (SnesAi.DefaultTargets).
         // null: the PR picks, as before the porter exported them
         public int[] AttackTargets;
 
-        public static void Register(string name, SnesAiRules rules)
-        {
-            if (!string.IsNullOrEmpty(name) && rules != null) named[name] = rules;
-        }
-
-        public static SnesAiRules ByName(string name) => name != null && named.TryGetValue(name, out var rules) ? rules : Vanilla;
+        public static SnesAiRules ByName(string name) => name == "bnw" ? Bnw : Vanilla;
 
         public SnesAiRules WithAttackTargets(int[] targets)
         {
@@ -121,7 +122,7 @@ namespace PrKit.Ff6
         int RetalItem(int unit);
         int RetalElemTarget(int unit);
         int RetalElements(int unit);
-        int RetalFlags(int unit);        // the mod's $327D: what last hit it: $80 a counterattack, $02 MP damage, $01 melee
+        int RetalFlags(int unit);        // A mod's $327D: what last hit it: $80 a counterattack, $02 MP damage, $01 melee
         int PrevAttacker(int unit);      // $32E0: unit that last attacked it (target $45), -1 if none
         int TargettingTarget(int unit);  // $32F5 (target $4D), -1 if none; the interpreter clears it
         void ClearTargettingTarget(int unit);
@@ -245,7 +246,7 @@ namespace PrKit.Ff6
                 case 0x42: return RandBit(b, Reflect() & 0xFF00);
                 case 0x43: return lo;
                 case 0x44: return RandBit(b, lo);
-                case 0x45:   // C2/1FFF: CMP #$0A (modded ROM)
+                case 0x45:   // C2/1FFF: CMP #$0A (e.g. #$04, characters only)
                     {
                         int u = b.PrevAttacker(self);
                         return u >= 0 && u < (rules.VindictiveCharactersOnly ? 4 : 10) ? MaskOf(u) : 0;
@@ -404,8 +405,8 @@ namespace PrKit.Ff6
         // side; $08 (all of one side) takes everyone there who can be targeted, otherwise one of them at random;
         // $00 is the caster itself. Battle and Special (EE/EF) aim as a Fight does: one opponent at random. Whole
         // field ($04), random ($80) and a mod without the porter's table stay 0: the PR's own pick. The PR's pick is
-        // its ability range from its own side, which sent the mod's Number 128's HasteX ($2A) to a party member, and
-        // the mod's Chaser's Hyper Beam (a status-only Special: Berserk) at Chaser itself, its FC 09 44 0C ("a party
+        // its ability range from its own side, which sent a mod's Number 128's HasteX ($2A) to a party member, and
+        // A mod's Chaser's Hyper Beam (a status-only Special: Berserk) at Chaser itself, its FC 09 44 0C ("a party
         // member isn't Berserk") leaving no target when nobody is (the user's Deck, 2026-11-29).
         public static int DefaultTargets(ISnesAiBattle b, int self, int attack, SnesAiRules rules)
         {
@@ -441,7 +442,7 @@ namespace PrKit.Ff6
         {
             var b = r.B;
             var rules = r.M.Rules;
-            // mod: a hit by a counterattack never matches a counter condition (CounterCheck: $327D bit 7)
+            // A mod: a hit by a counterattack never matches a counter condition (CounterCheck: $327D bit 7)
             if (rules.CounterRules && kind >= 0x01 && kind <= 0x05 && (b.RetalFlags(r.Self) & 0x80) != 0) return false;
             switch (kind)
             {
@@ -479,7 +480,7 @@ namespace PrKit.Ff6
                         r.Fc = MaskOf(u);
                         return true;
                     }
-                case 0x05: // IF_HIT: by anything (mod TargetMelee: v = what it must have been, $01 melee, $02 MP damage)
+                case 0x05: // IF_HIT: by anything (a mod TargetMelee: v = what it must have been, $01 melee, $02 MP damage)
                     {
                         int u = b.RetalTarget(r.Self);
                         if (u < 0) return false;
@@ -489,7 +490,7 @@ namespace PrKit.Ff6
                     }
                 case 0x06: // IF_HP: target's HP <= v * 128
                     return TargetValid(r, a, out int hu) && v * 128 >= b.Hp(hu);
-                case 0x07: // IF_MP: MP <= v (mod MPLowCounter: v * 128)
+                case 0x07: // IF_MP: MP <= v (a mod MPLowCounter: v * 128)
                     return TargetValid(r, a, out int mu) && (rules.MpTimes128 ? v * 128 : v) >= b.Mp(mu);
                 case 0x08: // IF_STATUS_SET: a random one of the targets with status v becomes the target
                     return StatusSet(r, a, v);

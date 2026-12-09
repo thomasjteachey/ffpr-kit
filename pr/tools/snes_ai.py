@@ -26,9 +26,12 @@ def parse(data, start):
 
 
 def script(rom, enemy_id):
+    import ff6snes as S        # a mod that moved its AI (the ROM-hack mod): ff6snes.LAYOUT
     d = rom.data
-    off = int.from_bytes(d[AI_PTRS + 2 * enemy_id:AI_PTRS + 2 * enemy_id + 2], "little")
-    return parse(d, AI_DATA + off)
+    ptrs = S.layout(rom, "ai_ptrs", (AI_PTRS,))[0]
+    data = S.layout(rom, "ai_data", (AI_DATA,))[0]
+    off = int.from_bytes(d[ptrs + 2 * enemy_id:ptrs + 2 * enemy_id + 2], "little")
+    return parse(d, data + off)
 
 
 def fmt(ops):

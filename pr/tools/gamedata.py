@@ -1,5 +1,5 @@
 """A mod's copies of the game's own files, made on the player's machine from their own copy of the game (the
-modding kit's version of tools/wc_gamedata.py, for any mod; MODDING.md "Game files made on the player's
+modding kit's general version of a mod's own game-data tool, for any mod; MODDING.md "Game files made on the player's
 machine"). A distributed mod ships none of the Pixel Remaster's files (the same rule as an SNES ROM):
 
     python tools/<mod>_gamedata.py setup [--game DIR] [--magicite DIR]    the player's machine

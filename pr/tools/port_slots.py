@@ -4,22 +4,22 @@ The PR's slot results are fixed in code (decompiled tools/decomp/slot,
 Serial.FF6.Management.SlotInfomationData): three of a kind -> 213 Diamond, 211 Chocobo,
 214 Bar (random esper), 212 Airship, 112 Bahamut (the esper), 216 Seven ("Joker's Death",
 kills every foe); 7-7-Bar -> 215 (Joker's Death on the party); anything else -> 210
-(Lagomorph / the mod's Go Fish). The 3-of-a-kind spells map from the SNES slots already
+(Lagomorph / a mod's Go Fish). The 3-of-a-kind spells map from the SNES slots already
 (idmap 127-130 -> 211-214), so the mod's Trifecta/Blackjack/Solitaire port with the spells.
 
-mod (c2.asm 1126, synchysi slots.asm, checked in the 3.0 ROM): 7-7-7 casts Jackpot (spell
+A mod (c2.asm 1126, synchysi slots.asm, checked in the 3.0 ROM): 7-7-7 casts Jackpot (spell
 151: heal power 10 on the party, lifts Death; "Cures HP/revives allies") instead of Joker
 Doom, and 7-7-Bar can't come up (C2B4AF returns 7). Here:
   * 216 becomes Jackpot: party, standard value = the spell's power, functions = lift Death
     and revive to max HP / 8 (Life's two, function group 432) + heal with Cure's formula
     (function group 431's heal); Cure 3's animation; no-split/defense flags from Go Fish
-    (mod gives both the same spell flags). Name "Jackpot".
+    (a mod gives both the same spell flags). Name "Jackpot".
   * 215 becomes a copy of the losing spin (210), so a 7-7-Bar is a loss.
   * Bar-Bar-Bar (PR 214: function 46 RandomAbility over ability_random_group 9, 25 espers at 4,
-    Odin/Raiden out, Bahamut as its own copy 1532): mod rolls any of its 27 esper spells
+    Odin/Raiden out, Bahamut as its own copy 1532): a mod rolls any of its 27 esper spells
     (C2/37DC "LDA #$1B; JSR random; CLC; ADC #$36"; vanilla rolls 25 and skips one). Group 9
-    becomes the mod's 27 (weights 4 x 19 + 3 x 8 = 100, like the PR's percent groups), Bahamut still
-    through the PR's copy, which takes the mod's ported Bahamut.
+    becomes a mod's 27 (weights 4 x 19 + 3 x 8 = 100, like the PR's percent groups), Bahamut still
+    through the PR's copy, which takes a mod's ported Bahamut.
 The reel layout and the de-rigging are code (plugin SlotRules.cs).
 """
 import ff6snes as S
@@ -35,13 +35,13 @@ def fsig(sp, gid):
     return [list(f) for f in port_spells.fsig(sp.fg, gid)]
 
 
-def port(van, mod, tables, sp, log, profile=None):
+def port(van, bnw, tables, sp, log, profile=None):
     changed = {"ability": set()}
     jackpot = getattr(profile, "slot_jackpot", None)
     if jackpot is None:
         return changed
     ab, vab = sp.ab, sp.vab
-    spell = {s.id: s for s in S.spells(mod)}[jackpot]
+    spell = {s.id: s for s in S.spells(bnw)}[jackpot]
 
     def setv(aid, col, val):
         row = ab.rows[aid]
@@ -65,18 +65,18 @@ def port(van, mod, tables, sp, log, profile=None):
     # 215 and 216 share one name key (MSG_MAGIC_NAME_144): Jackpot gets its own
     own, other = sp.content_by_ability.get(SEVENS_FOES), sp.content_by_ability.get(SEVENS_PARTY)
     if own and other and own["mes_id_name"] == other["mes_id_name"]:
-        own["mes_id_name"] = f"MSG_MOD_MAGIC_NAME_{SEVENS_FOES}"
+        own["mes_id_name"] = f"MSG_BNW_MAGIC_NAME_{SEVENS_FOES}"
         sp.changed["content"].add(int(own["id"]))
     sp.set_text(SEVENS_FOES, SEVENS_FOES, spell.name, "Cures HP and revives allies")
     # 7-7-Bar: a losing spin
     for col, val in loser.items():
         if col not in COPY_SKIP:
             setv(SEVENS_PARTY, col, val)
-    lose_name = {s.id: s.name for s in S.spells(mod)}.get(254)  # SNES 254: Lagomorph / Go Fish
+    lose_name = {s.id: s.name for s in S.spells(bnw)}.get(254)  # SNES 254: Lagomorph / Go Fish
     sp.set_text(SEVENS_PARTY, LOSING, lose_name, None)
     log(f"slot: 7-7-7 -> {spell.name} (ability {SEVENS_FOES}: power {spell.power}, functions {funcs}); "
         f"7-7-Bar -> the losing spin (ability {SEVENS_PARTY} = {LOSING})")
-    for name, ids in bar_espers(van, mod, tables, sp, log).items():
+    for name, ids in bar_espers(van, bnw, tables, sp, log).items():
         changed.setdefault(name, set()).update(ids)
     return changed
 
@@ -85,11 +85,11 @@ BAR_ROLL = 0x0237DC   # C2/37DC: Bar-Bar-Bar's esper roll
 BAR_GROUP = 9         # ability_random_group of PR ability 214 (function 46)
 
 
-def bar_espers(van, mod, tables, sp, log):
+def bar_espers(van, bnw, tables, sp, log):
     import prdata as P
-    code = mod.b(BAR_ROLL, 9)
+    code = bnw.b(BAR_ROLL, 9)
     if not (code[0] == 0xA9 and code[2] == 0x20 and code[5:7] == b"\x18\x69" and code[8] == 0x60):
-        return {}  # not the mod's plain "random(n) + base": leave the PR's list
+        return {}  # not a mod's plain "random(n) + base": leave the PR's list
     count, base = code[1], code[7]
     want = [M.spell(base + i) for i in range(count)]
     rg = tables.setdefault("ability_random_group", P.Table("ability_random_group"))
@@ -105,7 +105,7 @@ def bar_espers(van, mod, tables, sp, log):
                 copies[twin] = a
     want = [copies.get(w, w) for w in want]
     changed = {"ability_random_group": set(), "ability": set()}
-    for twin, copy in copies.items():  # the copy takes the mod's ported esper
+    for twin, copy in copies.items():  # the copy takes a mod's ported esper
         for col, val in sp.ab.rows[twin].items():
             if col not in ("id", "sort_id") and sp.ab.rows[copy][col] != val:
                 sp.ab.rows[copy][col] = val

@@ -11,8 +11,8 @@ namespace PrKit.Ff6
     // SnesAiHost, part 3: a script's targets are the act's targets. The SNES's F1 (and a counter's
     // "previous attacker", F1 45) sets the targets outright; the spell's targeting byte only says how many it
     // may take. The PR widens an act whose ability has an "all of a side" range (4) to that whole side, even
-    // when CreateActData was given one unit: the mod's Bomb countering a Fight (F1 45 / Exploder) blew up the whole
-    // party instead of its attacker (batch mod-bomb-exploder, 2026-11-28). So an act the host planned (its
+    // when CreateActData was given one unit: a mod's Bomb countering a Fight (F1 45 / Exploder) blew up the whole
+    // party instead of its attacker (a QA batch, 2026-11-28). So an act the host planned (its
     // targets came from the plan in CreateActData_Prefix) keeps only the units it was given, right after
     // CreateActData and after the PR's target extraction (TargetFunction.ExtractTarget /
     // CommonExtractTarget), while any of them is still there, or, when the PR moved the act wholly to the
@@ -85,7 +85,7 @@ namespace PrKit.Ff6
             if (kept.Count == all.Count) return;
             if (kept.Count == 0)
             {
-                // the PR moved the act wholly to the other side (an ability range read from the PR's side: the mod's
+                // the PR moved the act wholly to the other side (an ability range read from the PR's side: a mod's
                 // Number 128's HasteX on the party, 2026-11-29): the script's own targets still standing. Any other
                 // pick with none of its own (they died, or the PR couldn't take them) stands.
                 if (!keptUnits.TryGetValue(act.Pointer, out var mine)) return;

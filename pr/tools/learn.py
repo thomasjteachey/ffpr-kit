@@ -3,7 +3,7 @@
 For every (SNES field, PR column) pair, collect what PR value each SNES value
 became in vanilla. A pair is usable when the relation is (almost) a function:
 each SNES value maps to one PR value in >= `purity` of the records. Applying
-the table to mod then converts its values the same way the PR's developers did.
+the table to a mod then converts its values the same way the PR's developers did.
 """
 from collections import Counter, defaultdict
 

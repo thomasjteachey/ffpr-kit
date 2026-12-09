@@ -1,6 +1,6 @@
-"""The SNES's Regen/Sap/Poison ticks measured in the windowless harness (snes_harness.py): WC keeps
-vanilla FF6's status clock, so the vanilla ROM is the yardstick for WcStatusTicks (the user,
-2026-11-12: "is hot/dot numbers ticking at correct times ... for WC?" and "ensure it works the same
+"""The SNES's Regen/Sap/Poison ticks measured in the windowless harness (snes_harness.py): a mod may keep
+vanilla FF6's status clock, so the vanilla ROM is the yardstick for the kit's status ticks (the user,
+2026-11-12: "is hot/dot numbers ticking at correct times?" and "ensure it works the same
 with, say, jump/stop/etc").
 
     python tools/snes_status_ticks.py [cadence|jump-regen|jump-poison|stop] ... [--json]

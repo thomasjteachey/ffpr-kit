@@ -1,0 +1,8 @@
+# Battle Options (2026-11-29): hidden formation slots (Opera Ultros' four copies, party 475) got enemy
+# HP/ATB gauges. How the game hides a monster sprite and which check it uses for "not on screen".
+Last\.Battle\.BattleSpriteEntity\$\$(Show|Hide|Fade|FadeFinished|UpdateFadeRenderer|UpdateEntity)$
+Last\.Battle\.BattleEnemyAnimatorBase\$\$(OperaOrthrusHideEffect|UpdateOperaOrthrusHideEffect)$
+Last\.Battle\.BattleEnemyAnimator[A-Za-z0-9]*\$\$(OperaOrthrusHideEffect|UpdateOperaOrthrusHideEffect)$
+Last\.Battle\.BattleUtility\$\$IsNotTargeting$
+Last\.Battle\.BattleUtility\.<>c\$\$<IsNotTargetingForUi>
+Last\.Battle\.EntityMeshRenderer\$\$

@@ -10,20 +10,20 @@ using Last.Systems;
 namespace PrKit.Ff6
 {
     // Suplex misses a monster that can't be suplexed, as on the SNES, for any FF6 mod (2026-11-20,
-    // pr/SNES_PR_DISCREPANCIES.md; found by bc-battle). SNES: monster byte $13 bit 2 makes Suplex miss. The PR's
+    // pr/SNES_PR_DISCREPANCIES.md; found in a battle test). SNES: monster byte $13 bit 2 makes Suplex miss. The PR's
     // Suplex (ability 134) is function 2, a plain physical hit, and the PR's monster flags have no such bit, so it
     // never misses for that reason. BattleFunction2.HitCalc's postfix turns a hit of the mod's Suplex on a monster
     // of the mod's list (SnesSuplexRules) into a miss. Off unless a mod calls Apply, and while its Enabled is false.
-    // The list includes the PR's Coliseum copies of those monsters (ids 500+). WC: vanilla's list with copies; Beyond
-    // Chaos: the same, off for a seed with its suplexwrecks code (which clears the bit on every monster); mod: its own.
+    // The list includes the PR's Coliseum copies of those monsters (ids 500+). A mod can use vanilla's list with copies, turn it
+    // off for a seed whose code clears the bit on every monster, or supply its own.
     public sealed class SnesSuplexMod
     {
         public string Name = "";
         public ICollection<int> NoSuplex = SnesSuplexRules.VanillaWithCopies;   // PR monster ids (regulars + Coliseum copies)
         public int Ability = SnesSuplexRules.SuplexAbility;
         public Func<bool> Enabled = () => true;
-        // the mod's Suplex runs a function without its own HitCalc (BattleBasicFunction's, e.g. the mod's Suplex is function
-        // 3, function group 469; QA mod-atb 2026-11-21: 0 of 30 hits turned): hook that HitCalc too. Off for WC and BC
+        // the mod's Suplex runs a function without its own HitCalc (BattleBasicFunction's, e.g. a mod's Suplex is function
+        // 3, function group 469; QA 2026-11-21: 0 of 30 hits turned): hook that HitCalc too. Off for mods
         // (vanilla's Suplex, function 2, which has its own).
         public bool BasicFunctions;
     }

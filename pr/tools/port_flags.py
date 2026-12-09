@@ -10,7 +10,7 @@ none of the others did (flag 1 = can't miss, flag 2 = no multi-target split, as 
 SNES). The PR's own flags differ from the SNES in places (PR Meteor/Merton ignore MDef,
 Quake didn't), so:
 
-  profile.defense_flags = "mod"      every spell takes the mod's bit (mod: Holy, Maduin,
+  profile.defense_flags = "mod"      every spell takes the mod's bit (for example Holy, Maduin,
                                      Avalanche, Blackjack ignore defense; Meteor... don't)
   profile.defense_flags = "changed"  only spells whose bit the mod changed (default)
 """
@@ -84,7 +84,7 @@ def port(van, mod, tables, log, profile=None):
             row["content_flag_group_id"] = groups.get(flags)
             ab.rows[aid] = row
             changed.add(aid)
-            (added if want else removed).append(m.name.strip() or str(aid))
+            (added if want else removed).append(S.spell_label(mod, m.id, m.name) or str(aid))
         log(f"{setting} (flag {flag}, {mode}): {len(added)} set ({', '.join(added[:12])}{'...' if len(added) > 12 else ''}), "
             f"{len(removed)} cleared ({', '.join(removed[:12])}{'...' if len(removed) > 12 else ''})")
     log(f"content flags: {len(groups.changed)} new flag rows")

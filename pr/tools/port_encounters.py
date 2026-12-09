@@ -1,4 +1,4 @@
-"""Port mod random encounters (formations, packs, where packs appear) to the PR.
+"""Port a mod random encounters (formations, packs, where packs appear) to the PR.
 
 PR model (learned from vanilla):
   * monster_party = a formation (vanilla PR party f+1 ~ SNES formation f).
@@ -8,17 +8,17 @@ PR model (learned from vanilla):
     use map.monster_set_id. So PR locations are tied to vanilla packs, not to
     SNES zone numbers.
 Port: match each PR set to its vanilla SNES pack (by enemy line-ups), find the
-SNES places that used that pack, look up which pack mod uses at those places
-(majority), and refill the PR set with the mod's formations. mod formations get new
+SNES places that used that pack, look up which pack a mod uses at those places
+(majority), and refill the PR set with a mod's formations. A mod formations get new
 party rows (2000 + SNES formation id) so event/boss battles, which the PR's
 scripts call by party id, keep their original parties.
 A PR party also holds its battle's background and music; the SNES takes the background from
 the map. So a formation gets one party per look of the places it is fought (the set's own
-vanilla background and music): the first at 2000 + f, the next at 4000 + 600 k + f (a WC seed
+vanilla background and music): the first at 2000 + f, the next at 4000 + 600 k + f (a seed
 fought a factory formation in the Crumbling House on the factory's background with the battle
 music the house doesn't play: the user's playtest, 2026-11-06). Formations 600+ (a mod's grown
-table: T-Edition's 576-767, ff6snes.extended) have parties of their own at 30000 + 1000 k + f, since
-4000 + 600 k + f would meet formation f - 600's; under 600 nothing changes (WcPlugin's WcVeldt reads
+table: a mod's 576-767, ff6snes.extended) have parties of their own at 30000 + 1000 k + f, since
+4000 + 600 k + f would meet formation f - 600's; under 600 nothing changes (a mod's plugin reads
 2000 + f and 4000 + 600 k + f).
 """
 from collections import Counter, defaultdict
@@ -64,7 +64,7 @@ def next_party_id(f, rows, vanilla_rows):
 
 
 def first_party_id(f):
-    """The id formation f's first party takes (2000 + f; 30000 + f from 600): the one a mod's event
+    """The id formation f's first party takes (2000 + f; 30000 + f from 600): the one mod's event
     battles fight (port_monster_ext makes it where no random set needed it)."""
     return EXT_BASE + f if f >= EXT_FROM else NEW_PARTY_BASE + f
 
@@ -77,7 +77,7 @@ CELL_XY = {1: (10, 6), 2: (10, 9), 3: (10, 12), 4: (7.5, 6), 5: (7.5, 9), 6: (7.
 # (1 the usual side, 2 the other): every vanilla pincer party of 2+ monsters has some in group 2, and they
 # are the SNES formation's left half (x < 8 of its 16 tiles: 205 of 231 vanilla pincer parties match it
 # exactly, the rest are the PR's hand-tuning). A party with all of them in group 1 opens a pincer with every
-# monster on one side (the mod's Wasps and Fighters, party 2068: the user's Deck screenshot, 2026-11-28).
+# monster on one side (a mod's Wasps and Fighters, party 2068: the user's Deck screenshot, 2026-11-28).
 PINCER_SPLIT_X = 8
 
 
@@ -89,7 +89,7 @@ def set_pincer_groups(row, candidates):
     """Sets row's monsterN_group for a pincer from the first SNES formation of `candidates` [(rom, f)] whose
     members are the party's monsters: per PR monster, as many group-2 slots as the formation has members of it
     left of PINCER_SPLIT_X, given to that monster's slots furthest back (cells 7-9, then smaller x_position).
-    No formation matching (a vanilla party the mod's formation no longer fits): the back half of the layout."""
+    No formation matching (a vanilla party a mod's formation no longer fits): the back half of the layout."""
     slots = defaultdict(list)
     for k in range(1, 10):
         m = int(row.get(f"monster{k}", "0") or 0)
@@ -131,7 +131,7 @@ def formation_raw(rom, f):
 def formation(rom, f):
     """[(SNES monster, x, y)] of formation f's members shown at the start (formation_raw: past 576 from a
     grown table). A profile can hand formations over decoded (ff6snes.extended "formation_monsters":
-    {f: [(monster, x, y, shown)]}: T-Edition EX's, whose monsters are past the 9 bits a record holds)."""
+    {f: [(monster, x, y, shown)]}: a mod's, whose monsters are past the 9 bits a record holds)."""
     decoded = S.extended(rom, "formation_monsters")
     if decoded and f in decoded:
         return [(e, x, y) for e, x, y, shown in decoded[f] if shown]
@@ -179,8 +179,8 @@ def party_members(row):
 # 6 pincer, 7 side (C2/5247 weighs the types still allowed with the table at C2/5279: side, pincer, back,
 # front). The PR holds them per party as battle_pattern1-4 (front, back, pincer, side; 5 preemptive,
 # 6 the PR's enemy preemptive): matched against vanilla's 576 formations, 236 random parties allow all four,
-# 132 front/back/side. A mod that changes a formation's mask (mod: the Figaro chase's two Magitek Armor,
-# vanilla 34, mod 47, aux 0x43 -> 0xE3, front only, where the PR forces a back attack; salapimp's report,
+# 132 front/back/side. A mod that changes a formation's mask (e.g. the Figaro chase's two Magitek Armor,
+# vanilla 34, a mod 47, aux 0x43 -> 0xE3, front only, where the PR forces a back attack; salapimp's report,
 # 2026-11-28) changes what its battles may open with.
 FORMATION_AUX = 0x0F5900
 PATTERNS = ("front", "back", "pincer", "side")   # battle_pattern1-4
@@ -196,11 +196,12 @@ def formation_ids(rom, f):
 
 
 def encounter_mask(rom, f):
-    """Formation f's allowed types, bit k = battle_pattern(k+1) (front 1, back 2, pincer 4, side 8); None past the
-    US table's 576. A mask allowing nothing opens as a front attack (C2/5247's sum is 0: type 0)."""
-    if f >= 576:
+    """Formation f's allowed types, bit k = battle_pattern(k+1) (front 1, back 2, pincer 4, side 8).
+    A mask allowing nothing opens as a front attack (C2/5247's sum is 0: type 0)."""
+    at, size, count = S.extended(rom, "formation_flags") or (FORMATION_AUX, 4, 576)
+    if not 0 <= f < count:
         return None
-    m = ((rom.data[FORMATION_AUX + 4 * f] ^ 0xF0) >> 4) & 15
+    m = ((rom.data[at + size * f] ^ 0xF0) >> 4) & 15
     return m or 1
 
 
@@ -224,11 +225,11 @@ def port_encounter_types(van, mod, mp, formations, log=print):
     the mod's mask differs from vanilla's for the formation the party stood for in vanilla (idmap.party_formation;
     a party of the porter's own has none: the mod's mask). Where the mod kept vanilla's mask the PR's own choice
     stays (it forces a few: the Figaro chase's back attack). A mask that only takes types away always ports; one
-    that adds types ports only to plain fights (no boss monster, a GENERIC_BATTLE_SCRIPTS script): mod clears
+    that adds types ports only to plain fights (no boss monster, a GENERIC_BATTLE_SCRIPTS script): a mod clears
     the mask of most of its bosses (aux 0x03: all four), but the PR's boss routines (Ultros, Wrexsoul, the
     Tentacles...) place their monsters for a front attack, so those keep the PR's (SNES_PR_DISCREPANCIES.md).
     A party whose mod formation holds none of its monsters keeps the PR's too: the map paired it by number
-    with a slot the mod emptied or gave another fight (the mod's 111/117/406, empty: all four types, the mine
+    with a slot the mod emptied or gave another fight (a mod's 111/117/406, empty: all four types, the mine
     cart's Mag Roaders opening as side attacks on the tracks; 2026-11-29). Returns the parties changed."""
     pf = M.party_formation()
     boss = {int(r["id"]) for r in P.Table("monster") if r.get("boss", "0") not in ("0", "")}
@@ -238,8 +239,8 @@ def port_encounter_types(van, mod, mp, formations, log=print):
         bm = encounter_mask(mod, f)
         if row is None or bm is None:
             continue
-        mem = {m - 1 for m in party_members(row)}
-        if mem and not mem & formation_ids(mod, f):
+        mem = set(party_members(row))
+        if mem and not mem.intersection(M.monster(e) for e in formation_ids(mod, f)):
             stray.append(p)
             continue
         vf = pf.get(p)
@@ -270,8 +271,8 @@ def port_encounter_types(van, mod, mp, formations, log=print):
 
 
 class EncounterPorter:
-    def __init__(self, van, mod, tables, log):
-        self.van, self.mod, self.log = van, mod, log
+    def __init__(self, van, bnw, tables, log):
+        self.van, self.bnw, self.log = van, bnw, log
         self.mp = tables.setdefault("monster_party", P.Table("monster_party"))
         self.ms = tables.setdefault("monster_set", P.Table("monster_set"))
         self.vmp = P.Table("monster_party")
@@ -298,7 +299,7 @@ class EncounterPorter:
                 out[int(r["id"])] = by_fp[fp][0]
         return out
 
-    # --- new parties for mod formations -----------------------------------------------
+    # --- new parties for a mod formations -----------------------------------------------
     def party_for(self, f, template_row):
         """The party fighting formation f with the template's look (the set's background and
         music): one per formation and look."""
@@ -322,7 +323,7 @@ class EncounterPorter:
         battle script, escape...), the formation's monsters on a vanilla party's hand-tuned layout
         when one has the same line-up, else each in the free grid cell nearest its SNES position;
         the formation's magic points (get_value). port_events builds its event parties with it."""
-        enemies = formation(self.mod, f)
+        enemies = formation(self.bnw, f)
         members = tuple(sorted(M.monster(e) for e, _, _ in enemies))
         row = dict(template_row, id=str(pid))
         layout = self.layouts.get(members)
@@ -344,34 +345,34 @@ class EncounterPorter:
                 row[f"monster{cell}"] = str(M.monster(e))
                 row[f"monster{cell}_group"] = "2" if x < PINCER_SPLIT_X else "1"   # pincer side
         if layout and one_sided(row):   # a copied layout keeps the PR's pincer sides where it has them
-            set_pincer_groups(row, [(self.mod, f)])
-        row["get_value"] = str(formation_ap(self.mod, f))
+            set_pincer_groups(row, [(self.bnw, f)])
+        row["get_value"] = str(formation_ap(self.bnw, f))
         return row
 
     def port(self):
         self.stats = Counter()
-        vloc, bloc = locations(self.van), locations(self.mod)
-        # a place the mod gives a pack with an empty formation holds no battles (the mod's pack 0: its
+        vloc, bloc = locations(self.van), locations(self.bnw)
+        # a place the mod gives a pack with an empty formation holds no battles (a mod's pack 0: its
         # unused maps and its world terrains with no encounters, rate code 3): it has no say in which
-        # pack a PR set takes (the mod's pack 0 had outvoted the real one in 13 sets, which kept vanilla's)
-        empty = {p for p in set(bloc.values()) if any(not formation(self.mod, f) for f in pack(self.mod, p))}
+        # pack a PR set takes (a mod's pack 0 had outvoted the real one in 13 sets, which kept vanilla's)
+        empty = {p for p in set(bloc.values()) if any(not formation(self.bnw, f) for f in pack(self.bnw, p))}
         places = defaultdict(list)
         for place, p in vloc.items():
             places[p].append(place)
         for sid, p in self.set_to_pack().items():
-            mod_packs = Counter(bloc[pl] for pl in places.get(p, []) if pl in bloc and bloc[pl] not in empty)
-            if not mod_packs:
+            bnw_packs = Counter(bloc[pl] for pl in places.get(p, []) if pl in bloc and bloc[pl] not in empty)
+            if not bnw_packs:
                 self.stats["set unused on SNES maps"] += 1
                 continue
-            p2, votes = mod_packs.most_common(1)[0]
-            if votes * 2 < sum(mod_packs.values()):
-                self.stats["no clear mod pack (kept)"] += 1
+            p2, votes = bnw_packs.most_common(1)[0]
+            if votes * 2 < sum(bnw_packs.values()):
+                self.stats["no clear BNW pack (kept)"] += 1
                 continue
-            new_forms = pack(self.mod, p2)
-            if any(not formation(self.mod, f) for f in new_forms):
-                self.stats["mod pack has an empty formation (kept)"] += 1  # likely "no encounters"; never send an empty battle
+            new_forms = pack(self.bnw, p2)
+            if any(not formation(self.bnw, f) for f in new_forms):
+                self.stats["BNW pack has an empty formation (kept)"] += 1  # likely "no encounters"; never send an empty battle
                 continue
-            if [x for x in new_forms] == pack(self.van, p) and all(formation(self.mod, f) == formation(self.van, f) for f in new_forms):
+            if [x for x in new_forms] == pack(self.van, p) and all(formation(self.bnw, f) == formation(self.van, f) for f in new_forms):
                 self.stats["unchanged"] += 1
                 continue
             srow = self.ms[sid]
@@ -385,11 +386,11 @@ class EncounterPorter:
         return self.changed
 
     def party_odds(self):
-        """The mod's odds for a random battle's 4 parties (port_encounter_rates.party_odds: mod 80/80/48/48 of
+        """The mod's odds for a random battle's 4 parties (port_encounter_rates.party_odds: a mod 80/80/48/48 of
         256, vanilla 80/80/80/16) as the weights of the PR sets random battles use (maps' and world areas'):
         the kit's encounter hook draws 1-256 against them, the PR's own draw (1-1000) keeps its 25.6%."""
         import port_encounter_rates as R
-        odds = R.party_odds(self.mod)
+        odds = R.party_odds(self.bnw)
         world = {int(r[c]) for r in P.Table("encount_area") for c in r if c.endswith("_monster_set")}
         maps = {int(r["monster_set_id"]) for r in P.Table("map")}
         for kind, sets in (("world", world), ("map", maps)):

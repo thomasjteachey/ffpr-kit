@@ -3,7 +3,7 @@
 bonuses, back-row flag and element-proc field.
 
 Translations are learned from vanilla (SNES bits/bytes -> PR values) and only
-applied where the mod's bytes differ from vanilla. mod values vanilla never used are
+applied where the mod's bytes differ from vanilla. The mod values vanilla never used are
 reported (they need the plugin), not guessed.
 """
 from collections import Counter
@@ -77,8 +77,8 @@ TRUSTED_COLS = ("wear_function_group_id", "wear_condition_group_id", "process_pr
 
 
 class EffectPorter:
-    def __init__(self, van, mod, tables, log, profile=None):
-        self.van, self.mod, self.tables, self.log = van, mod, tables, log
+    def __init__(self, van, bnw, tables, log, profile=None):
+        self.van, self.bnw, self.tables, self.log = van, bnw, tables, log
         self.specials = dict(VANILLA_SPECIALS)
         self.specials.update(getattr(profile, "weapon_specials", None) or {})
         self.bit_overrides = getattr(profile, "relic_bit_funcs", None) or {}
@@ -89,7 +89,7 @@ class EffectPorter:
             self.fg_index.setdefault(self.funcs(r), int(r["id"]))
         self.changed = {"armor": set(), "weapon": set(), "function_group": set(), "condition_group": set()}
         self.unknown = Counter()
-        self.vitems, self.bitems = S.items(van), S.items(mod)
+        self.vitems, self.bitems = S.items(van), S.items(bnw)
         va, vw = P.Table("armor"), P.Table("weapon")
         self.armor_pairs = [(it, va[M.item(it.id)[1]]) for it in self.vitems if M.item(it.id) and M.item(it.id)[0] == "armor"]
         self.weapon_pairs = [(it, vw[M.item(it.id)[1]]) for it in self.vitems if M.item(it.id) and M.item(it.id)[0] == "weapon"]
@@ -313,10 +313,10 @@ class EffectPorter:
         return self.changed
 
 
-RAGES = 0x0F4600  # 256 monsters x 2 attacks (modded ROM)
+RAGES = 0x0F4600  # 256 monsters x 2 attacks (the mod: first 2/3 of the time, second 1/3)
 
 
-def port_rages(van, mod, tables, log, odds=(67, 33)):
+def port_rages(van, bnw, tables, log, odds=(67, 33)):
     """Gau's Rage attacks -> each monster's rage ability_random_group rows."""
     mo = tables.setdefault("monster", P.Table("monster"))
     arg = tables.setdefault("ability_random_group", P.Table("ability_random_group"))
@@ -328,13 +328,13 @@ def port_rages(van, mod, tables, log, odds=(67, 33)):
     ab = tables.get("ability") or P.Table("ability")
     # and the special copies port_specials writes later in port.py (COPY_BASE + n: a mod special that no
     # longer fits the PR's shared one, e.g. SNES 98's HP-drain attack): known now, rows made after us
-    copies = set(port_specials.plan(van, mod)[1])
+    copies = set(port_specials.plan(van, bnw)[1])
 
     def ability(e, x):
         if x == 0xEE:
             return 1
         if x == 0xEF:
-            return port_specials.special_of(van, mod, e, 1)   # the monster's own special
+            return port_specials.special_of(van, bnw, e, 1)   # the monster's own special
         return M.spell(x)
 
     def split(total, weights):
@@ -349,9 +349,9 @@ def port_rages(van, mod, tables, log, odds=(67, 33)):
     changed, skipped = set(), Counter()
     odds_only = 0
     for e in range(256):
-        v, b = van.data[RAGES + 2 * e:RAGES + 2 * e + 2], mod.data[RAGES + 2 * e:RAGES + 2 * e + 2]
+        v, b = van.data[RAGES + 2 * e:RAGES + 2 * e + 2], bnw.data[RAGES + 2 * e:RAGES + 2 * e + 2]
         if v == b:
-            # the mod kept this monster's two attacks: the PR's rows stay (its ability ids,
+            # The mod kept this monster's two attacks: the PR's rows stay (its ability ids,
             # some with the special split over two copies, 25/38/37), only the odds change.
             # The PR runs every Rage at 25% the first attack, 75% the second; the SNES at
             # half each (2026-11-20, SNES_PR_DISCREPANCIES.md), so the mod's odds go on all.
@@ -376,7 +376,7 @@ def port_rages(van, mod, tables, log, odds=(67, 33)):
                     odds_only += 1
             continue
         if 0xFF in (b[0], b[1]):
-            skipped["not a Rage in mod"] += 1
+            skipped["not a Rage in BNW"] += 1
             continue
         g = int(mo[e + 1]["rage_ability_random_group_id"])
         ids = sorted(rows.get(g, []))

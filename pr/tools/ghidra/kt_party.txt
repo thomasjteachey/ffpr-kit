@@ -1,0 +1,6 @@
+# KT skip (2026-12-03): Kefka's room puts the slot 2/3 leaders' NPCs in; a KeyNotFound
+# when the room is reached straight from the formation
+Last\.Interpreter\.Instructions\.SystemCall\.Current\$\$ReplaceEntity.*
+Last\.Interpreter\.Instructions\.SystemCall\.Current\$\$GetLeaderResidentEntityId$
+Last\.Interpreter\.Instructions\.SystemCall\.Current\..*\$\$.*GetLeaderResidentEntityId.*b__0
+Last\.Interpreter\.Instructions\.SystemCall\.Current\$\$\.cctor$

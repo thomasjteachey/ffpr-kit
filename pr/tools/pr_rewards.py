@@ -1,6 +1,6 @@
 """Where the PR's event scripts hand out rewards: character joins (SysCall メンバー加入：X),
 GetItem (with the item's name), and the "Obtained ..." lines, per script, with the map and the
-nearby flags. For finding a WC check's reward point quickly.
+nearby flags. For finding a check's reward point quickly.
 
   .venv/Scripts/python tools/pr_rewards.py [--map Map_20040] [--text REGEX] [--joins]
 """

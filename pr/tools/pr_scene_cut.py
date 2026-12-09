@@ -2,7 +2,7 @@
 
   .venv/Scripts/python tools/pr_scene_cut.py NAME [--answer N]     # what a cut keeps and drops of a vanilla script
 
-A mod that removes cutscenes (Beyond Chaos's notawaiter; Worlds Collide and the mod cut scenes by hand) wants
+A mod that removes cutscenes (by a randomizer flag, or by hand) wants
 the scene's effects without the scene: its story flags, variables, party changes, items and gil, entity layers,
 battles, map changes, vehicles, music, recoveries and autosaves, and every SysCall, but none of its lines, menus,
 puppets, moves, animations, waits, fades out, shakes, flashes or sounds. cut() does that in place, keeping every

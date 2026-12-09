@@ -14,7 +14,7 @@ namespace PrKit.Ff6
     // learning (a randomizer's start skills, rages won while nobody holds Rage) teaches them to the command's holders:
     // Teach(command, abilities). Abilities for a command nobody holds yet wait in a queue (this session only) until
     // TeachPending() finds a holder (call it on joins / the field's sync). Opt-in: nothing runs unless a mod calls it.
-    // Generalized from Worlds Collide's WcRages/WcSkills (2026-11-20, the kit lead's OK; WC moves onto it later).
+    // Generalized from a mod's own rage and skill code (2026-11-20, the kit lead's OK; a mod moves onto it later).
     public static class StartSkills
     {
         // the PR's command ids
@@ -27,13 +27,29 @@ namespace PrKit.Ff6
         };
 
         public static string Tag = "[kit]";
-        public static Action<string, Exception> Warn = Hooks.WarnOnce;   // a mod's own warning (WC: WcRunner.WarnOnce)
+        public static Action<string, Exception> Warn = Hooks.WarnOnce;   // a mod's own warning (e.g. its runner's WarnOnce)
         public static string Last = "";
         static readonly Dictionary<int, HashSet<int>> pending = new Dictionary<int, HashSet<int>>();
 
         const int Strago = 8;
         static readonly int[] VanillaStartingLores = { 143, 147, 160 };
         static Func<IReadOnlyCollection<int>> startingLores;
+        static Func<IReadOnlyCollection<int>> learningExclusions;
+
+        public static void ExcludeBattleLearning(Harmony harmony, Func<IReadOnlyCollection<int>> getExclusions)
+        {
+            learningExclusions = getExclusions;
+            Hooks.Patch(harmony, typeof(Last.Systems.StatusUpProvider), "GetLearningAbility", typeof(StartSkills),
+                postfix: nameof(FilterBattleLearning));
+        }
+
+        public static void FilterBattleLearning(Il2CppSystem.Collections.Generic.List<int> __result)
+        {
+            var excluded = learningExclusions?.Invoke();
+            if (__result == null || excluded == null || excluded.Count == 0) return;
+            for (int i = __result.Count - 1; i >= 0; i--)
+                if (excluded.Contains(__result[i])) __result.RemoveAt(i);
+        }
 
         // The PR grants these slots when Strago is first recruited. Keep the game's first-join check,
         // and let a port or seed supply the abilities that belong in its own starting set.
@@ -144,7 +160,7 @@ namespace PrKit.Ff6
         // which a save's load fills (the save keeps both). The Abilities menu shows an ability known in EITHER copy; the
         // two can hold different OwnedAbility objects for one ability, and OwnedCharacterClient.AddAbility adds a new
         // one to the list only. So a skill level written to the list alone (an un-learn, or a teach of a list entry at
-        // 0) leaves the menu's copy as it was (the mod's Gau on the Deck, 2026-11-27). Everything below reads and writes
+        // 0) leaves the menu's copy as it was (a mod's Gau on the Deck, 2026-11-27). Everything below reads and writes
         // both: Knows = known in every copy, Shown = in any (what the menu shows), Teach / Forget set both, and Teach
         // puts the list's object in the dictionary's group for its set when the dictionary lacks it.
 
@@ -311,7 +327,7 @@ namespace PrKit.Ff6
 
         public static int Pending(int command) => pending.TryGetValue(command, out var s) ? s.Count : 0;
 
-        // the queued abilities of a command, taken out of the queue (a mod that keeps them its own way: BC teaches them
+        // the queued abilities of a command, taken out of the queue (a mod that keeps them its own way: a mod teaches them
         // to an owned character, so the save keeps them and Sync shares them with a later holder)
         public static List<int> TakePending(int command)
         {
@@ -321,8 +337,8 @@ namespace PrKit.Ff6
         }
 
         // The SNES's party-wide sets: every holder of a set's command knows what any owned character knows of that set
-        // (taught to 100). For a mod that moves commands (WC, BC's `o`): call it on joins and every few seconds in the
-        // field. Returns what was taught ("" when nothing). From Worlds Collide's WcSkills.Sync (2026-11-21).
+        // (taught to 100). For a mod that moves commands (some mods' `o`): call it on joins and every few seconds in the
+        // field. Returns what was taught ("" when nothing). From a mod's own skill sync (2026-11-21).
         public static string LastSync = "";
 
         public static string Sync() => Sync(null);

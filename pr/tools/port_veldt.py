@@ -1,4 +1,4 @@
-"""The Veldt for a mod that changes it (modded ROM).
+"""The Veldt for a mod that changes it (e.g. 74 Veldt formations, 72 with new monsters).
 
 The SNES's Veldt offers every formation the party has met that its flags allow (formation flags
 $F5900 + 4f, byte 3 bit 1: not on the Veldt), cycling through blocks of 8 formations. The PR keeps
@@ -11,8 +11,8 @@ For the mod: one entry per formation its flags allow on the Veldt, fighting the 
 it (port_encounters' party for a changed formation, made here where no encounter set needed one)
 and opened by every PR party of that formation (port_encounters' per-look copies too: the PR
 matches the battle's party id). Written as the mod's copy of the misc asset (group "misc").
-Worlds Collide keeps vanilla's formations, and its plugin counts copies as their formation's
-party there (WcVeldt): not for a WC seed.
+a mod keeps vanilla's formations, and its plugin counts copies as their formation's
+party there (its own code): not for such a seed.
 """
 import json
 import os
@@ -26,19 +26,21 @@ ASSET = "Assets/GameAssets/Serial/Data/Misc/serial_misc_assets"
 FLAGS = 0xF5900    # SNES formation flags, 4 bytes each; byte 3 bit 1: not on the Veldt
 # The PR's open flags hold this many entries (BeastFieldEncount.TableElementMaxSize). Every battle opens its party's
 # entry (BeastFieldEncount.EncounterMonsterParty, from EncountBoss too), so a flag_index past it throws in that
-# battle: Beyond Chaos's 508-entry Veldt put Vargas at 434 (bc-9, 2026-11-21). Vanilla uses 0-371.
+# battle: a mod's 508-entry Veldt put Vargas at 434 (a QA run, 2026-11-21). Vanilla uses 0-371.
 FLAG_SLOTS = 400
 
 
-def cap_formations(mod_formations, vanilla_formations, limit=FLAG_SLOTS, rages=None):
+def cap_formations(mod_formations, vanilla_formations, limit=FLAG_SLOTS, rages=None, required=()):
     """(kept, dropped): at most `limit` of the mod's Veldt formations, in ID order: vanilla's Veldt formations first
     (the ones a player meets on the Veldt in any game), then the mod's others by ID. rages: the formations that teach a
-    Rage (a monster below 256), kept before any that don't (the profile's veldt_rage_first: T-Edition)."""
+    Rage (a monster below 256), kept before any that don't (the profile's veldt_rage_first: a mod).
+    required: formations the mod needs to keep even when the table is full."""
     if len(mod_formations) <= limit:
         return list(mod_formations), []
     van = set(vanilla_formations)
     rage = set(mod_formations) if rages is None else set(rages)
-    order = sorted(mod_formations, key=lambda f: (f not in rage, f not in van, f))
+    required = set(required)
+    order = sorted(mod_formations, key=lambda f: (f not in required, f not in rage, f not in van, f))
     keep = set(order[:limit])
     return [f for f in mod_formations if f in keep], [f for f in mod_formations if f not in keep]
 
@@ -49,21 +51,33 @@ def monsters(rom, f):
 
 def veldt_formations(rom, all_formations=False):
     """The formations a ROM's Veldt can offer (in ID order). all_formations: the "not on the Veldt" flag is ignored
-    (a mod whose victory code records every won formation up to $1FF, as T-Edition's C2/49D4 does)."""
+    (a mod whose victory code records every won formation up to $1FF, as a mod's C2/49D4 does)."""
     return [f for f in range(512) if (all_formations or not (rom.data[FLAGS + 4 * f + 3] & 0x02)) and monsters(rom, f)]
 
 
-def port(van, mod, tables, encounters, out_dir, log, all_formations=False, rage_first=False):
+def port(van, mod, tables, encounters, out_dir, log, all_formations=False, rage_first=False, required_formations=()):
     """Write the mod's Veldt table; returns {"monster_party": parties made here}. all_formations: the profile's
     veldt_all_formations (the mod's Veldt ignores the formation flag); rage_first: veldt_rage_first (past the PR's
-    400 entries, formations with a monster below 256, which teach a Rage, are kept first)."""
+    400 entries, formations with a monster below 256, which teach a Rage, are kept first after required_formations)."""
     if "WC_FLAGS" in os.environ:
         return {}
     vf, mf = veldt_formations(van), veldt_formations(mod, all_formations)
-    if vf == mf and all(monsters(van, f) == monsters(mod, f) for f in mf):
+    if missing := set(required_formations) - set(mf):
+        raise ValueError(f"Ineligible required Veldt formations: {sorted(missing)}")
+    if len(set(required_formations)) > FLAG_SLOTS:
+        raise ValueError("Required formations exceed the Veldt flag capacity")
+    if vf == mf and all(monsters(van, f) == monsters(mod, f) for f in mf) and not required_formations:
         log("veldt: the mod's Veldt is vanilla's")
         return {}
-    mf, dropped = cap_formations(mf, vf, rages=[f for f in mf if any(m < 256 for m in monsters(mod, f))] if rage_first else None)
+    rages = [f for f in mf if any(m < 256 for m in monsters(mod, f))] if rage_first else None
+    baseline, _ = cap_formations(mf, vf, rages=rages)
+    mf, dropped = cap_formations(mf, vf, rages=rages, required=required_formations)
+    # Saved games index these flags by slot. Keep every retained formation in its old slot.
+    retained = set(mf)
+    flag_slots = {f: slot for slot, f in enumerate(baseline) if f in retained}
+    freed = [slot for slot, f in enumerate(baseline) if f not in retained]
+    added = [f for f in mf if f not in flag_slots]
+    flag_slots.update(zip(added, freed, strict=True))
     if dropped:
         order = "Rage formations first, vanilla's first among each, then by ID" if rage_first else "vanilla's first, then by ID"
         log(f"veldt: {len(dropped)} formations left off: the PR holds {FLAG_SLOTS} Veldt entries ({order}); "
@@ -79,7 +93,7 @@ def port(van, mod, tables, encounters, out_dir, log, all_formations=False, rage_
             f = pf.get(e["encount_target_party_id"])
             if f is not None:
                 extra.setdefault(f, set()).update([e["encount_target_party_id"]] + list(e.get("encount_target_other_ids") or []))
-    made, groups, n, kept = set(), [], 0, 0
+    made, groups, kept = set(), [], 0
     for block in range(64):
         fs = [f for f in mf if f // 8 == block]
         if not fs:
@@ -100,12 +114,12 @@ def port(van, mod, tables, encounters, out_dir, log, all_formations=False, rage_
                     made.add(ids[0])
                 party, openers = ids[0], set(ids)
             openers.add(party)
-            entry = {"id": n + 1, "flag_index": n, "monster_party_id": party, "encount_target_party_id": party}
+            slot = flag_slots[f]
+            entry = {"id": slot + 1, "flag_index": slot, "monster_party_id": party, "encount_target_party_id": party}
             others = sorted(openers - {party})
             if others:
                 entry["encount_target_other_ids"] = others
             table.append(entry)
-            n += 1
         groups.append({"group_id": block + 1, "party_table": table})
     doc["beast_field_encount_table"] = groups
     dest = os.path.join(out_dir, GROUP, *ASSET.split("/")) + ".json"
@@ -116,6 +130,6 @@ def port(van, mod, tables, encounters, out_dir, log, all_formations=False, rage_
     os.makedirs(keys, exist_ok=True)
     with open(os.path.join(keys, "mod_misc.json"), "w", encoding="utf-8") as fh:
         json.dump({"keys": [KEY], "values": [ASSET]}, fh, indent=2)
-    log(f"veldt: {n} formations in {len(groups)} groups (vanilla {len(vf)}); {kept} as vanilla, "
-        f"{n - kept} the mod's, {len(made)} parties made for them")
+    log(f"veldt: {len(mf)} formations in {len(groups)} groups (vanilla {len(vf)}); {kept} as vanilla, "
+        f"{len(mf) - kept} the mod's, {len(made)} parties made for them")
     return {"monster_party": made}

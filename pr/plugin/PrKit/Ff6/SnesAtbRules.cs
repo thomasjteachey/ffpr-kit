@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace PrKit.Ff6
 {
-    // The SNES's ATB and wait-timer math (vanilla FF6's; WC doesn't change it), with no game types: SnesAtb
+    // The SNES's ATB and wait-timer math (vanilla FF6's), with no game types: SnesAtb
     // is the game's side (its hooks read a fighter's speed, statuses and act, and ask this), and PrKit.Tests
     // runs it offline (architecture roadmap item 3, 2026-11-20: game logic as plain code, hooks thin).
     // The rules and their sources (C2/09D2, C2/111B, C2/1193, C2/0B7A, C2/067B): SnesAtb's notes.
@@ -13,12 +13,12 @@ namespace PrKit.Ff6
         public const double TicksPerSecond = 60.0988 / 2;
 
         // the ATB's multipliers (normal, Haste, Slow) and the monsters' battle-speed term: vanilla's by default
-        // (WC, BC); a mod whose ROM changed them sets them (T-Edition: HasteK 144, MonsterSpeedTerm 4; C2/2482)
+        // (mods that leave them alone); a mod whose ROM changed them sets them (for example HasteK 144, MonsterSpeedTerm 4; C2/2482)
         public static int NormalK = 96, HasteK = 126, SlowK = 48, MonsterSpeedTerm = 24;
 
         // What's added to Speed before the multiply (vanilla: 20 for everyone), whether a monster's Speed + bias
         // goes through the battle-speed term at all, and whether a monster's multiplier is k + k/2 (8-bit LSR).
-        // Vanilla by default; the mod's Speed Balance (its c2.asm C2/09D2 ATBMultipliers: characters k
+        // Vanilla by default; a mod's Speed Balance patch (its c2.asm C2/09D2 ATBMultipliers: characters k
         // 75/90/60 with bias 51, monsters (k + k/2) with bias 20 and no battle-speed term, the menu's Battle
         // Speed removed) sets NormalK 75, HasteK 90, SlowK 60, CharBias 51, MonsterBattleSpeed false,
         // MonsterHalfMore true.
@@ -36,16 +36,16 @@ namespace PrKit.Ff6
 
         // the ATB's add per move (every 2 frames), of a 65536 gauge: (Speed + 20) x k / 16; a monster's
         // Speed + 20 first becomes (Speed + 20) x (255 - term x battle speed) / 256 (the high byte)
-        // (with the bias, battle-speed and k + k/2 settings above: the mod's (Speed + 51) x k / 16 for characters,
+        // (with the bias, battle-speed and k + k/2 settings above: a mod's (Speed + 51) x k / 16 for characters,
         // (Speed + 20) x (k + k/2) / 16 for monsters)
         public static int AtbAdd(int speed, bool monster, int battleSpeed, bool haste, bool slow)
         {
-            int s = (Math.Max(0, speed) + (monster ? MonsterBias : CharBias)) & 0xFF;   // ADC #$14 (modded ROM), 8 bits
+            int s = (Math.Max(0, speed) + (monster ? MonsterBias : CharBias)) & 0xFF;   // ADC #$14 (a mod's patch: #$33), 8 bits
             int k = K(haste, slow);
             if (monster)
             {
                 if (MonsterBattleSpeed) s = s * (255 - MonsterSpeedTerm * Math.Clamp(battleSpeed, 0, 5)) >> 8;
-                if (MonsterHalfMore) k += k >> 1;                   // mod: LSR, ADC (k x 1.5)
+                if (MonsterHalfMore) k += k >> 1;                   // patched: LSR, ADC (k x 1.5)
             }
             return s * k >> 4;
         }
@@ -108,14 +108,14 @@ namespace PrKit.Ff6
         // the command whose wait counts (Mimic's own for a copied act)
         public static int WaitCommand(int command, bool copied) => copied ? MimicCommand : command;
 
-        // the mod's Quickfill (ef.asm EF/FBC8, called from C2/112C BattleFrameLoop): the battle loop
+        // A mod's Quickfill (ef.asm EF/FBC8, called from C2/112C BattleFrameLoop): the battle loop
         // runs every frame, not every second one, while no character has a battle-menu slot ($4001-$4004:
         // taken when its ATB fills, given back when its command is chosen): x2 time then. The PR's
         // counterpart of those slots: the characters waiting for a command (battleATBOrderUiStack).
         public static int QuickfillFactor(int waitingForCommand) => waitingForCommand <= 0 ? 2 : 1;
     }
 
-    // Time held while something lasts (an action playing out: the mod's nATB, Battle Options' Pause), with a safety:
+    // Time held while something lasts (an action playing out: a mod's nATB, a Pause option), with a safety:
     // held no longer than GiveUp seconds in a row (a state the game never left would otherwise stop the battle),
     // and once given up, not again until that state ends. Game-free (PrKit.Tests); SnesActionFreeze asks it.
     public sealed class TimeHold

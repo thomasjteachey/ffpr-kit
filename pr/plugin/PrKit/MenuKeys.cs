@@ -7,7 +7,7 @@ using Device = Il2CppSystem.Input.KeyConfig.KeyValue.InputDeviceType;
 namespace PrKit
 {
     // Keys a mod's own cursor stops take from a game screen's input. A mod that adds stops of its
-    // own to a PR menu (BNW's esper screen: the esper's name and the EL row around the game's spell
+    // own to a PR menu (a mod's esper screen: the esper's name and the EL row around the game's spell
     // list) reads the keys itself and hides them from the screen while its stop has the hand:
     //
     //     MenuKeys.Apply(harmony);                                   // once
@@ -20,7 +20,7 @@ namespace PrKit
     //
     // Take, not Hide, when a press moves the hand between our stop and the game's cursor: a pad press
     // lasts several frames, and the game's cursor treats a key held past a frame it didn't see as a
-    // new press (BNW, Deck 2026-12-04: Down from the esper's name to its first spell went on to the
+    // new press (Deck 2026-12-04: Down from the esper's name to its first spell went on to the
     // second; Up from the EL row skipped a spell). A taken key stays hidden until it is released.
     // Pressed/Held read keyboard and pad and are never hidden from the mod itself.
     // When the game's cursor gets the hand back, set its Cursor.Index too: the screens' own select
@@ -81,8 +81,10 @@ namespace PrKit
 
         public static bool Held(Key key)
         {
+            if (key == null) return false;
+            if (Harness.Active && Harness.IsHeld(key)) return true;
             var il = InputListener.Instance;
-            if (key == null || il == null) return false;
+            if (il == null) return false;
             querying = true;
             try { return il.GetKey(key, Device.KeyBoard, false) || il.GetKey(key, Device.GamePad, false); }
             finally { querying = false; }

@@ -6,8 +6,12 @@ Then talk to it (with --harness) from another shell:
     .venv/Scripts/python tools/game_harness.py state "press action" "wait 60"
 
 Only with the user's OK, never while they play (it starts their game). What it does, as
-tools/probe_headless.ps1 does for the mod's probe:
-  - refuses if the game runs, or another run (this one's lock, or the probe's) is under way;
+tools/probe_headless.ps1 does for a mod's probe:
+  - refuses if the game runs from this folder or from Steam's install (the user's copy), or another
+    run of this folder (its lock, or the probe's) is under way; a copy elsewhere (PRKIT_<ID>_DIR, a
+    sandbox) may run meanwhile, so two copies of one game can run at once;
+  - with --harness, refuses if its port (default 47811, --set port=N) is taken: a client would talk
+    to the other game;
   - writes BepInEx/prkit_test.request (a kit plugin reads and deletes it at start: one run only;
     it blocks every save, mutes the game and, with harness=1, listens for commands);
   - adds steam_appid.txt so Steamworks doesn't relaunch the game through Steam (a normal window),
@@ -16,7 +20,7 @@ tools/probe_headless.ps1 does for the mod's probe:
   - starts the game with -batchmode -nographics, hidden (--graphics: -batchmode with a graphics
     device and a 1920x1080 screen, still no window, so the harness's "shot <png>" can draw frames);
   - stops its own game (only that process) if it shows a window, if someone else starts the game
-    meanwhile, when --until matches the log, or after --minutes;
+    from this folder or Steam's meanwhile, when --until matches the log, or after --minutes;
   - prints the log's kit lines ([kit], [test], [check], [harness], errors).
 A kit plugin of that game must be installed (kit.py deploy <mod> --pc): the request does nothing
 otherwise.
@@ -24,6 +28,7 @@ otherwise.
 import ctypes
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -51,22 +56,13 @@ def _read_pid(path):
         return 0
 
 
-def _pids(process):
-    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {process}.exe", "/FO", "CSV", "/NH"],
-                         capture_output=True, text=True).stdout
-    pids = []
-    for line in out.splitlines():
-        parts = [p.strip('"') for p in line.split('","')]
-        if len(parts) > 1 and parts[1].isdigit():
-            pids.append(int(parts[1]))
-    return pids
-
-
 def _has_visible_window(pid):
     """Does the process own a visible top-level window? (EnumWindows; False off Windows)."""
     if os.name != "nt":
         return False
     user32 = ctypes.windll.user32
+    user32.GetWindowThreadProcessId.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong))
+    user32.IsWindowVisible.argtypes = (ctypes.c_void_p,)
     found = []
     proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
 
@@ -82,11 +78,31 @@ def _has_visible_window(pid):
     return bool(found)
 
 
+def _port_taken(port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", port))
+        return False
+    except OSError:
+        return True
+    finally:
+        s.close()
+
+
 def request_text(settings):
     return "".join(f"{k}={v}\n" for k, v in settings.items())
 
 
-def run(game_id, harness=False, minutes=30, until=None, settings=None, dry_run=False, out=print, graphics=False):
+LEAN_ENV = {                              # --lean: the .NET runtime BepInEx loads into the game (hex values)
+    "DOTNET_GCConserveMemory": "7",       # compact the heap rather than grow it
+    "DOTNET_gcConcurrent": "0",           # no background GC (its thread and its extra room)
+    "DOTNET_GCgen0size": "1000000",       # a 16 MB gen0 budget instead of one sized from the CPU's cache
+}
+LEAN_SCREEN = "960x540"
+
+
+def run(game_id, harness=False, minutes=30, until=None, settings=None, dry_run=False, out=print, graphics=False,
+        lean=False, screen=None):
     g = games.get(game_id)
     if not g.installed:
         out(f"[run] {g.title} PR isn't installed")
@@ -100,13 +116,22 @@ def run(game_id, harness=False, minutes=30, until=None, settings=None, dry_run=F
         req["harness"] = "1"
     req.setdefault("minutes", str(minutes))
     # graphics: still no window (batch mode), but the game renders, so it can save screenshots
-    args = ([g.exe, "-batchmode", "-screen-width", "1920", "-screen-height", "1080", "-screen-fullscreen", "0"]
+    w, _, h = (screen or (LEAN_SCREEN if lean else "1920x1080")).lower().partition("x")
+    args = ([g.exe, "-batchmode", "-screen-width", w, "-screen-height", h, "-screen-fullscreen", "0"]
             if graphics else [g.exe, "-batchmode", "-nographics"])
+    env = dict(os.environ, **LEAN_ENV) if lean else None
     if dry_run:
-        out(f"[run] would write {os.path.join(g.bepinex, REQUEST)}:\n{request_text(req)}[run] would start: {' '.join(args)} (hidden)")
+        out(f"[run] would write {os.path.join(g.bepinex, REQUEST)}:\n{request_text(req)}[run] would start: {' '.join(args)} (hidden)"
+            + (f" with {' '.join(f'{k}={v}' for k, v in LEAN_ENV.items())}" if lean else ""))
         return 0
-    if g.running():
-        out(f"[run] {g.title} is running: not starting a run")
+    mine = (g.install, g.steam_install)   # this run's folder and the user's copy
+    if g.running_in(*mine):
+        where = "Steam's install" if g.running_in(g.steam_install) else "this folder"
+        out(f"[run] {g.title} is running from {where}: not starting a run")
+        return 1
+    port = int(req.get("port", 47811))
+    if harness and _port_taken(port):
+        out(f"[run] harness port {port} is taken (another run's game?): pass --set port=N")
         return 1
     lock = os.path.join(g.bepinex, LOCK)
     for name in OTHER_LOCKS + [LOCK]:
@@ -134,8 +159,8 @@ def run(game_id, harness=False, minutes=30, until=None, settings=None, dry_run=F
         si = subprocess.STARTUPINFO()
         si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         si.wShowWindow = 0  # SW_HIDE
-        proc = subprocess.Popen(args, cwd=g.install, startupinfo=si)
-        out(f"[run] {g.title} started headless (pid {proc.pid}); stops after {minutes} min")
+        proc = subprocess.Popen(args, cwd=g.install, startupinfo=si, env=env)
+        out(f"[run] {g.title} started headless (pid {proc.pid}{', lean' if lean else ''}); stops after {minutes} min")
         while time.time() - start < minutes * 60 + 60:
             time.sleep(0.5)
             if proc.poll() is not None:
@@ -144,7 +169,7 @@ def run(game_id, harness=False, minutes=30, until=None, settings=None, dry_run=F
                     # exited at once: Steam may be relaunching it outside this run (no request, so no
                     # save block): a game started since this run began is stopped
                     time.sleep(20)
-                    for pid in _pids(g.process):
+                    for pid in g.running_in(*mine):
                         subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
                         result = "the game exited at start and was relaunched (by Steam?): stopped the relaunched game"
                 break
@@ -152,7 +177,7 @@ def run(game_id, harness=False, minutes=30, until=None, settings=None, dry_run=F
                 proc.kill()
                 result = "a window appeared: stopped the run's game"
                 break
-            if any(pid != proc.pid for pid in _pids(g.process)):
+            if any(pid != proc.pid for pid in g.running_in(*mine)):
                 proc.kill()
                 result = "the game was started by someone else: stopped the run (that game left alone)"
                 break

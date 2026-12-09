@@ -10,12 +10,12 @@ using Last.Management;
 
 namespace PrKit
 {
-    // Patching the game without crashing it. The engine is
+    // Patching the game without crashing it. Learned on FF6 (PORTING.md, "Plugin"); the engine is
     // the same in every PR, so it holds for all of them:
     //  1. The game's C++ is linked with identical-function folding: tiny methods (empty, one call)
     //     share one machine-code body with many unrelated methods. Hooking one hooks them all, the
     //     hook then reads some other object's fields, and that access violation is something .NET
-    //     can't catch: the game closes. Patch() refuses methods whose code
+    //     can't catch: the game closes (a mod v0.6.0 at startup). Patch() refuses methods whose code
     //     is that small, and any whose code another method has (SharedBy: folding isn't only tiny
     //     bodies). Hook the method that does the work, not a wrapper; a virtual one the game only
     //     calls through the vtable can take ReplaceVirtual instead.
@@ -23,7 +23,7 @@ namespace PrKit
     //     if (!Hooks.IsA<StatusDetailsController>(__instance)) return;
     //  3. Il2CppClassPointerStore<T>.NativeClassPtr is 0 until the interop type's static
     //     constructor has run; ClassOf<T> runs it first (an IsA that rejected everything silently
-    //     can silently turn hooks off).
+    //     turned a mod's hooks off for several versions).
     //  4. A hook that throws logs once (WarnOnce) and leaves the game's own result.
     //  5. Harmony can't patch MasterManager's generic methods; ordinary game methods patch fine.
     //  6. Hooks run on several game threads (stat getters do): lock what they share.
@@ -32,10 +32,10 @@ namespace PrKit
         static readonly HashSet<string> warned = new HashSet<string>();
         static readonly HashSet<string> noted = new HashSet<string>();
 
-        // Patches type.method with callbacks named on the hooks type.
+        // Patches type.method with hooks.prefix / hooks.postfix (method names on the hooks type).
         // A missing method, shared code or a Harmony error is logged and leaves the game alone.
         public static bool Patch(Harmony h, Type type, string method, Type hooks, string prefix = null, string postfix = null,
-            Type[] args = null, int priority = -1, string transpiler = null, string finalizer = null)
+            Type[] args = null, string finalizer = null)
         {
             MethodInfo original;
             try { original = AccessTools.Method(type, method, args); }
@@ -49,13 +49,13 @@ namespace PrKit
                 Kit.Warn($"[patch] {type?.Name}.{method} not found");
                 return false;
             }
-            return Patch(h, original, hooks, prefix, postfix, priority, transpiler, finalizer);
+            return Patch(h, original, hooks, prefix, postfix, finalizer: finalizer);
         }
 
         // The same for a method found some other way (an overload picked by its parameters). priority: Harmony's
         // (Priority.First .. Priority.Last), for hooks whose order against other mods' on the same method matters.
         public static bool Patch(Harmony h, MethodBase original, Type hooks, string prefix = null, string postfix = null,
-            int priority = -1, string transpiler = null, string finalizer = null)
+            int priority = -1, string finalizer = null)
         {
             var where = $"{original?.DeclaringType?.Name}.{original?.Name}";
             try
@@ -85,7 +85,7 @@ namespace PrKit
                     if (prefix == null)
                     {
                         Kit.Warn($"[patch] {where} not patched: {shortCode}, which a detour breaks (the game's own code " +
-                                 "would run into the padding)");
+                                 "would run into the padding: BNW 2026-11-21, GetBattleModeByConfigValue)");
                         return false;
                     }
                     Kit.Warn($"[patch] {where}: {shortCode}, which a detour breaks: patched, but the game's own code " +
@@ -94,9 +94,7 @@ namespace PrKit
                 h.Patch(original,
                     prefix: prefix == null ? null : new HarmonyMethod(hooks, prefix) { priority = priority },
                     postfix: postfix == null ? null : new HarmonyMethod(hooks, postfix) { priority = priority },
-                    transpiler: transpiler == null ? null : new HarmonyMethod(hooks, transpiler) { priority = priority },
-                    finalizer: finalizer == null ? null : new HarmonyMethod(hooks, finalizer) { priority = priority },
-                    ilmanipulator: null);
+                    finalizer: finalizer == null ? null : new HarmonyMethod(hooks, finalizer) { priority = priority });
                 return true;
             }
             catch (Exception e)
@@ -111,7 +109,7 @@ namespace PrKit
         // Each loaded assembly is asked for the name (a table lookup). Not AccessTools.TypeByName: it
         // tries only the caller's assembly by name and then loads every type of every assembly, the
         // game's interop included (tens of thousands of types). That first scan took about 20 s of
-        // Battle Options' start on the Steam Deck (2026-11-18), 0.45 s on a desktop PC.
+        // a mod's start on the Steam Deck (2026-11-18), 0.45 s on a desktop PC.
         public static Type TypeByName(string fullName)
         {
             Type t = null;
@@ -156,7 +154,7 @@ namespace PrKit
 
         // A short method (its ret, then int3 padding, within 24 bytes) with a short jump that lands inside it: the detour
         // copies the method's first instructions elsewhere, and that jump, moved with them, lands in the padding. Seen
-        // 2026-11-21 (the mod's battles closed as they started): BattleUtility.GetBattleModeByConfigValue(int) is
+        // 2026-11-21 (a mod's battles closed as they started): BattleUtility.GetBattleModeByConfigValue(int) is
         // xor eax,eax / test ecx,ecx / je +0A / mov edx,1 / cmp ecx,edx / cmove eax,edx / ret (17 bytes): an int3 at
         // +0x14. A short method without such a jump is fine (ColosseumInfomationData.IsRewardNameUnknown: cmp, sete, ret).
         // Byte patterns, not a disassembler: a false alarm costs a hook, a miss costs a crash.
@@ -316,19 +314,14 @@ namespace PrKit
         // game hasn't set up yet has no entry: try again later). gameCode: the game's own code, for a self-test.
         //   delegate byte OnlyAccessoryFn(IntPtr self, int characterStatusId, IntPtr method);
         //   Hooks.ReplaceVirtual<CharacterInfomationData>(m, (OnlyAccessoryFn)OnlyAccessory, out var what, out _);
-        // Worlds Collide's WcRecruits and the mod's MenuRules did this by hand (Umaro's equip menu, 2026-11-21).
+        // two mods' own recruit and menu code did this by hand (Umaro's equip menu, 2026-11-21).
         static readonly Dictionary<(IntPtr Class, IntPtr Method), (Delegate Fn, string What)> replaced =
             new Dictionary<(IntPtr, IntPtr), (Delegate, string)>();
 
         [DllImport("kernel32", CharSet = CharSet.Unicode)]
         static extern IntPtr GetModuleHandle(string name);
 
-        public static bool ReplaceVirtual<T>(MethodBase method, Delegate fn, out string what, out IntPtr gameCode)
-            where T : Il2CppObjectBase => ReplaceVirtual<T>(method, fn == null ? null : _ => fn, out what, out gameCode);
-
-        // Bind the original before publishing the replacement to native callers.
-        internal static unsafe bool ReplaceVirtual<T>(MethodBase method, Func<IntPtr, Delegate> bind,
-            out string what, out IntPtr gameCode)
+        public static unsafe bool ReplaceVirtual<T>(MethodBase method, Delegate fn, out string what, out IntPtr gameCode)
             where T : Il2CppObjectBase
         {
             gameCode = IntPtr.Zero;
@@ -336,7 +329,7 @@ namespace PrKit
             {
                 var info = method == null ? IntPtr.Zero : MethodInfoPtr(method);
                 var klass = ClassOf<T>.Ptr;
-                if (info == IntPtr.Zero || klass == IntPtr.Zero || bind == null)
+                if (info == IntPtr.Zero || klass == IntPtr.Zero || fn == null)
                 {
                     what = $"not replaced: no {(info == IntPtr.Zero ? "method info" : klass == IntPtr.Zero ? "game class" : "function")}";
                     return false;
@@ -355,11 +348,9 @@ namespace PrKit
                     {
                         var e = vt + 2 * i;   // VirtualInvokeData { methodPtr, method }: both must be the method's own
                         if (e[0] != code || e[1] != info) continue;
-                        var fn = bind(code);
-                        var target = Marshal.GetFunctionPointerForDelegate(fn);
+                        e[0] = Marshal.GetFunctionPointerForDelegate(fn);
                         what = $"vtable slot {i} of {typeof(T).Name} is the plugin's (the game's code at {at} left as it is)";
                         replaced[(klass, info)] = (fn, what);
-                        System.Threading.Volatile.Write(ref e[0], target);
                         return true;
                     }
                     what = $"not replaced: no vtable slot of {typeof(T).Name} ({slots} slots) runs {method.Name}'s code at {at} " +

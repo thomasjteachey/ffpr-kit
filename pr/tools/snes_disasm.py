@@ -1,5 +1,5 @@
-"""65816 disassembler for SNES ROMs (kit tool: T-Edition's battle code, Beyond Chaos's assembly
-patches, mod checks; pr/MODDING.md "SNES disassembler").
+"""65816 disassembler for SNES ROMs (kit tool: for a mod's battle code, assembly
+patches and checks; pr/MODDING.md "SNES disassembler").
 
     .venv/Scripts/python tools/snes_disasm.py ROM C2/50B3 [-n 20 | --to C2/5100] [--m16] [--x16]
     .venv/Scripts/python tools/snes_disasm.py ROM C2/2C3B --trace [--no-calls] [--db 7E]
@@ -22,7 +22,7 @@ forces widths at an address; `tables={addr: n}` sizes a jump table (else entries
 points outside the bank's code or the table runs into code); `stop={addr}` ends a path (data that
 follows a JSR, a known non-returning call).
 
-Text follows the FF6 community listings (Assassin / Terii Senshi, the comments in the mod's source):
+Text follows the FF6 community listings (Assassin / Terii Senshi, the comments in a mod's source):
 operands in hex with $, branch targets as the in-bank address, accumulator forms bare ("ASL"), long
 operands as 6 digits ("$D85000,X").
 """

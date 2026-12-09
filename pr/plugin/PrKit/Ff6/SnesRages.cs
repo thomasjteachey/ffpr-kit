@@ -8,12 +8,12 @@ using Last.Data.Master;
 namespace PrKit.Ff6
 {
     // Rages and lores learned on the party's behalf after a won battle (FF6's SNES learns a formation's rages with its
-    // C2/4A07 routine; randomizers call it after every victory: Worlds Collide's -rnl, Beyond Chaos's `o`/`w`), and Leap
-    // taken away (WC's -rnl). In the SNES rages and lores are the party's; here they go to whoever holds the command
+    // C2/4A07 routine; randomizers call it after every victory: a randomizer's rage-learning flags), and Leap
+    // taken away (a randomizer flag). In the SNES rages and lores are the party's; here they go to whoever holds the command
     // (StartSkills.Teach: with no holder they wait, StartSkills.TeachPending). Which rages: SnesRagesRules.
     // A mod sets the switches (all off by default), then either calls BattleStart / SeenLore / BattleWon from its own
-    // battle triggers (WC) or lets Apply hook the battle's end itself (ownTriggers: the formation's monsters, read from
-    // the battle's MonsterParty when the game counts the won battle's EXP). From Worlds Collide's WcRages (2026-11-21).
+    // battle triggers or lets Apply hook the battle's end itself (ownTriggers: the formation's monsters, read from
+    // the battle's MonsterParty when the game counts the won battle's EXP). Moved into the kit from a mod's rage code (2026-11-21).
     public static class SnesRages
     {
         public const int Leap = 24;
@@ -21,7 +21,7 @@ namespace PrKit.Ff6
         public static Func<bool> LearnRagesOnWin = () => false;   // a won battle teaches its monsters' rages
         public static Func<bool> LearnLoresOnWin = () => false;   // ... and the lores enemies used in it (SeenLore)
         public static string Tag = "[kit]";
-        public static Action<string, Exception> Warn = Hooks.WarnOnce;   // a mod's own warning (WC: WcRunner.WarnOnce)
+        public static Action<string, Exception> Warn = Hooks.WarnOnce;   // a mod's own warning (a mod can point it at its own once-only warning)
         public static string Last = "";
         public static int Wins;                                    // battles won seen (ownTriggers)
 
@@ -30,13 +30,18 @@ namespace PrKit.Ff6
 
         public static void Apply(Harmony h, bool ownTriggers)
         {
-            SnesCommandAvailability.Register(h, ChooseAvailability);
+            Hooks.Patch(h, typeof(Serial.FF6.Management.CommandAvailableData), "IsAvailable", typeof(SnesRages),
+                        postfix: nameof(Available_Postfix));
             if (ownTriggers)
                 Hooks.Patch(h, typeof(BattleAddExpPlug), "GetExp", typeof(SnesRages),
                             prefix: nameof(Exp_Prefix), postfix: nameof(Exp_Postfix));
         }
 
-        static bool? ChooseAvailability(CommandUse check) => check.Command.Id == Leap && NoLeap() ? false : null;
+        public static void Available_Postfix(Command command, ref bool __result)
+        {
+            try { if (__result && command != null && command.Id == Leap && NoLeap()) __result = false; }
+            catch (Exception e) { Warn("no-leap", e); }
+        }
 
         public static void BattleStart(IEnumerable<int> monsters)
         {
@@ -54,14 +59,18 @@ namespace PrKit.Ff6
             catch (Exception e) { Warn("rages-formation", e); }
         }
 
+        // a PR party's monsters, all nine slots (the porter fills slots past 6: a formation's seventh monster is in slot 7)
+        public static IEnumerable<int> PartyMonsters(MonsterParty p) =>
+            p == null ? Enumerable.Empty<int>()
+                : new[] { p.Monster1, p.Monster2, p.Monster3, p.Monster4, p.Monster5, p.Monster6, p.Monster7, p.Monster8, p.Monster9 }
+                    .Where(m => m > 0);
+
         static void ReadFormation()
         {
             var battle = BattlePlugManager.Instance();
             var p = battle?.MonsterParty;
             battleMonsters.Clear();
-            if (p != null)
-                battleMonsters.AddRange(new[] { p.Monster1, p.Monster2, p.Monster3, p.Monster4, p.Monster5, p.Monster6 }
-                                        .Where(m => m > 0).Distinct());
+            battleMonsters.AddRange(PartyMonsters(p).Distinct());
             if (battleMonsters.Count > 0) return;
             var defeated = battle?.BattleAddExpPlug?.expeditionMonsters;
             if (defeated != null)

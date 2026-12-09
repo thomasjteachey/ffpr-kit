@@ -1,0 +1,6 @@
+# Hook rank 19 (2026-12-02): the encounter type roll, its cache, and the opening ATB gauges
+Last\.Battle\.BattlePopPlug\$\$(Clear|\.ctor|ChangeState|GetResult)$
+Last\.Battle\.BattleController\$\$(InitBattleFormation|Init|InitBattle|StartBattle)$
+Last\.Battle\.BattleProgressATB\$\$(Init|InitATBGauge|SetPreeMptive|AddGaugeStatus|Clear|Finalize)$
+Last\.Battle\.BattleProgressATBFF6\$\$Init$
+Last\.Battle\.BattlePlugManager\$\$(Init|Clear|InitBattle)$

@@ -1,5 +1,5 @@
 """Talk to a plugin's test harness in a headless game run: the modding kit's (plugin/PrKit/Harness.cs),
-which the mod's probe run starts (CustomPlugin/GameHarness.cs adds party, skipmsg, quit) and any kit plugin's
+which a mod's probe run starts (its own harness code adds party, skipmsg, quit) and any kit plugin's
 test run starts in any Pixel Remaster (tools/kit.py run <game> --harness; pr/MODDING.md).
 
 Start the run (no window, no sound, saves blocked; it stops on "quit" or after -Minutes):
@@ -16,7 +16,7 @@ then send commands (each argument one command, replies printed in order):
 
 Commands: ping, help, state, newgame, slots, load [slot|party] [goto], skipmsg on|off, press <key> [hold frames],
 wait <frames>, warp <map> [point], script <name>, battle <party>, encount <party>, log,
-shot <file.png> [width [height]] [layers], shotinfo, title, idle <minutes>, quit, and a mod's own (modded ROM).
+shot <file.png> [width [height]] [layers], shotinfo, title, idle <minutes>, quit, and a mod's own (for example party).
 newgame answers once the title took it (asked again every 1.5 s through the title's intro); title goes back to
 the title screen (the game's own MainGame.GotoTitle); idle <minutes> makes a game with no client quit by itself
 (tools/test_batch.py keeps a "warm" game up between batches that way). Any number of clients may be connected at
@@ -64,6 +64,7 @@ def ask(sock, f, line):
 
 
 def main():
+    global PORT
     ap = argparse.ArgumentParser()
     ap.add_argument("commands", nargs="*", default=["state"])
     ap.add_argument("--until", help="repeat until a reply matches this regex")
@@ -71,7 +72,10 @@ def main():
     ap.add_argument("--every", type=float, default=1.0)
     ap.add_argument("--timeout", type=float, default=120)
     ap.add_argument("--connect", type=float, default=90, help="seconds to wait for the game to listen")
+    ap.add_argument("--port", type=int, help=f"the run's harness port (default {PORT}; a run started with --set port=N)")
     a = ap.parse_args()
+    if a.port:
+        PORT = a.port
     sock = connect(a.connect)
     f = sock.makefile("r", encoding="utf-8", newline="\n")
     if not a.until:

@@ -9,10 +9,10 @@ namespace PrKit.Ff6
     // esper_bonus: vanilla's and the seed's by PR magicite content id). The PR builds its bonuses in code
     // (Serial.FF6.Management.MagicStoneData: type, value, text by magicite content id), so an esper whose
     // bonus changed answers as a vanilla esper with that bonus does (its "donor"). Four codes no vanilla
-    // esper has: Speed +2 (Speed +1's, doubled), HP +100% (HP +10%'s, x10), and BC's LV -1
-    // and LV +50% (half of the next level's EXP requirement). No bonus: an esper without one. Written for Worlds Collide
-    // (WcEspers, -ebs/-ebr), in the kit
-    // since 2026-11-20 for Beyond Chaos (its `e`).
+    // esper has: Speed +2 (Speed +1's, doubled), HP +100% (HP +10%'s, x10), and a mod's LV -1
+    // and LV +50% (half of the next level's EXP requirement). No bonus: an esper without one. Written for a mod
+    // (its -ebs/-ebr seed flags), in the kit
+    // since 2026-11-20 for a second mod.
     public static class SnesEsperBonus
     {
         public static Func<IReadOnlyDictionary<int, int>> Seed = () => null;      // the seed's codes where they differ
@@ -20,16 +20,12 @@ namespace PrKit.Ff6
         public static Action<string, string> SetText = (key, text) => GameText.Set(key, text);
         public static string Tag = "[kit]";
         public static string LastBonus = "";
-        static bool useExtendedLevels = true;
-        [ThreadStatic] static bool busy;
+        static bool busy;
 
         const int Hp10 = 0, Hp100 = 6, LevelMinus1 = 7, Level50 = 8, Speed1 = 11, Speed2 = 12, None = 0xFF;
 
-        public static void Patch(Harmony h) => Patch(h, extendedLevels: true);
-
-        public static void Patch(Harmony h, bool extendedLevels)
+        public static void Patch(Harmony h)
         {
-            useExtendedLevels = extendedLevels;
             var t = typeof(Serial.FF6.Management.MagicStoneData);
             int n = 0;
             foreach (var (name, post) in new[] { ("GetParameterType", nameof(Type_Postfix)), ("GetParameterValue", nameof(Value_Postfix)),
@@ -41,7 +37,6 @@ namespace PrKit.Ff6
                 n++;
             }
             Kit.Info($"{Tag} esper bonuses: {n} of 4 lookups hooked");
-            if (!extendedLevels) return;
             var level = AccessTools.Method(typeof(Last.Systems.StatusUpProvider), "Execution");
             if (level != null)
             {
@@ -61,7 +56,7 @@ namespace PrKit.Ff6
             bool HasCode(int c) { foreach (var v in vanilla.Values) if (v == c) return true; return false; }
             if (code == Speed2 && !HasCode(Speed2)) { want = Speed1; scale = 2; }
             else if (code == Hp100 && !HasCode(Hp100)) { want = Hp10; scale = 10; }
-            else if (useExtendedLevels && (code == LevelMinus1 || code == Level50)) want = None;
+            else if (code == LevelMinus1 || code == Level50) want = None;
             else if (code > 16) want = None;
             foreach (var kv in vanilla)
                 if (kv.Value == want) return (kv.Key, scale, code);
@@ -122,12 +117,12 @@ namespace PrKit.Ff6
                     key = longText ? "WC_ESPER_HP100" : "WC_ESPER_HP100_SHORT";
                     SetText(key, longText ? "+100% bonus to HP increase at next level-up" : "HP +100%");
                 }
-                else if (useExtendedLevels && d.Value.Code == LevelMinus1)
+                else if (d.Value.Code == LevelMinus1)
                 {
                     key = "BC_ESPER_LEVEL_MINUS1";
                     SetText(key, "LV -1");
                 }
-                else if (useExtendedLevels && d.Value.Code == Level50)
+                else if (d.Value.Code == Level50)
                 {
                     key = "BC_ESPER_LEVEL50";
                     SetText(key, "LV +50% (EXP toward the next level)");
@@ -138,7 +133,7 @@ namespace PrKit.Ff6
             finally { busy = false; }
         }
 
-        // BC's code 8 (randomizer.py: manage_esper_boosts) adds half of the EXP needed
+        // A mod's code 8 (randomizer.py: manage_esper_boosts) adds half of the EXP needed
         // from the new level to the following one. Apply it before the PR's level-up pass
         // so that the provider persists the extra EXP with its resulting character data.
         public static void Level_Prefix(Last.Data.User.OwnedCharacterData target, out int __state)
@@ -172,7 +167,7 @@ namespace PrKit.Ff6
             catch (Exception e) { Hooks.WarnOnce("esper-level50", e); }
         }
 
-        // BC's code 7 (manage_esper_boosts) cancels the gained level and takes one more,
+        // A mod's code 7 (manage_esper_boosts) cancels the gained level and takes one more,
         // resets EXP to the lower level's threshold, and lowers two random stats by one.
         // Its SNES routine leaves a gain to level 2 alone.
         public static void Level_Postfix(Last.Data.User.OwnedCharacterData target,

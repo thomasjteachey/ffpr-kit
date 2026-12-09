@@ -1,0 +1,5 @@
+# Smooth walking (Battle Options 0.3.3, 2026-11-29): how the field camera follows the player and in which order
+# the player's step, the camera and the map render run each frame (the user: the background still looks jerky)
+^CameraFollowing\$\$(UpdateController|FollowingEntity|SetupMoveCallbackEntity|Update)$
+^CameraController\$\$(Update|SetPosition|SetOffsetPosition)$
+^Last\.Map\.FieldController\$\$(UpdateCamera|UpdateController|LateUpdateController|LateUpdateNonPlayerController|FixedUpdateController)$

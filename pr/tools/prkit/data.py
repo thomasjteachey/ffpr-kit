@@ -8,7 +8,7 @@
 
 Every PR keeps the same layout (Magicite's): master/Assets/GameAssets/Serial/Data/Master/<table>.csv
 and message/Assets/GameAssets/Serial/Data/Message/<file>_<lang>.txt ("key<TAB>text" lines).
-tools/prdata.py is FF6's older copy of the same reader (kept apart: the WC generator bundle ships it).
+tools/prdata.py is FF6's older copy of the same reader (kept apart: a mod's generator bundle ships it).
 """
 import csv
 import io

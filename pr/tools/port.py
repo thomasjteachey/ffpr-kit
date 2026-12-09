@@ -5,8 +5,8 @@ Diffs the mod's ROM against vanilla, converts every changed record to the PR's
 tables/text/scripts and writes pr/mods/<ModName>/. Per-mod settings (ROM path,
 text source, extras) live in tools/profiles.py.
 
-  .venv/Scripts/python tools/port.py mod            # the mod
-  .venv/Scripts/python tools/port.py beyond-chaos   # latest Beyond Chaos seed
+  .venv/Scripts/python tools/port.py <profile>      # a mod's profile
+  .venv/Scripts/python tools/port.py <mod>          # latest seed
   .venv/Scripts/python tools/port.py --rom X.sfc --name MyMod
 """
 import json
@@ -89,7 +89,7 @@ def pr_commands(snes, vanilla_pr, unknown):
     hidden Magitek slot (if the character had it), specials, Magic (if the PR gave
     it up front), Items."""
     out = [1] if 0 in snes else []
-    if 26 in vanilla_pr and 29 not in snes:   # MagiTek dealt as a command (WC's -com): that slot only
+    if 26 in vanilla_pr and 29 not in snes:   # MagiTek dealt as a command (the seed flag -com): that slot only
         out.append(26)
     for c in snes:
         if c in (0, 1, 2, 0xFF):
@@ -105,16 +105,16 @@ def pr_commands(snes, vanilla_pr, unknown):
     return (out + [0] * 6)[:6]
 
 
-def port_characters(van, mod, tables, messages=None):
+def port_characters(van, bnw, tables, messages=None):
     cs = tables["character_status"]
     changed = set()
     hp_v, mp_v = van.b(GROWTH_HP, 98), van.b(GROWTH_MP, 98)
-    hp_b, mp_b = mod.b(GROWTH_HP, 98), mod.b(GROWTH_MP, 98)
-    # WC: every character starts at its start level (-stl, default 3: C0/9FC6, the immediate of
+    hp_b, mp_b = bnw.b(GROWTH_HP, 98), bnw.b(GROWTH_MP, 98)
+    # A mod: every character starts at its start level (-stl, default 3: C0/9FC6, the immediate of
     # its level init) with no variation (it zeroes the level factors); the PR's start them at 1-3
-    wc_level = mod.data[0x9FC6] if "WC_FLAGS" in os.environ and 1 <= mod.data[0x9FC6] <= 99 else None
+    wc_level = bnw.data[0x9FC6] if "WC_FLAGS" in os.environ and 1 <= bnw.data[0x9FC6] <= 99 else None
     exp_at = {int(r["lv"]): int(r["total_exp"]) for r in P.Table("exp_table") if r["group_id"] == "1"}
-    for cv, cb in zip(S.characters(van)[:16], S.characters(mod)[:16]):
+    for cv, cb in zip(S.characters(van)[:16], S.characters(bnw)[:16]):
         row = cs[M.character(cb.id)]
         if wc_level and cb.id < 14 and int(row["lv"]) != wc_level:
             setv(row, "lv", wc_level, changed)
@@ -147,10 +147,10 @@ def port_characters(van, mod, tables, messages=None):
                 log(f"  {cb.name}: command {c} has no PR equivalent (dropped)")
         if messages is not None and cb.name and cb.name.lower() != cv.name.lower():
             messages[f"MSG_CHAR_NAME_{cb.id + 1:02d}"] = cb.name
-    # profile.guest_commands (Beyond Chaos's `o`): the guests' commands too (SNES 16-27: Ghosts, Moogles, ...;
+    # profile.guest_commands (a mod's `o`): the guests' commands too (SNES 16-27: Ghosts, Moogles, ...;
     # PR rows 17-28), commands only
     if getattr(PROFILE, "guest_commands", False):
-        for cv, cb in zip(S.characters(van)[16:28], S.characters(mod)[16:28]):
+        for cv, cb in zip(S.characters(van)[16:28], S.characters(bnw)[16:28]):
             row = cs.rows.get(M.character(cb.id))
             if row is None or cv.commands == cb.commands:
                 continue
@@ -178,13 +178,13 @@ def port_characters(van, mod, tables, messages=None):
 
 
 def SELL_DIVISOR():
-    """Sell price = buy / this (0: nothing). WC's -ssf4 / -ssf8 / -ssf0 (WC_FLAGS, tools/wc_seed.py)."""
+    """Sell price = buy / this (0: nothing). The seed flag -ssf4 / -ssf8 / -ssf0 (WC_FLAGS, tools/wc_seed.py)."""
     flags = os.environ.get("WC_FLAGS", "").split()
     return 4 if "-ssf4" in flags else 8 if "-ssf8" in flags else 0 if "-ssf0" in flags else 2
 
 
 def port_sell(tables):
-    """WC's sell fractions for every item, weapon and armor (port_items sets the changed ones)."""
+    """A mod's sell fractions for every item, weapon and armor (port_items sets the changed ones)."""
     d = SELL_DIVISOR()
     if d == 2:
         return {}
@@ -204,10 +204,10 @@ def is_dice(item):
     return item.type == "weapon" and item.raw[27] >> 4 == 9
 
 
-def port_items(van, mod, tables, jobs):
+def port_items(van, bnw, tables, jobs):
     changed = {"weapon": set(), "armor": set(), "item": set()}
     skipped, inert = [], []
-    for iv, ib in zip(S.items(van), S.items(mod)):
+    for iv, ib in zip(S.items(van), S.items(bnw)):
         m = M.item(ib.id)
         if not m:
             continue
@@ -216,10 +216,10 @@ def port_items(van, mod, tables, jobs):
         ch = changed[table]
         # The PR baseline gives every weapon 100 accuracy, while the SNES weapons use
         # their 0..255 hit-rate byte (normally 120..255). This is baseline parity, not
-        # only a mod delta, so copy it even when WC left the rest of a weapon unchanged.
-        # Without it, physical attacks miss far more often than they do in SNES WC.
+        # only a mod delta, so copy it even when a mod left the rest of a weapon unchanged.
+        # Without it, physical attacks miss far more often than they do in the SNES mod.
         # Not for dice (special effect 9, Dice and Fixed Dice): their byte is the number of
-        # dice (vanilla and mod c2.asm DiceHelp: "hitrate (contains # of dice)"), 2 and 3, so
+        # dice (vanilla and a mod's c2.asm DiceHelp: "hitrate (contains # of dice)"), 2 and 3, so
         # they keep the PR's own accuracy.
         if table == "weapon" and not is_dice(ib):
             setv(row, "accuracy_rate", ib.hit_or_mdef, ch)
@@ -227,7 +227,7 @@ def port_items(van, mod, tables, jobs):
             continue
         if iv.type != ib.type:
             if table == "armor" and ib.type == "item" and not ib.raw[0] & (ITEM_BATTLE | ITEM_MENU):
-                # a relic the mod made a plain, unusable item (the mod's Gum Pod, 189: the 1-GP "stop
+                # a relic the mod made a plain, unusable item (a mod's Gum Pod, 189: the 1-GP "stop
                 # stealing from animals" junk non-humans hold; the PR row was still the Angel Ring,
                 # auto-Regen, Discord 2026-11-27): nobody equips it, no effect or stat, the mod's price
                 setv(row, "equip_job_group_id", jobs.for_snes_mask(0), ch)
@@ -304,17 +304,17 @@ def item_function_group(sp, funcs):
 
 def port_item_effects(van, mod, tables, sp):
     """What a mod's fixed-amount heals do. port_items copies only a consumable's price, and the PR heals by the row's
-    standard_value through its recovery function (1, 1, 2 = HP / 3 = MP, 0), so the mod's Dried Meat healed vanilla's 150,
-    not the mod's 100 (the user, 2026-11-25). For each mod consumable that heals a fixed amount (fixed_heal) and differs
+    standard_value through its recovery function (1, 1, 2 = HP / 3 = MP, 0), so a mod's Dried Meat healed vanilla's 150,
+    not a mod's 100 (the user, 2026-11-25). For each mod consumable that heals a fixed amount (fixed_heal) and differs
     from the slot's baseline item:
       * the same item but for its power: the mod's power, where the row's standard_value is the baseline's power
-        (the mod's Dried Meat 150 -> 100);
+        (a mod's Dried Meat 150 -> 100);
       * another item: the row rebuilt from the vanilla consumable that works the same way (byte 19 equal, else the
         same heal, then the closest power), with the mod's power, its battle / menu use (byte 0) and the statuses it
-        adds in battle (port_spells' map; none in the menu, where they wouldn't last). the mod's Red Bull on Echo
+        adds in battle (port_spells' map; none in the menu, where they wouldn't last). A mod's Red Bull on Echo
         Screen's row cured Mute instead of 200 HP + Float, Slim Jim on Smoke Bomb's ran from the battle instead of
         100 HP + Regen + Haste.
-    Fractional heals (CustomPlugin ItemHealRules), revives and status cures are left to their own rules."""
+    Fractional heals (the mod's heal rules), revives and status cures are left to their own rules."""
     vitems = S.items(S.Rom(P.VANILLA_ROM))
     vrows = P.Table("item")
     templates = [v for v in vitems if fixed_heal(v) and (M.default_item(v.id) or ("",))[0] == "item"]
@@ -412,23 +412,23 @@ def flag_group_with(groups, gid, flag, on, new_rows):
     return g
 
 
-def port_enemies(van, mod, tables):
+def port_enemies(van, bnw, tables):
     """The monster table's changes, and the monster_flag_group rows made for them."""
     mo = tables["monster"]
     groups = tables.setdefault("monster_flag_group", P.Table("monster_flag_group"))
     ch, new_groups = set(), set()
     blanks, kept_hp = [], []
-    drop_slots = getattr(PROFILE, "monster_drop_slots", None)   # a mod with more drop slots (T-Edition: 4)
-    for ev, eb in zip(S.enemies(van), S.enemies(mod)):
-        if drop_slots and not S.blank_enemy(mod, ev.id):
+    drop_slots = getattr(PROFILE, "monster_drop_slots", None)   # a mod with more drop slots (e.g. 4)
+    for ev, eb in zip(S.enemies(van), S.enemies(bnw)):
+        if drop_slots and not S.blank_enemy(bnw, ev.id):
             set_drop_slots(mo[ev.id + 1], drop_slots(ev.id), ch)
         if ev.raw == eb.raw and ev.items == eb.items:
             continue
-        if S.blank_enemy(mod, ev.id) and not S.blank_enemy(van, ev.id):
+        if S.blank_enemy(bnw, ev.id) and not S.blank_enemy(van, ev.id):
             blanks.append(ev.id)          # the PR's battles still fight the vanilla monster there
             continue
         row = mo[ev.id + 1]
-        # a 0/1 HP placeholder (the mod's protected parts and event monsters: the Whelk's and the
+        # a 0/1 HP placeholder (a mod's protected parts and event monsters: the Whelk's and the
         # Chesticle's shells, the Guardian...): the PR's fights for them end or misbehave when it
         # dies (the Whelk's shell ends the battle: FinalAttackAct 735), so it keeps its HP
         hp = eb.hp
@@ -440,7 +440,7 @@ def port_enemies(van, mod, tables):
                          ("defense", eb.defense), ("ability_defense", eb.mdef), ("evasion_rate", eb.evade),
                          ("magic_evasion_rate", eb.mblock), ("accuracy_rate", eb.accuracy)):
             setv(row, col, val, ch)
-        # undead (SNES byte 18 bit 7; WC's -bnu clears it on bosses): the PR's species bit 0 (the
+        # undead (SNES byte 18 bit 7; the seed flag -bnu clears it on bosses): the PR's species bit 0 (the
         # species list killer weapons read) and the Undead flag in the monster's flag group, which is
         # what a battle reads (EnemyCharacterParameter's constructor sets CharacterParameterBase.undead
         # from the flags: tools/decomp/undead). With species alone, -bnu's bosses stayed undead in
@@ -462,7 +462,7 @@ def port_enemies(van, mod, tables):
                 setv(row, "drop_content_id2_value", 1 if d2 else 0, ch)
             setv(row, "steal_content_id1", s1, ch)
             setv(row, "steal_content_id2", s2, ch)
-    log(f"monster: {len(ch)} changed; {len(blanks)} slots mod emptied keep the PR's monster "
+    log(f"monster: {len(ch)} changed; {len(blanks)} slots BNW emptied keep the PR's monster "
         f"(SNES {', '.join(map(str, blanks))}); {len(kept_hp)} placeholders keep their HP (SNES {', '.join(map(str, kept_hp))})"
         + (f"; {len(new_groups)} monster_flag_group rows made" if new_groups else ""))
     return ch, new_groups
@@ -477,7 +477,7 @@ COPY_OWN_COLUMNS = {"id", "exp", "gill", "drop_rate", "drop_content_id1", "drop_
 def monster_copies(van=None):
     """{copy: regular}: the PR's Coliseum copies of monsters (ids 500+) and the regular each copies
     (vanilla monster.csv: the regular below 500 with the same name key, HP, level, attack and
-    defense). Also for a mod's per-monster lists (the mod's can't-be-suplexed list covers the copies)."""
+    defense). Also for a mod's per-monster lists (a mod's can't-be-suplexed list covers the copies)."""
     van = van or P.Table("monster")
     match = ("mes_id_name", "hp", "lv", "attack", "defense")
     regular = {}
@@ -497,7 +497,7 @@ def sync_monster_copies(tables, log):
     """The PR's Coliseum fights copies of monsters (ids 500+; in vanilla each has its regular's
     name key and stats, and differs only in COPY_OWN_COLUMNS). The port writes only the regulars
     (SNES enemy + 1), so a copy kept vanilla's stats: each copy takes its regular's ported value in
-    every column vanilla had equal. Opt-in per mod (profile.sync_monster_copies; mod, 2026-11-20)."""
+    every column vanilla had equal. Opt-in per mod (profile.sync_monster_copies, 2026-11-20)."""
     mo = tables.get("monster")
     if mo is None:
         return {}
@@ -523,25 +523,25 @@ AP_TABLE = 0x1FB400  # magic points per formation (512 bytes) -> monster_party.g
 SHOPS = 0x047AC0     # 128 shops x 9 bytes: type, 8 items
 
 
-def port_ap(van, mod, tables):
+def port_ap(van, bnw, tables):
     mp = tables.setdefault("monster_party", P.Table("monster_party"))
     ch = set()
     for pid, f in M.party_formation().items():
         if f >= 512:
             continue
-        a, b = van.data[AP_TABLE + f], mod.data[AP_TABLE + f]
+        a, b = van.data[AP_TABLE + f], bnw.data[AP_TABLE + f]
         if a != b and pid in mp.rows:
             setv(mp[pid], "get_value", b, ch)
     log(f"monster_party AP: {len(ch)} formations changed")
     return ch
 
 
-def port_escape(van, mod, tables):
-    """Escapable battles: a SNES enemy's "can't run" (byte 19 bit 3; WC's -escr randomizes it)
+def port_escape(van, bnw, tables):
+    """Escapable battles: a SNES enemy's "can't run" (byte 19 bit 3; the seed flag -escr randomizes it)
     makes its formation's PR party not_escape 2 (0 = can run; 3, the PR's special ones, stays).
     Only parties whose answer changed from vanilla's are touched."""
     mp = tables.setdefault("monster_party", P.Table("monster_party"))
-    ev, eb = S.enemies(van), S.enemies(mod)
+    ev, eb = S.enemies(van), S.enemies(bnw)
     ch = set()
 
     def norun(enemies, mons):
@@ -560,11 +560,11 @@ def port_escape(van, mod, tables):
     return ch
 
 
-def port_event_formations(van, mod, tables):
-    """Event formations a WC seed changes in place (the Marshal's Lobos: formation 4, unless
+def port_event_formations(van, bnw, tables):
+    """Event formations a seed changes in place (the Marshal's Lobos: formation 4, unless
     -bmkl): its PR party and the PR's copies of it (the same line-up: 5 and 596) take the new
-    monsters slot for slot (positions kept). WC seeds only (WC_FLAGS set by tools/wc_seed.py):
-    the mod's formation edits stay as they are."""
+    monsters slot for slot (positions kept). Seeds only (the seed tool sets the seed-flags variable):
+    a mod's formation edits stay as they are."""
     if "WC_FLAGS" not in os.environ:
         return set()
     import port_encounters as E
@@ -573,7 +573,7 @@ def port_event_formations(van, mod, tables):
     done = []
     for f in range(576):
         a = [e for e, _, _ in E.formation(van, f)]
-        b = [e for e, _, _ in E.formation(mod, f)]
+        b = [e for e, _, _ in E.formation(bnw, f)]
         pid = M.party(f)
         if a == b or len(a) != len(b) or pid not in mp.rows:
             continue
@@ -593,7 +593,7 @@ def port_event_formations(van, mod, tables):
     return ch
 
 
-# WC's -cspr / -cpor (character sprites / portraits): WC sprite id -> the PR character whose art
+# The seed flag -cspr / -cpor (character sprites / portraits): a mod sprite id -> the PR character whose art
 # it is (0-13 the party, 14 Soldier = Biggs/Wedge's, 16 Leo, 17 Banon, 20 Ghost, 21 Kefka;
 # Imp / Esper Terra / Merchant have no PR art of their own and keep the character's). Portrait ids:
 # 0-13, 15 Leo, 16 Banon, 17 Ghost, 18 Wedge/Vicks.
@@ -632,7 +632,7 @@ def port_wc_graphics(tables):
     return {"character_asset": ch} if ch else {}
 
 
-def port_shops(van, mod, tables):
+def port_shops(van, bnw, tables):
     pr = tables.setdefault("product", P.Table("product"))
     # Groups 83-92 are the PR's half-price shop copies (Edgar at Figaro and the other
     # character/shop discounts).  Their coefficient is a fixed negative gil amount, tied to
@@ -696,7 +696,7 @@ def port_shops(van, mod, tables):
     next_id = max(pr.rows) + 1
     template = next(iter(pr))
     for s, g in pairs:
-        new = items(mod, s)
+        new = items(bnw, s)
         if new == items(van, s):
             continue
         ids = sorted(groups[g])
@@ -725,7 +725,7 @@ def port_shops(van, mod, tables):
     return ch
 
 
-def port_item_text(van, mod, messages):
+def port_item_text(van, bnw, messages):
     """The mod's item names and descriptions onto the PR item/weapon/armor text keys
     (only items whose name or description the mod changed)."""
     import re
@@ -734,7 +734,7 @@ def port_item_text(van, mod, messages):
     secs = PROFILE.descriptions() or {}
     descs = secs.get("items", [])
     vdescs = [] if PROFILE.rename_all else PROFILE.vanilla_descriptions().get("items", [])
-    names = S.items(mod)
+    names = S.items(bnw)
     vnames = S.items(van)
     # a changed name in the PR's words (pr_names: an SNES name of the same item, or of another one)
     import pr_names
@@ -769,7 +769,7 @@ def port_item_text(van, mod, messages):
         if desc and row["mes_id_description"] not in ("None", ""):
             messages[row["mes_id_description"]] = " ".join(desc.split("\n"))
         elif desc_changed and it.type != vit.type and row["mes_id_description"] not in ("None", ""):
-            # an item the mod emptied (the mod's Gum Pod, no text of its own): not the Angel Ring's "Casts Regen"
+            # an item the mod emptied (a mod's Gum Pod, no text of its own): not the Angel Ring's "Casts Regen"
             messages[row["mes_id_description"]] = "Worthless."
         n += 1
     log(f"item text: {n} names/descriptions")
@@ -791,6 +791,22 @@ def write_messages(messages, name="system_en", extra=None):
     os.makedirs(os.path.join(group_dir, "keys"), exist_ok=True)
     with open(os.path.join(group_dir, "keys", "mod_message.json"), "w", encoding="utf-8") as f:
         json.dump({"keys": list(files), "values": [f"{MESSAGE_PATH}/{n}" for n in files]}, f, indent=2)
+
+
+def story_lines(mod, van, profile, story, cha):
+    """The mod's dialogue from its ROM (tools/rom_dialog.py): changed lines of the PR's scenes, and the
+    mod's own dialogues under <mod>_D<number>_<turn> keys for the event translator, indexed in
+    build/port_checks/<mod>_dialogue.json."""
+    import rom_dialog
+    res = rom_dialog.build(mod.data, van.data, profile.mod_name)
+    clash = set(res.story) & set(story)
+    story.update({k: v for k, v in res.story.items() if k not in clash})
+    cha.update({k: v for k, v in res.speakers.items() if k not in clash})
+    path = os.path.join(P.ROOT, "build", "port_checks", f"{profile.mod_name}_dialogue.json")
+    rom_dialog.write_index(res, path)
+    log("dialogue: " + ", ".join(f"{k} {v}" for k, v in res.stats.items()) + f" ({path})")
+    if clash:
+        log(f"  {len(clash)} dialogue keys left to the battle/reward lines: {sorted(clash)[:5]}")
 
 
 def write_mod(tables, changed):
@@ -821,19 +837,19 @@ STAT_CAPS = {"MAX_STRNGTH": None, "MAX_VITALITY": None, "MAX_AGILITY": "agility"
 EXP_TABLE = 0x2D8220   # ED/8220: 16-bit EXP per level up (level L -> L+1), x8 in battle (C2)
 
 
-def port_exp_table(van, mod, tables, log):
+def port_exp_table(van, bnw, tables, log):
     """The mod's character EXP curve (SNES ED/8220, 99 words, EXP to the next level / 8) onto the PR's
     exp_table (group 1: total_exp per level): total(L) = 8 x the sum of the first L-1 entries. Levels past
     the mod's last non-zero entry keep the PR's rows (a mod's level cap is game_constant_int MAX_LV).
-    Opt-in (profile.port_exp_table; mod, 2026-11-21: its curve differs from vanilla's in 98 of 99 levels)."""
+    Opt-in (profile.port_exp_table, 2026-11-21: its curve differs from vanilla's in 98 of 99 levels)."""
     def words(rom):
         return [rom.data[EXP_TABLE + 2 * i] | rom.data[EXP_TABLE + 2 * i + 1] << 8 for i in range(99)]
-    if words(van) == words(mod):
+    if words(van) == words(bnw):
         return {}
     tab = tables.setdefault("exp_table", P.Table("exp_table"))
     by_lv = {int(r["lv"]): r for r in tab if r["group_id"] == "1"}
     ch, total = set(), 0
-    for i, w in enumerate(words(mod)):
+    for i, w in enumerate(words(bnw)):
         if w == 0:
             break
         total += 8 * w
@@ -845,7 +861,7 @@ def port_exp_table(van, mod, tables, log):
         if int(by_lv[later]["total_exp"]) < total:
             by_lv[later]["total_exp"] = str(total)
             ch.add(int(by_lv[later]["id"]))
-    log(f"exp table: {len(ch)} levels set to the mod's curve (level 2 at {8 * words(mod)[0]}, last {lv} at {total})")
+    log(f"exp table: {len(ch)} levels set to the mod's curve (level 2 at {8 * words(bnw)[0]}, last {lv} at {total})")
     return {"exp_table": ch}
 
 
@@ -1078,6 +1094,71 @@ def main(profile):
         unlock_out(lock)
 
 
+class MovedTables(SystemExit):
+    pass
+
+
+def follow_moved_tables(profile):
+    """Find the tables the mod moved (tools/snes_tables.py: from the game's own code that reads them)
+    and make every porter read them where the mod keeps them: a moved table copied back to its US
+    offset in an image of the ROM (ff6snes.MEMORY), lengthened names and pointer-reached tables
+    through ff6snes.LAYOUT. Stops, naming each one, on a move it can't follow, so a port never
+    silently reads what's left at the old place (unless the profile or --ignore-moved says go on).
+    The report: build/port_checks/<mod>_tables.json."""
+    if not getattr(profile, "table_check", True):
+        log("moved tables: not checked (the profile lays out its own image)")
+        return
+    import snes_tables as T
+    key = os.path.abspath(profile.rom)
+    mod, van = S.rom_bytes(profile.rom), S.rom_bytes(VANILLA_ROM)
+    rep = T.detect(mod, van)
+    image, copied, problems = T.follow(mod, van, rep)
+    layout = {}
+    for v in rep.values():
+        if v.state == "moved" and (v.stride or v.kind == "var"):
+            layout[v.name] = (v.new, v.stride or v.rec, v.count)
+    followed = set(copied) | set(layout)
+    problems = [(t, why) for t, why in problems if t not in followed]
+    lines = T.summary(rep)
+    log("moved tables: " + lines[0])
+    for line in lines[1:]:
+        log(line)
+    for v in rep.values():
+        if v.name in followed:
+            how = f"read at {v.new:#x}" + (f" as {v.stride}-byte records" if v.stride else "")
+            log(f"  followed {v.name}: {how}")
+    os.makedirs(os.path.join(P.ROOT, "build", "port_checks"), exist_ok=True)
+    path = os.path.join(P.ROOT, "build", "port_checks", f"{profile.mod_name}_tables.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"rom": profile.rom, "tables": [v.row() for v in rep.values()], "followed": sorted(followed),
+                   "problems": problems}, f, indent=1)
+    if problems and not getattr(profile, "ignore_moved", False):
+        lines = [f"  {t}: {why}" for t, why in problems]
+        raise MovedTables("\n".join(
+            [f"stopped: the mod moved tables the porter can't follow yet ({path}):"] + lines +
+            ["Teach the reader the new place (ff6snes.LAYOUT, tools/snes_tables.py), set it in the mod's profile, "
+             "or port anyway with --ignore-moved (those tables are then read where vanilla keeps them)."]))
+    for t, why in problems:
+        log(f"  NOT FOLLOWED {t}: {why}")
+    if copied or layout:
+        S.MEMORY[key] = image
+        layout["_image"] = image
+        S.LAYOUT[id(image)] = layout
+
+
+def port_maps(profile):
+    """The mod's new and changed maps (tools/mod_maps.py; profile.port_maps, on for a --rom port): where
+    it keeps its map tables, what it changed on vanilla's maps, its new rooms and its redrawn vanilla
+    rooms as PR maps, written into the port's folder (report: mod_maps.json there). The last build's
+    PR map, script and arrival ids are kept (the finished folder's mod_maps.json)."""
+    if not getattr(profile, "port_maps", False):
+        return
+    import mod_maps
+    final = OUT[:-len(STAGE_SUFFIX)] if OUT.endswith(STAGE_SUFFIX) else OUT
+    mod_maps.port(profile.rom, OUT, log, vanilla_path=VANILLA_ROM, name=profile.mod_name,
+                  prev_path=os.path.join(final, "mod_maps.json"))
+
+
 def _main(profile):
     global OUT, PROFILE
     PROFILE, OUT = profile, profile.out
@@ -1085,11 +1166,8 @@ def _main(profile):
     if os.path.isdir(OUT):
         shutil.rmtree(OUT)
     log(f"porting {profile.rom} -> {OUT[:-len(STAGE_SUFFIX)] if OUT.endswith(STAGE_SUFFIX) else OUT}")
-    van, mod = S.Rom(VANILLA_ROM), S.Rom(
-        profile.rom,
-        spell_name_tables=getattr(profile, "spell_name_tables", None),
-        esper_name_table=getattr(profile, "esper_name_table", None),
-    )
+    follow_moved_tables(profile)
+    van, bnw = S.Rom(VANILLA_ROM), S.Rom(profile.rom)
     M.SPELL_OVERRIDES.clear()
     M.SPELL_OVERRIDES.update(getattr(profile, "spell_relocations", None) or {})
     if M.SPELL_OVERRIDES:
@@ -1099,44 +1177,44 @@ def _main(profile):
     jobs = JobGroups()
     changed = {}
     messages = {}
-    # a mod that rebuilt FF6's item list (T-Edition): each slot's PR row and look, and a vanilla baseline
+    # A mod that rebuilt FF6's item list: each slot's PR row and look, and a vanilla baseline
     # in the mod's item numbering for the diffs below (tools/item_identity.py; off unless the profile asks)
     import item_identity
-    van, item_rows, _ = item_identity.prepare(profile, van, mod, tables, messages, log)
-    changed.update(port_characters(van, mod, tables, messages))
-    changed.update(port_items(van, mod, tables, jobs))
+    van, item_rows, _ = item_identity.prepare(profile, van, bnw, tables, messages, log)
+    changed.update(port_characters(van, bnw, tables, messages))
+    changed.update(port_items(van, bnw, tables, jobs))
     for k, v in list(port_sell(tables).items()) + list(item_rows.items()):
         changed.setdefault(k, set()).update(v)
-    changed["monster"], flag_rows = port_enemies(van, mod, tables)
+    changed["monster"], flag_rows = port_enemies(van, bnw, tables)
     if flag_rows:
         changed["monster_flag_group"] = flag_rows
     tables["job_group"] = jobs.t
     changed["job_group"] = jobs.new
     log(f"job_group: {len(jobs.new)} new equip groups")
 
-    sp = PS.SpellPorter(van, mod, tables, messages, log, profile)
+    sp = PS.SpellPorter(van, bnw, tables, messages, log, profile)
     sp.port()
-    PS.LearningPorter(van, mod, sp, log).port()
-    port_item_text(van, mod, messages)
+    PS.LearningPorter(van, bnw, sp, log).port()
+    port_item_text(van, bnw, messages)
     if getattr(PROFILE, "character_names", False):   # opt-in: the mod's character names (port_names.py)
         import port_names
-        port_names.port_character_names(van, mod, messages, log)
+        port_names.port_character_names(van, bnw, messages, log)
     if getattr(PROFILE, "monster_names", False):   # opt-in: the mod's monster names (port_names.py)
         import port_names
-        for name, ids in port_names.port_monster_names(van, mod, tables, messages, PROFILE.rename_all, log).items():
+        for name, ids in port_names.port_monster_names(van, bnw, tables, messages, PROFILE.rename_all, log).items():
             changed.setdefault(name, set()).update(ids)
-    changed["monster_party"] =port_ap(van, mod, tables) | port_escape(van, mod, tables) | port_event_formations(van, mod, tables)
-    changed["product"] = port_shops(van, mod, tables)
+    changed["monster_party"] =port_ap(van, bnw, tables) | port_escape(van, bnw, tables) | port_event_formations(van, bnw, tables)
+    changed["product"] = port_shops(van, bnw, tables)
     import port_chests
-    for name, ids in port_chests.port(van, mod, OUT, log, tables).items():
+    for name, ids in port_chests.port(van, bnw, OUT, log, tables).items():
         changed.setdefault(name, set()).update(ids)
     import port_merchants   # after port_chests: it adds NPCs to the entity files that wrote
-    for name, ids in port_merchants.port(van, mod, tables, OUT, log, profile).items():
+    for name, ids in port_merchants.port(van, bnw, tables, OUT, log, profile).items():
         changed.setdefault(name, set()).update(ids)
     import port_effects
-    for name, ids in port_effects.EffectPorter(van, mod, tables, log, profile).port().items():
+    for name, ids in port_effects.EffectPorter(van, bnw, tables, log, profile).port().items():
         changed.setdefault(name, set()).update(ids)
-    for name, ids in port_effects.port_rages(van, mod, tables, log, profile.rage_odds).items():
+    for name, ids in port_effects.port_rages(van, bnw, tables, log, profile.rage_odds).items():
         changed.setdefault(name, set()).update(ids)
     tuning = getattr(profile, "condition_tuning", None) or {}
     if tuning:
@@ -1148,33 +1226,37 @@ def _main(profile):
                     changed.setdefault("condition", set()).add(cid)
         log(f"status tuning: {len(changed.get('condition', ()))} conditions changed")
     import port_specials
-    for name, ids in port_specials.port(van, mod, tables, messages, log, profile).items():
+    for name, ids in port_specials.port(van, bnw, tables, messages, log, profile).items():
         changed.setdefault(name, set()).update(ids)
     import port_flags
-    for name, ids in port_flags.port(van, mod, tables, log, profile).items():
+    for name, ids in port_flags.port(van, bnw, tables, log, profile).items():
         changed.setdefault(name, set()).update(ids)
     import port_skills
-    for name, ids in port_skills.port(van, mod, tables, log).items():
+    for name, ids in port_skills.port(van, bnw, tables, log).items():
         changed.setdefault(name, set()).update(ids)
     import port_dances
     if "-dda" in os.environ.get("WC_FLAGS", "").split() or getattr(profile, "dance_descriptions", False):
-        log(f"dances: {port_dances.describe_steps(mod, messages)} dance descriptions list their steps")
-    if hasattr(profile, "rage_descriptions"):
-        # each Rage's two attacks in its description (after port_rages: the fallback reads its rows)
-        ch, own, made = port_dances.describe_rages(profile.rage_descriptions(), tables, messages)
+        log(f"dances: {port_dances.describe_steps(bnw, messages)} dance descriptions list their steps")
+    if hasattr(profile, "rage_descriptions") or getattr(profile, "rage_second_attack", False):
+        # each Rage's two attacks in its description (after port_rages: the fallback reads its rows);
+        # rage_second_attack: only the second, a special with what it does (a mod's Rage menu)
+        texts = profile.rage_descriptions() if hasattr(profile, "rage_descriptions") else {}
+        if getattr(profile, "rage_second_attack", False):
+            texts = dict(port_dances.second_attack_texts(van, bnw, tables, messages), **texts)
+        ch, own, made = port_dances.describe_rages(texts, tables, messages)
         for name, ids in ch.items():
             changed.setdefault(name, set()).update(ids)
         log(f"rages: {own} descriptions in the mod's words, {made} from their two attacks")
-    for name, ids in port_dances.port(van, mod, tables, log, profile, messages).items():
+    for name, ids in port_dances.port(van, bnw, tables, log, profile, messages).items():
         changed.setdefault(name, set()).update(ids)
     import port_procs
-    for name, ids in port_procs.ProcPorter(van, mod, tables, sp, log, profile).port(OUT).items():
+    for name, ids in port_procs.ProcPorter(van, bnw, tables, sp, log, profile).port(OUT).items():
         changed.setdefault(name, set()).update(ids)
     import port_tools
-    for name, ids in port_tools.port(van, mod, tables, sp, log, profile).items():
+    for name, ids in port_tools.port(van, bnw, tables, sp, log, profile).items():
         changed.setdefault(name, set()).update(ids)
     import port_slots
-    for name, ids in port_slots.port(van, mod, tables, sp, log, profile).items():
+    for name, ids in port_slots.port(van, bnw, tables, sp, log, profile).items():
         changed.setdefault(name, set()).update(ids)
     for aid, cols in (getattr(profile, "ability_overrides", None) or {}).items():
         row = sp.ab.rows[aid]
@@ -1192,7 +1274,7 @@ def _main(profile):
                     tab[rid][col] = str(val)
                     changed.setdefault(tname, set()).add(rid)
             log(f"{tname} {rid}: {cols}")
-    # whole effects a mod gives a row in its code, not its data (mod: Remedy and Regen also heal, Elixir and
+    # whole effects a mod gives a row in its code, not its data (e.g. Remedy and Regen also heal, Elixir and
     # Megalixir lift statuses): {table: {row id: {"battle" / "menu": [(function, v1, v2, v3), ...]}}} -> that
     # function group, found or made by the spell porter's allocator (past the table's highest id)
     for tname, rows_ in (getattr(profile, "function_overrides", None) or {}).items():
@@ -1205,7 +1287,7 @@ def _main(profile):
                     tab[rid][col] = str(gid)
                     changed.setdefault(tname, set()).add(rid)
             log(f"{tname} {rid}: functions {which}")
-    # WC's -fst (SwdTech gauge charges four times faster): the PR's Bushido charges for its
+    # The seed flag -fst (SwdTech gauge charges four times faster): the PR's Bushido charges for its
     # technique's ability_wait (Fang 3 .. Oblivion 17): a quarter of it
     if "-fst" in os.environ.get("WC_FLAGS", "").split():
         for aid in range(124, 132):
@@ -1215,18 +1297,18 @@ def _main(profile):
                 row["ability_wait"] = want
                 changed.setdefault("ability", set()).add(aid)
         log("-fst: Bushido charge times / 4")
-    # WC's -scis (Sketch & Control 100% accurate): Control (ability 13) is an add-condition
+    # The seed flag -scis (Sketch & Control 100% accurate): Control (ability 13) is an add-condition
     # ability whose hit roll runs only below accuracy 255 (CalcExecuteFF6.AddConditionExection,
     # decompiled tools/decomp/battle: rate = min(accuracy, 255); the roll only if rate < 255).
-    # Immunity, bosses and the can't-be-controlled list still decide first, as in WC. Sketch's
-    # roll is the plugin's (WcChallenges: IsResistanceSketch)
+    # Immunity, bosses and the can't-be-controlled list still decide first, as in a mod. Sketch's
+    # roll is the plugin's (its resistance-sketch check)
     if "-scis" in os.environ.get("WC_FLAGS", "").split():
         row = sp.ab.rows[13]
         if row["accuracy_rate"] != "255":
             row["accuracy_rate"] = "255"
             changed.setdefault("ability", set()).add(13)
         log("-scis: Control always hits a target it can control (accuracy 255)")
-    # WC's -llr (level lores' levels random): its Lv. N divisor (lore ability data, 0x04725A + 14 x
+    # The seed flag -llr (level lores' levels random): its Lv. N divisor (lore ability data, 0x04725A + 14 x
     # lore, byte 8; 0 = "?") onto the PR's level programs: "LEVEL" + N (the game reads the number:
     # its code holds only the strings "LEVEL", "LEVEL5" and "LEVEL_RANDOM_HOLY", yet LEVEL3/4 work)
     # or LEVEL_RANDOM_HOLY for "?"; the name shows the new level
@@ -1237,7 +1319,7 @@ def _main(profile):
         done = []
         for lore in (9, 10, 11, 13):   # Lv.5 Doom, Lv.4 Flare, Lv.3 Muddle, Lv.? Pearl
             at = 0x04725A + 14 * lore + 8
-            v, b = van.data[at], mod.data[at]
+            v, b = van.data[at], bnw.data[at]
             aid = 140 + lore
             if v == b:
                 continue
@@ -1253,13 +1335,13 @@ def _main(profile):
             messages[key] = re.sub(r"Lv\. ?[0-9?]", f"Lv. {b if b else '?'}", text, count=1)
             done.append(f"{aid}: Lv.{b if b else '?'}")
         log(f"-llr: {', '.join(done) or 'unchanged'}")
-    # WC's -scan: Scan (the PR's Libra, ability 64) costs no MP (the plugin makes every enemy
+    # The seed flag -scan: Scan (the PR's Libra, ability 64) costs no MP (the plugin makes every enemy
     # scannable and teaches it at the start)
     if "-scan" in os.environ.get("WC_FLAGS", "").split() and sp.ab.rows[64]["use_value"] != "0":
         sp.ab.rows[64]["use_value"] = "0"
         changed.setdefault("ability", set()).add(64)
         log("-scan: Libra costs 0 MP")
-    # WC's -ond: the party menus show each character's original name (WC draws it under the
+    # The seed flag -ond: the party menus show each character's original name (a mod draws it under the
     # name), for telling who is who once -name or -cspr changed them; the PR's menus show a job
     # title there, which becomes the original name for each character the seed renamed or gave
     # another's sprite (the others keep their title: both presets set -ond)
@@ -1283,70 +1365,86 @@ def _main(profile):
     for name, ids in port_wc_graphics(tables).items():
         changed.setdefault(name, set()).update(ids)
     import port_sprites
-    for name, ids in port_sprites.port(van, mod, tables, log, profile).items():
+    for name, ids in port_sprites.port(van, bnw, tables, log, profile).items():
         changed.setdefault(name, set()).update(ids)
+    if getattr(profile, "mod_media", False):
+        # the mod's own songs and character art (a blind port: port.py --rom), read from its ROM here: <port>/music
+        # (tools/snes_music.py) and <port>/art beside port_sprites' monsters (tools/snes_mod_art.py); the kit's
+        # PrKit/Snes/SnesModMedia.cs plays and serves them
+        import snes_mod_art
+        import snes_music
+        vdata = S.rom_bytes(VANILLA_ROM)
+        snes_music.port(os.path.join(OUT, "music"), bnw.data, vdata, log)
+        snes_mod_art.port(os.path.join(OUT, "art"), bnw.data, vdata, log)
     import port_encounters
-    encounters = port_encounters.EncounterPorter(van, mod, tables, log)
+    encounters = port_encounters.EncounterPorter(van, bnw, tables, log)
     for name, ids in encounters.port().items():
         changed.setdefault(name, set()).update(ids)
-    import port_monster_ext   # monsters/formations past the US tables (a profile's grown ones: T-Edition); else nothing
-    for name, ids in port_monster_ext.port(van, mod, tables, encounters, messages, OUT, log, profile).items():
+    import port_monster_ext   # monsters/formations past the US tables (a profile's grown ones: a mod); else nothing
+    for name, ids in port_monster_ext.port(van, bnw, tables, encounters, messages, OUT, log, profile).items():
         changed.setdefault(name, set()).update(ids)
     import port_veldt   # the Veldt's formations: after the encounters, whose parties it fights
-    for name, ids in port_veldt.port(van, mod, tables, encounters, OUT, log,
+    for name, ids in port_veldt.port(van, bnw, tables, encounters, OUT, log,
                                      all_formations=getattr(profile, "veldt_all_formations", False),
-                                     rage_first=getattr(profile, "veldt_rage_first", False)).items():
+                                     rage_first=getattr(profile, "veldt_rage_first", False),
+                                     required_formations=getattr(profile, "veldt_required_formations", ())).items():
         changed.setdefault(name, set()).update(ids)
     if getattr(profile, "event_fights", False):
-        import port_events   # the mod's own story fights (its packs' formations), after the chests' boxes
-        for name, ids in port_events.port(van, mod, tables, encounters, OUT, log).items():
+        import port_events   # A mod's own story fights (its packs' formations), after the chests' boxes
+        for name, ids in port_events.port(van, bnw, tables, encounters, OUT, log,
+                                         bindings=getattr(profile, "event_pack_bindings", None)).items():
             changed.setdefault(name, set()).update(ids)
     import port_ai
-    # a mod whose plugin runs its monsters' own SNES scripts (the kit's SnesAiHost): mod since 2026-11-19
+    # A mod whose plugin runs its monsters' own SNES scripts (the kit's SnesAiHost): a mod since 2026-11-19
     if getattr(profile, "snes_ai", False):
         port_ai.SNES_AI = True
         port_ai.SNES_AI_RULES = getattr(profile, "snes_ai_rules", "vanilla")
         port_ai.SNES_AI_STATUS = getattr(profile, "snes_ai_status", False)
-        port_ai.SNES_AI_BOSS_DEATH = getattr(profile, "snes_ai_boss_death", False)
         port_ai.PROFILE = profile   # its per-fight AI settings (snes_ai_events, snes_ai_formations...)
-    for name, ids in port_ai.port(van, mod, tables, OUT, log, getattr(profile, "battle_messages", False)).items():
+    for name, ids in port_ai.port(van, bnw, tables, OUT, log, getattr(profile, "battle_messages", False)).items():
         changed.setdefault(name, set()).update(ids)
     for name, ids in battle_constants(tables, profile, log).items():
         changed.setdefault(name, set()).update(ids)
-    if getattr(profile, "port_exp_table", False):   # opt-in (modded ROM): the mod's EXP curve
-        for name, ids in port_exp_table(van, mod, tables, log).items():
+    if getattr(profile, "port_exp_table", False):   # opt-in: the mod's EXP curve
+        for name, ids in port_exp_table(van, bnw, tables, log).items():
             changed.setdefault(name, set()).update(ids)
     for name, ids in stat_caps(tables, profile, log).items():
         changed.setdefault(name, set()).update(ids)
     for name, ids in sp.changed.items():
         changed.setdefault(name, set()).update(ids)
     import port_resist
-    for name, ids in port_resist.ResistPorter(van, mod, tables, log,
+    for name, ids in port_resist.ResistPorter(van, bnw, tables, log,
                                               stop_block=getattr(profile, "equip_stop_block", False)).port().items():
         changed.setdefault(name, set()).update(ids)
-    if getattr(profile, "sync_monster_copies", False):   # opt-in (modded ROM): after every monster stage
+    if getattr(profile, "sync_monster_copies", False):   # opt-in: after every monster stage
         for name, ids in sync_monster_copies(tables, log).items():
             changed.setdefault(name, set()).update(ids)
     # last of the groups' allocators: the function / condition groups it adds take the highest ids, so no other
-    # porter's ids move (the mod's Red Bull and Slim Jim, 2026-11-25)
-    for name, ids in list(port_item_effects(van, mod, tables, sp).items()) + list(sp.changed.items()):
+    # porter's ids move (a mod's Red Bull and Slim Jim, 2026-11-25)
+    for name, ids in list(port_item_effects(van, bnw, tables, sp).items()) + list(sp.changed.items()):
         changed.setdefault(name, set()).update(ids)
-    # the monsters' item abilities from those final item rows (the mod's Slim Jim was Smoke Bomb's: Dadaluma ran away)
+    # the monsters' item abilities from those final item rows (a mod's Slim Jim was Smoke Bomb's: Dadaluma ran away)
     for name, ids in port_ai.refresh_item_abilities(tables, log).items():
         changed.setdefault(name, set()).update(ids)
     os.makedirs(OUT, exist_ok=True)
-    for fname, data in (profile.extra_data(mod) or {}).items():
+    for fname, data in (profile.extra_data(bnw) or {}).items():
         with open(os.path.join(OUT, fname), "w", encoding="utf-8") as f:
             json.dump(data, f, indent=1)
-    messages.update(profile.extra_messages(mod) or {})
+    messages.update(profile.extra_messages(bnw) or {})
 
     write_mod(tables, changed)
+    port_maps(profile)
     battle = getattr(port_ai.port, "battle_texts", None) or {}
     story = dict(battle)
-    story.update(profile.story_lines(messages))
+    if getattr(profile, "bnw_rewards", False):
+        import port_bnw_rewards
+        story.update(port_bnw_rewards.story_lines(messages))
     gil_gift = port_chests.gil_gift_texts()   # scripted gil gifts' "Obtained (KINGAKU) gil!" (a new key: no speaker)
     story.update(gil_gift)
-    write_messages(messages, extra={"story_mes_en": story, "story_cha_en": {k: "" for k in list(battle) + list(gil_gift)}})
+    cha = {k: "" for k in list(battle) + list(gil_gift)}
+    if getattr(profile, "rom_dialogue", False):
+        story_lines(bnw, van, profile, story, cha)
+    write_messages(messages, extra={"story_mes_en": story, "story_cha_en": cha})
     with open(os.path.join(OUT, "port_report.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(report) + "\n")
 
@@ -1354,11 +1452,21 @@ def _main(profile):
 if __name__ == "__main__":
     import argparse
     import profiles
+    # The log names PR events in Japanese: a redirected log is UTF-8, and a console that can't show
+    # a character escapes it instead of stopping the port (Windows consoles default to cp1252).
+    if sys.stdout.isatty():
+        sys.stdout.reconfigure(errors="backslashreplace")
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("profile", nargs="?", help="a profile: " + ", ".join(sorted(profiles.PROFILES)) +
-                    ", or a mod repository's own (profile_<name>.py beside its tools, e.g. mod)")
+                    ", or a mod repository's own (profile_<name>.py beside its tools, e.g. bnw)")
     ap.add_argument("--rom", help="modded ROM (overrides the profile's)")
     ap.add_argument("--name", help="Magicite mod folder name (with --rom)")
+    ap.add_argument("--ignore-moved", action="store_true",
+                    help="port even if the mod moved tables the porter can't follow (read at vanilla's place)")
+    ap.add_argument("--no-maps", action="store_true",
+                    help="with --rom: leave the mod's new and changed maps out (tools/mod_maps.py)")
     a = ap.parse_args()
     if not a.profile and not a.rom:
         ap.error("name a profile or pass --rom")
@@ -1369,6 +1477,11 @@ if __name__ == "__main__":
     if a.rom:
         prof = profiles.Profile()
         prof.rom, prof.mod_name = a.rom, a.name or "CustomMod"
+        # an unknown mod: its own songs, character art and monster pictures from its ROM (no profile names them)
+        prof.mod_media, prof.sprite_images = True, "snes"
+        prof.port_maps = not a.no_maps
     if not prof.rom or not os.path.exists(prof.rom):
         sys.exit(f"ROM not found for profile {a.profile}: {prof.rom}")
+    if a.ignore_moved:
+        prof.ignore_moved = True
     main(prof)

@@ -91,7 +91,7 @@ namespace PrKit
 
         // --- no saves -------------------------------------------------------------------------------
         // A test run may load the player's latest save and must never write one: a warp's map change
-        // autosaves (the mod's shop check wrote the PC's slot 21 on 2026-11-07), a won battle writes the
+        // autosaves (a mod's shop check wrote the PC's slot 21 on 2026-11-07), a won battle writes the
         // bestiary. Every SaveSlotManager.Save(slot, ...) overload, a script's AutoSave, and the
         // bestiary's and config's own Save are skipped. Types by name: the same in every PR.
 
@@ -122,7 +122,7 @@ namespace PrKit
                     if (TryPatch(h, m, m.ReturnType == typeof(bool) ? nameof(NoDataSaveBool) : nameof(NoDataSave))) n++;
             }
             // the bestiary's updates write it without its Save: a battle script's registration SysCall
-            // (図鑑登録) rewrote the PC's bestiary in a Worlds Collide test, 2026-11-12 (WcSeeds blocks them too)
+            // (図鑑登録) rewrote the PC's bestiary in a seed mod's test, 2026-11-12 (seed mods block them too)
             var book = Hooks.TypeByName("Last.Management.PictureBookSaveManager");
             if (book != null)
                 foreach (var m in book.GetMethods().Where(m => m.Name is "Registration" or "UpdateDefeatCount" or "AddTotalSubjugationCount" or "UpdateScenarioFlags"))

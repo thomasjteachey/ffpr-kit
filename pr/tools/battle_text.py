@@ -2,7 +2,7 @@
 
 The SNES keeps monster speech in one table: C1/9846 reads it with LDA $CFDFE0,X (256 pointers
 into bank CF, text in the menu/battle encoding: $FF space, $00 end, $01 new line, $05 pause,
-$02 nn = character nn's name; mod adds $D3 as an opening quote and icons $D0/$D1/$D6 (the
+$02 nn = character nn's name; the mod adds $D3 as an opening quote and icons $D0/$D1/$D6 (the
 D-pad arrows of its Blitz tutorial) and $D5 (a music note: Guardian's song)). The pointer is
 read from that instruction, so a mod that moves the table still works.
 
@@ -16,6 +16,7 @@ import ff6snes as S
 CODE_AT = 0x019846  # C1/9846: BF lo hi bank = LDA long,X
 NAME_TAGS = ["(TINA)", "(ROCK)", "(KAIEN)", "(SHADOW)", "(EDGAR)", "(MASH)", "(CELES)", "(STRAGUS)",
              "(RELM)", "(SETZER)", "(MOG)", "(GAU)", "(GOGO)", "(UMARO)"]
+ICONS = {0xD0: "←", 0xD1: "→", 0xD6: "A", 0xD5: "♪", 0xD3: '"'}  # $D6 ends Pummel's input: the confirm button
 
 
 def table(rom):
@@ -27,7 +28,7 @@ def table(rom):
     return (bank & 0x3F) << 16 | hi << 8 | lo
 
 
-def lines(rom, index, icons):
+def lines(rom, index):
     """Message `index` -> its lines as PR text (quotes, pauses and padding removed)."""
     base = table(rom)
     if base is None or not 0 <= index < 256:
@@ -48,8 +49,8 @@ def lines(rom, index, icons):
             cur.append(" ")
         elif c == 0xC7:
             cur.append("...")
-        elif c in icons:
-            cur.append(icons[c])
+        elif c in ICONS:
+            cur.append(ICONS[c])
         elif c in S._NAME:
             cur.append(S._NAME[c])
         k += 1
@@ -65,7 +66,7 @@ def lines(rom, index, icons):
     return clean
 
 
-# The PR's own lines for the vanilla messages WC's scripts show (WC keeps them unchanged), so a
+# The PR's own lines for the vanilla messages the seed mod's scripts show (the seed mod keeps them unchanged), so a
 # seed shows the game's text in the player's language and the ROM-free generator needs no SNES
 # dialogue: SNES message index -> story_mes keys, shown in turn (a multi-line SNES box can be
 # several PR lines). Matched by monster and wording (vanilla PR scripts and battle scripts).
@@ -130,15 +131,14 @@ OWN_TEXT = {
 
 class Messages:
     """Message index -> PR keys, made on first use; .texts holds the new story_mes lines."""
-    def __init__(self, rom, prefix="MOD_BTL", icons=None):
+    def __init__(self, rom, prefix="BNW_BTL"):
         self.rom, self.prefix = rom, prefix
         self.keys, self.texts = {}, {}
-        self.icons = icons or {}
 
     def __call__(self, index):
         if index not in self.keys:
             ks = []
-            for n, line in enumerate(lines(self.rom, index, self.icons), 1):
+            for n, line in enumerate(lines(self.rom, index), 1):
                 key = f"{self.prefix}_{index:03d}_{n:02d}"
                 self.texts[key] = line
                 ks.append(key)

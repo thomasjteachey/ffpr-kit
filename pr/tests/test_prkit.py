@@ -156,7 +156,51 @@ class GameDataAndMagicite(unittest.TestCase):
                 self.assertEqual(problems, [], m.id)
 
 
+# the packager's README for a mod (modkit.json; Deck launch option added 2026-11-19)
+OLD_README_BNW = """Brave New World 3.0 for FINAL FANTASY VI Pixel Remaster
+=======================================================
+
+Needs, installed in the game folder first (once):
+  - BepInEx 6 for Unity IL2CPP games, x64 (a bleeding-edge build: builds.bepinex.dev;
+    made with 6.0.0-be.697)
+  - Magicite, the Pixel Remaster mod loader
+Then extract this zip into the game folder (the one with FINAL FANTASY VI.exe), keeping its
+folders. Remove the mod again by deleting BepInEx/plugins/BraveNewWorld and
+FINAL FANTASY VI_Data/StreamingAssets/Magicite/BraveNewWorld.
+
+Steam Deck / Linux (Proton): BepInEx only starts with this in the game's Steam launch options:
+  WINEDLLOVERRIDES="winhttp=n,b" %command%
+
+This is a mod of its own: don't install it beside the project's other mod (Brave New World and
+Worlds Collide each change the same game data). Start a new game after installing.
+"""
+
+
+# the project's own mods (some mods): the kit's repository ships an empty manifest
+PROJECT_MODS = {"bnw", "wc", "hd2d"} <= set(mods.load())
+
+
 class Manifest(unittest.TestCase):
+    @unittest.skipUnless(PROJECT_MODS, "the project's manifest (BNW, WC) isn't here")
+    def test_project_manifest(self):
+        found = mods.load()
+        for mid in ("bnw", "wc", "hd2d"):
+            self.assertIn(mid, found)
+        bnw, wc = found["bnw"], found["wc"]
+        # never installed together: the game-data mods (two mods' entries where the project has them)
+        self.assertEqual([m.id for m in bnw.rivals()],
+                         ["wc"] + [mid for mid in ("bc", "tedition") if mid in found])
+        self.assertEqual(wc.keep, ["seeds"])
+        self.assertEqual(mods.get("BraveNewWorld").id, "bnw")
+        for m in found.values():
+            self.assertTrue(m.game_id in games.BY_ID, m.id)
+            for src, _ in m.plugin_files:
+                self.assertFalse(src.endswith((".sfc", ".smc")), m.id)
+
+    @unittest.skipUnless(PROJECT_MODS, "the project's manifest (BNW, WC) isn't here")
+    def test_readme_matches_the_old_packager(self):
+        self.assertEqual(package.readme(mods.get("bnw")), OLD_README_BNW)
+
     def test_dumps_round_trip(self):
         with open(mods.MANIFEST, encoding="utf-8") as f:
             doc = json.load(f)
@@ -278,6 +322,13 @@ class ScaffoldPackageDeploy(unittest.TestCase):
     def test_msys_path(self):
         self.assertEqual(deploy.msys_path(r"D:\SteamLibrary\x y"), "/d/SteamLibrary/x y")
         self.assertEqual(deploy.msys_path("/home/deck"), "/home/deck")
+
+    @unittest.skipUnless(PROJECT_MODS, "the project's manifest (BNW, WC) isn't here")
+    def test_own_deploy_is_forwarded(self):
+        out = []
+        self.assertEqual(deploy.deploy("bnw", pc=True, deck=False, dry_run=True, out=out.append), 0)
+        self.assertIn("tools/deploy.sh --bnw --pc", out[0])
+
 
 class SetupAndRun(unittest.TestCase):
     def setUp(self):

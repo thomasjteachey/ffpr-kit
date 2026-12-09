@@ -7,9 +7,9 @@ specials and the PR's event abilities 696 "do nothing" and 735 "everyone vanishe
 broke the Whelk - 2026-11-07). pr_specials() reads each monster's special from its own data,
 plan() decides which ability carries the mod's special for each monster: the shared one rebuilt
 in place when every monster sharing it gets the same mod byte, else a copy of it for the
-monsters mod changed (COPY_BASE + n; their compiled AI, Rage and Sketch use it). The PR's
-own versions are hand-made and don't follow the SNES byte, so where mod changed a monster's
-byte the ability is rebuilt from the SNES meaning (vanilla handler C2/3302, mod keeps every
+monsters the mod changed (COPY_BASE + n; their compiled AI, Rage and Sketch use it). The PR's
+own versions are hand-made and don't follow the SNES byte, so where the mod changed a monster's
+byte the ability is rebuilt from the SNES meaning (vanilla handler C2/3302, the mod keeps every
 bit; c2.asm:2256 SpecialAttStam):
   bit 7      unblockable           -> content_flag_group_id 1 (can't be dodged)
   bit 6      no damage (status only) -> no damage functions, system 5
@@ -17,7 +17,7 @@ bit; c2.asm:2256 SpecialAttStam):
   0x20-0x2F  damage x(1 + (n-0x1F)/2) -> damage; the multiplier is exported for the plugin
   0x30/0x31  drain HP / MP          -> function 13 (+77 for MP), as the PR's drains
   0x32-0x3F  remove Reflect         -> left as the PR has it
-Damage = functions 2 (physical) + 23 (special attack), system 3. Monsters whose byte mod
+Damage = functions 2 (physical) + 23 (special attack), system 3. Monsters whose byte the mod
 kept keep the PR's version. Names follow the profile's text policy. Abilities with different
 SNES names can get separate text keys even when the PR shares one key between them.
 Rebuilt specials also get separate abilities when their SNES names differ, even if their
@@ -30,13 +30,13 @@ import port_resist as R
 import prdata as P
 
 SPECIAL_NAMES = 0x0FD0D0, 10, 384  # CF/D0D0
-COPY_BASE = 7700   # copies of a shared special for monsters mod gave a different one
+COPY_BASE = 7700   # copies of a shared special for monsters the mod gave a different one
 NAME_COPY_BASE = 7900   # keep name splits clear of existing specials and monster item abilities
 DAMAGE = {(2, 0, 0, 0), (23, 0, 0, 0)}
 DRAIN_HP = {(13, 1, 100, 1)}
 DRAIN_MP = {(13, 2, 100, 1), (77, 2, 0, 0)}  # the PR's own MP-drain special
 UNBLOCKABLE_FLAG = "1"
-LAST = {}  # {"multipliers": {ability id: mod multiplier / vanilla's}} for the plugin
+LAST = {}  # {"multipliers": {ability id: the mod multiplier / vanilla's}} for the plugin
 
 
 _SPECIALS = None
@@ -84,17 +84,17 @@ def pr_specials():
     return out
 
 
-def plan(van, mod):
+def plan(van, bnw):
     """{SNES monster e: PR ability carrying its mod special}, plus what to write:
-    (owner, {ability: (template ability, mod byte, [monsters])}). An ability shared by monsters
+    (owner, {ability: (template ability, the mod byte, [monsters])}). An ability shared by monsters
     the mod treats alike is rebuilt in place; otherwise each mod byte that changed gets its own copy
     (COPY_BASE + n, in a fixed order) and the shared one stays the PR's. When a rebuilt ability
     has multiple SNES names, each name after the first gets a further copy of the same effect."""
-    key = (id(van), id(mod))
+    key = (id(van), id(bnw))
     if key in _PLANS:
         return _PLANS[key]
     specials = pr_specials()
-    ve, be = S.enemies(van), S.enemies(mod)
+    ve, be = S.enemies(van), S.enemies(bnw)
     sharers = {}
     for e, a in specials.items():
         sharers.setdefault(a, []).append(e)
@@ -103,8 +103,8 @@ def plan(van, mod):
         es = sorted(sharers[a])
         changed = {}
         for e in es:
-            if ve[e].raw[31] == be[e].raw[31] or (S.blank_enemy(mod, e) and not S.blank_enemy(van, e)):
-                continue                   # mod kept it (or emptied the slot: the PR's monster stays)
+            if ve[e].raw[31] == be[e].raw[31] or (S.blank_enemy(bnw, e) and not S.blank_enemy(van, e)):
+                continue                   # The mod kept it (or emptied the slot: the PR's monster stays)
             if build(be[e].raw[31]) is None:
                 continue                   # a byte the rebuild doesn't cover: the PR's stays
             # grouped by vanilla's multiplier too: the plugin's correction is per ability
@@ -122,7 +122,7 @@ def plan(van, mod):
             for e in who:
                 owner[e] = cid
 
-    names = [S.decode_name(raw).strip() for raw in mod.table(*SPECIAL_NAMES)]
+    names = [S.decode_name(raw).strip() for raw in bnw.table(*S.layout(bnw, "special_names", SPECIAL_NAMES))]
     next_name_copy = NAME_COPY_BASE
     for aid, (template, byte, who) in sorted(writes.items()):
         by_name = {}
@@ -142,9 +142,9 @@ def plan(van, mod):
     return owner, writes
 
 
-def special_of(van, mod, e, default=None):
+def special_of(van, bnw, e, default=None):
     """The PR ability monster e's mod special uses (default when the PR gives it none)."""
-    return plan(van, mod)[0].get(e, default)
+    return plan(van, bnw)[0].get(e, default)
 
 
 def multiplier(b):
@@ -174,7 +174,7 @@ def build(b):
             funcs |= DAMAGE
     elif n < 0x30:
         if no_damage:
-            funcs = set()  # no damage and no status: does nothing (mod 0x60/0x61)
+            funcs = set()  # no damage and no status: does nothing (the mod 0x60/0x61)
         else:
             funcs = set(DAMAGE)
             mult = 1 + (n - 0x1F) / 2
@@ -221,14 +221,14 @@ class FunctionGroups:
         return gid
 
 
-def port(van, mod, tables, messages, log, profile=None):
+def port(van, bnw, tables, messages, log, profile=None):
     ab = tables.setdefault("ability", P.Table("ability"))
     content = tables.setdefault("content", P.Table("content"))
     groups = FunctionGroups(tables)
     ability_content = {int(r["type_value"]): r for r in content if r["type_id"] == "4"}
     game_text = P.messages()
-    ve, be = S.enemies(van), S.enemies(mod)
-    owner, writes = plan(van, mod)
+    ve, be = S.enemies(van), S.enemies(bnw)
+    owner, writes = plan(van, bnw)
     changed, mults, changed_content = set(), {}, set()
     for aid, (template, byte, who) in sorted(writes.items()):
         funcs, system, unblockable, mult = build(byte)
@@ -241,7 +241,7 @@ def port(van, mod, tables, messages, log, profile=None):
         if unblockable:
             row["content_flag_group_id"] = UNBLOCKABLE_FLAG
         # the PR applies vanilla's multiplier itself, keyed on the monster (seen: the mod's
-        # Phalanx, vanilla x2 / mod x3, hit for x2); the plugin adds the mod's on top of it
+        # Phalanx, vanilla x2 / the mod x3, hit for x2); the plugin adds the mod's on top of it
         ratio = multiplier(byte) / multiplier(ve[who[0]].raw[31])
         if abs(ratio - 1.0) > 1e-6:
             mults[aid] = round(ratio, 4)
@@ -258,7 +258,7 @@ def port(van, mod, tables, messages, log, profile=None):
     LAST.update(multipliers=mults)
     rename_all = getattr(profile, "rename_all", False)
     vn = [S.decode_name(x).strip() for x in van.table(*SPECIAL_NAMES)]
-    bn = [S.decode_name(x).strip() for x in mod.table(*SPECIAL_NAMES)]
+    bn = [S.decode_name(x).strip() for x in bnw.table(*S.layout(bnw, "special_names", SPECIAL_NAMES))]
     sharers = {}
     for e, a in owner.items():
         sharers.setdefault(a, []).append(e)
@@ -294,7 +294,7 @@ def port(van, mod, tables, messages, log, profile=None):
                 named += 1
     copies = sum(1 for aid, (t, _, _) in writes.items() if aid != t)
     log(f"monster special attacks: {len(owner)} monsters assigned specials ({len(sharers)} abilities); "
-        f"{len(writes) - copies} rebuilt from the mod's byte in place, {copies} copies for monsters a shared special no "
+        f"{len(writes) - copies} rebuilt from BNW's byte in place, {copies} copies for monsters a shared special no "
         f"longer fits ({', '.join(f'{aid}: {sorted(w)}' for aid, (t, _, w) in sorted(writes.items()) if aid != t)}), "
         f"{len(mults)} with a damage multiplier (plugin), {len(groups.changed)} new function groups, {named} names; "
         f"no special in the PR's data: {sorted(set(range(384)) - set(owner))}")

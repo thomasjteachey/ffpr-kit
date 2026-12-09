@@ -13,24 +13,27 @@ namespace PrKit.Ff6
         public virtual bool Active => Data != null;
         public virtual string Tag => "kit";              // log lines "[tag] enemy AI ..."; own battle lines TAG_BTL_xx_n
         public virtual bool Verbose => TestRun.Running;   // a line per turn, counter, death and entry
-        // SNES attack index -> PR ability for this monster (Worlds Collide: its ability scaling first)
+        // SNES attack index -> PR ability for this monster (a mod with ability scaling: its scaling first)
         public virtual int AbilityFor(int snesMonster, int attack) => SnesAiHost.BaseAbility(Data, snesMonster, attack);
-        // the party whose layout and formation a battle uses (Worlds Collide: an event battle's look source)
+        // the party whose layout and formation a battle uses (a mod can use this for an event battle's look source)
         public virtual int PartySource(int party) => party;
         // a battle line of the mod's own text, shown under a key of its own
         public virtual void SetText(string key, string text) => GameText.Set(key, text);
-        // FB 0B / 0C (set / clear a status on itself; 0B 07 = it dies) and FB 02 (the battle ends): the mod's
-        // boss deaths use them (Worlds Collide leaves them off until its fights are tested with them)
+        // FB 0B / 0C (set / clear a status on itself; 0B 07 = it dies) and FB 02 (the battle ends): a mod's
+        // boss deaths use them (a mod can leave them off until its fights are tested with them)
         public virtual bool ScriptStatusEffects => true;
         // seconds of battle time this frame for the scripts' timers (battle timer, monster timers): the frame's time;
-        // A mod can supply SnesBattleClock.Dt() when its battle clock is paused or scaled.
-        // The host's own waits (holds, deferred entries) use frame time.
+        // a mod whose battle clock stops and speeds up as the SNES's did answers SnesBattleClock.Dt() (Brave New
+        // World: nATB, Quickfill). The host's own waits (holds, deferred entries) stay on the frame's time.
         public virtual float BattleClockDt() => Time.deltaTime;
     }
 
     // Every monster runs its mod's SNES AI script the way the SNES runs it: the mod's data carries each
     // monster's script (main and counter sections, tools/port_ai.py snes_ai_data), SnesAi.cs is FF6's
-    // interpreter, and this host gives it a view of the battle and translates its requests into game actions.
+    // interpreter, and this host is the battle it looks at plus the hooks that turn its actions into the
+    // PR's acts. Written first for a randomizer mod that wanted all enemies and bosses to behave
+    // as on the SNES (2026-11-12..18); in the kit since 2026-11-19 so any other
+    // mod can run its own scripts on the kit's AI interpreter too.
     // A mod calls SnesAiHost.Patch(harmony, its SnesAiMod) once and SnesAiHost.Update() every frame.
     //
     // This part: the battle as the interpreter sees it (ISnesAiBattle). Units 0-3 are the party slots
@@ -61,9 +64,14 @@ namespace PrKit.Ff6
             public double BattleTime;   // the scripts' battle timer (FC 16, FB 04 resets it)
             // the host's own clock for its waits (holds, deferred entries, arrivals, bosses at 0 HP): never
             // reset. They ran on BattleTime until 2026-11-20, so a monster's timed attack (if timer >= n,
-            // FB 04 reset, attack: ~110 of the mod's scripts, vanilla's pattern too) pushed them back each time
+            // FB 04 reset, attack: ~110 of a mod's scripts, vanilla's pattern too) pushed them back each time
             public double Clock;
             public int Formation = -1;
+            public int FollowupParty;
+            public int FollowupSource;
+            public int[] FollowupSlots;
+            public double FollowupAt;
+            public readonly HashSet<IntPtr> RetiredWaveUnits = new HashSet<IntPtr>();
             public bool PrEntrances;   // its PR battle routine decides who is on screen (SnesAiData.PrEntrances)
             public int[] CellSlots;   // the data's SNES slot of each party cell (null: by cell order)
             public int[][] Members;   // the data's member of each SNES slot: {SNES id, cell, shown at start, listed} (null: unknown)
@@ -81,8 +89,9 @@ namespace PrKit.Ff6
             public readonly List<(BattleEnemyData unit, int slot, int snesId, List<SnesAiAction> entries, double by)> Deferred =
                 new List<(BattleEnemyData, int, int, List<SnesAiAction>, double)>();
             // members coming in, one at a time (InBattleEnemy keeps one pending load: a second call drops the first)
-            public readonly Queue<(int prId, int cell)> Creating = new Queue<(int, int)>();
+            public readonly Queue<(int prId, int cell, bool untargetable)> Creating = new Queue<(int, int, bool)>();
             public int InFlightCell;
+            public bool InFlightUntargetable;
             public double InFlightSince;
             // what last hit each monster slot (its counter script reads it)
             public readonly int[] Retal = Enumerable.Repeat(-1, 6).ToArray();
@@ -92,13 +101,17 @@ namespace PrKit.Ff6
             public readonly int[] RetalElem = new int[6];
             public readonly int[] RetalFlags = new int[6];
             public readonly int[] PrevAttacker = Enumerable.Repeat(-1, 6).ToArray();
-            // the mod's bosses at 0 HP (kept at 1 by UpdateConditionHp_Prefix; their scripts see 0): UniqueId ->
+            // a mod's bosses at 0 HP (kept at 1 by UpdateConditionHp_Prefix; their scripts see 0): UniqueId ->
             // the battle time they got there
             public readonly Dictionary<int, double> AtZero = new Dictionary<int, double>();
             public readonly HashSet<int> ZeroDropped = new HashSet<int>();   // its waiting act dropped since it got to 0 HP
             public readonly HashSet<int> Dying = new HashSet<int>();   // their script let them die
             public readonly HashSet<int> PendingKill = new HashSet<int>();   // FB 0B 07 this pass: dies next frame
             public bool EndBattleRequested;    // FB 02/09: finish after the current AI pass
+            public IntPtr EndingActUser;
+            public int EndingActAbility;
+            public double EndingActUntil;
+            public bool EndingActStarted;
             public readonly HashSet<int> EraseOnDeath = new HashSet<int>();   // its death's final attack: the erase-all
             // "everyone dies like a boss": if the fight still has monsters standing at this Clock (the PR
             // raised no final attack for the erase-all), each dies the game's own way (0: none due)
@@ -134,7 +147,7 @@ namespace PrKit.Ff6
                 foreach (var e in bm.GetEnemyUnits())
                 {
                     var ed = e?.TryCast<BattleEnemyData>();
-                    if (ed == null || f == null) continue;
+                    if (ed == null || f == null || f.RetiredWaveUnits.Contains(ed.Pointer)) continue;
                     if (!f.Slot.ContainsKey(ed.UniqueId)) Join(f, ed);   // brought in since (F5)
                     if (!f.Slot.TryGetValue(ed.UniqueId, out int s)) continue;
                     u[4 + s] = ed;
@@ -165,7 +178,13 @@ namespace PrKit.Ff6
         {
             readonly Fight f;
             readonly BattleUnitData[] u;
-            public View(Fight fight, BattleUnitData[] units) { f = fight; u = units; }
+            readonly int deathCounterSlot;
+            public View(Fight fight, BattleUnitData[] units, int deathCounterSlot = -1)
+            {
+                f = fight;
+                u = units;
+                this.deathCounterSlot = deathCounterSlot;
+            }
 
             public int Rand(int n) => n <= 1 ? 0 : f.Rng.Next(n);
 
@@ -214,7 +233,7 @@ namespace PrKit.Ff6
                 return p != null && p.CurrentHP > 0 && p.CurrentHP * 8 <= p.ConfirmedMaxHp();
             }
 
-            // a mod boss held at 0 HP is at 0 for its script (the game keeps it at 1)
+            // a mod's boss held at 0 HP is at 0 for its script (the game keeps it at 1)
             public int Hp(int unit)
             {
                 var ed = unit >= 4 ? u[unit]?.TryCast<BattleEnemyData>() : null;
@@ -251,7 +270,8 @@ namespace PrKit.Ff6
             public int MonstersAliveMask()
             {
                 int m = 0;
-                for (int s = 0; s < 6; s++) if (u[4 + s] != null && !IsDead(f, u[4 + s]) && !Out(4 + s)) m |= 1 << s;
+                for (int s = 0; s < 6; s++)
+                    if (s != deathCounterSlot && u[4 + s] != null && !IsDead(f, u[4 + s]) && !Out(4 + s)) m |= 1 << s;
                 return m;
             }
             public bool GauRecruited()
@@ -294,6 +314,7 @@ namespace PrKit.Ff6
             PumpCreations(Current);
             HiddenTurns(Current);
             ZeroHpChecks(Current);
+            RunFormationChange(Current, bm);
         }
 
         // dt: the frame's time (the host's own clock); battleDt: the battle clock's (the scripts' timers)
@@ -439,6 +460,22 @@ namespace PrKit.Ff6
                 case 0x06 when status:
                 case 0x07 when status:
                     {
+                        // An explicit slot restored earlier this pass may not have a PR entity yet.
+                        int entrySlot = a.B2 - 0x30;
+                        if ((uint)entrySlot < 6 && units[4 + entrySlot] == null)
+                        {
+                            int bit = 1 << entrySlot;
+                            int index = entries.FindLastIndex(entry =>
+                                entry.Op == SnesAiOp.EntryExit && (entry.B2 == 0 || entry.B2 == 2) && (entry.B3 & bit) != 0);
+                            if (index >= 0)
+                            {
+                                var entry = entries[index];
+                                if (a.B1 == 0x07) entry.UntargetableEntrySlots |= bit;
+                                else entry.UntargetableEntrySlots &= ~bit;
+                                entries[index] = entry;
+                                return;
+                            }
+                        }
                         int mask = SnesAi.Target(new View(f, units), 4 + slot, a.B2, false, D?.Rules);
                         var did = new List<string>();
                         for (int u = 4; u < 10; u++)
@@ -510,7 +547,7 @@ namespace PrKit.Ff6
         // a SNES battle event (F7) the mod answers with the PR monster mode its battle script reads
         // (GetEnemyMode: EnemyCharacterParameter.CurrentMode, what the PR AI's ModeSet writes). GetEnemyMode
         // reads the monster in one formation cell (its operand); a mod's fight with copies of the monster that
-        // move among slots (the mod's Ultros in the Esper Cave, 4 slots) may have another copy there, so every
+        // move among slots (an Ultros in the Esper Cave, 4 slots) may have another copy there, so every
         // copy of it in the fight takes the mode
         static void BattleEvent(Fight f, int snesId, int ev, BattleUnitData me, BattleUnitData[] units)
         {

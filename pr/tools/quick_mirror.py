@@ -10,7 +10,7 @@ exactly) and, where they differ, copies or deletes just those entries (robocopy 
 or leaves a difference), then checks the copy matches. One line per pair: "<DST>: unchanged" or
 "<DST>: mirrored (<n> differed)"; exit 1 if robocopy fails.
 
-snapshot() and mirror() are also what tools/wc_bundle.py --install uses (with the snapshot its build
+snapshot() and mirror() are also what a mod's bundle tool's --install uses (with the snapshot its build
 recorded instead of walking the bundle again).
 """
 import os

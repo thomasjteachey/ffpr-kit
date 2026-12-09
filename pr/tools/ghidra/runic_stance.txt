@@ -1,0 +1,5 @@
+# Runic Stance (2026-11-29): how Defend holds its pose and how Runic's raise-sword pose ends
+Last\.Battle\.(DefendConditionFunction|MagicSealSwordConditionFunction)\$\$(Start|Remove|RemoveSealSwordCondition)$
+Last\.Battle\.AnimStateController\$\$(IdleState|SetIdleAnimState|SetIsReadyLock|DamageAnim|SetAttackAnimState|SetAttackAnimByType|SetReactionDamageType|UpdateEntity|AnimBattleShield)$
+Last\.Battle\.AnimStateController\.<>c__DisplayClass85_0\$\$.*
+Last\.Battle\.AnimStateController\$\$<SetIdleAnimState>b__52_0$

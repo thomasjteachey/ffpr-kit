@@ -2,7 +2,7 @@
 
     kit.py deploy <mod> [--pc | --deck] [--full] [--no-build] [--dry-run]
 
-A mod whose manifest entry has its own "deploy" command (the mod, Worlds Collide:
+A mod whose manifest entry has its own "deploy" command (for example
 tools/deploy.sh) runs that instead. Otherwise:
 
   build  the manifest's "build" commands (data scripts), dotnet build -c Release of the plugin,

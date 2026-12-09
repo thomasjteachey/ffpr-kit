@@ -4,14 +4,12 @@ using System.Linq;
 
 namespace PrKit.Ff6
 {
-    public enum CommandWeaponListResult { Unavailable, Unchanged, Replaced, Unexpected }
-
     // The weapons that allow Runic and Bushido from a randomizer's seed (tools/seed_info.py command_weapons: PR
     // weapon content ids per command, from the SNES's weapon bits). The PR keeps both lists in code
     // (Serial.FF6.Management.BlockMagicSwordData / KillingSwordData .ValidWeaponContentId, vanilla's SNES bits):
     // set to the seed's while one is active, the game's own back without. Off until a mod sets Seed; it calls Poll
-    // each frame (it applies once per seed change, when the game's providers are up). Worlds Collide's
-    // WcItems.Apply (2026-11-05, -stra), in the kit since 2026-11-20 for Beyond Chaos (`i`).
+    // each frame (it applies once per seed change, when the game's providers are up). A mod's
+    // own item code (2026-11-05, its -stra seed flag), in the kit since 2026-11-20 for another mod.
     public static class SnesCommandWeapons
     {
         public static Func<string> SeedKey = () => "";                  // the active seed's id ("": none)
@@ -38,29 +36,6 @@ namespace PrKit.Ff6
             };
         }
 
-        // A fixed table can require the expected contents before replacing a list.
-        public static CommandWeaponListResult Replace(string command, int[] replacement, int[] expected, out int[] previous)
-        {
-            var list = GameList(command);
-            previous = list == null ? null : Snapshot(list);
-            return list == null ? CommandWeaponListResult.Unavailable : Replace(list, previous, replacement, expected);
-        }
-
-        static int[] Snapshot(Il2CppSystem.Collections.Generic.List<int> list) =>
-            Enumerable.Range(0, list.Count).Select(i => list[i]).OrderBy(x => x).ToArray();
-
-        static CommandWeaponListResult Replace(Il2CppSystem.Collections.Generic.List<int> list, int[] previous,
-                                               int[] replacement, int[] expected = null)
-        {
-            if (replacement == null || previous.SequenceEqual(replacement.OrderBy(x => x)))
-                return CommandWeaponListResult.Unchanged;
-            if (expected != null && !previous.SequenceEqual(expected.OrderBy(x => x)))
-                return CommandWeaponListResult.Unexpected;
-            list.Clear();
-            foreach (var id in replacement) list.Add(id);
-            return CommandWeaponListResult.Replaced;
-        }
-
         // every second or so (a mod's per-frame Update): applies once per seed change
         public static void Poll()
         {
@@ -79,11 +54,13 @@ namespace PrKit.Ff6
             {
                 var list = GameList(command);
                 if (list == null) return false;
-                var now = Snapshot(list);
+                var now = Enumerable.Range(0, list.Count).Select(i => list[i]).OrderBy(x => x).ToArray();
                 if (!original.ContainsKey(command)) original[command] = now;
                 var want = Want(original[command], key != "" ? Seed(command) : null);
-                var change = Replace(list, now, want);
-                notes.Add(change == CommandWeaponListResult.Replaced ? $"{command}: {now.Length} -> {want.Length}" : $"{command}: {now.Length}");
+                if (now.SequenceEqual(want.OrderBy(x => x))) { notes.Add($"{command}: {now.Length}"); continue; }
+                list.Clear();
+                foreach (var id in want) list.Add(id);
+                notes.Add($"{command}: {now.Length} -> {want.Length}");
             }
             appliedFor = key;
             Last = string.Join("; ", notes);

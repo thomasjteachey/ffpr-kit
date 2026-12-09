@@ -1,0 +1,5 @@
+# Extra Options (2026-12-02): the Config menu's native Font Style row (SwitchFont 44): what Left/Right does, the "Apply changes" popup, and the switch itself
+Last\.UI\.KeyInput\.ConfigActualDetailsControllerBase\$\$(SwichFont|SetFont|FastSwitchFont|SetSwitchFontDefaultSelect|CheckUseSwitchFontCommand|IsInputLeftOrRightArrowFontSetting|SwitchPopupAfterProcess|UpdateController|UpdateSettingController|ConfigAction|SelectCommand)$
+Last\.UI\.KeyInput\.ConfigActualDetailsControllerBase\$\$<(FastSwitchFont|SwitchPopupAfterProcess)>
+Last\.UI\.KeyInput\.ConfigActualDetailsControllerBase\.<FastSwitchFont>d__140\$\$MoveNext
+Serial\.FF6\.UI\.KeyInput\.ConfigActualDetailsController\$\$(SwichFont|SetFont|SwitchPopupAfterProcess|UpdateController|UpdateSettingController)$

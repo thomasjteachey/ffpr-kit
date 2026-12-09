@@ -1,4 +1,4 @@
-# WC status timer parity (2026-11-12): how the PR counts timed statuses down (Stop, Sleep,
+# Status timer parity (2026-11-12): how the PR counts timed statuses down (Stop, Sleep,
 # Freeze, Reflect, Doom), Jump's air time, and Haste/Slow's effect on them
 Last\.Battle\.BattleConditionFunction\$\$Init$
 Last\.Battle\.BattleConditionFunction\$\$UpdateCondtitonRecovery$

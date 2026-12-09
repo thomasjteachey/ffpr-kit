@@ -7,7 +7,7 @@ namespace PrKit
     // Test-run request files: BepInEx/<name>.request, key=value lines (or ';'-separated; a bare word
     // is a switch, "=1"). The next launch reads and deletes it before doing anything else, so a
     // request never outlives the run it was written for. tools/kit.py run writes the kit's own
-    // (prkit_test.request); the mod's and WC's runs have theirs (mod_probe, wc_test).
+    // (prkit_test.request); a mod's own runs can have theirs.
     public static class RequestFile
     {
         public static Dictionary<string, string> Parse(string text)

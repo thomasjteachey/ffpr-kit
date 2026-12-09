@@ -126,7 +126,7 @@ def cmd_run(a):
         k, _, v = kv.partition("=")
         settings[k.strip()] = v.strip() or "1"
     return headless.run(a.game, harness=a.harness, minutes=a.minutes, until=a.until, settings=settings,
-                        dry_run=a.dry_run, graphics=a.graphics)
+                        dry_run=a.dry_run, graphics=a.graphics, lean=a.lean, screen=a.screen)
 
 
 def main(argv=None):
@@ -178,6 +178,9 @@ def main(argv=None):
     p.add_argument("game")
     p.add_argument("--harness", action="store_true", help="listen for tools/game_harness.py commands")
     p.add_argument("--graphics", action="store_true", help="keep a graphics device (still no window): the harness's shot command")
+    p.add_argument("--lean", action="store_true",
+                   help="less memory: the plugins' .NET heap kept small (headless.LEAN_ENV) and, with --graphics, a 960x540 screen")
+    p.add_argument("--screen", metavar="WxH", help="the --graphics screen size (default 1920x1080, --lean 960x540)")
     p.add_argument("--minutes", type=int, default=30)
     p.add_argument("--until", help="stop when the log matches this regex")
     p.add_argument("--set", action="append", metavar="KEY=VALUE", help="more request lines for the mod")

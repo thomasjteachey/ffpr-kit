@@ -1,12 +1,12 @@
 """FF6 SNES character sprites and portraits -> the Pixel Remaster's frames (kit tool, any FF6 mod).
 
     import snes_charsprites as C
-    frames = C.group_frames(sheet, palette, C.frame_names("bc_ff6_p001"))   # {PR frame name: 32x32 RGBA}
+    frames = C.group_frames(sheet, palette, C.frame_names("<prefix>_ff6_p001"))   # {PR frame name: 32x32 RGBA}
     face = C.portrait(portrait_bytes, portrait_palette)                     # 40x40 RGBA
     png, rects = C.pack(frames)                                             # one PNG + {name: [x, y, w, h]}
 
 What the PR draws (2026-11-20, measured from the game's bundles):
-- A character's field frames (`mo_ff6_pNNN`, one SpriteAtlas) and battle frames (`bc_ff6_pNNN`, one
+- A character's field frames (`mo_ff6_pNNN`, one SpriteAtlas) and battle frames (`<prefix>_ff6_pNNN`, one
   32x32 RGBA32 Texture2D each) are the same pixels: 50-62 named frames (Default_00..02, WalkB/L/R_00..02,
   Idle_00, Ready_00, Win_00, Down_00, ...), pivot (0.5, 0), 1 pixel per unit, point filtered.
 - The art is SNES-sized: a standing character is 16 px wide (x 8..23) and 24-26 tall with its feet on
@@ -22,7 +22,7 @@ against their SNES poses (the best pose per frame by vote), with the walk cycles
 field animations (anim_info: Default_01, WalkB_00 and WalkL_01 are the standing frames). "slots" maps
 the SNES sprite slots (0-21) to the PR's art groups; "color_slots" gives, per PR group, the SNES palette
 index each of its distinct colors (sorted) sits on (learned by `build` from aligned frames, for
-recolouring the PR's own art with an SNES palette: Beyond Chaos' `c`). The data file holds no game
+recolouring the PR's own art with an SNES palette: the randomizer mod's `c`). The data file holds no game
 data: no pixels, no colors, no palettes; ColorMaps pairs the slot numbers with the colors of the player's
 own frames, and the vanilla palettes come from the caller's ROM or base data (vanilla_palettes(rom)).
 
@@ -31,7 +31,7 @@ Chaos' custom/sprites/*.bin, or a generator's output). `build` (dev PC: the ROM 
 the data file.
 
     python tools/snes_charsprites.py sheet FILE.bin [--pal FILE.pal|--slot N] [--portrait P.bin] OUT.png
-    python tools/snes_charsprites.py build [--rc BC/data/sprites]   # data/ff6_charsprites.json's slots + frame names
+    python tools/snes_charsprites.py build [--rc <randomizer>/data/sprites]   # data/ff6_charsprites.json's slots + frame names
 """
 import json
 import os
@@ -174,7 +174,7 @@ def frame_names(group):
     return data()["groups"][g]
 
 
-def spec_for(name):
+def spec_for(name, fallback=True):
     """The pose-map entry for a PR frame name (Locke's and Celes' Red* disguise frames and Gogo's
     misspelt WalkR00 fall back to the plain frame)."""
     frames = data()["frames"]
@@ -190,7 +190,7 @@ def spec_for(name):
         for k in (f"{m.group(1)}_00", f"{m.group(1).replace('Red', '')}_00"):
             if k in frames:
                 return frames[k]
-    return frames["Idle_00"]
+    return frames["Idle_00"] if fallback else None
 
 
 def group_frames(sheet, pal, names):
@@ -227,12 +227,12 @@ def pack(frames, size=FRAME, cols=8):
     return pr_images.png(W, H, bytes(buf)), rects
 
 
-# --- recolouring the PR's own art with an SNES palette (Beyond Chaos' `c`) -----------------------
+# --- recolouring the PR's own art with an SNES palette (the randomizer mod's `c`) -----------------------
 
 class ColorMaps:
     """A PR group's colors on their SNES palette slots, made from the player's own frames of the group:
     the data file holds only the slot numbers ("color_slots": the group's distinct colors sorted, each
-    one's slot; "color_slots_rc": on Beyond Chaos' re-indexed Cyan/Mog/Umaro sheets), never the colors.
+    one's slot; "color_slots_rc": on the randomizer mod's re-indexed Cyan/Mog/Umaro sheets), never the colors.
     centre: the PR's average shade (Lab, pixel-weighted) of each slot."""
 
     def __init__(self, group, frames):
@@ -269,7 +269,7 @@ class ColorMaps:
 
 def recolor(rgba_bytes, maps, old_pal, new_pal, reindexed=False):
     """The PR's art of a group (RGBA bytes) as the SNES would draw it with palette `new_pal` where it had
-    `old_pal` (16 RGB each); maps: the group's ColorMaps. `reindexed`: the slots of Beyond Chaos' re-indexed
+    `old_pal` (16 RGB each); maps: the group's ColorMaps. `reindexed`: the slots of the randomizer mod's re-indexed
     sheets (its new palette mode). A slot whose color didn't change keeps its PR colors exactly."""
     rmap = (maps.rmap or {}) if reindexed else {}
     cache = {}
@@ -357,7 +357,7 @@ def rom_palette(rom, slot):
     return rom[0x268000 + i * 0x20:0x268000 + i * 0x20 + 0x20]
 
 
-RC_SHEETS = {2: "RCcyan.bin", 10: "RCmog.bin", 13: "RCumaro.bin"}   # Beyond Chaos' data/sprites
+RC_SHEETS = {2: "RCcyan.bin", 10: "RCmog.bin", 13: "RCumaro.bin"}   # the randomizer mod's data/sprites
 
 
 def _votes(tex, names, tl):
@@ -396,7 +396,7 @@ def build(game_dir=None, rc_dir=None):
     """Remake data/ff6_charsprites.json's "groups" (frame names per PR group, from the game) and
     "color_slots" (each group's distinct colors, sorted, on their SNES palette slots, from aligned frames:
     the PR art is at the SNES resolution and position, so most pixels line up; only the slot numbers are
-    written, the colors are the player's game's). rc_dir: Beyond Chaos' data/sprites, for "color_slots_rc"
+    written, the colors are the player's game's). rc_dir: the randomizer mod's data/sprites, for "color_slots_rc"
     (its re-indexed Cyan/Mog/Umaro sheets, RC*.bin)."""
     import collections
     import pr_images
@@ -424,7 +424,7 @@ def build(game_dir=None, rc_dir=None):
             rc = RC_SHEETS.get(int(slot))
             rvotes = None
             if rc and grp == g["battle"] and rc_dir and os.path.exists(os.path.join(rc_dir, rc)):
-                # Beyond Chaos' re-indexed sheet of this character (its new palette mode): the slot each
+                # The randomizer mod's re-indexed sheet of this character (its new palette mode): the slot each
                 # PR color has there
                 with open(os.path.join(rc_dir, rc), "rb") as f:
                     rvotes = _votes(tex, groups[grp], tiles(f.read()))

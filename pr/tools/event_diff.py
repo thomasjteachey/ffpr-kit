@@ -13,7 +13,7 @@ once without, so a mod that moved code around or only changed text compares equa
 
 Entries are matched by map and kind: the entrance; a tile by its x, y; an NPC by its x, y and sprite (then
 by its index on the map). A mod's event code outside vanilla's area is decoded when its ROM ranges are
-given (the mod: event addresses 0x230000-0x260000, its code in bank ED).
+given (for example event addresses 0x230000-0x260000, its code in bank ED).
 
     .venv/Scripts/python tools/event_diff.py <mod.sfc> [--ranges 230000-260000] [--json out.json]
 """
@@ -54,7 +54,7 @@ def _render(ins, lab, mask):
     return " ".join(parts)
 
 
-def canon(prog, start, m, mode, mask):
+def canon(prog, start, m, mode, mask, *, decoded_only=False):
     """(lines, dialogue numbers, instruction count, callees) of one script unit from `start`: its
     branches, gotos and choices followed, its calls not (each "call C<k>"; callees = [(address, mode)]
     in order), so a changed subroutine is one unit, not a change in every script that calls it."""
@@ -76,7 +76,9 @@ def canon(prog, start, m, mode, mask):
                 out.append(f"goto {lab(off)}")
                 break
             seen.add((off, md))
-            ins = prog.code.get((off, md)) or E.decode(prog.rom, off, {"map": m}, last, md)
+            ins = prog.code.get((off, md))
+            if ins is None and not decoded_only:
+                ins = E.decode(prog.rom, off, {"map": m}, last, md)
             if ins is None:
                 out.append("?")
                 break
@@ -126,10 +128,8 @@ def entries(prog):
     return out
 
 
-def diff(van_rom, mod_rom):
-    """One row per script unit that differs (an entry's own script or a subroutine, each once), with
-    the map entries that reach it; plus entries only one ROM has."""
-    pv, pm = E.Program(van_rom).walk_all(), E.Program(mod_rom).walk_all()
+def matched_entries(pv, pm):
+    """Return both trigger tables with moved NPCs paired by their index on the same map."""
     ev, em = entries(pv), entries(pm)
     # an NPC moved or re-sprited: match the leftovers on a map by index
     lv = {k: v for k, v in ev.items() if k not in em}
@@ -142,32 +142,52 @@ def diff(van_rom, mod_rom):
                 em[kv] = em.pop(km)
                 lm.pop(km)
                 break
-    rows, units = [], {}
+    return ev, em
+
+
+def diff(van_rom, mod_rom, *, programs=None, decoded_only=False):
+    """One row per pair of changed script units, with the triggers that reach the pair."""
+    pv, pm = programs or (E.Program(van_rom).walk_all(), E.Program(mod_rom).walk_all())
+    ev, em = matched_entries(pv, pm)
+    from functools import lru_cache
+
+    @lru_cache(maxsize=1024)
+    def unit(prog, off, map_id, mode, mask=False):
+        return canon(prog, off, map_id, mode, mask, decoded_only=decoded_only)
+
+    rows, units, calls = [], {}, {}
     todo = collections.deque()
     for key in sorted(set(ev) | set(em), key=lambda k: (k[0], k[1], str(k[2]))):
         if key not in em:
             off, m, mode, det = ev[key]
-            rows.append({"key": key, "status": "removed", "van": E.fmt(off), "dlgs": canon(pv, off, m, mode, False)[1]})
+            rows.append({"key": key, "status": "removed", "van": E.fmt(off), "dlgs": unit(pv, off, m, mode)[1]})
         elif key not in ev:
             off, m, mode, det = em[key]
-            lines, dl, n, _ = canon(pm, off, m, mode, False)
+            _, dl, n, _ = unit(pm, off, m, mode)
             rows.append({"key": key, "status": "new", "mod": E.fmt(off), "dlgs": dl, "size": n})
         else:
             (o1, m1, md1, _), (o2, m2, md2, _) = ev[key], em[key]
             todo.append(((o1, md1), (o2, md2), m1, key))
     while todo:
         (o1, md1), (o2, md2), m, key = todo.popleft()
-        u = units.get(o1)
+        pair = ((o1, md1), (o2, md2), m in E.WORLD_MAPS)
+        u = units.get(pair)
         if u is not None:
-            u["entries"].add(key)
+            if key not in u["entries"]:
+                u["entries"].add(key)
+                todo.extend((a, b, m, key) for a, b in calls[pair])
             continue
-        f1, d1, n1, c1 = canon(pv, o1, m, md1, False)
-        f2, d2, n2, c2 = canon(pm, o2, m, md2, False)
-        k1, k2 = canon(pv, o1, m, md1, True)[0], canon(pm, o2, m, md2, True)[0]
-        u = units[o1] = {"van": E.fmt(o1), "mod": E.fmt(o2), "map": m, "entries": {key}, "dlgs": d1, "mod_dlgs": d2,
+        f1, d1, n1, c1 = unit(pv, o1, m, md1)
+        f2, d2, n2, c2 = unit(pm, o2, m, md2)
+        k1, k2 = (f1, f2) if f1 == f2 else (unit(pv, o1, m, md1, True)[0], unit(pm, o2, m, md2, True)[0])
+        u = units[pair] = {"van": E.fmt(o1), "mod": E.fmt(o2), "map": m, "entries": {key}, "dlgs": d1, "mod_dlgs": d2,
                          "size": (n1, n2)}
-        sm = difflib.SequenceMatcher(None, k1, k2, autojunk=False)
         u["status"] = "same" if f1 == f2 else "text" if k1 == k2 else "changed"
+        if k1 == k2:
+            related = calls[pair] = list(zip(c1, c2))
+            todo.extend((a, b, m, key) for a, b in related)
+            continue
+        sm = difflib.SequenceMatcher(None, k1, k2, autojunk=max(len(k1), len(k2)) > 4096)
         if u["status"] == "changed":
             added, removed = collections.Counter(), collections.Counter()
             for op, a1, a2, b1, b2 in sm.get_opcodes():
@@ -181,6 +201,7 @@ def diff(van_rom, mod_rom):
                      new_callees=max(0, len(c2) - len(c1)))
         # callees: paired where the two scripts line up (the same call lines in matching spans)
         call = lambda line: line.split("->C")[-1] if "->C" in line and not line.endswith(":") else None
+        related = calls[pair] = []
         for op, a1, a2, b1, b2 in sm.get_opcodes():
             if op not in ("equal", "replace"):
                 continue
@@ -189,7 +210,8 @@ def diff(van_rom, mod_rom):
             if op == "replace" and len(x) != len(y):
                 continue
             for i, j in zip(x, y):
-                todo.append((c1[int(i)], c2[int(j)], m, key))
+                related.append((c1[int(i)], c2[int(j)]))
+        todo.extend((a, b, m, key) for a, b in related)
     for u in units.values():
         if u["status"] != "same":
             u["entries"] = sorted(u["entries"], key=str)
