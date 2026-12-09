@@ -140,7 +140,10 @@ def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=Fal
     van_rom, seed_rom = S.Rom(van_path), S.Rom(rom_path)
     vc, sc = PC.snes_chests(van_rom), PC.snes_chests(seed_rom)
     new_boxes = {k: c for k, c in sc.items() if c["type"] == PC.MONSTER and (k not in vc or vc[k]["type"] != PC.MONSTER)}
-    flags = PC.match_flags(vc)
+    # the porter's own match (its changed chests win a shared one) and its flags for chests the seed keeps apart
+    changed = {k for k, c in sc.items() if k not in vc or (vc[k]["type"], vc[k]["contents"]) != (c["type"], c["contents"])}
+    flags = PC.match_flags(vc, changed=changed)
+    split = PC.split_flags(flags, vc, sc)
     out = {"boxes": PC.box_scripts(flags, vc)}
     log = log or (lambda m: None)
     if new_boxes:
@@ -149,7 +152,7 @@ def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=Fal
         for k, c in new_boxes.items():
             for e in flags.get(k, []):
                 if not e["script"]:
-                    flag, pack = str(e["flag"]), c["contents"]
+                    flag, pack = str(split.get((e["file"], e["obj"]), e["flag"])), c["contents"]
                     if pools and blank_formation(seed_rom, pack_formation(seed_rom, pack), seed_dir):
                         new = reroll_box(seed_rom, pack, pools, f"{key}:{flag}", good, seed_dir)
                         if new is not None:

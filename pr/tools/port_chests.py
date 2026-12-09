@@ -631,6 +631,45 @@ def match_flags(vanilla, tol=8, changed=None):
     return out
 
 
+# Treasure flags no PR chest uses and no script reads (the PR's scripts read TreasureFlag2 up to 11 =
+# flag 267); tools/wc_ap.py hands out the same range from the bottom, split_flags from the top.
+SPARE_FLAGS = range(511, 279, -1)
+
+
+def split_flags(flags, vanilla, seed):
+    """{(file, obj): new flag} for chests a seed keeps apart that the PR stores under one flag.
+
+    The SNES and the PR share some chests between a place's two versions (South Figaro outside: SNES
+    maps 74/75 on the same event bits, PR maps 20360/20070 on the same flags; the Narshe mines and
+    South Figaro's cave likewise). A seed that gives the copies their own bits (WC's fix_shared_bits:
+    "so both can be opened and contents aren't lost") gets a flag per bit here: the chests that kept
+    their vanilla bit keep the PR's flag, each other bit takes a spare one (SPARE_FLAGS, deterministic:
+    the porter and seed_info.monster_chests ask the same question). flags: match_flags' answer."""
+    used = {e["flag"] for e in pr_chests() if e.get("flag") is not None}
+    spare = (f for f in SPARE_FLAGS if f not in used)
+    holders = defaultdict(set)                       # PR flag -> the SNES chests holding it
+    for key, ents in flags.items():
+        for e in ents:
+            if e["flag"] is not None and not e.get("empty"):
+                holders[e["flag"]].add(key)
+    out = {}
+    for fl in sorted(holders):
+        bits = defaultdict(list)
+        for key in sorted(holders[fl]):
+            if key in seed:
+                bits[seed[key]["bit"]].append(key)
+        if len(bits) < 2:
+            continue
+        kept = lambda b: (not any(vanilla.get(k, {}).get("bit") == b for k in bits[b]), min(bits[b]))
+        for b in sorted(bits, key=kept)[1:]:
+            new = next(spare)
+            for key in bits[b]:
+                for e in flags[key]:
+                    if e["flag"] == fl and not e.get("empty"):
+                        out[(e["file"], e["obj"])] = new
+    return out
+
+
 PACK2 = 0xF5000   # SNES event battle groups: 2 formations x 2 bytes; a monster-in-a-box holds its index
 
 
@@ -847,6 +886,7 @@ def port(van, mod, out_dir, log, tables=None):
     vc, bc = snes_chests(van), snes_chests(mod)
     changed_bits = {bit for bit, b in bc.items() if not vc.get(bit) or (vc[bit]["type"], vc[bit]["contents"]) != (b["type"], b["contents"])}
     flags = match_flags(vc, changed=changed_bits)
+    split = split_flags(flags, vc, bc)
     moved = moved_chests(vc, bc, flags)
     porter_ = []
 
@@ -1018,6 +1058,12 @@ def port(van, mod, out_dir, log, tables=None):
         log(f"chests: {len(made_boxes)} item chests made boxes ({', '.join(made_boxes)})")
     if porter_:
         made |= porter_[0].changed["monster_party"]
+    # chests the seed keeps apart that the PR shares (split_flags): each copy saves its own flag
+    for (f, obj), fl in split.items():
+        edits[f].setdefault(obj, {})["flag_id"] = fl
+    if split:
+        log(f"chests: {len(split)} PR chests on their own flags (the seed gave them their own bits: "
+            f"{', '.join(sorted({os.path.relpath(f, P.VANILLA).split(os.sep)[0] for f, _ in split}))})")
     n = 0
     for f, objs in edits.items():
         doc = json.load(open(f, encoding="utf-8"))
