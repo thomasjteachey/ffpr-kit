@@ -65,6 +65,7 @@ namespace PrKit.Ff6
         static int zone = -1, zoneMap = -1;
         static bool zoneStale = true;
         public static int Steps, Battles;
+        public static bool NextForTest;   // harness "encounters next on": the next step that can roll a battle sets one up
         public static string Last = "";
         public static bool Paused;    // tests: no battles (the PR's threshold still out of reach)
         public static bool Off;       // tests: the PR's own encounters, untouched
@@ -121,10 +122,11 @@ namespace PrKit.Ff6
                     if (a[i] == "cancel") CancelForTest = on;
                     else if (a[i] == "paused") Paused = on;
                     else if (a[i] == "off") Off = on;
+                    else if (a[i] == "next") NextForTest = on;
                 }
                 return $"encounters: {Tag} ({R.Name} rules) steps {Steps}, battles {Battles}, set up {SetUp}; cancel {CancelForTest}, " +
-                       $"paused {Paused}, off {Off}; relics: half {Mod?.HalfRate()?.ToString() ?? "game's"}, none {Mod?.NoEncounters()}; last {Last}";
-            }, "encounters [cancel|paused|off on|off]...: the SNES danger counter (steps, battles, the last step); cancel on: a battle a step sets up is called off");
+                       $"paused {Paused}, off {Off}, next {NextForTest}; relics: half {Mod?.HalfRate()?.ToString() ?? "game's"}, none {Mod?.NoEncounters()}; last {Last}";
+            }, "encounters [cancel|paused|off|next on|off]...: the SNES danger counter (steps, battles, the last step); cancel on: a battle a step sets up is called off; next on: the next step that can roll a battle sets one up");
             var r = R;
             Kit.Info($"[{Tag}] encounters: the SNES's danger counter hooked ({r.Name} rules: mean steps world {r.MeanSteps(r.WorldRates[0]):0.#}, " +
                      $"other maps {r.MeanSteps(r.MapRates[0]):0.#}{(r.RollRange < 256 || r.RollAdd > 0 ? $"; roll {r.RollAdd}-{r.RollAdd + r.RollRange - 1}" : "")})");
@@ -202,6 +204,7 @@ namespace PrKit.Ff6
                 planRate = RateHere(fc, mapId, __0, half ?? lastBangle, out planWhere, out planGround, Mod.NoEncounters());
                 planRoll = Roll();
                 battle = Advance(before, planRate, planRoll, out next) && !Paused;
+                if (NextForTest && planRate > 0 && !Paused) { battle = true; NextForTest = false; }   // a test run's shortcut
                 planPlace = battle ? R.PlaceSet(LastStep) : 0;
                 placeNote = "";
                 if (battle) lot.SetRestoreData(0, 1);
