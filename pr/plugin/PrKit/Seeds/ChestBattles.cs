@@ -7,12 +7,12 @@ using Last.Entity.Field;
 
 namespace PrKit.Seeds
 {
-    // Chests a seed made monster-in-a-box (Beyond Chaos's treasure randomizer, Worlds Collide's -chrm):
+    // Chests a seed made monster-in-a-box (a randomizer's treasure option):
     // a PR chest can only start a battle through a script of its own, and a live seed can't add one
     // (Magicite only serves files that existed at startup), so the seed's json lists them (tools/
     // seed_info.monster_chests: PR chest flag -> the party it fights) and the plugin empties the chest as
     // it opens ("Monster-in-a-box!") and starts that battle once the field is free: EncountBoss, as a
-    // script would run it. Worlds Collide's WcItems/WcBattles (2026-11-06), in the kit since 2026-11-20.
+    // script would run it. First written in a seed mod (2026-11-06), in the kit since 2026-11-20.
     public static class ChestBattles
     {
         public static Func<IReadOnlyDictionary<int, int>> Chests = () => null;   // the active seed's (null: none)

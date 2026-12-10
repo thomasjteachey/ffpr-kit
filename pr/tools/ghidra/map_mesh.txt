@@ -1,0 +1,4 @@
+# SNES tiles: how a map layer mesh picks its tile pictures (field and world maps)
+MapLayerMesh\$\$(ExtractOnlyViewMeshInfo|CreatePolygonMesh|Reset|SetupMeshVertex)$
+BaseMapRenderer\$\$(UpdateMapScroll|CreateMapMeshInsideView|CreateMapMeshes|ExtractInRangeViewCell|ReflectUvDatas|UpdateEntity|UpdateMapScrollIfNeed|Reset|CalcInRangeVertex)$
+FactoryMapBackground\$\$CreateInstance$

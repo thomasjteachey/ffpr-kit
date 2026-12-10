@@ -7,8 +7,8 @@ using UnityEngine;
 
 namespace PrKit.Ff6
 {
-    // WC's (the SNES's) status clock in place of the PR's timers (the user, 2026-11-12: "is hot/dot
-    // numbers ticking at correct times (i.e. regen, poison, etc) for WC?", then "fix it and also ensure
+    // a mod's (the SNES's) status clock in place of the PR's timers (the user, 2026-11-12: "is hot/dot
+    // numbers ticking at correct times (i.e. regen, poison, etc) for a mod?", then "fix it and also ensure
     // it works the same with, say, jump/stop/etc", then the durations of Stop/Sleep/Freeze/Reflect/Doom
     // and Jump's air time). SnesStatusClock is the SNES's rule; this is the game's side.
     // The PR's (decompiled, GameAssembly.dll): Regen and Sap every 6 s whatever the Haste or Slow
@@ -37,15 +37,15 @@ namespace PrKit.Ff6
     // only when the PR's battle does (Wait mode's menus, forced pauses). Left as the PR has it: the amounts.
     public static class SnesStatusTicks
     {
-        // what the mod sets (Worlds Collide: WcParity.cs; Beyond Chaos: its Plugin.cs)
+        // what the mod sets (the mod's own parity or plugin code)
         public static Func<bool> On = () => false;                  // the mod's rules are on (a seed of its own is active)
         public static Func<bool> Testing = () => TestRun.Running;   // a headless self-test (extra logs)
         public static string Tag = "[kit]";
-        public static Func<long> PerfNow = () => 0;                 // per-frame timing (WC's WcPerf)
+        public static Func<long> PerfNow = () => 0;                 // per-frame timing (a mod's own profiler)
         public static Action<int, string, long> PerfLap = (slot, name, since) => { };
-        // a mod's per-fighter clock rules (Beyond Chaos's junctions): called at each visit, before the clock
+        // a mod's per-fighter clock rules (a mod's junctions): called at each visit, before the clock
         // moves, to set that fighter's SnesStatusClock.AddFilter / OnStep (or clear them). Null: none (vanilla,
-        // WC, T-Edition).
+        // some mods).
         public static Action<BattleUnitData, SnesStatusClock> Configure;
 
         const float Fire = 1e9f;
@@ -58,7 +58,7 @@ namespace PrKit.Ff6
         static readonly Action<int> visit = Visit;
         static int lastFrame = -1;
         public static int Ticks, Steps, Removed;
-        // the headless check's record (WcTest status_ticks / status_timers): battle time, slot, what
+        // the headless check's record (a mod's headless status_ticks / status_timers tests): battle time, slot, what
         public static readonly List<(float Time, int Slot, string Kind)> Log = new List<(float, int, string)>();
         public static float BattleTime;
         static readonly HashSet<string> noted = new HashSet<string>();
@@ -115,8 +115,8 @@ namespace PrKit.Ff6
                     postfix: postfix == null ? null : new HarmonyMethod(typeof(SnesStatusTicks), postfix));
         }
 
-        // every frame (WcRunner): a battle's clocks go with it
-        // test only (WcTest turn_cycle): called every frame with the frame number
+        // every frame (the mod's runner): a battle's clocks go with it
+        // test only (a mod's turn_cycle test): called every frame with the frame number
         public static Action<int> FrameHook;
 
         public static void Track()
@@ -148,7 +148,7 @@ namespace PrKit.Ff6
                 // once a frame, plus Quickfill's second run of the status timers (a second frame's worth)
                 if (f == lastFrame && !SnesQuickfill.RerunningConditions) return;
                 lastFrame = f;
-                // another mod holding the battle's time this frame (Battle Options' Pause skips this
+                // another mod holding the battle's time this frame (a mod's Pause skips this
                 // update; its prefix runs first and writes the frame here): the clock waits too
                 if (BattleTimeHooks.IsHeldFrame(f)) return;
                 var battle = BattlePlugManager.Instance();
@@ -191,7 +191,7 @@ namespace PrKit.Ff6
                     case 16: s |= SnesStatus.Slow; break;
                     case StopType: s |= SnesStatus.Stop; break;
                     case 25: s |= SnesStatus.Regen; break;           // Regeneration
-                    case 407: s |= SnesStatus.Sap; break;            // Slip (WC's Seizure)
+                    case 407: s |= SnesStatus.Sap; break;            // Slip (a mod's Seizure)
                     case SleepType: s |= SnesStatus.Sleep; break;
                     case ReflectType: s |= SnesStatus.Reflect; break; // Reflex
                     case FreezeType: s |= SnesStatus.Freeze; break;
@@ -232,7 +232,7 @@ namespace PrKit.Ff6
             }
         }
 
-        // test only (WcTest status_timers): each frame, who has the Jump status (its air time to the frame)
+        // test only (a mod's status_timers test): each frame, who has the Jump status (its air time to the frame)
         static readonly HashSet<IntPtr> inAir = new HashSet<IntPtr>();
         static void WatchJumps()
         {

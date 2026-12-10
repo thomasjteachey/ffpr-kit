@@ -1,10 +1,10 @@
-"""A mod's monsters and formations past the US tables (kit; T-Edition's 94 new monsters 384-511 and its
+"""A mod's monsters and formations past the US tables (kit; e.g. 94 new monsters 384-511 and its
 formations 576-767).
 
 A profile whose mod grew the monster and formation tables registers them from its image build
 (register(): profile_tedition.build): ff6snes.EXTENDED gets the grown tables (offset, record size,
 count in the image) and the profile's data (names, a sprite reader, where the mod's events fight each
-formation), idmap.MONSTER_EXT the PR monster id of each new monster (T-Edition: 1000 + e; the PR's own
+formation), idmap.MONSTER_EXT the PR monster id of each new monster (e.g. 1000 + e; the PR's own
 rows end at 611). The shared porter then reads formations past 576 (port_encounters.formation), their
 AP past 512 (formation_ap) and new monsters' ids (idmap.monster) wherever it builds parties: random
 sets, the Veldt, boxes. port() (port.py's hook after the encounters) makes the rest:
@@ -51,7 +51,8 @@ EVENT_PARTY = {"appearance_production": "1", "script_name": "8010", "not_escape"
 
 def register(data, tables, monster_base=None, **extra):
     """A profile's image with grown tables: tables {name: (offset, record size, count)} (ff6snes.EXTENDED's
-    names), extra data (monster_names, special_names: lists by monster; sprites: a reader whose
+    names), extra data (monster_names, special_names: lists by monster; special_templates: PR donor abilities
+    by SNES monster id when its visual template has no special; sprites: a reader whose
     sprite(e) is a snes_sprites.Sprite; event_maps: {formation: [SNES maps]}), and new monsters' PR ids
     monster_base + e (idmap.MONSTER_EXT)."""
     entry = dict(tables, _image=data)   # the image itself: kept alive while registered (ff6snes.extended checks it)
@@ -135,7 +136,7 @@ def match_art(rom, news):
             out[e] = ("same", j, None) if j is not None else ("new", placeholders[0], None)
             continue
         sp = reader.sprite(e)
-        if sp is None:          # the reader has none (T-Edition EX's bosses): a big stand-in
+        if sp is None:          # the reader has none (a mod's bosses): a big stand-in
             out[e] = ("new", min(placeholders, key=lambda j: (abs(V[j].w - 96) + abs(V[j].h - 96), j)), None)
             continue
         b = PS.Crop(sp)
@@ -211,6 +212,7 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     rand = random_monsters(mod)
     names = S.extended(mod, "monster_names") or []
     snames = S.extended(mod, "special_names") or []
+    special_templates = S.extended(mod, "special_templates") or {}
     drop_slots = getattr(profile, "monster_drop_slots", None)
     own_drops = S.extended(mod, "drop_slots") or {}
     ag = G.GroupTable("attribute_group", "attribute_id", ["type_id"], tables.setdefault("attribute_group", P.Table("attribute_group")))
@@ -273,7 +275,10 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
         row["initial_condition"] = str(cg.find_or_create(R.cond_set(raw[27] | raw[28] << 8 | raw[29] << 16, R.ENEMY_INITIAL, 24)))
         # its special attack: an ability of its own, from the SNES byte (port_specials.build), named
         special = None
-        src = specials.get(tmpl)
+        donor = special_templates.get(e)
+        src = donor if donor is not None else specials.get(tmpl)
+        if donor is not None and (donor not in ab.rows or donor not in content4):
+            raise ValueError(f"monster {e}: invalid special donor ability {donor}")
         if src is not None and src in ab.rows:
             aid = SPECIAL_BASE + e
             if aid in P.Table("ability").rows:
@@ -286,6 +291,9 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
                 arow["system_id"] = system
                 if unblockable:
                     arow["content_flag_group_id"] = SP.UNBLOCKABLE_FLAG
+                if donor is not None and funcs & SP.DAMAGE:
+                    arow["process_prog"] = "multiply"
+                    arow["data_a"] = str(round(100 * mult))
             ab.rows[aid] = arow
             changed["ability"].add(aid)
             crow = content4.get(src)
@@ -459,7 +467,7 @@ def snes_ai_extend(sa, limit=512, formations_to=768):
     when the plugin runs the template, else one with the same Battle: a shim only carries markers and a
     confused monster's Battle). Lines its scripts show join message_keys / messages as port_ai's do.
     formations {party: f} and party_slots / party_members for the parties of formations 576+. Monsters
-    past `limit` (T-Edition EX's 512+) and formations past `formations_to` are another workstream's.
+    past `limit` (a mod's 512+) and formations past `formations_to` are another workstream's.
     Returns sa (changed in place)."""
     if not sa or not _STATE:
         return sa
@@ -527,7 +535,7 @@ def snes_ai_extend(sa, limit=512, formations_to=768):
         if f >= formations_to or p not in mp.rows:
             continue
         raw = E.formation_raw(mod, f)
-        if p in forms or (raw and any((raw[2 + s] | (raw[14] >> s & 1) << 8) in range(384, 511) for s in range(6))):
+        if f >= 576 or (raw and any((raw[2 + s] | (raw[14] >> s & 1) << 8) in range(384, 511) for s in range(6))):
             redo[p] = f
     rows = {}
     for p in redo:

@@ -57,6 +57,34 @@
     "lookalike": false
    }
   ],
+  "6": [
+   {
+    "pr": "Map_20170",
+    "pr_id": 119,
+    "dx": 0,
+    "dy": 0,
+    "how": "manual",
+    "share": 0,
+    "share_pr": 0,
+    "coverage": 0,
+    "bits": 0,
+    "entities": [
+     0,
+     0
+    ],
+    "size": [
+     32,
+     32
+    ],
+    "walk": [
+     null,
+     0
+    ],
+    "world": null,
+    "cross": false,
+    "lookalike": false
+   }
+  ],
   "7": [
    {
     "pr": "Map_20171_2",
@@ -115,7 +143,7 @@
     "pr_id": 120,
     "dx": 0,
     "dy": 4,
-    "how": "door-in",
+    "how": "door",
     "share": 0.288,
     "share_pr": 0.706,
     "coverage": 0.941,
@@ -237,6 +265,34 @@
     "walk": [
      1.0,
      116
+    ],
+    "world": null,
+    "cross": false,
+    "lookalike": false
+   }
+  ],
+  "10": [
+   {
+    "pr": "Map_20170",
+    "pr_id": 119,
+    "dx": 0,
+    "dy": 0,
+    "how": "layout",
+    "share": 0,
+    "share_pr": 0,
+    "coverage": 0,
+    "bits": 0,
+    "entities": [
+     0,
+     0
+    ],
+    "size": [
+     32,
+     32
+    ],
+    "walk": [
+     null,
+     0
     ],
     "world": null,
     "cross": false,
@@ -953,6 +1009,34 @@
      79
     ],
     "world": null,
+    "cross": false,
+    "lookalike": false
+   }
+  ],
+  "19": [
+   {
+    "pr": "Map_20010",
+    "pr_id": 3,
+    "dx": 0,
+    "dy": 0,
+    "how": "manual",
+    "share": 0.874,
+    "share_pr": 0.684,
+    "coverage": 1.0,
+    "bits": 20698,
+    "entities": [
+     5,
+     12
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     0.735,
+     939
+    ],
+    "world": "both",
     "cross": false,
     "lookalike": false
    }
@@ -3309,6 +3393,34 @@
     "lookalike": true
    }
   ],
+  "39": [
+   {
+    "pr": "Map_20020",
+    "pr_id": 18,
+    "dx": 0,
+    "dy": 0,
+    "how": "manual",
+    "share": 0.605,
+    "share_pr": 0.509,
+    "coverage": 1.0,
+    "bits": 9305,
+    "entities": [
+     5,
+     10
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     0.643,
+     230
+    ],
+    "world": "both",
+    "cross": false,
+    "lookalike": false
+   }
+  ],
   "40": [
    {
     "pr": "Map_30021_3",
@@ -3493,9 +3605,61 @@
     "world": "both",
     "cross": false,
     "lookalike": false
+   },
+   {
+    "pr": "Map_30021_1",
+    "pr_id": 632,
+    "dx": -22,
+    "dy": 3,
+    "how": "exits",
+    "share": 0.959,
+    "share_pr": 0.781,
+    "coverage": 1.0,
+    "bits": 3287,
+    "entities": [
+     5,
+     7
+    ],
+    "size": [
+     31,
+     42
+    ],
+    "walk": [
+     0.627,
+     158
+    ],
+    "world": "both",
+    "cross": false,
+    "lookalike": false
    }
   ],
   "42": [
+   {
+    "pr": "Map_30021_2",
+    "pr_id": 633,
+    "dx": 0,
+    "dy": 2,
+    "how": "exits",
+    "share": 0.973,
+    "share_pr": 0.847,
+    "coverage": 1.0,
+    "bits": 26847,
+    "entities": [
+     0,
+     3
+    ],
+    "size": [
+     128,
+     66
+    ],
+    "walk": [
+     0.762,
+     126
+    ],
+    "world": "both",
+    "cross": false,
+    "lookalike": false
+   },
    {
     "pr": "Map_30021_3",
     "pr_id": 634,
@@ -6087,15 +6251,15 @@
     "lookalike": false
    },
    {
-    "pr": "Map_20300",
-    "pr_id": 192,
+    "pr": "Map_20480_1",
+    "pr_id": 618,
     "dx": -16,
-    "dy": -11,
+    "dy": -10,
     "how": "tiles",
-    "share": 1.0,
-    "share_pr": 0.582,
+    "share": 0.738,
+    "share_pr": 0.532,
     "coverage": 1.0,
-    "bits": 2295,
+    "bits": 1668,
     "entities": [
      0,
      0
@@ -6106,37 +6270,37 @@
     ],
     "walk": [
      1.0,
-     268
+     83
     ],
     "world": "WoR",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    },
    {
-    "pr": "Map_20170",
-    "pr_id": 119,
-    "dx": -14,
-    "dy": -18,
+    "pr": "Map_20480",
+    "pr_id": 315,
+    "dx": -16,
+    "dy": -10,
     "how": "tiles",
-    "share": 0.926,
-    "share_pr": 0.626,
+    "share": 0.737,
+    "share_pr": 0.531,
     "coverage": 1.0,
-    "bits": 1274,
+    "bits": 1666,
     "entities": [
      0,
      0
     ],
     "size": [
-     32,
-     32
+     28,
+     16
     ],
     "walk": [
      1.0,
-     57
+     84
     ],
-    "world": null,
+    "world": "WoR",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    }
   ],
   "68": [
@@ -11423,6 +11587,34 @@
     "walk": [
      0.96,
      100
+    ],
+    "world": "WoB",
+    "cross": false,
+    "lookalike": false
+   }
+  ],
+  "113": [
+   {
+    "pr": "Map_30380",
+    "pr_id": 345,
+    "dx": 0,
+    "dy": 0,
+    "how": "manual",
+    "share": 0.73,
+    "share_pr": 0.313,
+    "coverage": 1.0,
+    "bits": 18458,
+    "entities": [
+     2,
+     4
+    ],
+    "size": [
+     128,
+     64
+    ],
+    "walk": [
+     0.513,
+     795
     ],
     "world": "WoB",
     "cross": false,
@@ -24997,6 +25189,32 @@
   ],
   "277": [
    {
+    "pr": "Map_30791_6",
+    "pr_id": 505,
+    "dx": 2,
+    "dy": 0,
+    "how": "exits",
+    "share": 0.991,
+    "share_pr": 0.629,
+    "coverage": 0.97,
+    "bits": 12431,
+    "entities": [
+     2,
+     2
+    ],
+    "size": [
+     66,
+     64
+    ],
+    "walk": [
+     0.944,
+     18
+    ],
+    "world": null,
+    "cross": false,
+    "lookalike": false
+   },
+   {
     "pr": "Map_20071_10",
     "pr_id": 48,
     "dx": -13,
@@ -25021,6 +25239,34 @@
     "world": "WoB",
     "cross": false,
     "lookalike": true
+   }
+  ],
+  "278": [
+   {
+    "pr": "Map_30791_8",
+    "pr_id": 507,
+    "dx": 2,
+    "dy": 3,
+    "how": "manual",
+    "share": 0.943,
+    "share_pr": 0.773,
+    "coverage": 0.58,
+    "bits": 814,
+    "entities": [
+     1,
+     2
+    ],
+    "size": [
+     21,
+     21
+    ],
+    "walk": [
+     1.0,
+     45
+    ],
+    "world": null,
+    "cross": false,
+    "lookalike": false
    }
   ],
   "279": [
@@ -25125,6 +25371,32 @@
     "walk": [
      0.986,
      217
+    ],
+    "world": null,
+    "cross": false,
+    "lookalike": false
+   },
+   {
+    "pr": "Map_30791_7",
+    "pr_id": 506,
+    "dx": 5,
+    "dy": 0,
+    "how": "exits",
+    "share": 0.863,
+    "share_pr": 0.883,
+    "coverage": 0.922,
+    "bits": 13318,
+    "entities": [
+     6,
+     50
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     0.774,
+     93
     ],
     "world": null,
     "cross": false,
@@ -34545,24 +34817,24 @@
    {
     "pr": "Map_20290",
     "pr_id": 190,
-    "dx": 1,
-    "dy": -2,
+    "dx": 6,
+    "dy": 0,
     "how": "exits",
-    "share": 0.79,
-    "share_pr": 0.468,
-    "coverage": 0.5,
-    "bits": 702,
+    "share": 0.842,
+    "share_pr": 0.52,
+    "coverage": 0.571,
+    "bits": 865,
     "entities": [
-     0,
-     2
+     4,
+     7
     ],
     "size": [
      28,
      16
     ],
     "walk": [
-     0.866,
-     179
+     1.0,
+     171
     ],
     "world": "WoR",
     "cross": false,
@@ -34570,6 +34842,32 @@
    }
   ],
   "397": [
+   {
+    "pr": "Map_20291_1",
+    "pr_id": 191,
+    "dx": 0,
+    "dy": 0,
+    "how": "manual",
+    "share": 0.917,
+    "share_pr": 0.868,
+    "coverage": 1.0,
+    "bits": 23323,
+    "entities": [
+     1,
+     8
+    ],
+    "size": [
+     128,
+     64
+    ],
+    "walk": [
+     0.881,
+     67
+    ],
+    "world": "WoR",
+    "cross": false,
+    "lookalike": false
+   },
    {
     "pr": "Map_20061_1",
     "pr_id": 37,
@@ -34673,6 +34971,62 @@
     "world": "both",
     "cross": true,
     "lookalike": true
+   }
+  ],
+  "398": [
+   {
+    "pr": "Map_20300",
+    "pr_id": 192,
+    "dx": 6,
+    "dy": 0,
+    "how": "manual",
+    "share": 1.0,
+    "share_pr": 0.499,
+    "coverage": 0.571,
+    "bits": 1022,
+    "entities": [
+     2,
+     7
+    ],
+    "size": [
+     28,
+     16
+    ],
+    "walk": [
+     0.97,
+     169
+    ],
+    "world": "WoR",
+    "cross": false,
+    "lookalike": false
+   }
+  ],
+  "400": [
+   {
+    "pr": "Map_20300",
+    "pr_id": 192,
+    "dx": 6,
+    "dy": 0,
+    "how": "manual",
+    "share": 1.0,
+    "share_pr": 0.499,
+    "coverage": 0.571,
+    "bits": 1022,
+    "entities": [
+     3,
+     7
+    ],
+    "size": [
+     28,
+     16
+    ],
+    "walk": [
+     0.97,
+     169
+    ],
+    "world": "WoR",
+    "cross": false,
+    "lookalike": false
    }
   ],
   "401": [
@@ -34881,6 +35235,34 @@
     "walk": [
      0.992,
      258
+    ],
+    "world": "WoR",
+    "cross": false,
+    "lookalike": false
+   }
+  ],
+  "403": [
+   {
+    "pr": "Map_20300",
+    "pr_id": 192,
+    "dx": 6,
+    "dy": 0,
+    "how": "layout",
+    "share": 1.0,
+    "share_pr": 0.499,
+    "coverage": 0.571,
+    "bits": 1022,
+    "entities": [
+     0,
+     0
+    ],
+    "size": [
+     28,
+     16
+    ],
+    "walk": [
+     0.97,
+     169
     ],
     "world": "WoR",
     "cross": false,

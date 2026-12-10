@@ -22,7 +22,7 @@ VANILLA = os.path.join(ROOT, "vanilla")
 MASTER = os.path.join(VANILLA, "master", "Assets", "GameAssets", "Serial", "Data", "Master")
 MESSAGE = os.path.join(VANILLA, "message", "Assets", "GameAssets", "Serial", "Data", "Message")
 # the US v1.0 ROM every mod is diffed against: FF6_VANILLA_ROM, else rom/ next to tools/ (the
-# Worlds Collide generator bundle), else the project's rom/vanilla/
+# a seed mod's generator bundle), else the project's rom/vanilla/
 ROM_NAME = "Final Fantasy III (USA).sfc"
 VANILLA_ROM = os.environ.get("FF6_VANILLA_ROM") or next(
     (p for p in (os.path.join(ROOT, "rom", ROM_NAME), os.path.join(ROOT, "..", "rom", "vanilla", ROM_NAME))

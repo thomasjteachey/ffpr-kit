@@ -5,6 +5,8 @@ using HarmonyLib;
 using Last.Battle;
 using Last.Data;
 using Last.Data.Master;
+using Last.Management;
+using Last.UI;
 
 namespace PrKit.Ff6
 {
@@ -30,6 +32,8 @@ namespace PrKit.Ff6
     public static class SnesColiseum
     {
         static SnesColiseumMod mod;
+        static Func<bool> manualControl;
+        static Func<int, int?> prizeForWager;
         public static int MatchParty;          // the last match's party ("Win A Coliseum Match")
         public static string Last = "";        // tests: the game's own answer and the mod's
         public static string LastDrop = "";
@@ -86,6 +90,80 @@ namespace PrKit.Ff6
                 Kit.Info($"[{mod.Name}] coliseum {LastDrop}");
             }
             catch (Exception e) { Hooks.WarnOnce("coliseum-drop", e); }
+        }
+
+        // The FF6 player controller asks the passive provider for its default selector after
+        // checking forced conditions and the Auto setting. Use the normal player selector for
+        // a Coliseum fighter while keeping the arena state available to the native result code.
+        public static void ApplyManualControl(Harmony h, Func<bool> enabled)
+        {
+            manualControl = enabled;
+            Hooks.Patch(h, typeof(Serial.FF6.Management.PassiveContentProvider), "GetActSelectByPassive",
+                typeof(SnesColiseum), postfix: nameof(SelectPlayerCommands));
+            RegisterHarness();
+        }
+
+        public static void RegisterHarness()
+        {
+            Harness.Register("coliseumstate", HarnessState,
+                "coliseumstate [content ids]: native wager screen, battle flag and inventory counts");
+        }
+
+        public static void SelectPlayerCommands(ref ActSelect __result)
+        {
+            if (manualControl?.Invoke() != true || __result?.TryCast<ActSelectColosseum>() == null) return;
+            __result = new ActSelectPlayer();
+            Hooks.NoteOnce("manual-coliseum", () => "Coliseum control: native command selection enabled");
+        }
+
+        // The menu previews the table's reward. The win uses the opponent's drop list, which
+        // has to carry the wager's prize when a mod changes the match.
+        public static void ApplyPrize(Harmony h, Func<int, int?> prize)
+        {
+            prizeForWager = prize;
+            Hooks.Patch(h, typeof(BattleItemDropPlug), "LotGilIndividualDropItem", typeof(SnesColiseum),
+                postfix: nameof(SetPrizeDrop));
+        }
+
+        public static void SetPrizeDrop(BattleItemDropPlug __instance)
+        {
+            try
+            {
+                var battle = BattlePlugManager.Instance();
+                if (battle == null || !battle.IsColosseumBattle()) return;
+                int? content = prizeForWager?.Invoke(battle.ColosseumBetItemId);
+                if (!content.HasValue) return;
+
+                var prize = content.Value > 0 ? new DropItemData(content.Value, 1) : null;
+                var drops = __instance.dropItemList ??= new Il2CppSystem.Collections.Generic.List<DropItemData>();
+                drops.Clear();
+                if (prize != null) drops.Add(prize);
+            }
+            catch (Exception e) { Hooks.WarnOnce("coliseum-prize-drop", e); }
+        }
+
+        static string HarnessState(string[] args)
+        {
+            var window = ColosseumWindowManager.Instance;
+            var controller = window?.controller;
+            var battle = BattlePlugManager.Instance();
+            var state = new List<string> {
+                $"coliseum: window {(window?.IsOpen == true ? "open" : "closed")}",
+                $"arena {battle?.IsBattle() == true && battle.IsColosseumBattle()}",
+            };
+            if (controller != null && window.IsOpen)
+            {
+                var wares = new List<int>();
+                if (controller.contentDataList != null)
+                    foreach (var item in controller.contentDataList)
+                        if (item != null && wares.Count < 12) wares.Add(item.contentId);
+                state.Add($"{controller.colosseumState}, wager {controller.GetSelectItemId()}, items [{string.Join(",", wares)}]");
+            }
+            var inventory = UserDataManager.Instance();
+            foreach (var arg in args)
+                if (int.TryParse(arg, out int content))
+                    state.Add($"content {content} count {inventory?.SearchOwnedItem(content)?.Count ?? 0}");
+            return string.Join("; ", state);
         }
 
         static int[] Match(int wager)

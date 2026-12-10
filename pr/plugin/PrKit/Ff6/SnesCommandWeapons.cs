@@ -10,8 +10,8 @@ namespace PrKit.Ff6
     // weapon content ids per command, from the SNES's weapon bits). The PR keeps both lists in code
     // (Serial.FF6.Management.BlockMagicSwordData / KillingSwordData .ValidWeaponContentId, vanilla's SNES bits):
     // set to the seed's while one is active, the game's own back without. Off until a mod sets Seed; it calls Poll
-    // each frame (it applies once per seed change, when the game's providers are up). Worlds Collide's
-    // WcItems.Apply (2026-11-05, -stra), in the kit since 2026-11-20 for Beyond Chaos (`i`).
+    // each frame (it applies once per seed change, when the game's providers are up). A mod's
+    // own item code (2026-11-05, its -stra seed flag), in the kit since 2026-11-20 for another mod.
     public static class SnesCommandWeapons
     {
         public static Func<string> SeedKey = () => "";                  // the active seed's id ("": none)

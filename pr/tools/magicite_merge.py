@@ -2,7 +2,7 @@
 
 The game reads one copy of each asset: when two Magicite folders both ship a map group's package.json
 (or the same map's entity file, or the same partial master table), only one folder's copy is used, and
-the other folder's additions vanish (T-Edition, 2026-11-20: the mod's package.json for map_20071 hid the
+the other folder's additions vanish (2026-11-20: another mod's package.json for map_20071 hid the
 event scripts another folder added). A mod built by several tools (the porter, new maps, translated
 events) therefore ships one folder, merged:
 

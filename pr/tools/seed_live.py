@@ -1,5 +1,5 @@
 """Seeds in a running game (any randomizer ported through the shared porter): what a seed may
-change, and a mod folder's baseline. Worlds Collide (wc_live.py) and Beyond Chaos (bc_live.py)
+change, and a mod folder's baseline. two mods' live-seed tools
 build on this; the plugin side is the kit's seed library (plugin/PrKit/Seeds).
 
 A seed is applied without restarting the game:
@@ -9,7 +9,7 @@ A seed is applied without restarting the game:
  * map entities (chests) and monster AI scripts reach the game through Magicite, which reads a
    mod file each time the game loads that asset, but only for files that existed when the game
    started. So the mod folder ships every such file a seed could change (the baseline: vanilla
-   chest maps, an AI script in each of the 384 sc_ai_mod_NNN slots, battle_extra_data) and a
+   chest maps, an AI script in each of the 384 sc_ai_bnw_NNN slots, battle_extra_data) and a
    seed only overwrites contents (seed folder "files/").
 """
 import json
@@ -25,7 +25,7 @@ except ImportError:   # the kit repository alone has none (its tools are already
     pass
 import prdata as P  # noqa: E402
 
-# every table the porter has written for any mod (mod, Beyond Chaos, WC seeds)
+# every table the porter has written for any mod (some mods seeds)
 MANAGED_TABLES = sorted({
     "ability", "ability_random_group", "armor", "attribute_group", "character_asset", "character_status", "condition",
     "condition_group", "content", "function_group", "game_constant_int", "growth_curve", "item",
@@ -46,7 +46,7 @@ def chest_files():
 
 def ai_files():
     import port_ai
-    return [f"monster_ai/{port_ai.AI_PATH}/sc_ai_mod_{e:03d}.json" for e in range(AI_SLOTS)]
+    return [f"monster_ai/{port_ai.AI_PATH}/sc_ai_bnw_{e:03d}.json" for e in range(AI_SLOTS)]
 
 
 def miab_files():
@@ -77,7 +77,7 @@ def map_files():
 
 
 def managed_files(more_maps=()):
-    """Every file a seed may change: maps (+ a mod's own, e.g. WC's re-skinned NPC maps), AI
+    """Every file a seed may change: maps (+ a mod's own, e.g. a mod's re-skinned NPC maps), AI
     slots, whole data files."""
     maps = map_files()
     have = set(maps)
@@ -137,7 +137,7 @@ def write_baseline(out, more_maps=(), extra=None, baseline_name="baseline.json",
         extra(out, add)
     for group, items in groups.items():
         os.makedirs(os.path.join(out, group, "keys"), exist_ok=True)
-        with open(os.path.join(out, group, "keys", "mod_chests.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(out, group, "keys", "bnw_chests.json"), "w", encoding="utf-8") as f:
             json.dump({"keys": [k for k, _ in items], "values": [v for _, v in items]}, f, indent=1)
     # AI slots: each starts as a copy of that monster's own PR script (no monster points at a
     # slot until a seed compiles one, so this only matters if something reads it anyway)
@@ -148,7 +148,7 @@ def write_baseline(out, more_maps=(), extra=None, baseline_name="baseline.json",
     fallback = None
     ai_keys, ai_values = [], []
     for e in range(AI_SLOTS):
-        name = f"sc_ai_mod_{e:03d}"
+        name = f"sc_ai_bnw_{e:03d}"
         row = monsters.rows.get(e + 1)
         src = scripts.get(row["script_id"]) if row else None
         path = os.path.join(P.VANILLA, "monster_ai", *port_ai.AI_PATH.split("/"), f"{src}.json") if src else None
@@ -163,7 +163,7 @@ def write_baseline(out, more_maps=(), extra=None, baseline_name="baseline.json",
         ai_keys.append(name)
         ai_values.append(f"{port_ai.AI_PATH}/{name}")
     os.makedirs(os.path.join(out, "monster_ai", "keys"), exist_ok=True)
-    with open(os.path.join(out, "monster_ai", "keys", "mod_ai.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out, "monster_ai", "keys", "bnw_ai.json"), "w", encoding="utf-8") as f:
         json.dump({"keys": ai_keys, "values": ai_values}, f, indent=1)
     # whole data files (battle_extra_data: metamorph sets, weapon procs), vanilla content, with
     # the key Magicite needs at startup (the seed's copy replaces the file)

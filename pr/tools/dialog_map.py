@@ -1,7 +1,7 @@
 """SNES FF6 dialogue numbers -> Pixel Remaster story line keys, through the Japanese.
 
 The SNES game's 3084 dialogues (CC/E602 pointers) have the same numbers in the US and the Japanese
-ROM, and a mod built on the US ROM (the mod, Worlds Collide) keeps them. The PR's English is
+ROM, and a mod built on the US ROM (some mods) keeps them. The PR's English is
 a new translation, so English-to-English matching is weak (tools/dialog_align*.py: 56% of lines,
 some off by one); its Japanese follows the Super Famicom's Japanese nearly character for character.
 So: the Japanese ROM's dialogues are decoded with a character table learned from the PR's own
@@ -61,7 +61,7 @@ def jp_rom_path():
 
 
 # the SNES's battle dialogues (multi-line battle messages, 256): in the JP ROM the pointers are at
-# D0/FC00 (bank D0), in the US ROM at D0/D000; numbered like the US ROM's (and the mod's
+# D0/FC00 (bank D0), in the US ROM at D0/D000; numbered like the US ROM's (and a mod's
 # btlBigCaption_script.txt) but for the first two. In the map they are dialogues BATTLE + n.
 BATTLE, BATTLE_COUNT, JP_BATTLE_PTRS, JP_BATTLE_BANK = 3084, 256, 0x10FC00, 0x100000
 

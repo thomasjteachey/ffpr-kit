@@ -1,6 +1,6 @@
 """The kit's SNES event tools: the decoder (tools/snes_events.py) and the SNES -> PR translator
-(tools/event_translate.py), on the US and Japanese ROMs. (T-Edition's commands, text and events:
-tests/test_ted_events.py, in T-Edition's repository.)
+(tools/event_translate.py), on the US and Japanese ROMs. (A mod's own commands, text and events are
+tested in its own repository.)
 
   * decoding: every event script reachable from every map's entrance, event tiles and NPCs decodes
     with no unknown command in the US ROM and the Japanese ROM; known scenes decode to the commands
@@ -22,11 +22,12 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 PR = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(PR, "tools"))
+import prdata as P  # noqa: E402
 import snes_events as E  # noqa: E402
 
 HAVE_US = os.path.exists(E.US_ROM)
 HAVE_JP = os.path.exists(E.JP_ROM)
-HAVE_DIALOG = os.path.exists(os.path.join(PR, "build", "dialog", "dialog_map.json"))
+HAVE_DIALOG = os.path.exists(os.path.join(P.ROOT, "build", "dialog", "dialog_map.json"))
 
 _progs = {}
 
@@ -35,6 +36,172 @@ def prog(name):
     if name not in _progs:
         _progs[name] = E.Program(E.load(name)).walk_all()
     return _progs[name]
+
+
+class EventPorting(unittest.TestCase):
+    @staticmethod
+    def program(scripts):
+        from types import SimpleNamespace
+
+        data = bytearray(0x100)
+        for address, raw in scripts.items():
+            commands = bytes.fromhex(raw)
+            data[address:address + len(commands)] = commands
+        rom = SimpleNamespace(ev=lambda off, size: data[off:off + size],
+                              byte=lambda off: data[off], dialect=E.US_DIALECT,
+                              tables=E.Tables(code_end=len(data)), dialog_choices=None)
+        program = E.Program(rom)
+        program.walk([(address, "tile", 20, None) for address in scripts])
+        return program
+
+    def test_inventory_keeps_each_destination_and_all_callers(self):
+        from unittest.mock import patch
+        import event_port as EP
+
+        vanilla = self.program({0x10: "B2 30 00 00 FE", 0x30: "D0 41 FE"})
+        mod = self.program({0x10: "B2 30 00 00 FE", 0x20: "B2 50 00 00 FE",
+                            0x30: "D0 42 FE", 0x50: "D0 43 FE"})
+        for program, name, entries in ((vanilla, "vanilla", (0x10, 0x10, 0x10)),
+                                       (mod, "patched", (0x10, 0x10, 0x20))):
+            program.rom.data = name.encode()
+            program.rom.name = name
+            program.entries = [(entry, "entrance", room, None) for room, entry in enumerate(entries, 20)]
+            program.walk_all = lambda program=program: program
+        with patch.object(E, "Program", side_effect=[vanilla, mod]), patch.object(EP, "layout_problems", return_value=[]):
+            report = EP.inventory(vanilla.rom, mod.rom)
+        self.assertEqual([row["map"] for row in report["triggers"]], [20, 21, 22])
+        self.assertEqual([row["source_entry"] for row in report["triggers"]],
+                         [E.fmt(0x10), E.fmt(0x10), E.fmt(0x20)])
+        self.assertEqual([len(row["entries"]) for row in report["changes"]], [2, 1])
+
+    def test_inventory_stops_before_decoding_misaligned_map_tables(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import event_port as EP
+
+        tables = E.Tables(maps=1, entrance=0, tile_ptrs=10, tile_data=25, npc_ptrs=16, npc_data=25)
+        data = bytes(16) + bytes((0, 0, 9, 0, 19, 0)) + bytes(32)
+        rom = SimpleNamespace(name="sample", data=data, tables=tables)
+        with patch.object(E, "Program", side_effect=AssertionError("invalid layout reached the decoder")):
+            report = EP.inventory(rom, rom)
+        self.assertIn("1 map spans misaligned for 9-byte records", report["layout_problems"][0])
+
+    def test_compile_and_stage_battle_continuation(self):
+        import json
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+        import event_port as EP
+        import event_translate as T
+        import pr_script as S
+        from prkit.data import GameData
+        from prkit.magicite import MagiciteMod
+
+        program = self.program({0x10: "B2 30 00 00 FE", 0x30: "4D 00 FF FE"})
+
+        class Scene(T.Translator):
+            def battle_party(self, pack):
+                return pack, 100
+
+        def translator():
+            return Scene(program.rom, "sc_example", snes_map=20, pr_map="Map_20000_1", prog=program)
+
+        rooms = {"Map_20000_1": ("map_20000", "Map_20000")}
+        package = Path("map_20000/Assets/GameAssets/Serial/Res/Map/Map_20000/package.json")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            vanilla, out = root / "vanilla", root / "out"
+            (vanilla / package).parent.mkdir(parents=True)
+            original = {"map": [{"name": "Map_20000_1", "script": []}]}
+            (vanilla / package).write_text(json.dumps(original), encoding="utf-8")
+            mod = MagiciteMod(out, GameData("ff6", vanilla=vanilla))
+            draft = EP.compile_scene(translator(), 0x10, kind="tile", object_type=2,
+                                     preamble=[T.op("SysCall", s=["SNES:not_code"])])
+            with self.assertRaisesRegex(ValueError, "SNES:not_code"):
+                EP.stage_scripts(mod, [draft], rooms)
+            self.assertEqual(mod.assets, {})
+            draft = EP.compile_scene(translator(), 0x10, kind="tile", object_type=2)
+            EP.stage_scripts(mod, [draft], rooms)
+            mod.write()
+            with patch.object(S.P, "VANILLA", vanilla):
+                self.assertEqual(S.continuation_problems(out), [])
+                (out / package).write_text(json.dumps(original), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "sc_example_after_battle_1 is missing from Map_20000_1"):
+                    S.require_continuations(out)
+
+    def test_action_button_conditions(self):
+        import event_translate as T
+
+        program = self.program({0x10: "C0 B4 01 30 00 00 FE", 0x20: "C9 B4 81 01 80 30 00 00 FE",
+                                0x30: "FE"})
+        t = T.Translator(program.rom, "sc_trigger", prog=program)
+        t.flag = lambda bit: ("ScenarioFlag1", bit)
+        clear = program.code[(0x10, "field")]
+        either = program.code[(0x20, "field")]
+        self.assertEqual(t.cond(clear)[0]["operands"]["sValues"][0], "SNES:case_test")
+        for kind, object_type, action in (("npc", 6, True), ("tile", 5, True), ("tile", 10, True),
+                                           ("tile", 2, False), ("tile", 30, False), ("entrance", None, False)):
+            with self.subTest(kind=kind, object_type=object_type):
+                t.pressed_a = T.trigger_uses_action(kind, object_type)
+                self.assertIs(t.pressed_a, action)
+                self.assertEqual([o["mnemonic"] for o in t.cond(clear)], [] if action else ["Jump"])
+                self.assertEqual([o["mnemonic"] for o in t.cond(either)], ["Jump" if action else "Branch"])
+
+    def test_shared_battles_keep_return_paths(self):
+        import event_translate as T
+
+        program = self.program({0x10: "B2 30 00 00 FE", 0x20: "B2 30 00 00 FE",
+                                0x30: "B2 50 00 00 D0 41 FE", 0x50: "4D 00 FF FE",
+                                0x70: "B2 50 00 00 B2 90 00 00 D0 42 FE", 0x90: "FE"})
+
+        class Scene(T.Translator):
+            def battle_party(self, pack):
+                return pack, 100
+
+            def flag(self, bit):
+                return "ScenarioFlag1", bit
+
+        registry = T.BattleContinuations("sc_example_after_battle")
+
+        def compile_entry(entry):
+            t = Scene(program.rom, f"sc_example_{entry:X}", snes_map=20, prog=program, pr_map="Map_Example")
+            t.battle_continuations = registry
+            t.fallbacks[0x90] = t.assemble("sc_native", [T.lab("Main"), T.op("SetFlag", i=[0x44], s=["ScenarioFlag1"]),
+                                                       T.op("Exit")], [])
+            sc = t.translate(entry)
+            self.assertEqual(T.check(sc), [])
+            fight = next(op for op in sc["Mnemonics"] if op["mnemonic"] == "Encount")
+            return fight["operands"]["sValues"][0], t.after
+
+        first, scripts = compile_entry(0x10)
+        self.assertEqual(compile_entry(0x20), (first, []))
+        different, more = compile_entry(0x70)
+        self.assertNotEqual(first, different)
+        self.assertEqual(len(registry.scripts), 2)
+        self.assertEqual([name for name, _, _ in scripts + more], [first, different])
+        for flags, (name, script, room) in zip(([0x41], [0x42, 0x44]), scripts + more):
+            self.assertTrue(name.startswith("sc_example_after_battle_"))
+            self.assertEqual(room, "Map_Example")
+            self.assertEqual(T.check(script), [])
+            self.assertEqual([op["operands"]["iValues"][0]
+                              for op in script["Mnemonics"] if op["mnemonic"] == "SetFlag"], flags)
+
+    def test_graft_keeps_targets_with_repeated_labels(self):
+        import event_translate as T
+
+        t = T.Translator(None, "sc_grafted")
+        targets = ("first", "second")
+        source = t.assemble("sc_source", [T.lab("Main")] + [T.op("Call", i=["@" + name]) for name in targets],
+                            [(name, [T.lab(name), T.op("Return")]) for name in targets])
+        source_indices = [op["operands"]["iValues"][0] for op in source["Mnemonics"] if op["mnemonic"] == "Call"]
+        for segment in source["Segments"][1:]:
+            segment["Label"] = "repeated"
+            source["Mnemonics"][segment["EntryPoint"]]["label"] = "repeated"
+        t.graft(source)
+        script = t.assemble(t.name, [T.lab("Main"), T.op("Exit")], t.blocks)
+        self.assertEqual(T.check(script), [])
+        self.assertEqual([op["operands"]["iValues"][0] for op in script["Mnemonics"] if op["mnemonic"] == "Call"],
+                         [index + 2 for index in source_indices])
 
 
 @unittest.skipUnless(HAVE_US and HAVE_JP, "needs the US and JP ROMs")
@@ -194,6 +361,28 @@ class Translation(unittest.TestCase):
         ops = sc["Mnemonics"][start:start + seg["Count"]]
         self.assertFalse([m for m in ops if m["mnemonic"] == "Exit" and m.get("type", 1) == 1])
         self.assertTrue([m for m in ops if m["mnemonic"] == "Return"])
+
+    def test_graft_duplicate_labels(self):
+        # sc_map_30531_4 (the Cave to the Sealed Gate) names five targets twice (OFF457_OFF458 is a Main branch
+        # target and the subroutine its Call reaches): every jump must still reach the instruction vanilla's does,
+        # not the first label of that name (map 408 never loaded: a Call of the label just before it, 2026-11-28)
+        import pr_script as S
+        T = self.T
+        p = prog("us")
+        t = T.Translator(p.rom, "sc_x", snes_map=384, prog=p)
+        van = S.load("sc_map_30531_4")
+        label = t.graft(van, callable_=True)
+        sc = t.assemble("sc_x", [T.lab("Main"), T.op("Call", i=["@" + label]), T.op("Exit")], t.blocks)
+        self.assertEqual(T.check(sc), [])
+        base = next(s["EntryPoint"] for s in sc["Segments"] if s["Label"] == label)
+        vm, ms = van["Mnemonics"], sc["Mnemonics"]
+        self.assertEqual([m["mnemonic"] for m in ms[base:base + len(vm)]],
+                         [("Return" if m["mnemonic"] == "Exit" and m.get("type", 1) == 1 else m["mnemonic"]) for m in vm])
+        for n, m in enumerate(vm):
+            for k in T.JUMP_OPERANDS.get(m["mnemonic"], ()):
+                tgt = m["operands"]["iValues"][k]
+                if isinstance(tgt, int) and (k > 0 or tgt > 0 or m["mnemonic"] in ("Jump", "Call")):
+                    self.assertEqual(ms[base + n]["operands"]["iValues"][k], base + tgt, f"[{n}] {m['mnemonic']}")
 
 
 if __name__ == "__main__":

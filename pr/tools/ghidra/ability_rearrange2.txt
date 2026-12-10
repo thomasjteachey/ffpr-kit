@@ -1,0 +1,4 @@
+# Abilities menu Sort / rearrange, part 2: the lambdas that apply an order, and where it is stored
+Serial\.FF6\.UI\.KeyInput\.AbilityWindowController\$\$<(InitializeOrderly|InitializeSelfOrderly|InitializeSelfOrderlyTarget)>b__.*$
+Serial\.FF6\.UI\.KeyInput\.AbilityWindowController\$\$(UpdateOrderly|UpdateSelfOrderly|ExitOrderly|ExitSelfOrderly|ExitSelfOrderlyTarget|InitializeSelfOrderlyTarget)$
+Last\.Management\.OwnedCharacterClient\$\$(Sort|ExchangeAbility)$

@@ -2,7 +2,7 @@
 
 The PR keys its story text by event (story_mes_en: E<event>_<scene>_<num>_<variant>_<line>; N...
 for townsfolk), one key per speaker turn, in a new translation; SNES dialogues are numbered and
-can hold several speakers. To put a mod's rewritten dialogue (modded ROM) into the PR,
+can hold several speakers. To put a mod's rewritten dialogue (for example 99% of lines) into the PR,
 each SNES dialogue must be tied to its PR key(s). This prototype: split SNES dialogues into
 speaker turns (a page starting "NAME:"), match by TF-IDF word overlap (PR name tags such as
 (TINA) read as the English name), keep confident unique matches as anchors, and fill gaps

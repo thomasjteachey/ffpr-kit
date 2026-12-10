@@ -1,0 +1,2 @@
+# Battle ability lists (Magic/Lore/Rage/Dance in battle): where their order comes from (ability sort, 12-10)
+Serial\.FF6\.UI\.KeyInput\.BattleQuantityAbilityInfomationController\$\$(InitializeList|InitializeScrollContent|Show|Initialize|SetData|Open)$

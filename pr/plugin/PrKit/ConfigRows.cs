@@ -26,7 +26,7 @@ namespace PrKit
     // SetCommandNameList: its choices and the current one, targetIndex); Left/Right
     // (SwitchArrowSelectTypeProcess) steps targetIndex and the game's own class applies a type it knows
     // (one it doesn't: nothing, so these hooks do it all); SwitchDescriptionText is the help line.
-    // First used for the mod's Encounters On/Off (madsiur's option for the mod's config menu).
+    // First used for a mod's Encounters On/Off (madsiur's option for a mod's config menu).
     public static class ConfigRows
     {
         const int BattleMode = 1, BattleMessage = 3, OwnTypes = 7000;
@@ -36,7 +36,7 @@ namespace PrKit
         public static int RowsAdded, RowsHidden;
 
         // One of the game's rows taken out of the menu while `when` holds (a setting the mod's rules took away:
-        // the mod's Active/Wait and Battle Speed, BattleSettingsLock). Out of the list the cursor walks
+        // A mod's Active/Wait and Battle Speed, BattleSettingsLock). Out of the list the cursor walks
         // and its object inactive; it comes back on the next launch once `when` no longer holds.
         public static void Hide(Harmony h, int type, Func<bool> when)
         {

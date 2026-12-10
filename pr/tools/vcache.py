@@ -1,7 +1,7 @@
 """Values computed from the vanilla files (pr/vanilla, the bundle's generator/vanilla) that every
 seed recomputed: the script index, the chests, the files a seed may change. They're kept in
 <vanilla>/../cache/<name>.json, made again when the vanilla folder's listing or mtime changes
-(the bundle ships them made: wc_bundle.py). A seed on the Deck spent seconds walking 20 MB of
+(the bundle ships them made: a mod's bundle tool). A seed on the Deck spent seconds walking 20 MB of
 small files through Wine for these.
 """
 import hashlib
@@ -23,7 +23,7 @@ def stamp():
     if _stamp is None:
         h = hashlib.sha1()
         with os.scandir(P.VANILLA) as it:
-            for name in sorted(e.name for e in it if not e.name.startswith(".")):   # not .complete (wc_gamedata)
+            for name in sorted(e.name for e in it if not e.name.startswith(".")):   # not .complete (a mod's game-data tool)
                 h.update(name.encode() + b";")
         try:
             st = os.stat(os.path.join(P.VANILLA, MARK))

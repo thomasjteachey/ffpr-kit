@@ -1,4 +1,4 @@
-# WC start / events: New Game data, SysCall dispatch, joins, vehicles, flags, map changes
+# Start / events: New Game data, SysCall dispatch, joins, vehicles, flags, map changes
 Last\.Management\.DataInitializeManager\$\$(Create|CreateUserData|CreatePlayerCharacters|CreateMapData|CreateTransportationData|CreateItems)$
 Last\.Interpreter\.Instructions\.External\$\$InitializeSystemCall$
 Last\.Interpreter\.Instructions\.External\.Misc\$\$SystemCall$

@@ -1,8 +1,8 @@
 """Item identity: the Pixel Remaster row and look each of a mod's item slots gets.
 
 The porter maps SNES item slot s to a fixed PR row (idmap.item: weapons 0-89 -> weapon 2-91,
-shields/helmets -> armor 5-46, ...). That holds for mods that keep FF6's item list (mod, WC, BC). A
-mod that rebuilt the list (T-Edition: 110 vanilla items in other slots, new items in freed slots,
+shields/helmets -> armor 5-46, ...). That holds for mods that keep FF6's item list (some mods). A
+mod that rebuilt the list (e.g. 110 vanilla items in other slots, new items in freed slots,
 weapons in shield and helmet slots, armor in relic slots) would put each item's data on a PR row with
 another item's look (icon, battle sprite, equip slot), or on a row of the wrong table. This step
 picks, for every slot of the mod:
@@ -212,7 +212,7 @@ def baseline_image(van, slots):
     rec, nam = S.ITEMS, S.ITEM_NAMES
     vraw, vnames = van.table(*rec), van.table(*nam)
     count = max([256] + [s.slot + 1 for s in slots])
-    if count > 256:   # a mod with more items than the US table (T-Edition: 280): the slots past 255 in a grown
+    if count > 256:   # a mod with more items than the US table (e.g. 280): the slots past 255 in a grown
         grown = len(img)  # table past the image's end, registered as the mod's is (ff6snes.items reads both)
         img += bytes(count * (rec[1] + nam[1]))
         rec, nam = (grown, rec[1], count), (grown + count * rec[1], nam[1], count)

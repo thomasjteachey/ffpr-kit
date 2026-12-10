@@ -478,7 +478,7 @@ class Vanilla:
 
     # The learned Tiles depend only on the vanilla ROM, the vanilla folder, the snes_maps pairs and this code, and
     # learning them took most of a minute in every process that converts a room (the mod's port: the Kaiser room;
-    # T-Edition's maps). They're kept beside vcache's files (pr/cache/snes_rooms_tiles.pickle), keyed by all of
+    # the ROM-hack mod's maps). They're kept beside vcache's files (pr/cache/snes_rooms_tiles.pickle), keyed by all of
     # those inputs (any change: learned again), written once at exit (aside, then moved in). SNES_ROOMS_NOCACHE=1
     # skips the file (architecture roadmap item 6, 2026-11-20).
     def _fingerprint(self):
@@ -1031,11 +1031,20 @@ def put_objects(ent, layer_name, objects):
     parent["layers"].append(new)
 
 
+def save_point_templates():
+    """The native save trigger and its sparkle from the Narshe caves."""
+    path = os.path.join(SM.pr_map_dirs()["Map_20011_2"], "entity_default.json")
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    objects = {o["name"]: o for layer in doc["layers"] for o in layer.get("objects", [])}
+    return objects["SavePoint"], objects["savepoint"]
+
+
 def _objects(objects, first_id=1):
     out = []
     for i, o in enumerate(objects):
         obj = {"height": 16, "id": first_id + i, "name": o["name"], "rotation": 0, "type": "", "visible": True,
-               "width": 16, "x": 16 * o["x"], "y": 16 * (o["y"] + (1 if "gid" in o else 0)),
+               "width": 16, "x": 16 * o["x"], "y": 16 * (o["y"] + (1 if "gid" in o else 0)) + o.get("pixel_y_offset", 0),
                "properties": [{"name": k, "type": "string" if isinstance(v, str) else "bool" if isinstance(v, bool)
                                else "int", "value": v} for k, v in sorted(o["properties"].items())]}
         if "gid" in o:
@@ -1095,17 +1104,20 @@ def _register(out, group, name, map_id, script_id, like, sc, map_row):
     return assets
 
 
-def write_map(out, group, name, map_id, script_id, like, room, objects, tilesets=None, map_row=None):
+def write_map(out, group, name, map_id, script_id, like, room, objects, tilesets=None, map_row=None,
+              keep_backdrop=True):
     """A new map `name` (Map_<group number>_<n>) in `group`, made like the PR map `like` (its layer
     setup, map script, map.csv row): files under out/<group>/, its package.json entry, keys, and the
     map.csv / map_script.csv rows under out/master/. `room`: a converted Room (refs: its tilesets
     are made from the atlases it uses) or one with gid layers and `tilesets`. `objects`: Tiled
-    objects (in tile units: dicts with name, x, y, gid, properties) for the entity layer `like`
-    keeps its doors on (`object_layer`).
+    objects (in tile units, with an optional pixel_y_offset) for the entity layer `like` keeps its
+    doors on (`object_layer`).
     Returns the assets written."""
     src = os.path.dirname(SM.pr_tilemaps()[like])
     with open(os.path.join(src, "tilemap.json"), encoding="utf-8") as f:
         tm = json.load(f)
+    if not keep_backdrop:
+        tm["layers"] = [layer for layer in tm["layers"] if layer.get("type") != "imagelayer"]
     tm["width"], tm["height"] = room.width, room.height
     layers = room.layers
     if any(r for rows in room.layers.values() for row in rows for r in row if isinstance(r, tuple)):
@@ -1181,10 +1193,11 @@ def keep_object(o):
     return True
 
 
-def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch=None, keep=keep_object):
+def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch=None, keep=keep_object, map_range=None):
     """A copy of the vanilla PR map `src_pr` as a new map `name` in the same group: its tiles and
     collision as the PR drew them (`patch`: {(x, y): (refs stack, collision)} cells to redraw), the
-    objects `keep` accepts, plus `objects` (tile units, as write_map) on its GroundObject layer.
+    objects `keep` accepts, plus `objects` (tile units, as write_map) on their requested or default entity layer.
+    `map_range` replaces the retained camera and collision bounds with (x, y, width, height) in tile units.
     Returns the assets written."""
     group = group_of(src_pr)
     src = os.path.dirname(SM.pr_tilemaps()[src_pr])
@@ -1193,28 +1206,7 @@ def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch
     with open(os.path.join(src, "collision.json"), encoding="utf-8") as f:
         coll = json.load(f)
     if patch:
-        first = {ts["name"]: ts["firstgid"] for ts in tm["tilesets"]}
-        W = tm["width"]
-
-        def put(ls):
-            for lay in ls:
-                if lay.get("type") == "tilelayer" and lay["name"] in LAYERS:
-                    i = LAYERS.index(lay["name"])
-                    for (x, y), (refs, _) in patch.items():
-                        r = refs[i]
-                        if r and r[0] not in first:
-                            continue
-                        lay["data"][y * W + x] = ((first[r[0]] + (r[1] & ~FLIPS)) | (r[1] & FLIPS)) if r else 0
-                put(lay.get("layers", []))
-        put(tm["layers"])
-
-        def put_coll(ls):
-            for lay in ls:
-                if lay.get("type") == "tilelayer":
-                    for (x, y), (_, c) in patch.items():
-                        lay["data"][y * lay["width"] + x] = c
-                put_coll(lay.get("layers", []))
-        put_coll(coll["layers"])
+        _put_patch(tm, coll, patch)
     with open(os.path.join(src, "entity_default.json"), encoding="utf-8") as f:
         ent = json.load(f)
     ids = []
@@ -1230,15 +1222,76 @@ def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch
         for lay in ls:
             if lay.get("type") == "objectgroup":
                 lay["objects"] = [o for o in lay.get("objects") or [] if keep(o)]
+                for obj in lay["objects"]:
+                    if map_range is not None and obj.get("name") == "MapRange":
+                        x, y, width, height = map_range
+                        obj.update(x=x * 16, y=y * 16, width=width * 16, height=height * 16)
             redo_ent(lay.get("layers", []))
     redo_ent(ent["layers"])
-    put_objects(ent, object_layer(src), _objects(objects, next_id[0]))
+    default = object_layer(src)
+    layers = collections.defaultdict(list)
+    for obj, tiled in zip(objects, _objects(objects, next_id[0])):
+        layers[obj.get("object_layer", default)].append(tiled)
+    for layer, tiled in layers.items():
+        put_objects(ent, layer, tiled)
     dest = os.path.join(out, group, *RES.split("/"), name.rsplit("_", 1)[0], name)
     os.makedirs(dest, exist_ok=True)
     for fname, doc in (("tilemap.json", tm), ("collision.json", coll), ("entity_default.json", ent)):
         with open(os.path.join(dest, fname), "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False)
     return _register(out, group, name, map_id, script_id, src_pr, _map_script(src, src_pr, name), map_row)
+
+
+def _put_patch(tm, coll, patch):
+    """Cells of a PR tilemap and its collision redrawn: {(x, y): (refs stack, collision)}. A ref on an
+    atlas the map doesn't load keeps the map's tile on that layer."""
+    first = {ts["name"]: ts["firstgid"] for ts in tm["tilesets"]}
+    W = tm["width"]
+
+    def put(ls):
+        for lay in ls:
+            if lay.get("type") == "tilelayer" and lay["name"] in LAYERS:
+                i = LAYERS.index(lay["name"])
+                for (x, y), (refs, _) in patch.items():
+                    r = refs[i]
+                    if r and r[0] not in first:
+                        continue
+                    lay["data"][y * W + x] = ((first[r[0]] + (r[1] & ~FLIPS)) | (r[1] & FLIPS)) if r else 0
+            put(lay.get("layers", []))
+    put(tm["layers"])
+
+    def put_coll(ls):
+        for lay in ls:
+            if lay.get("type") == "tilelayer":
+                for (x, y), (_, c) in patch.items():
+                    lay["data"][y * lay["width"] + x] = c
+            put_coll(lay.get("layers", []))
+    put_coll(coll["layers"])
+
+
+def patch_map(out, pr, patch, keys_name="mod_maps"):
+    """Vanilla PR map `pr` kept under its own name and id, with cells redrawn in place
+    ({(x, y): (refs stack, collision)}, as clone_map's patch): its tilemap and collision written
+    under out/<group>/ at the vanilla path and named in keys/<keys_name>.json. A cell on a layer
+    whose atlas the map doesn't load keeps the map's tile there. Returns the assets written."""
+    group = group_of(pr)
+    src = os.path.dirname(SM.pr_tilemaps()[pr])
+    rel = os.path.relpath(src, os.path.join(P.VANILLA, group)).replace("\\", "/")
+    dest = os.path.join(out, group, rel)
+    docs = {}
+    for fname in ("tilemap.json", "collision.json"):
+        here = os.path.join(dest, fname)    # a step's earlier edit of the same file is the one to change
+        with open(here if os.path.exists(here) else os.path.join(src, fname), encoding="utf-8") as f:
+            docs[fname] = json.load(f)
+    _put_patch(docs["tilemap.json"], docs["collision.json"], patch)
+    os.makedirs(dest, exist_ok=True)
+    for fname, doc in docs.items():
+        with open(os.path.join(dest, fname), "w", encoding="utf-8") as f:
+            json.dump(doc, f, ensure_ascii=False)
+    folder = rel.rsplit("/", 1)[0]
+    assets = [(f"{pr}/tilemap", f"{folder}/{pr}/tilemap"), (f"{pr}/collision", f"{folder}/{pr}/collision")]
+    add_keys(out, group, keys_name, assets)
+    return assets
 
 
 def add_keys(out, group, keys_name, assets):

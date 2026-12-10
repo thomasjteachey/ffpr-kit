@@ -12,7 +12,7 @@
 Command line: .venv/Scripts/python tools/kit.py --help   (pr/MODDING.md has the guide)
 
 Only developer tools import it (kit.py, package_mod.py, extract.py --game-id). The porter and the
-Worlds Collide generator (prdata.py, port*.py, wc_*.py) never do, on purpose: the WC generator
+in-game generator (prdata.py, port*.py and the mod's own tools) never do, on purpose: that generator
 bundle copies tools/*.py but not sub-folders into the player's game and must keep working there.
 """
 import os

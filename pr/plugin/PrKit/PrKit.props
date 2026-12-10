@@ -17,6 +17,9 @@
   -->
   <PropertyGroup>
     <PrGame Condition="'$(PrGame)' == ''">ff6</PrGame>
+    <DefineConstants Condition="'$(PrGame)' == 'ff6'">$(DefineConstants);FF6_BUILD</DefineConstants>
+    <DefineConstants Condition="'$(PrGame)' == 'ff4'">$(DefineConstants);FF4_BUILD</DefineConstants>
+    <DefineConstants Condition="'$(PrGame)' == 'ff5'">$(DefineConstants);FF5_BUILD</DefineConstants>
     <TargetFramework>net6.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -42,10 +45,10 @@
     <Compile Include="$(PrKitDir)Ff6\*.cs" Condition="'$(PrGame)' == 'ff6'" />
     <!-- the seed system for randomizer mods (namespace PrKit.Seeds: flag model, options screen,
          generator runner, seed library with live apply and save hooks), opt-in:
-         <PrKitSeeds>true</PrKitSeeds> (Worlds Collide, Beyond Chaos) -->
+         <PrKitSeeds>true</PrKitSeeds> -->
     <Compile Include="$(PrKitDir)Seeds\*.cs" Condition="'$(PrKitSeeds)' == 'true'" />
     <!-- the SNES music player (namespace PrKit.Snes: the S-DSP and FF6's sound driver re-implemented,
-         song packs, a waveOut stream), opt-in: <PrKitSnes>true</PrKitSnes> (Beyond Chaos) -->
+         song packs, a waveOut stream), opt-in: <PrKitSnes>true</PrKitSnes> -->
     <Compile Include="$(PrKitDir)Snes\*.cs" Condition="'$(PrKitSnes)' == 'true'" />
   </ItemGroup>
   <ItemGroup>

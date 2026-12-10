@@ -1,7 +1,7 @@
 """Japanese FF6 (Super Famicom v1.0) layout -> the US v1.0 layout the shared porter reads.
 
 The shared porter (tools/port.py) diffs a modded ROM in the US v1.0 layout against the US ROM. A mod
-built on the Japanese ROM (T-Edition) has three differences:
+built on the Japanese ROM has three differences:
 
   * a few tables sit elsewhere in the Japanese ROM (JP_ADDRESS: the espers' learning/bonus data is
     at E6/F567, where the US ROM keeps its longer spell names; magic points per formation at
@@ -10,7 +10,7 @@ built on the Japanese ROM (T-Edition) has three differences:
     spells, monsters, formations, packs, zones, map properties, chests, shops, AI, sketches, rages,
     dances, natural magic, sprite entries);
   * the mod may have moved tables into the 4-6 MB expansion (ExHiROM) and grown them;
-  * its text is the mod's own encoding (Mato's T-Edition translation: English in the JP ROM).
+  * its text is the mod's own encoding (a fan translation: English in the JP ROM).
 
 `build_us_image` turns such a mod into the porter's input: the US ROM's bytes, with every record the
 mod changed (against the Japanese ROM) written over the US record at the US address, so that a
@@ -25,7 +25,7 @@ import ff6snes as S
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.normpath(os.path.join(HERE, "..", ".."))
 JP_ROM_NAME = "Final Fantasy VI (Japan).sfc"
-JP_CRC = 0x45EF5AC8   # FF6 JP v1.0 (no header); T-Edition's base ROM
+JP_CRC = 0x45EF5AC8   # FF6 JP v1.0 (no header); a mod's base ROM
 
 # Tables the Japanese ROM keeps somewhere else than the US ROM: US file offset -> JP file offset
 JP_ADDRESS = {

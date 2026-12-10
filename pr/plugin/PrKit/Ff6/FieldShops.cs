@@ -1,0 +1,53 @@
+using System;
+using HarmonyLib;
+
+namespace PrKit.Ff6
+{
+    // Shops an event opens: the SNES's shop command (FF6 9B <shop>) as SysCall "KIT:shop <product group>", which the
+    // shared event translator (tools/event_translate.py, Translator.shop_ops) writes for a shop the porter matched to a
+    // PR product group. The PR's own scripts open each shop through a named SysCall ("ショップを開く:<place>"), one game
+    // method per shop that calls SystemCall.Current.OpenShopCommon(group, isFirstClock); this command calls that opener
+    // with the group from the line. It returns 1 while the shop is open (the script engine repeats the call) and 0 once
+    // it is closed. A plugin opts in once: FieldShops.Enable(harmony, () => modActive).
+    //
+    // TestNoShops (harness `kitshops off`): a headless run can't close the PR's shop, so a test that only checks a
+    // script's way to its shop logs the group it reached and goes on.
+    public static class FieldShops
+    {
+        public const string Command = "KIT:shop";
+
+        public static int Opened;
+        public static bool TestNoShops;
+        static bool enabled;
+
+        public static void Enable(Harmony h, Func<bool> isActive)
+        {
+            if (enabled) return;
+            enabled = true;
+            SysCalls.Register(h, Command, Open, isActive);
+            Harness.Register("kitshops", args =>
+            {
+                if (args.Length == 1 && (args[0] == "on" || args[0] == "off")) TestNoShops = args[0] == "off";
+                return $"kitshops: {Command} {(TestNoShops ? "logs the shop it reached and goes on (not opened)" : "opens the shop")}, {Opened} opened";
+            }, "kitshops on|off: off = KIT:shop logs '[kit shop] N reached' and goes on without opening it (a headless run can't close a shop)");
+        }
+
+        static int Open(string[] args, global::Last.Interpreter.MainCore mc)
+        {
+            if (args.Length != 1 || !int.TryParse(args[0], out int group) || mc == null) return 0;
+            bool first = mc.IsFirstClock();
+            if (TestNoShops)
+            {
+                if (first) Kit.Info($"[kit shop] {group} reached (test run: not opened)");
+                return 0;
+            }
+            int result = global::Last.Interpreter.Instructions.SystemCall.Current.OpenShopCommon(group, first);
+            if (first)
+            {
+                Opened++;
+                Hooks.NoteOnce("kit-shop-" + group, () => $"[kit shop] {group} opened");
+            }
+            return result;
+        }
+    }
+}

@@ -1,0 +1,5 @@
+# Abilities menu Sort / manual rearrange ("Orderly", "SelfOrderly"): which commands' lists the player may reorder
+# (rages/lores/dances question, 12-10)
+Serial\.FF6\.UI\.KeyInput\.AbilityWindowController\$\$(UseListUpdate|InitializeOrderly|UpdateOrderly|InitializeSelfOrderly|UpdateSelfOrderly|UpdateSelfOrderlyTarget|InitializeButton|_InitializeOrderly.*|_InitializeButton.*|CreateCommandList|UpdateUseList|InitUseList)$
+Serial\.FF6\.UI\.KeyInput\.(Special)?AbilityContentListController\$\$(GetSortedList|.*Orderly.*|.*SelfSort.*)$
+Serial\.FF6\.UI\.KeyInput\.(Special)?AbilityContentListController\$\$(UpdateController|ShowUseList|SettingClick)$

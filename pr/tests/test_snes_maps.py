@@ -1,9 +1,9 @@
-"""Offline tests for the kit's SNES map tools (tools/snes_maps.py, snes_rooms.py). T-Edition's maps are
-tested in tests/test_ted_maps.py.
+"""Offline tests for the kit's SNES map tools (tools/snes_maps.py, snes_rooms.py). The ROM-hack mod's maps are
+tested in that mod's own map tests.
 
   pr/.venv/Scripts/python -m unittest discover -s pr/tests -p "test_snes_maps.py" -v
 
-  * the readers: per-map record ranges (offsets that don't rise, as in T-Edition's map 130), the US
+  * the readers: per-map record ranges (offsets that don't rise, as in the ROM-hack mod's map 130), the US
     tables, tile properties, tilesets
   * the map table (data/snes_pr_maps.json): coverage, known pairs, every kept pair walks where the
     SNES walks (snes_maps.walk_agreement)
@@ -36,7 +36,7 @@ class Ranges(unittest.TestCase):
         self.assertEqual(t.ranges(rom, 0), [(0, 6), (6, 6), (6, 12), (12, 18)])
 
     def test_out_of_order(self):
-        # map 1's records were put after the table (T-Edition's map 130): it runs to the next offset
+        # map 1's records were put after the table (the ROM-hack mod's map 130): it runs to the next offset
         # above it; map 0 ends where map 2 starts
         t = SM.Tables(maps=4)
         offs = [0, 30, 6, 12, 18]

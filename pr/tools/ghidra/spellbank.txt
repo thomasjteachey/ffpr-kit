@@ -1,0 +1,6 @@
+# SP-bank spells (2026-11-29): why a spell taught in OwnedAbilityList doesn't stick, and the Magic menu's "Cannot use magic."
+Last\.Management\.OwnedCharacterClient\$\$(AddAbility|LearningAbility|UpdateOwnedMagicFromHisotry|Sort|IsUseAbility|AddCommand)$
+Serial\.FF6\.UI\.KeyInput\.AbilityWindowController\$\$(CreateCommandList|UseListInit|CommandUpdate|CommandInit|UpdateListByDefault|UpdateUseView|SetNextState)$
+Serial\.FF6\.UI\.KeyInput\.AbilityContentListController\$\$(ShowUseList|UpdateList|CreateContentList|SetUseValue)$
+Serial\.FF6\.UI\.KeyInput\.AbilityUseContentListController\$\$(AllInit|Init|Show|Open|CreateState)$
+Last\.Management\.OwnedCharacterClient\.<>c__DisplayClass21_0\$\$<UpdateOwnedMagicFromHisotry>b__0$

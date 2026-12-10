@@ -1,4 +1,18 @@
-"""Publication helpers for source repositories and their shared kit submodule."""
+"""Shared by the public repositories' publish scripts: copy a set of this project's files into a
+repository's own git tree, with the checks every public copy gets.
+
+The project keeps three public repositories, one each (the user, 2026-11-19: "the shared kit, some mods all need to be separate repos"):
+
+    ff6pr-kit                tools/kit_publish.py    the modding kit: porter, PrKit, prkit, harnesses
+    ff6pr-<mod>              tools/<mod>_publish.py  a mod (one repo each); the kit as its kit/ submodule
+
+Each lands beside this project (C:/Projects/Gamedev/<name>) with the project's layout (pr/...).
+Publishing never touches .git: commit and push from the repository's folder. Publish the kit and
+commit it first: a mod repository pins the kit's current commit as its kit/ submodule.
+
+Never the game's files (the mods are distributed): no ROM, no pr/vanilla, no build output, and
+every copied file is checked against the game's extract (prkit/package.py game_files_in).
+"""
 import fnmatch
 import json
 import os
@@ -22,19 +36,22 @@ SKIP_FILES = {"Games.props"}  # this PC's game folders (tools/kit.py games write
 
 # tools/*.py that belong to one mod; everything else in tools/ is the kit's
 WC_TOOLS = ["wc_*.py", "snes_doma_siege.py", "port_trace.py", "kitpath.py", "wc_basedata_regions.json"]
-OTHER_TOOLS = ["battle_options_test.py", "bo_publish.py",   # Battle Options: its own repository
+BNW_TOOLS = ["port_bnw.py", "bnw_plugin_data.py", "profile_bnw.py", "probe_check.py", "probe_headless.ps1",
+             "bnw_publish.py", "bnw_dialog.py", "bnw_capture.py", "kitpath.py",
+             "port_bnw_*.py", "port_boss_events.py", "ai_fights.py"]   # A mod's scenes/rewards/mechanics/dream, story fights, AI fight runner
+OTHER_TOOLS = ["battle_options_test.py", "bo_publish.py",   # A mod: its own repository
                "run_tests.ps1",                              # every mod's tests at once: the project's only
                "ff6_deploy_mcp.py",                          # the tracker's Deck button (this PC's desktop app): the project's only
                "owners.py",                                  # who owns a path (pr/OWNERS: this project's sessions): the project's only
                "deck_push.sh", "session_budget.py",          # the user's own test setup (pr/OWNERS): the project's only
                "remote_batch.py",                            # the user's test machines (their host and address): the project's only
                "idle_check.py"]                              # the coordinator's idle check (this PC's session index): the project's only
-BC_TOOLS = ["bc_*.py", "kitpath.py"]                         # Beyond Chaos: its own repository (to come)
-TED_TOOLS = ["ted_*.py", "profile_tedition.py", "kitpath.py"]               # T-Edition: ff6pr-t-edition
+BC_TOOLS = ["bc_*.py", "kitpath.py"]                         # A mod: its own repository (to come)
+TED_TOOLS = ["ted_*.py", "profile_tedition.py", "kitpath.py"]               # A mod: ff6pr-t-edition
 
 
 def mod_tools(name):
-    return any(fnmatch.fnmatch(name, p) for p in WC_TOOLS + BC_TOOLS + TED_TOOLS + OTHER_TOOLS + ["wc_publish.py"])
+    return any(fnmatch.fnmatch(name, p) for p in WC_TOOLS + BNW_TOOLS + BC_TOOLS + TED_TOOLS + OTHER_TOOLS + ["wc_publish.py"])
 
 
 def collect(parts, exclude=lambda name: False):
@@ -73,7 +90,7 @@ def head(repo):
 
 
 # a local user's folder in a published text (C:\Users\<name>\..., /c/Users/<name>): it names the user and only works on
-# this PC (checked before publishing). Code reads the user's folder from the environment instead.
+# this PC (the mod lead, 2026-11-20: cheap insurance). Code reads the user's folder from the environment instead.
 USER_PATH = re.compile(r"(?:\b[A-Za-z]:|/[a-z])[\\/]+Users[\\/]+(?!Public\b)[A-Za-z0-9][\w.-]*", re.I)
 # a home network's address (a test machine's ssh target) or a Steam account id (a save folder's path): this PC's
 # setup, never a public repository's (2026-11-20: a test-machine runner carried both a login and an address)
@@ -107,10 +124,17 @@ def user_paths(entries, texts=None):
     return found
 
 
-def write(out, entries, texts, submodules=()):
+def license_entries():
+    """Root license files for repositories that publish the author's original work under MIT."""
+    return [(os.path.join(PR, "licenses", name), name) for name in ("LICENSE", "LICENSE-SCOPE.md")]
+
+
+def write(out, entries, texts, submodules=(), *, mit_license=False):
     """Make out's tree afresh (all but .git): the copied entries, the generated texts
     ({published name: content}), and submodules [(path, url, commit)] as gitlinks."""
     entries = list(entries)
+    if mit_license:
+        entries.extend(license_entries())
     hits = package.game_files_in(entries, os.path.join(PR, "vanilla"))
     if hits:
         raise SystemExit(f"publish: {len(hits)} of the game's own files, not publishing: {hits[:5]}")

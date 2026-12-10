@@ -1,0 +1,7 @@
+# Hook rank 20 follow-up (2026-12-02): closures that compare FF6's item constants, encounter callers, the field heal
+Serial\.FF6\.Management\.SpcialFlagData\.<>c\$\$
+Last\.Map\.Tamanosuzu\.<>c\$\$
+Last\.Map\.FootMonitoring\$\$(.*AddHpToPartyCharacter|ImmediatelyBeforeMoveingAction|.*GetDuringTheMoveList)$
+Last\.Map\.FieldController\$\$.*AddHpToPartyCharacter$
+Last\.Map\.EncounterLot\$\$CheckEncount$
+Last\.Entity\.Field\.FieldPlayer\$\$ChangeEntityMoveMagnificationByCurrentMoveState$

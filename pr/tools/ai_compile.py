@@ -1,4 +1,4 @@
-"""Compile FF6 SNES monster AI (modded ROM) into the PR's mnemonic AI scripts.
+"""Compile FF6 SNES monster AI (as a mod ships it) into the PR's mnemonic AI scripts.
 
 PR script model (learned from vanilla): execution starts at "Main"; Is* checks
 jump to a label when true; a StartTable..EndTable block lists one Act row per
@@ -77,18 +77,18 @@ def mn(name, i=(), r=(), s=(), label="", pad=True):
 
 MAX_VAR = 14  # the PR's own scripts use AI variables 0..14
 
-# WC's ability scaling (-ase / -asr): its scripts use placeholder ids its own assembly turns into a
+# The seed mod's ability scaling (-ase / -asr): its scripts use placeholder ids its own assembly turns into a
 # random spell of a tier each time the monster acts: 0x36-0x50 = fire/ice/bolt/earth/wind/water/
 # poison/pearl/non-elemental at tier +0/+1/+2, 0x55-0x5D = cure/tek/damage, 0x5E-0x60 = the
 # enemy's special. Tier = min(level x 2 // int((factor + 3) x 2), 8) + that offset + a random
-# -2..+2, from the monster's level in the battle (after WC's level scaling); then any spell of the
-# tier (WC data/enemy_script_custom_commands.py). The port compiles placeholder k (0-35: category
+# -2..+2, from the monster's level in the battle (after the seed mod's level scaling); then any spell of the
+# tier (the seed mod's data/enemy_script_custom_commands.py). The port compiles placeholder k (0-35: category
 # k // 3, offset k % 3) to ability SCALED_BASE + k, a row of its own (port_ai: a copy of a spell of
-# that category), and the WC plugin (WcAbilityScaling.cs) picks the spell when the monster acts,
+# that category), and the seed mod's plugin (its ability-scaling code) picks the spell when the monster acts,
 # from the seed's ability_scaling table (plugin_table). Until 2026-11-11 the port picked one spell
 # per script from the monster's unscaled ROM level (the user's Sandhorse always cast Wind Slash).
-# The special's tiers (0x5E-0x60) aren't scaled: the monster's own special. WC's tiers come from
-# the generator (WC_AI_TIERS, tools/wc_run.py). Without them, the ids are plain spells as before.
+# The special's tiers (0x5E-0x60) aren't scaled: the monster's own special. The seed mod's tiers come from
+# the generator (the seed's AI-tier setting, written by the seed generator). Without them, the ids are plain spells as before.
 SCALED_BASE, SCALED_COUNT = 7600, 36
 SCALED_CATS = ["fire", "ice", "bolt", "earth", "wind", "water", "poison", "pearl", "non_elemental",
                "cure", "tek", "damage"]
@@ -96,7 +96,7 @@ _SCALED = {}
 
 
 def scaled_tiers():
-    """WC's tier table for this seed ({} when the port isn't a scaled WC seed)."""
+    """The seed mod's tier table for this seed ({} when the port isn't a scaled seed mod seed)."""
     import json
     import os
     path = os.environ.get("WC_AI_TIERS") or ""
@@ -106,13 +106,13 @@ def scaled_tiers():
 
 
 def scaled_index(snes):
-    """WC's placeholder spell id -> its index k (0-35), or None (not a placeholder, or no scaling)."""
+    """The seed mod's placeholder spell id -> its index k (0-35), or None (not a placeholder, or no scaling)."""
     if not scaled_tiers():
         return None
     if 0x36 <= snes <= 0x50:
         return snes - 0x36
     if 0x55 <= snes <= 0x5D:
-        return snes - 0x36 - 4     # WC skips 0x51-0x54 (skeans/edges) the same way
+        return snes - 0x36 - 4     # The seed mod skips 0x51-0x54 (skeans/edges) the same way
     return None
 
 
@@ -125,7 +125,7 @@ def scaled_stand_in(k):
 
 
 def plugin_table():
-    """The seed's ability_scaling entry for the WC plugin: tiers as PR ability ids."""
+    """The seed's ability_scaling entry for the seed mod's plugin: tiers as PR ability ids."""
     t = scaled_tiers()
     if not t:
         return None
@@ -199,10 +199,10 @@ class Context:
         if snes == 0xFE:
             return NOTHING
         if scaled_tiers() and 0x5E <= snes <= 0x60:
-            return self.special      # WC's special tiers: the monster's own special
+            return self.special      # The seed mod's special tiers: the monster's own special
         k = scaled_index(snes)
         if k is not None:
-            return SCALED_BASE + k   # picked when it acts (WcAbilityScaling.cs)
+            return SCALED_BASE + k   # picked when it acts (the plugin's ability scaling)
         return M.spell(snes) or self.battle
 
     def bitvar(self, var, bit):
@@ -295,7 +295,7 @@ def condition(ctx, args, target_label):
         return [("IsTimerJump", [J], [], [a])]
     if kind in (0x0C, 0x0D):
         return [("IsVariableComparison", [ctx.whole(a), b, J], ["＜" if kind == 0x0C else "≧"])]
-    if kind in (0x14, 0x15):  # b is a bit number (modded ROM)
+    if kind in (0x14, 0x15):  # b is a bit number (the mod: "FC 15 0D 07 ; VAR013 ... bit 7")
         return [("IsVariableComparison", [ctx.bitvar(a, b & 7), 1 if kind == 0x14 else 0, J], ["＝"])]
     # a random party member has / lacks a status: the PR checks the party for it
     # (vanilla Earth Dragon: FC 08 44 Float -> IsCheckUnitStatus [1, 409, 1, J])
@@ -592,10 +592,10 @@ def final_rows(ctx, actions):
 def compile_script(ctx, main, counter):
     """Returns a list of mnemonics (dicts) or raises Unsupported."""
     if ctx.pr_entrances:  # keep "everyone dies like a boss", drop the rest of F5
-        # Chadarnook is a hybrid: WC's two F5 commands swap painting/demon, while the
+        # Chadarnook is a hybrid: the seed mod's two F5 commands swap painting/demon, while the
         # PR battle script sc_b_2016 owns the actual NoSelectChad animation and targeting.
         # That routine waits for AI variable 9, which the PR's original AIs set just before
-        # each swap.  Preserve that handshake when replacing WC's F5 pair; otherwise the
+        # each swap.  Preserve that handshake when replacing the seed mod's F5 pair; otherwise the
         # painting remains selected forever and the demon can never be killed.
         def entrance_signals(ops):
             if ctx.enemy_id not in (286, 328):

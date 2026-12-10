@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "scene": "Narshe opening: first guard battle",
+  "snes_state_required": true,
+  "pr": {"request": "battleoptions_test", "minutes": 6},
+  "observations": {
+    "arrival": {
+      "snes": {"ram": "0x1f64", "size": 2, "mask": "0x1ff", "map": {"19": "narshe"}},
+      "pr": {"command": "state", "match": "scene field; map (\\d+);", "format": "int", "map": {"3": "narshe"}}
+    },
+    "field_control": {
+      "snes": {"all": [
+        {"ram": "0x1503", "eq": "0xc0"},
+        {"ram": "0xe5", "size": 3, "eq": "0xca0000"},
+        {"ram": "0xba", "eq": 0}
+      ]},
+      "pr": {"command": "state", "match": "scene field;(?!.*title window)(?!.*; script (?!sc_map_)).*; field state Player\\b", "format": "matches"}
+    },
+    "flags.first_guards_defeated": {
+      "snes": {"flag": "0x128"},
+      "pr": {"command": "eventstate ScenarioFlag1:1", "match": "ScenarioFlag1:1 (\\d+)\\b", "format": "int", "map": {"0": false, "1": true}}
+    },
+    "rewards.gil": {
+      "snes": {"gil": true},
+      "pr": {"command": "eventstate ScenarioFlag1:1", "match": "\\bgil (\\d+)\\b", "format": "int"}
+    },
+    "party": {
+      "snes": {"party": 1, "map": {"0": "Terra", "14": "Wedge", "15": "Biggs"}},
+      "pr": {"command": "eventstate ScenarioFlag1:1", "match": "^party ([0-9 ]*);", "format": "ints", "map": {"1": "Terra", "31": "Wedge", "32": "Biggs"}}
+    },
+    "battle": {
+      "snes": {"ram": "0x11e0", "size": 2, "map": {"2": "two guards"}},
+      "pr": {"command": "units", "match": "\\be0 monster 1 HP [^|]+ \\| e1 monster (1) HP [^|]+$", "map": {"1": "two guards"}}
+    }
+  },
+  "start": {
+    "snes": [{"press": ["b"], "frames": 3}, {"frames": 90}],
+    "pr": [
+      "titlesettle",
+      "newgamego",
+      "skipmsg on",
+      "speed 4",
+      "until ; script sc_e_0001_5\\b 240 repeat press action",
+      "until field state FieldHelp|scene other; map 3; 30 repeat press action",
+      "speed 1",
+      "until scene field; map 3;(?!.*title window)(?!.*; script (?!sc_map_)).*field state Player 30 repeat press start"
+    ],
+    "check": {
+      "arrival": {"expect": "narshe"},
+      "field_control": {"expect": true},
+      "flags.first_guards_defeated": {"expect": false},
+      "rewards.gil": {},
+      "party": {"expect": ["Terra", "Wedge", "Biggs"]}
+    },
+    "shot": true
+  },
+  "paths": {
+    "win": [
+      {
+        "id": "encounter",
+        "snes": [
+          {"press": ["up"], "frames": 176},
+          {"press": ["a"], "pulse": 16, "hold": 2, "frames": 1000, "until": {"ram": "0x1503", "eq": "0xc1"}},
+          {"frames": 120}
+        ],
+        "pr": [
+          "until scene battle 60 every 0.15 repeat press up 12",
+          "until scene battle;.*battle phase Play;.*enemies \\[monster 1 [^,]+, monster 1 [^\\]]+\\] 40 repeat press action"
+        ],
+        "check": {"battle": {"expect": "two guards"}},
+        "shot": true
+      },
+      {
+        "id": "return",
+        "snes": [
+          {"press": ["a"], "pulse": 16, "hold": 2, "frames": 3200, "stable": 8, "until": {"all": [
+            {"ram": "0x1503", "eq": "0xc0"},
+            {"ram": "0xe5", "size": 3, "eq": "0xca0000"},
+            {"ram": "0xba", "eq": 0}
+          ]}}
+        ],
+        "pr": [
+          "endfight",
+          "until end judgment Win 30 repeat press action",
+          "until scene field; map 3;(?!.*title window)(?!.*; script (?!sc_map_)).*field state Player 65 repeat press action",
+          "freefield 45"
+        ],
+        "check": {
+          "arrival": {"expect": "narshe"},
+          "field_control": {"expect": true},
+          "flags.first_guards_defeated": {"expect": true},
+          "rewards.gil": {"delta": true, "expect": 96},
+          "party": {"expect": ["Terra", "Wedge", "Biggs"]}
+        },
+        "shot": true
+      }
+    ]
+  }
+}

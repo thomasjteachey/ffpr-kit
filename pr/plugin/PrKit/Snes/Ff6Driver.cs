@@ -104,9 +104,9 @@ namespace PrKit.Snes
         // the program tables the game side fills from the song's instruments
         readonly byte[] progTune0 = new byte[256], progTune1 = new byte[256], progAdsr1 = new byte[256], progAdsr2 = new byte[256];
 
-        // Beyond Chaos's mfvitools patch to the lookahead ("ffmode" shadow hack): after a loop start
+        // A mod's mfvitools patch to the lookahead ("ffmode" shadow hack): after a loop start
         // is seen ahead, loop ends and second endings are no longer followed; the game sound effect
-        // commands are skipped instead of followed. BC's ROMs always carry it.
+        // commands are skipped instead of followed. A mod's ROMs always carry it.
         public bool LookaheadPatch = true;
 
         // game-side controls (interrupts $81, $84, $85, $89), not saved with a song
@@ -135,7 +135,7 @@ namespace PrKit.Snes
         public static class Cost
         {
             // counted from the disassembly's code paths, then the three groups (each tick's base work x0.85,
-            // a note's x0.875, the voice updates x1) fitted to 22 Snes9x recordings of BC songs (Snes.Tests
+            // a note's x0.875, the voice updates x1) fitted to 22 Snes9x recordings of a mod songs (Snes.Tests
             // fitcost, 2026-11-20: RMS tempo error 0.19%)
             public static double Scale = 1.0;
             public static int Round = 748, Envelope = 51, SongTick = 102, SongTickVoice = 128, KeyOff = 34,

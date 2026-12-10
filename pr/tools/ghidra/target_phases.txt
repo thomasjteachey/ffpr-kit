@@ -1,0 +1,10 @@
+# Hook rank 22 (2026-12-02): target extraction, cover, reflect and the Black Belt counter
+Last\.Battle\.Function\.TargetFunction\$\$
+Last\.Battle\.SerialBattleUtilityBase\$\$(CommonExtractTarget|UniqueExtractTarget)$
+Serial\.FF6\.Management\.SerialBattleUtility\$\$(CommonExtractTarget|UniqueExtractTarget)$
+Last\.Battle\.Function\.BattleFunction2\$\$FixedTarget$
+Last\.Battle\.Function\.(BattleFunction11|BattleFunction12|ScanBattleFunction|FunctionBase|BattleBasicFunction)\$\$FixedTarget$
+Last\.Battle\.BattleFunctionIndirect\$\$HitCalc$
+Last\.Battle\.ActUtility\$\$GetBlackBeltCounterAct$
+Last\.Battle\.ActSelectPlayerController\$\$ActSelectReceivedDamage$
+Last\.Battle\.BattleActData\$\$(SetProtectData|ChangeTargetUnits)$

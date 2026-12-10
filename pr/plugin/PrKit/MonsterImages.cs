@@ -23,9 +23,9 @@ namespace PrKit
     // (Assets/GameAssets/Serial/Res/Battle/Monster/<GROUP>/<KEY>; thumbnails under
     // Res/UI/Common/Library/Thumbnail/<GROUP>/Thumbnail). Run it before Magicite scans its folder
     // (a plugin's Load); a marker with the recipe's id makes later starts skip it.
-    // Game-free (System only): the mod's Rules.Tests runs it on this PC's game, PrKit.Tests on synthetic
+    // Game-free (System only): a mod's Rules.Tests runs it on this PC's game, PrKit.Tests on synthetic
     // recipes; tools/pr_images.py and tools/sprite_sheet.build are its Python twins.
-    // First used by the mod (CustomPlugin/CustomMonsterImages.cs, recipe in mod_data.json
+    // First used by a mod (recipe in its data file
     // "monster_images").
     public sealed class MonsterImage
     {

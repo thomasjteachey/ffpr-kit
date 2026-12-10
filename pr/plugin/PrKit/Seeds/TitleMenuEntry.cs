@@ -6,14 +6,14 @@ using Last.Management;
 
 namespace PrKit.Seeds
 {
-    // A mod's own entry in the title screen's menu (FF6: "Worlds Collide", "Beyond Chaos"), above the
+    // A mod's own entry in the title screen's menu (FF6: a seed mod's own name), above the
     // game's Option entry, so it works with whatever buttons the game uses (Steam Deck included).
     // How the game builds the menu (decompiled, tools/decomp/title): KeyInput
     // TitleMenuCommandController.Initialize(contents) puts entries with id < 6 in the main menu
     // (6-11 Extra, 12-15 Options, the rest Config); their Name is a message key; picking one
     // calls TitleWindowController.SetCommand(id, ...), whose switch ignores ids it doesn't
     // know. Our entry uses id -1 (no game entry has it) and SetCommand(-1) opens the mod's screen.
-    // Worlds Collide's WcTitleMenu (2026-11-05), in the kit since 2026-11-20. One entry per plugin
+    // First written in a seed mod (2026-11-05), in the kit since 2026-11-20. One entry per plugin
     // (each plugin compiles its own copy of the kit; one seed mod is installed at a time).
     public static class TitleMenuEntry
     {
@@ -24,7 +24,7 @@ namespace PrKit.Seeds
         public static string Label = "Mod";
         public static string Tag = "[kit]";
         public static Action Open;                       // the entry was picked
-        public static Action<TitleCommandId> Chosen;     // any title entry was picked (WC: New Game's time)
+        public static Action<TitleCommandId> Chosen;     // any title entry was picked (a seed mod: New Game's time)
         public static Action<string, Exception> OnError = (key, e) => Hooks.WarnOnce(key, e);
 
         public static void Patch(Harmony h)

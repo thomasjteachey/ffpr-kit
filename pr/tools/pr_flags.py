@@ -1,8 +1,8 @@
 """Catalog of the PR's story flags (ScenarioFlag1-4, TreasureFlag1-4): for each flag, the event
 scripts that set/reset it and the ones that test it, with the nearest code label and the
 script's title (both Japanese, usually descriptive) and the first message key nearby. Used to
-map Worlds Collide's SNES event bits to PR flags by meaning: the PR renumbered them
-(ScenarioFlag1 5 is set in the Narshe raid, WC's bit 0x005 is NAMED_SABIN).
+map a randomizer's SNES event bits to PR flags by meaning: the PR renumbered them
+(ScenarioFlag1 5 is set in the Narshe raid, its bit 0x005 is NAMED_SABIN).
 
   .venv/Scripts/python tools/pr_flags.py [--out FILE] [Category:index ...]
 """

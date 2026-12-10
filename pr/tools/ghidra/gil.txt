@@ -1,0 +1,2 @@
+# the PR event ops RemoveGil / SetGilTag (a mod's item sales, 2026-11-20)
+\$\$(RemoveGil|SetGilTag)$

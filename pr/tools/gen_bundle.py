@@ -1,6 +1,6 @@
 """Building a seed generator a player's install carries (the modding kit's; MODDING.md "A mod's in-game
 generator"): the Python it runs on, the pr/tools scripts it needs and their bytecode. A mod's bundle tool
-(tools/bc_bundle.py; WC's own is tools/wc_bundle.py, which these came from) adds its randomizer, data and
+(its own bundle script, which these came from) adds its randomizer, data and
 recipe.
 
     python_runtime(dst, packages)   CPython copied from this PC's install (the venv's base; no download): runs
@@ -85,7 +85,7 @@ def tool_dirs():
 
 def generator_tools(entry, skip=()):
     """Tool modules the generator needs: `entry` plus every module of the tools folders they import (anywhere
-    in the file, lazy imports too) or name as a script ("bc_run.py"), but `skip` (other mods' modules)."""
+    in the file, lazy imports too) or name as a script ("run.py"), but `skip` (other mods' modules)."""
     local = tool_dirs()
     seen, todo = set(), list(entry)
     while todo:

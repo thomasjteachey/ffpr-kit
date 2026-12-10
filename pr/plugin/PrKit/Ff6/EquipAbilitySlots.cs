@@ -12,7 +12,7 @@ namespace PrKit.Ff6
     // the FIRST: Serial.FF6.Management.EquipmentAbilityData.AddAbility(ref character, item) reads
     // Function1Id and adds Function1Value1 when it is AddAbility (24) or AddEquipAbility (62)
     // (decompiled tools/decomp/relics + equip_abilities2). Vanilla never lists an ability past slot 1;
-    // ported items do (BNW's Fire Lance = HP +12.5% then the two-handed grip; katanas = grip then dual
+    // ported items do (for example a Fire Lance = HP +12.5% then the two-handed grip; katanas = grip then dual
     // wield; groups whose slot 1 is another function, e.g. 23, give none at all), so those abilities
     // were silently missing.
     //

@@ -10,7 +10,7 @@ namespace PrKit.Ff6
 {
     // FF6 PR can miss a percentage HP/MP passive granted by equipment's wear function 62.
     // The SNES uses the strongest equipped bonus of each kind, rather than stacking copies.
-    // Shared by FF6 mods whose equipment keeps those abilities.
+    // Shared by FF6 mods whose equipment keeps those abilities (including those that rework the equipment tables).
     public static class SnesEquipmentMax
     {
         static readonly Dictionary<int, (int Hp, int Mp)> bonuses = new Dictionary<int, (int, int)>();

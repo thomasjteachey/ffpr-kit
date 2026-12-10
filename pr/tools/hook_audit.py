@@ -6,7 +6,7 @@ The two ways a hook breaks the game (PrKit/Hooks.cs, rules 1 and the short-code 
   - shared code: the linker folds identical bodies (identical-code folding), so a hook on one method runs for every
     method with that body; one in another class hands the hook that class's objects. Hooks.Patch refuses it at run
     time (Hooks.SharedWith), so the hook is off; a raw Harmony call (harmony.Patch(...)) isn't checked at all
-    (Worlds Collide's WcTrack, 2026-11-21: a 4-byte setter body seventeen methods share).
+    (a mod's own tracker, 2026-11-21: a 4-byte setter body seventeen methods share).
   - tiny code (a ret, a jump, a ret in the first 6 bytes: Hooks.TinyNativeCode) and short code with a short jump
     inside it (Hooks.ShortNativeCode: a detour moves the jump into the padding).
 A hook site is found in the plugins' C# by its method: AccessTools.Method / DeclaredMethod / Property(Getter|Setter)

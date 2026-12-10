@@ -1,0 +1,4 @@
+# Auto-battle speed-up (2026-12-09): where the 1.5x is applied
+Last\.Battle\.BattleController\$\$UpdateBattle$
+Last\.Battle\.BattleUIManager\$\$IsAuto$
+Last\.Battle\.BattleUIManager\$\$SetAuto.*

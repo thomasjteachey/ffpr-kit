@@ -73,7 +73,7 @@ class PortLock(unittest.TestCase):
         lock = self.out + port.LOCK_SUFFIX
         os.makedirs(lock)
         with open(os.path.join(lock, "owner.txt"), "w", encoding="utf-8") as f:
-            f.write(f"pid {dead}\nstart 2026-11-20 00:00:00\ncmd port.py mod\n")
+            f.write(f"pid {dead}\nstart 2026-11-20 00:00:00\ncmd port.py bnw\n")
         said = []
         os.environ["PORT_LOCK_WAIT"] = "10"
         try:
@@ -91,7 +91,7 @@ class PortLock(unittest.TestCase):
         os.makedirs(lock)
         owner = os.path.join(lock, "owner.txt")
         with open(owner, "w", encoding="utf-8") as f:
-            f.write(f"pid {pid}\nstart 2026-11-20 00:00:00\ncmd port.py mod\n")
+            f.write(f"pid {pid}\nstart 2026-11-20 00:00:00\ncmd port.py bnw\n")
         if taken is not None:
             os.utime(owner, (taken, taken))
         return lock

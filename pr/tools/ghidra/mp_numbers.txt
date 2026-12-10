@@ -1,0 +1,4 @@
+# MP numbers (2026-11-28): which popups show MP; BattleFunction1 (an Ether's function: Chakra's) draws its recovery
+# with HitType Recovery, not MPRecovery
+Last\.Battle\.Function\.BattleFunction1\$\$CreateViewEntity$
+Last\.Battle\.Function\.BattleFunction1\$\$.*$

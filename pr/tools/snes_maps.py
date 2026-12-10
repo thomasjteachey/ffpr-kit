@@ -4,8 +4,8 @@ The PR remade each SNES map (0-415) as one or more Tiled maps (vanilla/map_*/...
 tilemap.json, 16 px tiles like the SNES's), often padded or trimmed by a few tiles. Anything placed
 by SNES coordinates (chests, NPCs, exits, event tiles, a mod's new merchant or room) needs the PR
 map and the offset: PR (x, y) = SNES (x + dx, y + dy). Before this table each port worked that out
-for itself (port_chests' per-map offsets from paired chests, wc_npcs' pairs, map names in
-wc_events' comments, profile_Custom's "laid out 3 tiles lower").
+for itself (port_chests' per-map offsets from paired chests, a mod's NPC pairs, map names in
+its event comments, a profile's "laid out 3 tiles lower").
 
 How it's built (`build`, needs numpy; any Python that has it): each SNES map's BG1 layout (map
 properties at ED/8F00: layout = bytes 13-16 & 0x3FF, size = byte 23; LZSS layouts through the
@@ -85,7 +85,7 @@ def lzss(d):
 
 
 def properties(rom, m, base=PROPS):
-    """A map's properties (Beyond Chaos's locationrandomizer field names)."""
+    """A map's properties (a mod's locationrandomizer field names)."""
     p = rom[base + 33 * m:base + 33 * m + 33]
     mapdata = int.from_bytes(p[13:17], "little")
     return {"name": p[0], "tile_properties": p[4], "random_battles": bool(p[5] & 0x80),
@@ -145,15 +145,21 @@ EVENT_CODE = 0xCA0000   # NPC and event-tile event addresses are offsets from CA
 class Tables:
     """Where a ROM keeps its map tables (file offsets). The field code reads each per-map list as
     2-byte offsets at `*_ptrs` (map m's records run from offset m to offset m + 1), the records at
-    `*_data` + offset. US v1.0 (and the Japanese ROM) by default; a mod that moved them (T-Edition:
-    tools/ted_maps.py) gives its own. `maps`: map slots the tables cover (the last offset ends the
+    `*_data` + offset. US v1.0 (and the Japanese ROM) by default; a mod that moved them (its
+    maps tool) gives its own. `maps`: map slots the tables cover (the last offset ends the
     data); `layout_base`: the SNES address a layout pointer is added to (24-bit, as C0/2892 does)."""
 
     def __init__(self, name="US", maps=416, props=PROPS, layout_ptrs=LAYOUT_PTRS, layout_base=0xD9D1B0,
                  exit_ptrs=EXITS, exit_data=EXITS, long_exit_ptrs=LONG_EXITS, long_exit_data=LONG_EXITS,
                  npc_ptrs=NPCS, npc_data=NPCS, event_ptrs=EVENTS, event_data=EVENTS,
                  chest_ptrs=CHESTS[0], chest_data=CHESTS[1], palettes=0x2DC480, gfx_ptrs=0x1FDA00,
-                 offsets=None, chest_item_bank=None):
+                 offsets=None, chest_item_bank=None, entrance=0x11FA00, tile_props_ptrs=0x19CD10,
+                 tile_props_base=0xD9A800, tileset_ptrs=0x1FBA00, tileset_base=0xDE0000, gfx_base=0xDFDB00,
+                 map_packs=0x0F5600):
+        # the rest of the field's tables (tools/mod_maps.locate finds them all): entrance events (3 bytes
+        # a map), tile properties and tilesets (offsets from a 24-bit SNES base), graphics sets, battle packs
+        self.entrance, self.tile_props_ptrs, self.tile_props_base = entrance, tile_props_ptrs, tile_props_base
+        self.tileset_ptrs, self.tileset_base, self.gfx_base, self.map_packs = tileset_ptrs, tileset_base, gfx_base, map_packs
         self.name, self.maps, self.props = name, maps, props
         # how many offsets each list has (default maps + 1); the US chest list has 416 (maps 0-414)
         self.offsets = offsets or {}
@@ -163,15 +169,19 @@ class Tables:
         self.npc_ptrs, self.npc_data = npc_ptrs, npc_data
         self.event_ptrs, self.event_data = event_ptrs, event_data
         self.chest_ptrs, self.chest_data = chest_ptrs, chest_data
-        # a mod's chest flag for items past 255: (type bit, first item); T-Edition's 0x10 = item 256 + contents
+        # a mod's chest flag for items past 255: (type bit, first item); a mod's 0x10 = item 256 + contents
         self.chest_item_bank = chest_item_bank
         self.palettes, self.gfx_ptrs = palettes, gfx_ptrs
         self._ranges = {}
 
+    @property
+    def tile_props_data(self):
+        return _file_offset(self.tile_props_base)
+
     def ranges(self, rom, ptrs, n=None):
         """[(start, end)] offsets of each map's records in the list whose offsets are at `ptrs`.
         Offsets normally rise map by map; a mod that gave one map more records may put them after
-        the table (T-Edition's map 130 exits): an offset off the rising run is such a map, its
+        the table (a mod's map 130 exits): an offset off the rising run is such a map, its
         records running to the next offset above it, and the map before it ends at the next offset
         on the run (the longest non-decreasing run of the maps + 1 offsets)."""
         key = (id(rom), ptrs)
@@ -222,7 +232,7 @@ def _records(rom, m, ptrs, data, size, t):
 
 
 def npcs(rom, m, t=US):
-    """A map's NPCs (9-byte records; field names as Worlds Collide's data/npc.py): x, y, sprite,
+    """A map's NPCs (9-byte records; field names as a mod's data/npc.py): x, y, sprite,
     palette, movement, speed, direction, the event bit that shows it (event_byte * 8 + event_bit,
     $1EE0 bits) and its event (SNES address: CA/0000 + 18 bits)."""
     out = []
@@ -387,7 +397,7 @@ def _pr_links_detail(map_dir):
     return doors, points
 
 
-# --- rooms found by following doors (lifted from Beyond Chaos's entrance index, tools/bc_entrances.py) -----
+# --- rooms found by following doors (lifted from a mod's entrance index) -----
 DOOR_WALK_MIN = 0.8              # a room found by its doors: share of its walkable cells on SNES floor,
 DOORS_MIN, DOORS_EXACT = 3, 0.3  # and its door tiles on the SNES map's exit tiles: 3+ and 30%+,
 DOORS_SHARE = 0.6                # or 60%+ on or a tile from them (at least one on)
@@ -395,7 +405,7 @@ WORLD_SOURCES = {0: "WoB", 1: "WoR"}                        # the SNES world map
 PR_WORLD_SOURCES = {"Map_10010": "WoB", "Map_10020": "WoR"}  # the PR's
 # SNES maps whose doors mislead the nearest-world-map rule: Figaro Castle's basement (0x3D-0x42) is reached
 # from the castle in both worlds, but its only door path to a world map runs through the cave, which reads
-# as World of Ruin; both worlds use it (BC lead, 2026-11-21)
+# as World of Ruin; both worlds use it (2026-11-21)
 SNES_WORLD_OVERRIDES = {m: {"WoB", "WoR"} for m in range(0x3D, 0x43)}
 STRUCTURAL = ("manual", "chests", "exits", "door", "door-in")   # pairs found by more than tiles (lookalikes are judged against them)
 
@@ -447,7 +457,7 @@ def grow_doors(rom, pairs, doors=None, rounds=6, log=None, unblock=()):
     from a PR map the exit's own map lacks (offset: the door against the SNES exit tile). A found room
     must walk where the SNES walks (walk_agreement >= DOOR_WALK_MIN) and have its door tiles on the SNES
     map's exit tiles (DOORS_MIN and DOORS_EXACT of them, or DOORS_SHARE on or beside them). Returns
-    [{snes, pr, dx, dy, how, walk, cells, doors_on_exits}]. Beyond Chaos's tools/bc_entrances.py Rooms.
+    [{snes, pr, dx, dy, how, walk, cells, doors_on_exits}]. Taken from a mod's entrance index (its Rooms).
     `unblock`: {(SNES map, PR map)} pairs that seed the search but may be found again by doors (lookalike
     rows: a door-found room replaces them)."""
     import collections
@@ -1107,7 +1117,7 @@ def build(rom_path=None, processes=None):
             copies[str(m)] = rows
     maps.update(copies)
     print(f"event copies (a placed map's layouts): {len(copies)} SNES maps", flush=True)
-    # 4b. rooms by doors (Beyond Chaos's entrance index, tools/bc_entrances.py): vanilla's doors followed both
+    # 4b. rooms by doors (a mod's entrance index): vanilla's doors followed both
     #     ways from every pair so far; a room counts when it walks where the SNES walks and its doors sit on the
     #     SNES map's exits (grow_doors)
     #     lookalike rows (another place's room by tiles alone) seed it but don't block it: a room found by doors

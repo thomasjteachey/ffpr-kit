@@ -16,9 +16,9 @@ namespace PrKit.Seeds
     //  and from there close   Left on a row without a value: the page list   L1/R1 (PageUp/
     //  PageDown): previous/next page   text: type, Ctrl+V pastes (Deck: Steam+X)
     // Drawn with IMGUI: the game's build keeps GUI.Box/Label/Button, not GUILayout's fields, and
-    // strips GUI.DrawTexture, so the rows, cursor and text editing are our own. Worlds Collide's
-    // WcScreen (2026-11-05..19), in the kit since 2026-11-20; a mod subclasses it for its own rows,
-    // seed rules and words (Beyond Chaos: BcScreen).
+    // strips GUI.DrawTexture, so the rows, cursor and text editing are our own. A mod's
+    // own screen (2026-11-05..19), in the kit since 2026-11-20; a mod subclasses it for its own rows,
+    // seed rules and words.
     public class SeedScreen
     {
         public bool Open;
@@ -82,17 +82,17 @@ namespace PrKit.Seeds
         public virtual bool SeedChar(char c) => char.IsLetterOrDigit(c) || c == '-' || c == '_';
         public virtual string SeedRule => "Seeds use letters, digits, - and _.";
         public virtual bool LooksLikeFlags(string text) => text.Contains("-");
-        // the generator's extra arguments (Beyond Chaos: its mode)
+        // the generator's extra arguments (e.g. its mode)
         public virtual (string Name, string Value)[] ExtraArgs() => Array.Empty<(string, string)>();
-        // rows a mod adds to the first page after Seed (Beyond Chaos: its mode)
+        // rows a mod adds to the first page after Seed (e.g. its mode)
         protected virtual IEnumerable<Row> MoreMainRows() => Enumerable.Empty<Row>();
-        // what a seed shows in the lists: its seed text, and beside it (WC: its hash)
+        // what a seed shows in the lists: its seed text, and beside it (e.g. its hash)
         protected virtual string SeedLabel(SeedInfo s) => s.SeedText;
         protected virtual string SeedValue(SeedInfo s) => s.Hash;
         protected virtual string SeedDetails(SeedInfo s) => $"Flags: {s.Flags}";
         // the flags the mode forces on, or forbids (a dimmed row says why)
         protected virtual string Blocked(FlagDef d) => null;
-        // more pages than the flags' (WC's Track: a page set of its own)
+        // more pages than the flags' (a mod's Track: a page set of its own)
         protected virtual int PageCount => ModOn() ? Defs.Sections.Count + 1 : 1;
         protected virtual string PageTitle(int i) => i == 0 ? "Seed" : Defs.Sections[i - 1].Title + (Defs.Sections[i - 1].Port == "partly" ? " *" : "");
         protected virtual string PagePort(int i) => i == 0 ? "yes" : Defs.Sections[i - 1].Port;
@@ -124,7 +124,7 @@ namespace PrKit.Seeds
             if (modeName == "" && Defs.Modes.Count > 0) modeName = Defs.Modes[0].Name;
         }
 
-        // the current seed's own settings into the fields (a mod reads more of it: BC's mode)
+        // the current seed's own settings into the fields (a mod reads more of it, e.g. its mode)
         protected virtual void OnActiveSeed(SeedInfo s) { }
 
         protected void Say(string text, float seconds = 6)

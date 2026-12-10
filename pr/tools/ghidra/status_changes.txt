@@ -1,0 +1,7 @@
+# Hook rank 18 (2026-12-02): status attempts, list entry and removal, forced changes and expiry
+Last\.Battle\.BattleConditionController\$\$(InterruptAddCondition|InterruptRemoveCondition|CheckAddCondition|ConflictCondition|FlagCondition|Cancellation|Add|Remove|RemoveFunction|AddConditionFunction|RemoveConditionFunction|CheckConditionFunction|Recovery|BattleEndRecoveryCondition|EquipmentUpdate|ForceUpdateConditions|ActEndUpdate|CalcEndUpdate|EntityUpdate)$
+Last\.Systems\.ConditionUtility\$\$(Conflict|Negate|ConflictOverlap|ResolvingConflict|RemoveConditionFromEquipment|RemoveAllConditionFromEquipment|AddConditionToEquipment|GetRemoveConditions|IsNegate|IsAddable)$
+Last\.Battle\.Function\.(RecoveryConditionFunction|RecoveryConditionMultiFunction|UserAddConditionFunction|UserRecoveryConditionFunction|RandomAddConditionFunction|AddConditionRandamFunction|AddConditionMultiExFunction|TradeConditionFunction)\$\$(Calc|UpdateParameter|AddCondition|RemoveCondition)$
+Last\.Battle\.BattleUtility\$\$(AddCondition|RemoveAllConditions)$
+Last\.Data\.CharacterParameterBase\$\$IsAddable$
+Last\.Battle\.Function\.FunctionBase\$\$(UpdateParameter|Calc|SetMiss)$

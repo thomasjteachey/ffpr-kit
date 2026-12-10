@@ -102,8 +102,20 @@ public class Il2CppDecompile extends GhidraScript {
         ifc.setOptions(opts);
         ifc.openProgram(currentProgram);
         Map<String, StringBuilder> byClass = new TreeMap<>();
+        // generic instantiations share one body under many names: decompile each address once
+        Map<Long, String> done = new HashMap<>();
+        int count = 0;
         for (Map.Entry<String, Long> t : targets.entrySet()) {
+            if (++count % 2000 == 0) println("decompiled " + count + " of " + targets.size());
             Address at = toAddr(base + t.getValue());
+            String first = done.get(t.getValue());
+            if (first != null) {
+                String c0 = t.getKey().contains("$$") ? t.getKey().substring(0, t.getKey().indexOf("$$")) : "misc";
+                byClass.computeIfAbsent(c0, k -> new StringBuilder()).append("// ").append(t.getKey())
+                    .append("  @ RVA 0x").append(Long.toHexString(t.getValue())).append(": same code as ").append(first).append("\n\n");
+                continue;
+            }
+            done.put(t.getValue(), t.getKey());
             Function f = getFunctionAt(at);
             if (f == null) {
                 try { f = createFunction(at, clean(t.getKey())); } catch (Exception e) { f = null; }

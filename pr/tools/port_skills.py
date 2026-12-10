@@ -9,7 +9,7 @@ row that holds it (Fight = ability 1, the special = the row no spell explains), 
 mod's entry. Monsters whose rows don't match vanilla's entries are left alone (logged).
 Control (F3D00) isn't here: the PR keeps it elsewhere.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import idmap as M
 import port_specials
@@ -22,6 +22,17 @@ FIGHT, EE, EF, NONE = 1, 0xEE, 0xEF, 0xFF
 
 def entries(rom, at, e):
     return list(rom.data[at + 2 * e:at + 2 * e + 2])
+
+
+def weighted_sketch_members(sketch, weights, special, valid_abilities):
+    """Resolve a ROM's weighted Sketch entries to a PR random-ability group."""
+    abilities = Counter()
+    for opcode, weight in zip(sketch, weights, strict=True):
+        ability = FIGHT if opcode == EE else special if opcode == EF else M.spell(opcode)
+        if not ability or ability not in valid_abilities:
+            raise ValueError(f"no PR ability for Sketch opcode {opcode:02X}")
+        abilities[ability] += weight
+    return {(ability, str(weight), "0") for ability, weight in abilities.items()}
 
 
 def port(van, mod, tables, log):
@@ -48,7 +59,7 @@ def port(van, mod, tables, log):
                     return FIGHT
                 if x == EF:
                     # the monster's special: the one its mod special uses (port_specials: the
-                    # PR's own, or a copy where mod changed a shared one), else the group's row
+                    # PR's own, or a copy where the mod changed a shared one), else the group's row
                     own = port_specials.special_of(van, mod, e)
                     if own is not None:
                         return own

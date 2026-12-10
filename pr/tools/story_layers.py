@@ -2,7 +2,7 @@
 
 A PR room's load script (sc_map_*.json) picks the room's NPC layers with `SetEntities <layer>` behind
 `Branch` tests on story flags (ScenarioFlag1-4, TreasureFlag1-4, map/area variables) and
-`BranchByCharacter` party tests, and hides NPCs with puppet `Hide`s behind more tests (T-Edition's
+`BranchByCharacter` party tests, and hides NPCs with puppet `Hide`s behind more tests (one mod's
 build: "shown_5015" guards). An NPC on a story layer (ev_e_0063: "before the wine") or hidden until a
 flag is set is only there to talk to when the flags say so, so a test from a New Game state can't reach
 it. This walks the script symbolically from its Main entry (Branch both ways on a value it doesn't know,
@@ -94,7 +94,7 @@ def _puppet_effect(ms, entry):
 
 
 def _hide_guard(ms, pc):
-    """T-Edition's "shown_<entity>" guard: Branch -> label after a Call into a segment that only hides
+    """A mod's "shown_<entity>" guard: Branch -> label after a Call into a segment that only hides
     entities. The entities it hides, or None when the branch is anything else."""
     iv, sv = _ops(ms[pc])
     if len(iv) < 3 or iv[2] != pc + 2 or pc + 1 >= len(ms) or ms[pc + 1].get("mnemonic") != "Call":

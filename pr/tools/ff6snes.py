@@ -1,7 +1,7 @@
 """Readers for FF6 (SNES, US v1.0 layout) data tables.
 
-Offsets are unheadered file offsets. Layouts follow Worlds Collide's data
-modules (mods/worlds-collide/data) and are checked against the Pixel
+Offsets are unheadered file offsets. Layouts follow a mod's data
+modules (mods/<mod>/data) and are checked against the Pixel
 Remaster's vanilla tables by tools/check_vanilla.py.
 """
 from dataclasses import dataclass, field
@@ -13,14 +13,14 @@ _NAME = {0xbe: "!", 0xbf: "?", 0xc0: "/", 0xc1: ":", 0xc2: '"', 0xc3: "'", 0xc4:
 _NAME.update({c + 0x3f: chr(c) for c in range(ord("A"), ord("Z") + 1)})
 _NAME.update({c + 0x39: chr(c) for c in range(ord("a"), ord("z") + 1)})
 _NAME.update({c + 0x84: chr(c) for c in range(ord("0"), ord("9") + 1)})
-ICONS = range(0xd7, 0xfe)  # weapon/armor/magic icons (mod adds more above 0xEA, and 0xD7: its boomerangs)
+ICONS = range(0xd7, 0xfe)  # weapon/armor/magic icons (a mod adds more above 0xEA, and 0xD7: its boomerangs)
 
 
 def decode_name(raw: bytes) -> str:
     """Fixed-length menu names: 0xFF pads (and fills the empty icon slot)."""
     out = []
     for b in raw:
-        if b in ICONS or (b < 0x80 and b != 0):  # icons; mod also uses low tile ids as icons
+        if b in ICONS or (b < 0x80 and b != 0):  # icons; a mod also uses low tile ids as icons
             continue
         out.append(" " if b == 0xff else _NAME.get(b, f"<{b:02x}>"))
     return "".join(out).strip()
@@ -45,10 +45,10 @@ def nibble_stat(n):
 EVADE_STEPS = [0, 10, 20, 30, 40, 50, -10, -20, -30, -40, -50]
 
 
-# ROM bytes held in memory, by absolute path (the ROM-free WC generator: its input is
-# tools/wc_basedata.py's shipped data, its output never a ROM file)
+# ROM bytes held in memory, by absolute path (the ROM-free generator: its input is
+# a mod's shipped base data, its output never a ROM file)
 MEMORY = {}
-# A mod image's tables grown past the US layout's counts (T-Edition: 512 monsters, 768 formations),
+# A mod image's tables grown past the US layout's counts (e.g. 512 monsters, 768 formations),
 # by the id() of the image's bytes (the object registered in MEMORY): {name: (file offset in the
 # image, record size, count)} for tables in the image, or data the profile hands the porters
 # ("monster_names", "special_names": lists by monster; "sprites": a snes_sprites-like reader).
@@ -69,12 +69,28 @@ def extended(rom, name, default=None):
     return entry.get(name, default)
 
 
-OUT_MAGIC = b"FF6WCO1\0"   # a ROM-free WC run's output (tools/wc_romfree.py): zlib'd bytes
-OUT_MAGICS = (OUT_MAGIC, b"FF6BCO1\0")   # ... and a Beyond Chaos run's (tools/bc_run.py)
+# A mod image's tables the porter reads somewhere else than the US layout (tools/snes_tables.py finds
+# them from the game's own code; port.py registers them): {name: (file offset, record size, count)},
+# by the id() of the image's bytes like EXTENDED. Names a mod moved and lengthened (some mods), and variable-length tables reached through pointers (monster AI, chests). Tables a
+# mod only moved are copied back into the image instead, so their readers need nothing.
+LAYOUT = {}
+
+
+def layout(rom, name, default):
+    """Where rom's image keeps table `name` ((offset, record size, count)), else default."""
+    data = getattr(rom, "data", rom)
+    entry = LAYOUT.get(id(data))
+    if entry is None or entry.get("_image") is not data:
+        return default
+    return entry.get(name, default)
+
+
+OUT_MAGIC = b"FF6WCO1\0"   # a ROM-free run's output (a mod's ROM-free runner): zlib'd bytes
+OUT_MAGICS = (OUT_MAGIC, b"FF6BCO1\0")   # ... and another mod's run (its runner script)
 
 
 def rom_bytes(path):
-    """A ROM's bytes, unheadered: registered in MEMORY, a ROM-free WC output file, or the file."""
+    """A ROM's bytes, unheadered: registered in MEMORY, a ROM-free output file, or the file."""
     import os
     key = os.path.abspath(path)
     if key in MEMORY:
@@ -90,10 +106,8 @@ def rom_bytes(path):
 
 
 class Rom:
-    def __init__(self, path, spell_name_tables=None, esper_name_table=None):
+    def __init__(self, path):
         self.data = rom_bytes(path)
-        self.spell_name_tables = spell_name_tables or SPELL_NAMES
-        self.esper_name_table = esper_name_table or ESPER_NAMES
 
     def b(self, start, size):
         return self.data[start:start + size]
@@ -137,7 +151,7 @@ class Character:
 
 
 def characters(rom):
-    names = rom.table(*CHAR_NAMES)
+    names = rom.table(*layout(rom, "char_names", CHAR_NAMES))
     out = []
     for i, d in enumerate(rom.table(*CHAR_INIT)):
         out.append(Character(i, decode_name(names[i]), d[0], d[1], list(d[2:6]), d[6], d[7], d[8], d[9],
@@ -185,8 +199,8 @@ class Item:
 
 def items(rom):
     """Every item of a ROM: the US table's 256, and past them a mod image's grown table when its profile registered
-    one (extended "items", 30-byte records, and "item_names", 13-byte menu names: T-Edition's 280)."""
-    names = rom.table(*ITEM_NAMES)
+    one (extended "items", 30-byte records, and "item_names", 13-byte menu names: a mod's 280)."""
+    names = rom.table(*layout(rom, "item_names", ITEM_NAMES))
     out = [Item(i, decode_name(names[i]), d) for i, d in enumerate(rom.table(*ITEMS))]
     ext, ext_names = extended(rom, "items"), extended(rom, "item_names")
     if ext:
@@ -200,6 +214,8 @@ def items(rom):
 # --- spells -----------------------------------------------------------------
 SPELLS = 0x046AC0, 14, 256
 SPELL_NAMES = [(0x26F567, 7, 54), (0x26F6E1, 8, 27), (0x26F7B9, 10, 175)]  # magic, espers, skills
+# A mod moved and lengthened them (see c1/c3 asm "spell name length 12").
+SPELL_NAMES_BNW = [(0x2FFC00, 8, 54), (0x2FFDB0, 9, 27), (0x26F567, 11, 175)]
 
 
 @dataclass
@@ -219,9 +235,19 @@ class Spell:
     status: tuple
 
 
+def is_bnw(rom):
+    return decode_name(rom.b(0x2FFC00, 8)) == "Fire"
+
+
+def spell_name_tables(rom):
+    """(magic, esper, skill) name tables: a followed layout's, else a mod's, else the US layout's."""
+    base = SPELL_NAMES_BNW if is_bnw(rom) else SPELL_NAMES
+    return [layout(rom, n, d) for n, d in zip(("magic_names", "esper_names", "skill_names"), base)]
+
+
 def spell_names(rom):
     out = []
-    for start, size, count in rom.spell_name_tables:
+    for start, size, count in spell_name_tables(rom):
         out += [decode_name(n) for n in rom.table(start, size, count)]
     return out
 
@@ -233,6 +259,22 @@ def spells(rom):
         out.append(Spell(i, names[i] if i < len(names) else "", d[0], d[1], d[2], d[3], d[4], d[5], d[6],
                          d[7], d[8], d[9], (d[10], d[11], d[12], d[13])))
     return out
+
+
+BUSHIDO_NAMES = 0x0F3C40, 12, 8   # Cyan's techniques (spells 85-92): blank in the spell name list
+BUSHIDO_FIRST = 85
+
+
+def spell_label(rom, spell_id, name=""):
+    """A spell's name as the game shows it: Bushido slots read their own table (a followed layout's
+    if the mod moved it), everything else the name given (else the spell name list's)."""
+    if BUSHIDO_FIRST <= spell_id < BUSHIDO_FIRST + BUSHIDO_NAMES[2]:
+        at, rec, _ = layout(rom, "bushido_names", BUSHIDO_NAMES)
+        return decode_name(rom.b(at + rec * (spell_id - BUSHIDO_FIRST), rec)).strip()
+    if not name:
+        names = spell_names(rom)
+        name = names[spell_id] if spell_id < len(names) else ""
+    return name.strip()
 
 
 # --- espers -----------------------------------------------------------------
@@ -249,7 +291,7 @@ class Esper:
 
 
 def espers(rom):
-    names = rom.table(*rom.esper_name_table)
+    names = rom.table(*spell_name_tables(rom)[1])
     out = []
     for i, d in enumerate(rom.table(*ESPERS)):
         learn = [(d[j], d[j + 1]) for j in range(0, 10, 2) if d[j + 1] != 0xff]
@@ -295,15 +337,15 @@ class Enemy:
 
 
 def blank_enemy(rom, e):
-    """A monster slot the mod emptied (mod: no name, 0 HP, level 0; it moved or dropped the
+    """A monster slot the mod emptied (e.g. no name, 0 HP, level 0; it moved or dropped the
     monster that was there). The PR's own event battles and kept encounter sets still fight the
     vanilla monster in that slot (by id), so the port keeps the PR's monster there."""
     d = rom.data[ENEMIES[0] + ENEMIES[1] * e: ENEMIES[0] + ENEMIES[1] * (e + 1)]
     hp, level = d[8] | d[9] << 8, d[16]
-    return hp == 0 and level == 0 and not decode_name(rom.table(*ENEMY_NAMES)[e]).strip()
+    return hp == 0 and level == 0 and not decode_name(rom.table(*layout(rom, "enemy_names", ENEMY_NAMES))[e]).strip()
 
 
 def enemies(rom):
-    names = rom.table(*ENEMY_NAMES)
+    names = rom.table(*layout(rom, "enemy_names", ENEMY_NAMES))
     itm = rom.table(*ENEMY_ITEMS)
     return [Enemy(i, decode_name(names[i]), d, itm[i]) for i, d in enumerate(rom.table(*ENEMIES))]

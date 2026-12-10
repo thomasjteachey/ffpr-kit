@@ -3,7 +3,7 @@ import prdata as P
 
 
 # A mod's item slots on other PR rows than the default (port.py sets it from the profile's item
-# identity, tools/item_identity.py; empty for vanilla, mod, WC and BC). T-Edition rebuilt FF6's item
+# identity, tools/item_identity.py; empty for vanilla, some mods). A mod rebuilt FF6's item
 # list: its Mythril Sword sits in Valiant Knife's slot and gets the Mythril Sword's row.
 ITEM_OVERRIDES = {}
 
@@ -42,8 +42,8 @@ def character(snes_id):
 
 
 # Monsters a port added past the SNES 384 ({SNES monster: PR monster id}; set with a mod image's grown
-# tables by tools/port_monster_ext.register). T-Edition's 384-511 are 1000 + e (the PR's own monster
-# rows end at 611). Empty for vanilla, mod, WC and BC.
+# tables by tools/port_monster_ext.register). A mod's 384-511 are 1000 + e (the PR's own monster
+# rows end at 611). Empty for vanilla, some mods.
 MONSTER_EXT = {}
 
 
@@ -105,7 +105,7 @@ def esper_content(snes_esper):
 
 
 # A mod's spells in slots the PR keeps for something else (port.py sets it from the profile's
-# spell_relocations; empty for vanilla and WC). mod moved its Rage attacks into the MagiTek slots
+# spell_relocations; empty for vanilla and a mod). A mod moved its Rage attacks into the MagiTek slots
 # 131-137: they get abilities of their own, and the PR's Magitek moves (218-225) stay.
 SPELL_OVERRIDES = {}
 
@@ -164,7 +164,7 @@ def party(snes_formation):
     return _parties.get(snes_formation, snes_formation + 1)
 
 
-PARTY_FILE = "formation_party.json"   # precomputed for the in-game generator (tools/wc_bundle.py)
+PARTY_FILE = "formation_party.json"   # precomputed for the in-game generator (a mod's bundle tool)
 
 
 def _formation_parties():
@@ -249,7 +249,7 @@ def _match_formation_parties():
         cands = ids | set(by_names.get(tuple(sorted(mname.get(m, "") for m in mem)), []))
         if cands:
             # the one an event script starts, then the same monsters before a namesake's (Ultros 3, 387,
-            # is party 476's monster; by name alone it went to Ultros 1's 474: WC's boss there never
+            # is party 476's monster; by name alone it went to Ultros 1's 474: a mod's boss there never
             # reached Esper Mountain, GitHub issue 8; the White Dragon is 482, its line-up's
             # twin 521 unused)
             out[f] = min(cands, key=lambda p: (used[p] == 0, p not in ids, p != f + 1, p))

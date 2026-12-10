@@ -20,10 +20,12 @@
     <Compile Include="..\PrKit\*.cs" />
     <!-- the FF6 part that needs no game: the SNES encounter rules (rate tables, rolls, mean steps) -->
     <Compile Include="..\PrKit\Ff6\SnesEncounterRules.cs" />
+    <Compile Include="..\PrKit\Ff6\SnesBattleOpeningRules.cs" />
     <!-- and which monsters Suplex misses (the SNES's monster flag; SnesSuplex.cs applies it in battle) -->
     <Compile Include="..\PrKit\Ff6\SnesSuplexRules.cs" />
     <!-- the SNES's battle timing: the ATB's and wait timer's math, the status clock (SnesAtb / SnesStatusTicks are the game's side) -->
     <Compile Include="..\PrKit\Ff6\SnesAtbRules.cs" />
+    <Compile Include="..\PrKit\Ff6\SnesSwdTechRules.cs" />
     <Compile Include="..\PrKit\Ff6\SnesStatusClock.cs" />
     <!-- how BattleCalcs composes calculator policies (BattleCalcs.cs is the game's side) -->
     <Compile Include="..\PrKit\Ff6\BattleCalcRules.cs" />

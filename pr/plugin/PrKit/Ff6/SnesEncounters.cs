@@ -32,9 +32,9 @@ namespace PrKit.Ff6
         public virtual void PerfLap(long t0) { }
     }
 
-    // The SNES's random battles in place of the PR's step counter. Written for Worlds Collide (the user,
-    // 2026-11-11: "can you ensure the encounter rate is on parity with the WC snes"; WcPlugin/WcEncounters.cs,
-    // 2026-11-11), in the kit since 2026-11-20 so the mod has its own rates (the user: "is mod mod
+    // The SNES's random battles in place of the PR's step counter. Written for a mod (the user,
+    // 2026-11-11: "can you ensure the encounter rate is on parity with the SNES"; a mod's own encounter code,
+    // 2026-11-11), in the kit since 2026-11-20 so a mod has its own rates (the user: "is the mod
     // using the SNES encounter rate?"). A mod calls SnesEncounters.Patch(harmony, its SnesEncounterMod) once.
     // SNES: SnesEncounterRules. Mean steps per battle (vanilla): world 23 (low 34, high 16), other maps 31
     // (low 41, high 17). A world map's zone is the one where the world map was last loaded (entered, or back
@@ -49,12 +49,12 @@ namespace PrKit.Ff6
     // kept out of reach and its counter holds the SNES's danger (so a save keeps it, as the SNES's
     // does); each step is rolled the SNES's way before the game's check; a battle puts the game's
     // counter just under its threshold and draws the party 1-256 against the set's weights (vanilla's
-    // 80/80/80/16: the SNES's 5/16, 5/16, 5/16, 1/16; a mod's own odds are its sets' weights, the mod's
+    // 80/80/80/16: the SNES's 5/16, 5/16, 5/16, 1/16; a mod's own odds are its sets' weights, a mod's
     // 80/80/48/48), so the game's own check (a cell with encounters, not the Moogle Charm, no encounter
     // pending) lets it happen and the game picks the Veldt's fights, the background and the start (back
     // attacks...) and preloads the battle as it does. Only steps the game counts change the danger; its
     // re-roll after a battle (Shuffle: also drops the preloaded battle) keeps it but after a random
-    // battle. Tested headless (WcTest encounters): a battle the game sets up from a step is called off
+    // battle. Tested headless (a mod's encounters check): a battle the game sets up from a step is called off
     // there, as the encounter's start can't run without graphics (the PR's own random battles stop a
     // -nographics game at that point too).
     public static class SnesEncounters

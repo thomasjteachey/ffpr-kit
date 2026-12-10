@@ -27,10 +27,10 @@ class Mod:
         self.plugin_files = [tuple(x) for x in plugin.get("files", [])]
         self.plugin_dirs = [tuple(x) for x in plugin.get("dirs", [])]
         # where the plugin's "dirs" go in the game folder: the plugin folder, or a folder of the mod's
-        # own outside BepInEx/plugins (WC: BepInEx/WorldsCollide, since BepInEx lists every folder
+        # own outside BepInEx/plugins (e.g. BepInEx/<Mod>, since BepInEx lists every folder
         # under plugins at each failed assembly lookup: big data trees there make the game slow to start)
         self.data_dir = (plugin.get("data_dir") or "").strip("/")
-        # single files that go into data_dir (T-Edition reads its JSON files from BepInEx/TEdition, 2026-11-25)
+        # single files that go into data_dir (a mod reads its JSON files from BepInEx/<Mod>, 2026-11-25)
         self.data_files = [tuple(x) for x in plugin.get("data_files", [])]
         self.magicite = doc.get("magicite")
         self.magicite_skip = set(doc.get("magicite_skip", []))
@@ -109,7 +109,7 @@ def get(mod_id, root=PR):
     found = load(root)
     if mod_id in found:
         return found[mod_id]
-    for m in found.values():   # by folder name too: ExampleMod
+    for m in found.values():   # by folder name too: e.g. MyMod
         if m.name.lower() == str(mod_id).lower():
             return m
     raise KeyError(f"no mod {mod_id!r} in {os.path.join(root, 'modkit.json')} ({', '.join(found)})")

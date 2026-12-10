@@ -4,16 +4,24 @@ The PR draws each monster from a pre-drawn image (monster.monster_asset_id -> mo
 Assets/GameAssets/Serial/Res/Battle/Monster/MN_FF6_<group>/MN_FF6_<group>_<asset>, an RGBA32 sprite
 the size of the SNES sprite's opaque box, redrawn in the SNES sprite's 16 colors; tools/pr_images.py).
 
-Two modes:
+Three modes:
 
-- shapes only (the default; Beyond Chaos): a monster the mod draws with ANOTHER vanilla monster's
+- shapes only (the default; a mod): a monster the mod draws with ANOTHER vanilla monster's
   shape gets that monster's PR asset (right shape, vanilla colors); the shape is its sprite's first tiles,
-  or with profile.sprite_identity "pointer" its graphics pointer (no pixels read: Beyond Chaos's ROM-free
+  or with profile.sprite_identity "pointer" its graphics pointer (no pixels read: a mod's ROM-free
   generator, whose input has no graphics). profile.sprite_keep: monsters
   whose own PR art is kept; profile.sprite_standins {monster: monster}: a stand-in for new art on a
   slot that shows the placeholder.
 
-- images (profile.sprite_images, mod): every monster is compared with vanilla's as the SNES draws it
+- snes (profile.sprite_images = "snes"; a blind port, port.py --rom): the images mode below, but every monster
+  that isn't vanilla's look or another vanilla monster's (a swap) is drawn from the mod's own SNES sprite, with
+  no stand-ins to name: its graphics read the way the mod's battle code reads them (snes_sprites.layout_from_code:
+  a moved or widened entry table, another tile base), each image in its own monster's PR group (a new slot: the
+  placeholder's), placed where the SNES draws it (pr_art.pivot). The pictures go to <port>/art (pr_art.ArtWriter:
+  PNG pages + art.json, its bestiary thumbnails too) and the kit's ArtSwap serves them (PrKit/Snes/SnesModMedia.cs);
+  monster_asset rows 2000 + monster as below. Made from the mod's ROM where the port runs.
+
+- images (profile.sprite_images): every monster is compared with vanilla's as the SNES draws it
   (tools/snes_sprites.py: cropped to its opaque box, palette slots matched by content, so a mod that
   renumbers palettes or touches up a few pixels still matches):
     same      looks like vanilla (or a pixel touch-up in the same colors): nothing to do
@@ -23,14 +31,14 @@ Two modes:
               (Lab shift: the PR's shading kept). The PR's art has <= 16 colors, so the change is
               a color table (old RGB -> new RGB); no art ships, only colors
     new       the mod's own art (profile.sprite_new_art {monster: stand-in}): the mod's SNES sprite,
-              shipped as palette + pixels (the mod's art, from the mod's patch), in the stand-in's group
+              shipped as palette + pixels (a mod's art, from a mod's patch), in the stand-in's group
               (its shadow); the rest are listed in the log
   profile.sprite_final_tiers: the final battle's tower picture (MN_FF6_147_C00, where the PR paints
   the statue tiers' parts) with the mod's changed pixels and part sprites over the PR's own
   (tools/final_tiers.py; an "overlay" entry)
   New images get monster_asset rows of their own (IMAGE_ASSET_BASE + monster) in the group of
   their source art, key <GROUP>_B<monster>, and port.images holds their recipe for the plugin
-  (mod_data.json "monster_images"): CustomPlugin builds the PNGs from the player's own game at first
+  (a mod's data file, "monster_images"): the mod's plugin builds the PNGs from the player's own game at first
   start (plugin/Rules/MonsterImages.cs), into the mod's Magicite folder.
 """
 import base64
@@ -54,7 +62,7 @@ def shape(rom, i, by_pointer=False):
     ptr = e[0] | e[1] << 8
     if by_pointer:
         # (profile.sprite_identity "pointer") the sprite by its graphics entry's pointer (and colour depth),
-        # not its pixels: a ROM-free generator (Beyond Chaos's, tools/bc_romfree.py) has no sprite graphics
+        # not its pixels: a ROM-free generator (a mod's) has no sprite graphics
         return ptr
     return bytes(rom.b(GFX + (ptr & 0x7FFF) * 8, 96))
 
@@ -386,7 +394,8 @@ def final_tiers_image(profile, log):
 
 
 def port_images(van, mod, tables, log, profile):
-    from snes_sprites import Sprites
+    from snes_sprites import Sprites, layout_from_code
+    snes_mode = getattr(profile, "sprite_images", False) == "snes"
     mon = tables.setdefault("monster", P.Table("monster"))
     masset = tables.setdefault("monster_asset", P.Table("monster_asset"))
     vmon, vasset = P.Table("monster"), P.Table("monster_asset")
@@ -394,6 +403,16 @@ def port_images(van, mod, tables, log, profile):
     names = {e.id: e.name.strip() for e in S.enemies(mod)}
     new_art = dict(getattr(profile, "sprite_new_art", None) or {})
     vs, ms = Sprites(van), Sprites(mod)
+    writer = None
+    if snes_mode:
+        import pr_art
+        layout = layout_from_code(mod.data)       # the mod's own readers (its image keeps its code as it was)
+        ms = Sprites(mod, layout)
+        writer = pr_art.ArtWriter(os.path.join(profile.out, "art"))
+        if layout.name != "vanilla":
+            log(f"sprites: monster graphics as the mod's battle code reads them: entries {layout.entries:#x} "
+                f"({layout.stride} bytes), tiles {getattr(layout, 'tile_base', 0):#x}, palettes {layout.palettes:#x}, "
+                f"stencils {layout.comp_bank:#x}" + (f" ({'; '.join(layout.notes)})" if layout.notes else ""))
     rows, V, B = classify(vs, ms)
     changed = {"monster": set(), "monster_asset": set()}
     images, notes, left = [], collections.defaultdict(list), []
@@ -422,7 +441,30 @@ def port_images(van, mod, tables, log, profile):
         return f"{group.upper()}_B{i:03d}"
 
     placeholder = asset_id(0)
+
+    def draw(i):
+        """The mod's own SNES sprite on an image of its own (snes mode): its monster's PR group, the SNES's place."""
+        from snes_sprites import cropped
+        import pr_art
+        got = cropped(ms.sprite(i))
+        if got is None:
+            return False
+        w, h, rgba, x0, y0 = got
+        aid = asset_id(i)
+        group, _ = key_of(aid if aid and aid != placeholder else placeholder)
+        if group is None:
+            return False
+        key = new_asset(i, group)
+        box = vs.sprite(i).bbox() if not V[i].empty else None
+        writer.monster(i, group, masset.rows[IMAGE_ASSET_BASE + i], w, h, rgba, pr_art.pivot(box, w, h, x0, y0))
+        notes["snes art"].append(f"{i} {names.get(i) or '?'}")
+        return key
+
     for i, kind, j, d in rows:
+        if snes_mode and kind in ("recolor", "new"):
+            if not draw(i):
+                left.append(f"{i} {names.get(i) or '(unnamed)'} (no PR group to draw in)")
+            continue
         if kind == "swap":
             if asset_id(j) != asset_id(i):
                 set_asset(i, asset_id(j))
@@ -483,12 +525,15 @@ def port_images(van, mod, tables, log, profile):
         if tower:
             images.append(tower)
             notes["final battle tower"].append(f"{tower['key']} repainted")
+    if writer is not None:
+        writer.save()
     recipe = {"version": 1, "images": images}
     recipe["id"] = sha1(json.dumps(recipe, sort_keys=True).encode())[:16]
     port.images = recipe
     port.classes = rows
     counts = collections.Counter(k for _, k, _, _ in rows)
-    log(f"sprites: {dict(counts)}; " + "; ".join(f"{k} ({len(v)}): {', '.join(v)}" for k, v in notes.items())
+    log(f"sprites: {dict(counts)}; " + "; ".join(f"{k} ({len(v)}): {', '.join(v[:12])}" + (", ..." if len(v) > 12 else "")
+                                             for k, v in notes.items())
         + (f"; not ported: {', '.join(left)}" if left else ""))
     return changed
 
@@ -498,17 +543,11 @@ port.classes = None
 
 
 if __name__ == "__main__":
-    import argparse
+    # dev check: the classification and recipe for a mod, without running the whole porter
     import sys
     import profiles
-
-    parser = argparse.ArgumentParser(description="Build a sprite recipe for a porting profile")
-    parser.add_argument("profile")
-    parser.add_argument("output", nargs="?", type=argparse.FileType("w"), default=sys.stdout)
-    args = parser.parse_args()
-    prof = profiles.PROFILES[args.profile]
-    mod = S.Rom(prof.rom, spell_name_tables=getattr(prof, "spell_name_tables", None),
-                esper_name_table=getattr(prof, "esper_name_table", None))
-    changed = port(S.Rom(P.VANILLA_ROM), mod, {}, print, prof)
-    print({k: len(v) for k, v in changed.items()}, file=sys.stderr)
-    json.dump(port.images, args.output, indent=1)
+    prof = profiles.PROFILES["bnw"]
+    tables = {}
+    ch = port(S.Rom(P.VANILLA_ROM), S.Rom(prof.rom), tables, print, prof)
+    print({k: len(v) for k, v in ch.items()})
+    json.dump(port.images, sys.stdout if len(sys.argv) < 2 else open(sys.argv[1], "w"), indent=1)

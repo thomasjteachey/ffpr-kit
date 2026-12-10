@@ -16,8 +16,8 @@ namespace PrKit.Snes
     //   <dir>/songs.bin    the BRR blocks (no length header) and the song scripts as the driver keeps
     //                      them at $1C00 (header + script), at the offsets songs.json gives
     //
-    // tools/snes_songs.py writes and checks the format; tools/bc_music.py fills it from a Beyond
-    // Chaos seed. Slots are the game's song ids; what plays where is the mod's business.
+    // tools/snes_songs.py writes and checks the format; a mod's music tool fills it from a
+    // seed. Slots are the game's song ids; what plays where is the mod's business.
     public sealed class SongPack
     {
         public string Dir;

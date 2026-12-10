@@ -3,9 +3,9 @@ list, Scan).
 
 The PR's monster rows 1-384 are the SNES monsters 0-383 (row = SNES id + 1); rows past 384 are the
 PR's copies for its own fights and keep their row's key. Some PR name keys are shared by monsters the
-mod names apart (the mod: MSG_MON_NAME_02 is both its Soldier and its Recruit; the four Mag
+mod names apart (for example MSG_MON_NAME_02 is both its Soldier and its Recruit; the four Mag
 Roaders; Siegfried and Ziegfried; Lakshmi and Chadarnook): the first SNES row keeps the shared key,
-each other one gets a key of its own (MSG_MOD_MON_NAME_<row>), and so does its Rage's content row.
+each other one gets a key of its own (MSG_BNW_MON_NAME_<row>), and so does its Rage's content row.
 
 With profile.rename_all every named monster gets the mod's name, else only those the mod renamed.
 SNES names the mod left empty or marked as event placeholders ("(Event)") keep the PR's; a leading
@@ -31,7 +31,7 @@ CHAR_NAME_KEY = "MSG_CHAR_NAME_{:02d}"   # the PR's names of SNES characters 0-1
 
 def port_character_names(van, mod, messages, log=print):
     """The mod's names for the 14 characters (SNES 0x478C0) onto the PR's MSG_CHAR_NAME_01..14, for the
-    characters the mod renamed (opt-in: profile.character_names; Beyond Chaos's c and makeover rename
+    characters the mod renamed (opt-in: profile.character_names; some randomizers' character-rename flags rename
     them). A name in capitals, as the US ROM writes them ("MADUIN"), is written the PR's way ("Maduin").
     Returns the keys set."""
     pr = P.messages()
@@ -80,7 +80,7 @@ def port_monster_names(van, mod, tables, messages, rename_all=False, log=print):
         for r in snes_rows[1:]:
             if want[r] == want[first]:
                 continue
-            new = f"MSG_MOD_MON_NAME_{r}"
+            new = f"MSG_BNW_MON_NAME_{r}"
             messages[new] = want[r]
             mo[r]["mes_id_name"] = new
             changed["monster"].add(r)

@@ -1,5 +1,5 @@
 """SNES FF6 field event scripts: a decoder for the US ROM, the Japanese ROM and a mod's own
-commands (T-Edition: tools/ted_events.py), the map entry points, and coverage.
+commands (a ROM hack's own events module, for example), the map entry points, and coverage.
 
 The field event engine runs bytecode at CA/0000+ (an "event address" is the 24-bit
 offset from CA/0000 that every command stores; bank = CA + its high byte, so a 6 MB ExHiROM mod's
@@ -7,8 +7,8 @@ code reaches bank 40+). Opcodes 00-34 are object action queues (object, length b
 wait for it, then that many action bytes: poses 00-7F, steps 80-AB, speed C0-C5, turns CC-CF,
 D5 x y, E0 frames, FC/FD back/forward jumps...), 35-FF the event commands. Their sizes come from
 the ROM's own command table (US C0/98C4, JP C0/97F9: 203 handlers for 35-FF; each handler ends
-with LDA #size, JMP advance), checked against Imzogelmo's/Tsushiy's command list and WC's
-instruction set (mods/worlds-collide/instruction/field). Variable sizes: 73/74 (5 + w*h tiles),
+with LDA #size, JMP advance), checked against Imzogelmo's and other fans' command lists and a seed mod's
+instruction set (its instruction docs). Variable sizes: 73/74 (5 + w*h tiles),
 B6 (one 3-byte target per choice of the dialogue just shown), BE (2 + 3n), C0-CF (1 + 2k bits + 3).
 
 Event bits: 0-0x6FF at 7E/1E80 (D0-DD set/clear the 0x100 ranges; C0-CF test up to 8 of them,
@@ -19,19 +19,19 @@ compare EB (0x1A0 =, 0x1A1 >, 0x1A2 <); 0x300-0x6FF are the NPC visibility bits.
 Entry points, per map: entrance events (D1/FA00, 3 bytes per map), event tiles (C4/0000: 2-byte
 offsets, 5-byte x, y, address entries), NPCs (C4/1A10: 9-byte entries, 18-bit address); calls,
 branches, choices, switches and timers are followed from there (`Program.walk`). A mod with moved
-tables gives a `Tables` of its own (T-Edition: tiles at 4B/0000, NPCs at 4D/7CC0, 512 maps).
+tables gives a `Tables` of its own (the ROM-hack mod: tiles at 4B/0000, NPCs at 4D/7CC0, 512 maps).
 
     .venv/Scripts/python tools/snes_events.py coverage [us|jp|all]   (reachable code, unknowns)
     .venv/Scripts/python tools/snes_events.py map 26 [us|jp]          (a map's events, decoded)
     .venv/Scripts/python tools/snes_events.py dump CA/5EB3 [us|jp]    (one script from an address)
 
-A mod's ROMs: add `--module <its module>` (T-Edition: `coverage ted --module ted_events`); "all" is
+A mod's ROMs: add `--module <its module>` (for example `coverage <name> --module <its events module>`); "all" is
 us, jp and every ROM the given modules register.
 
 In code:
 
     import snes_events as E
-    rom = E.load("us")                    # or E.load("jp"); a mod's: import ted_events; E.load("ted")
+    rom = E.load("us")                    # or E.load("jp"); a mod's: import its events module; E.load(its name)
     prog = E.Program(rom); prog.walk_all()
     prog.coverage()                       # {"instructions", "bytes", "unknown": Counter(op)...}
     for ins in E.script(rom, 0x5EB3): print(ins)
@@ -296,7 +296,7 @@ def obj_actions(raw):
 
 
 class Dialect:
-    """One ROM's command set: VANILLA, plus a mod's added or changed commands (ted_events)."""
+    """One ROM's command set: VANILLA, plus a mod's added or changed commands (its events module)."""
 
     map_sensitive = frozenset()     # opcodes whose meaning depends on the map (decoded per map)
 
@@ -311,7 +311,7 @@ class Dialect:
             self.ops[row[0]] = Op(*row)
 
     def special(self, ins, rom, ctx):
-        """A mod's hook for commands whose meaning depends on context (T-Edition's CB on map 104).
+        """A mod's hook for commands whose meaning depends on context (the ROM-hack mod's CB on map 104).
         Returns an Op to use instead, or None."""
         return None
 
@@ -354,14 +354,14 @@ class Rom:
         return self.data[a] if 0 <= a < self.size else None
 
 
-# A mod's ROMs, by name: fn(name) -> Rom. The mod's own module fills it when imported (T-Edition:
-# `import ted_events` registers "ted" and "ted-ex"); the kit never imports a mod's module itself.
+# A mod's ROMs, by name: fn(name) -> Rom. The mod's own module fills it when imported (for example:
+# importing a mod's events module registers its names); the kit never imports a mod's module itself.
 LOADERS = {}
 
 
 def load(name="us"):
     """'us' (the US v1.0 ROM), 'jp' (rom/vanilla's Japanese v1.0), or a name a mod registered in
-    LOADERS (T-Edition's "ted": import ted_events first)."""
+    LOADERS (import the mod's events module first)."""
     if name == "us":
         rom = Rom(US_ROM, US_DIALECT, name="us")
         rom.dialog_choices = _choices_us(rom)
@@ -396,6 +396,19 @@ CHOICE = 0x15   # the dialogue code that draws a choice (both ROMs)
 
 
 _CHOICES = {}   # (sha1 of the ROM, kanji) -> _choices_us: a process loads "us"/"jp" again and again (~0.1 s each)
+
+
+def dialog_choices(rom, kanji=()):
+    """Dialogue number -> choices drawn, on any dialogue layout: a mod that rewrote the game's dialogue
+    reader (3-byte pointers) is read through that reader
+    (tools/snes_dialog.py), the rest as vanilla's (_choices_us)."""
+    import snes_dialog
+    if not kanji and not snes_dialog.is_vanilla_reader(rom.data):
+        try:
+            return snes_dialog.choices(rom.data)
+        except snes_dialog.UnknownReader as e:
+            print(f"snes_events: choices counted on vanilla's dialogue layout ({e})", file=sys.stderr)
+    return _choices_us(rom, kanji=kanji)
 
 
 def _choices_us(rom, kanji=()):
@@ -642,7 +655,7 @@ def decode_vehicle(rom, off, b):
 
 def dialog_key(ins):
     """The dialogue a command shows, as rom.dialog_choices keys it: its number (4B/48: the low 13
-    bits; the top ones place the window), or ("EE", n) for T-Edition's second table."""
+    bits; the top ones place the window), or ("EE", n) for the ROM-hack mod's second table."""
     n = ins.args["dlg"] & 0x1FFF
     return ("EE", n) if ins.op == 0xEE else n
 
@@ -677,18 +690,22 @@ def script(rom, off, limit=4000, ctx=None, mode="field"):
 
 
 # --- entry points ------------------------------------------------------------------------------------
-def entry_points(rom):
-    """[(event address, kind, map, detail)] from every map's entrance event, event tiles and NPCs."""
+def entry_points(rom, *, kind=None):
+    """[(event address, kind, map, detail)] for all map tables or one of entrance, tile, npc."""
     t, d = rom.tables, rom.data
     w = lambda a: d[a] | d[a + 1] << 8
     out = []
     for m in range(t.maps + 1):
-        a = t.entrance + 3 * m
-        e = d[a] | d[a + 1] << 8 | d[a + 2] << 16
-        out.append((e, "entrance", m, None))
-        for o in range(w(t.tile_ptrs + 2 * m), w(t.tile_ptrs + 2 * m + 2), 5):
-            r = d[t.tile_data + o:t.tile_data + o + 5]
-            out.append((r[2] | r[3] << 8 | r[4] << 16, "tile", m, (r[0], r[1])))
+        if kind in (None, "entrance"):
+            a = t.entrance + 3 * m
+            e = d[a] | d[a + 1] << 8 | d[a + 2] << 16
+            out.append((e, "entrance", m, None))
+        if kind in (None, "tile"):
+            for o in range(w(t.tile_ptrs + 2 * m), w(t.tile_ptrs + 2 * m + 2), 5):
+                r = d[t.tile_data + o:t.tile_data + o + 5]
+                out.append((r[2] | r[3] << 8 | r[4] << 16, "tile", m, (r[0], r[1])))
+        if kind not in (None, "npc"):
+            continue
         for n, o in enumerate(range(w(t.npc_ptrs + 2 * m), w(t.npc_ptrs + 2 * m + 2), 9)):
             r = d[t.npc_data + o:t.npc_data + o + 9]
             ev = r[0] | r[1] << 8 | (r[2] & 3) << 16
@@ -697,8 +714,8 @@ def entry_points(rom):
             # an address past the event code (CD/xxxx in vanilla: dialogue) marks a decoration
             # (animated multi-part objects reuse those bytes): no event. So does bit 7 of the x byte (special
             # graphics: every one in the US and JP ROMs is a decoration or an actor column, 244 of them with
-            # bytes below the code's end, which were decoded as events; T-Edition's code reaches 0x40000, where
-            # they all look like events). ted-ex's finding, 2026-11-21; the mod's repurposed dialogues gain 2962.
+            # bytes below the code's end, which were decoded as events; the ROM-hack mod's code reaches 0x40000, where
+            # they all look like events). Found 2026-11-21; the mod's repurposed dialogues gain 2962.
             out.append((ev, "npc" if ev < t.code_end and not r[4] & 0x80 else "npc_object", m, det))
     return out
 
@@ -854,7 +871,7 @@ WALK_KEEP = 6          # walks kept (5-7 MB each); the least recently used go
 
 
 def _sources(cls):
-    """The files holding a class and its bases (a mod's dialect: its module, e.g. ted_events.py)."""
+    """The files holding a class and its bases (a mod's dialect: its module, e.g. its events module)."""
     import inspect
     out = []
     for c in cls.__mro__:
@@ -871,7 +888,7 @@ def _sources(cls):
 
 def _walk_key(prog):
     """A walk's inputs: the ROM's bytes, tables and dialogue choice counts, its command set, the code of its dialect
-    and ROM classes, and this file. None: not cached (a traced ROM like wc_trace's, a Program subclass,
+    and ROM classes, and this file. None: not cached (a traced ROM like a mod's trace, a Program subclass,
     SNES_EVENTS_NO_CACHE=1)."""
     rom = prog.rom
     if os.environ.get("SNES_EVENTS_NO_CACHE") or type(prog) is not Program or type(rom.data) not in (bytes, bytearray):

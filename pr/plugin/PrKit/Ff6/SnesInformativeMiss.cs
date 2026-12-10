@@ -12,16 +12,16 @@ using UnityEngine;
 
 namespace PrKit.Ff6
 {
-    // Informative misses for any FF6 mod (Bropedio's "Informative Miss", which the mod and Beyond Chaos's
-    // `informativemiss` both carry; 2026-11-20, from CustomPlugin/BattleUi.cs, mod-text-ui's). Beyond Chaos uses it;
-    // the mod from 0.25 (branch mod-v025-items, 2026-11-21: BattleUi.cs keeps only its Config gate and its
-    // tests; its own copy stays in main's BattleUi.cs until that lands). A status attack that changes nothing shows
+    // Informative misses for any FF6 mod (Bropedio's "Informative Miss", which several mods and randomizer
+    // flags (`informativemiss`) carry; 2026-11-20, moved into the kit from a mod's battle UI). Mods use it;
+    // a mod that had its own copy keeps only its Config gate and its
+    // tests once it switches over). A status attack that changes nothing shows
     //   "Null"  when the target is immune to every status it would set (the resistance list: 1 = resists),
     //   "Fail"  when the target was open to a status but a forced miss stopped it (the mod says which forced misses
-    //           count: the mod's Spirit evasion; by default every forced miss but the PR's own special refusals),
+    //           count: a mod's Spirit evasion; by default every forced miss but the PR's own special refusals),
     //   "Miss"  otherwise (hit roll, status already there, the PR's own special refusals).
     // The PR decides a status per target in AddConditionFunction.Calc / AddConditionMultiFunction.Calc (decompiled
-    // tools/decomp/bnw_ui): IsAddable, then the serial provider's CheckForceMissCondition (forced miss), then the
+    // tools/decomp): IsAddable, then the serial provider's CheckForceMissCondition (forced miss), then the
     // function's resistance list; a miss of all of them makes the function's result HitType.Miss. StatusChanges
     // reports each condition's outcome. Each miss is sorted as Bropedio's patch does (Fail before Null before Miss)
     // and kept per target; when the game makes that
@@ -126,7 +126,7 @@ namespace PrKit.Ff6
             pending = null;
             if (!isMiss) return;
             // a forced sort is for the next miss popup, shown or not: cleared before the off / language checks, so
-            // it never waits for a later popup (mod-atb, 2026-11-21)
+            // it never waits for a later popup (2026-11-21)
             var forced = Forced;
             Forced = null;
             if (!On) return;

@@ -1,0 +1,3 @@
+# Status screen "Next EL" row (2026-11-29): who writes the esper bonus into levelUpBonusText after SetParameter/SetMagicStoneBouns
+Serial\.FF6\.UI\.KeyInput\.StatusDetailsController\$\$(UpdateView|InitDisplay|UpdateDisplay|SetMagicStone|SetMagicStoneBouns|SetParameter|SetActive|SetNextPlayer|SetPrevPlayer|<InitDisplay>b__14_0)$
+Serial\.FF6\.UI\.KeyInput\.StatusDetailsControllerBase\$\$.*$

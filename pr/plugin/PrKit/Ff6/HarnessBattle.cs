@@ -4,21 +4,22 @@ using System.Linq;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Last.Battle;
 using Last.Data.Master;
+using Last.Data.User;
 using Last.Defaine;
 using Last.Management;
 
 namespace PrKit.Ff6
 {
-    // Battle probes over the harness for any FF6 mod (2026-11-25, first for the mod's unclear readme rows): a test sets a
+    // Battle probes over the harness for any FF6 mod (2026-11-25, first for a mod's unclear readme rows): a test sets a
     // battle up and has any fighter act, then reads the result, without menus. A plugin opts in with Register().
     //   units                          every fighter: p0-p3 / e0-eN, name, HP/MaxHP, MP, conditions
     //   unithp <unit> <hp> [mp]         set HP (and MP); 0 HP alone doesn't KO (use cond <unit> +UnableFight)
     //   cond <unit> +<type>|-<type>    add or remove a condition (ConditionType name or number) through the
     //                                  battle's own BattleConditionController (InterruptAdd/RemoveCondition)
     //   act <unit> <command> <ability> <target>   queue an act: a PR command id, a PR ability id (0: the command's
-    //                                  own AbilityId), a target unit or allp / alle. A party member's act goes as an
-    //                                  interrupting counter, a monster's as a Normal act: BC's finding (BcJunctionActs,
-    //                                  bc-selftest-4: a party member's Normal or plain interrupt acts never landed).
+    //                                  own AbilityId, or item:CONTENT), a target unit or allp / alle. A party member's act goes as an
+    //                                  interrupting counter, a monster's as a Normal act: a randomizer mod's finding (its junction acts,
+    //                                  a self-test: a party member's Normal or plain interrupt acts never landed).
     //   endfight                       every enemy dies the game's way (the kit's AI host: SnesAiHost.KillAllForTest)
     //   giveespers [all|<content id>..]   magicite into the inventory (memory only; content type 9), e.g. to see
     //                                  a mod's Magicite list in a test
@@ -34,9 +35,13 @@ namespace PrKit.Ff6
             Harness.Register("units", _ => Units(), "units: every fighter in the battle (p0.. party, e0.. monsters): HP, MP, conditions");
             Harness.Register("unithp", UnitHp, "unithp <unit> <hp> [mp]: set a fighter's HP (and MP); units p0.. / e0..");
             Harness.Register("cond", Cond, "cond <unit> +<ConditionType>|-<ConditionType>: add or remove a condition (name or number)");
-            Harness.Register("act", Act, "act <unit> <command> <ability|0> <unit|allp|alle> [turn]: queue an act (a party member's as a counter, or with turn as a turn's)");
-            // the AI host's test kill (the mod's AiFights has the same): every enemy dies the game's way, so a scripted story
+            Harness.Register("act", Act, "act <unit> <command> <ability|0|item:CONTENT> <unit|allp|alle> [turn] [while-active] [confirm]: queue an act");
+            Harness.Register("battlefocus", _ => $"battle focus: {Name(Last.UI.BattleUIManager.Instance?.GetSelectedTarget())}",
+                "battlefocus: the player currently choosing a command");
+            Harness.Register("battleitem", BattleItem, "battleitem open|pick <content>|target <unit>: drive the native Item menu callbacks");
+            // the AI host's test kill (a mod's own AI fight tests may have the same): every enemy dies the game's way, so a scripted story
             // fight the kit's enemyhp 1 can't finish (an invincible part, a flee script) still ends (story_bosses.py)
+            HarnessSwdTech.Register();   // swdtech <1-8>: a Bushido technique's charge against the mod's SNES
             Harness.Register("endfight", _ => SnesAiHost.KillAllForTest("endfight"), "endfight: every enemy left dies the game's way");
             Harness.Register("giveespers", GiveEspers, "giveespers [all|<content id>..]: magicite into the inventory (memory only)");
             Harness.Register("ticks", Ticks, "ticks [clear]: the kit's SNES status clock this run: Regen/Sap/Poison ticks per fighter (count, gaps in s)");
@@ -78,7 +83,7 @@ namespace PrKit.Ff6
             return l;
         }
 
-        static BattleUnitData Unit(string s)
+        internal static BattleUnitData Unit(string s)
         {
             if (string.IsNullOrEmpty(s) || s.Length < 2 || !int.TryParse(s.Substring(1), out int i)) return null;
             var l = s[0] == 'p' ? Players() : s[0] == 'e' ? Enemies() : null;
@@ -167,36 +172,117 @@ namespace PrKit.Ff6
             return $"giveespers: {n} added, {udm.OwnedMagicStoneList.Count} owned";
         }
 
+        static string BattleItem(string[] args)
+        {
+            var menu = Last.UI.BattleUIManager.Instance;
+            var controller = menu?.controller?.TryCast<Last.UI.KeyInput.BattleMenuController>()?.infomationController;
+            if (controller == null || menu.GetSelectedTarget() == null)
+                return "error: the keyboard battle command menu has no actor";
+            if (args.Length == 1 && args[0] == "open")
+            {
+                var command = MasterManager.Instance.GetData<Command>(3);
+                controller.OnCommandSelect(command);
+                return "battleitem: opened Item";
+            }
+            if (args.Length == 2 && args[0] == "pick" && int.TryParse(args[1], out int content))
+            {
+                var items = controller.itemSelectController;
+                var item = items?.dataList?.ToArray().FirstOrDefault(row => row?.ContentId == content);
+                if (items?.OnSelected == null || item == null || items.selectedBattlePlayerData == null ||
+                    !items.IsSelectableItem(items.selectedBattlePlayerData.BattleUnitDataInfo.Parameter, item))
+                    return $"error: item {content} cannot be selected";
+                items.OnSelected.Invoke(item);
+                return $"battleitem: selected content {content}";
+            }
+            if (args.Length == 2 && args[0] == "target")
+            {
+                var actor = Unit(args[1]);
+                var target = controller.targetSelectController;
+                if (actor == null || target?.TargetItem == null || target.OnTargetSelect == null)
+                    return "error: no active item target selection";
+                var list = new Il2CppSystem.Collections.Generic.List<BattleUnitData>();
+                list.Add(actor);
+                var type = actor.TryCast<BattlePlayerData>() != null
+                    ? BattleActData.TargetType.SingleMember : BattleActData.TargetType.SingleEnemy;
+                target.OnTargetSelect.Invoke(list.Cast<Il2CppSystem.Collections.Generic.IEnumerable<BattleUnitData>>(), type);
+                return $"battleitem: item target {Name(actor)}";
+            }
+            return "error: battleitem open|pick <content>|target <unit>";
+        }
+
         static string Act(string[] a)
         {
-            if (a.Length < 4 || !int.TryParse(a[1], out int command) || !int.TryParse(a[2], out int ability))
-                return "error: act <unit> <command> <ability|0> <unit|allp|alle>";
+            const string usage = "error: act <unit> <command> <ability|0|item:CONTENT> <unit|allp|alle> [turn] [while-active] [confirm]";
+            if (a.Length < 4 || !int.TryParse(a[1], out int command)) return usage;
+            bool useItem = a[2].StartsWith("item:", StringComparison.OrdinalIgnoreCase);
+            if (!int.TryParse(a[2].AsSpan(useItem ? 5 : 0), out int selection)) return usage;
             var who = Unit(a[0]);
             var targets = a[3] == "allp" ? Players() : a[3] == "alle" ? Enemies() : new List<BattleUnitData> { Unit(a[3]) };
+            if (a.Skip(4).Contains("while-active") &&
+                (who?.BattleUnitDataInfo?.Parameter?.CurrentHP is not > 0 ||
+                 !targets.Any(t => t?.BattleUnitDataInfo?.Parameter?.CurrentHP > 0)))
+                return "act: attacker or target no longer active";
             if (who == null || targets.Count == 0 || targets.Any(t => t == null)) return "error: no such unit";
             var bm = BattlePlugManager.Instance();
             var mm = MasterManager.Instance;
             var cmd = mm?.GetData<Command>(command);
             if (bm == null || cmd == null) return $"error: no command {command}";
-            var ab = mm.GetData<Ability>(ability > 0 ? ability : cmd.AbilityId);
-            if (ab == null) return $"error: no ability {ability}";
-            var abilities = new Il2CppSystem.Collections.Generic.List<Ability>();
-            abilities.Add(ab);
             var arr = new Il2CppReferenceArray<BattleUnitData>(targets.Count);
             for (int i = 0; i < targets.Count; i++) arr[i] = targets[i];
             bool party = who.TryCast<BattlePlayerData>() != null;
+            var menu = Last.UI.BattleUIManager.Instance;
+            bool confirm = a.Skip(4).Contains("confirm");
+            if (confirm && (!party || menu?.GetSelectedTarget()?.Pointer != who.Pointer))
+                return "error: confirm requires the actor's battle command menu";
             bool foes = party != (targets[0].TryCast<BattlePlayerData>() != null);
             var tt = targets.Count > 1 ? (foes ? BattleActData.TargetType.AllEnemy : BattleActData.TargetType.AllMember)
                                        : (foes ? BattleActData.TargetType.SingleEnemy : BattleActData.TargetType.SingleMember);
-            var act = new BattleActData(who, arr, cmd, abilities,
-                party ? BattleActData.ActType.Interrupt : BattleActData.ActType.Normal, tt,
-                BattleActData.ArmType.Right, (BattleActData.ActAbilityType)0, 1, false);
+            var actType = party && !confirm ? BattleActData.ActType.Interrupt : BattleActData.ActType.Normal;
+            BattleActData act;
+            string action;
+            if (useItem)
+            {
+                var inventory = UserDataManager.Instance();
+                var item = confirm
+                    ? inventory?.GetOwnedItemsClone()?.ToArray().FirstOrDefault(row => row?.ContentId == selection)
+                    : inventory?.SearchOwnedItem(selection);
+                if (item == null) return $"error: no owned item {selection}";
+                var items = new Il2CppSystem.Collections.Generic.List<OwnedItemData>();
+                items.Add(item);
+                Il2CppSystem.Collections.Generic.List<Ability> abilities = null;
+                if (cmd.AbilityId > 0)
+                {
+                    var commandAbility = mm.GetData<Ability>(cmd.AbilityId);
+                    if (commandAbility == null) return $"error: no command ability {cmd.AbilityId}";
+                    abilities = new Il2CppSystem.Collections.Generic.List<Ability>();
+                    abilities.Add(commandAbility);
+                }
+                act = new BattleActData(who, arr, cmd, abilities, items, actType, tt, BattleActData.UseType.Item);
+                int level = who.BattleUnitDataInfo?.Parameter?.ConfirmedLevel() ?? 0;
+                action = item.Weapon == null ? $"item {selection}" : $"item {selection} (level {level}, weapon attack {item.Weapon.Attack})";
+            }
+            else
+            {
+                var ab = mm.GetData<Ability>(selection > 0 ? selection : cmd.AbilityId);
+                if (ab == null) return $"error: no ability {selection}";
+                var abilities = new Il2CppSystem.Collections.Generic.List<Ability>();
+                abilities.Add(ab);
+                act = new BattleActData(who, arr, cmd, abilities, actType, tt,
+                    BattleActData.ArmType.Right, (BattleActData.ActAbilityType)0, 1, false);
+                action = $"ability {ab.Id}";
+            }
             // "turn": not marked as a counter, so the target's counter conditions see it as a hit of a turn (a hit by
-            // a counterattack matches none on the SNES: the AI host's CounterRules; the mod's Soul Train "if hit by Suplex")
+            // a counterattack matches none on the SNES: the AI host's CounterRules; a mod's Soul Train "if hit by Suplex")
             bool turn = a.Length > 4 && a[4] == "turn";
-            act.isCounter = party && !turn;
-            bm.BattleActExection.SetBattleActData(act);
-            return $"queued: {Name(who)} command {command} ability {ab.Id} on {string.Join(", ", targets.Select(Name))}{(turn ? " (a turn's act)" : "")}";
+            act.isCounter = party && !turn && !confirm;
+            if (confirm)
+            {
+                var selected = new Il2CppSystem.Collections.Generic.List<BattleActData>();
+                selected.Add(act);
+                menu.OnCommandSelected(selected);
+            }
+            else bm.BattleActExection.SetBattleActData(act);
+            return $"queued: {Name(who)} command {command} {action} on {string.Join(", ", targets.Select(Name))}{(turn ? " (a turn's act)" : "")}";
         }
     }
 }

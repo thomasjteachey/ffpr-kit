@@ -17,7 +17,7 @@ Translation (`Translator`): one PR script from an SNES entry point, in pr_script
     in the event's own body is Exit; B6's choices become Msg + Select + Branch MessageSelection;
     repeats (B0/B1) are unrolled;
   * dialogue: a translator-provided key per SNES dialogue (vanilla: the PR's own key from
-    dialog_map; a mod: new keys from its text, e.g. tools/ted_dialog.py);
+    dialog_map; e.g. new keys from its text, e.g. a mod's dialog tool);
   * flags: data/snes_event_maps.json's ties, else a flag of the mod's own (an allocation table
     the caller passes: `FlagAlloc`, kept in data/snes_event_alloc_<mod>.json so numbers stay put);
   * battles (4D/4C): the pack's first formation -> the PR party (idmap.party); the code after a
@@ -25,24 +25,28 @@ Translation (`Translator`): one PR script from an SNES entry point, in pr_script
   * gifts: items (idmap.item_content), gil, espers (idmap.esper_content);
   * party: 3F join/leave -> the PR's SysCalls (メンバー加入/離脱：<name>), 98 name menu, 99 party menu;
   * maps (6A/6B): snes_maps.to_pr (SNES map + tile -> PR map + tile) -> ChangeMap with a PR
-    arrival point, or SysCall stubs when the place has no PR map yet (ted_maps.json, later);
+    arrival point, or SysCall stubs when the place has no PR map yet (a mod's maps file, later);
   * objects (00-34 queues, 41/42 show/hide): puppets (SetPuppet/ExecPuppet) whose actions are
     Move/LookAt/SetPos/Wait/Show/Hide; a queue without the wait bit is an asynchronous Call
     (Call [t, 1]) and the next obj_wait a FinishPuppet;
-  * waits, fades, shakes, flashes, songs, sounds.
+  * waits, fades, shakes, flashes, songs, sounds;
+  * NPC show bits (untied) -> Show/Hide of the NPC's PR entity; tile changes (73/74) -> CueAnim on a
+    TileAnimRegion, nothing (the PR map shows it), or the mod's `tiles_command`; a warp to the event's
+    own SNES map inside its PR room stays there (split rooms); 88/46/8D-run/40/7F party commands.
 Anything not translatable becomes `SysCall "SNES:<name> <hex>"` (the bytes in its comment) and is
 counted per command class in `report`. Nothing here runs the game.
 
   .venv/Scripts/python tools/event_translate.py learn                 (writes data/snes_event_maps.json)
   .venv/Scripts/python tools/event_translate.py pairs [n]             (paired scenes, best first)
   .venv/Scripts/python tools/event_translate.py translate CC/B148 [us] (prints the PR script;
-                         a mod's ROM: translate <address> ted --module ted_events)
+                         a mod's ROM: translate <address> <profile> --module <module>)
   .venv/Scripts/python tools/event_translate.py compare CC/B148        (signature vs the PR's scene)
 """
 import collections
 import copy
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,14 +86,80 @@ PARTY_IDS = {**{c: c + 1 for c in range(14)}, 0x0E: 31, 0x0F: 32}
 # scratch bits 1F0-1FF, cleared on every map load (C0/BFB2): those are the PR's map-local variables
 SCRATCH = range(0x1F0, 0x200)
 ENGINE_BITS = range(0x1A0, 0x1D0)
+ACTION_BUTTON_BIT = 0x1B4            # this event began with an interaction (C0/BA94)
+EXAMINE_OBJECT_TYPES = (5, 10)       # PR field objects operated by the action button
 # engine bits whose value is known when the party walks into a map, so Translator.cond decides tests of them:
+#   1B5 clear: the map-load routine clears it (US C0/4A1D); scenes guard a once-a-visit run with "if 1B5 return; set
+#       1B5". The PR entity runs its scene again when touched again in the same visit (a review note, not a stub);
 #   1B6 clear: set by the field code when an event loads the map (vanilla's 54 entrance events skip their NPCs' walking
 #       on it; no event sets or clears it);
 #   1CC clear: an event's song carries over the map load (set and cleared by the scene that plays it)
-STATIC_ENGINE_BITS = {0x1B6: False, 0x1CC: False}
+STATIC_ENGINE_BITS = {0x1B5: False, 0x1B6: False, 0x1CC: False}
 GIL_SHORT = 0x1BE                 # set by 85 (take gil) when the party has too little: the PR's RemoveGil
                                   # leaves 1 (paid) or 0 in MapLocalVariable 0, and its scripts branch on that
 CHAR_BITS = range(0x2E0, 0x300)   # 2E0 + c: c recruited (shops, items), 2F0 + c: c available (party menus)
+NPC_BITS = range(0x300, 0x700)    # an NPC record's show bit: event bit 300 + n
+# engine bits the PR keeps no state for (1CC: a scene's song override, 1CE: party switching, 1C1/1C2: sprint / menu
+# off...): setting or clearing one does nothing there (1BE, the gil-short bit, is read back: GIL_SHORT)
+FIELD_ENGINE_BITS = range(0x1B0, 0x1D0)
+UNEQUIP_ALL = "全員の装備を外す"   # the PR's "everyone's equipment off" (8D run over all 14 characters)
+# vanilla's event words (E8-EB on 7E/1FC2 + 2n) the PR keeps as ScenarioVariables: word n -> variable index (paired
+# scenes: word 0 the Coliseum / Cid counters, 1 the Imperial dinner score, 5-7 the shared counters)
+WORD_VARIABLES = {0: 2, 7: 7, 1: 11, 5: 12, 6: 13}
+# vanilla's routine copying the party's facing (engine bits 1B0-1B3: up / right / down / left, set from the leader's
+# facing when an event starts, C0/BA80) into the case bits 1A0-1A3 (US CA/CA64); a mod's copies keep the bytes
+FACING_PATTERN = bytes.fromhex("D3A0D3A1D3A2D3A3C0B001")
+FACING_BITS = range(0x1B0, 0x1B4)
+CASE_BITS = range(0x1A0, 0x1AE)       # after a party load: bit 1A0 + c = character c (0-13)
+COMPARE_BITS = {0x1A0: ("＝", "≠"), 0x1A1: ("＞", "≦"), 0x1A2: ("＜", "≧")}   # a word compare's result (EB)
+FLIP = {"＝": "≠", "≠": "＝", "＞": "≦", "≦": "＞", "＜": "≧", "≧": "＜"}
+_facing_routines = {}
+
+
+_vanilla_shop_groups = None
+
+
+def vanilla_shop_groups():
+    """{SNES shop: [PR product groups]}: the porter's own match of vanilla's shops to the PR's groups by stock
+    (port.port_shops run read-only on the US ROM; the PR keeps a town's two shops, WoB and WoR, as two groups).
+    A port that keeps vanilla's shop numbers writes its stock into these groups."""
+    global _vanilla_shop_groups
+    if _vanilla_shop_groups is None:
+        import idmap
+        import port
+        van = E.load("us")
+        saved = dict(idmap.ITEM_OVERRIDES)        # vanilla's items for vanilla's stock (a build may have a mod's in)
+        idmap.ITEM_OVERRIDES.clear()
+        try:
+            port.port_shops(van, van, {})
+        finally:
+            idmap.ITEM_OVERRIDES.update(saved)
+        _vanilla_shop_groups = {}
+        for shop, group in port.port_shops.pairs:
+            _vanilla_shop_groups.setdefault(shop, []).append(group)
+    return _vanilla_shop_groups
+
+
+def facing_routines(rom):
+    """Event offsets of the ROM's copies of the facing routine (FACING_PATTERN) in its event banks."""
+    if id(rom) not in _facing_routines:
+        data = getattr(rom, "data", b"")
+        _facing_routines[id(rom)] = {m.start() - 0x0A0000 for m in re.finditer(re.escape(FACING_PATTERN), data)
+                                     if 0x0A0000 <= m.start() < 0x0D0000}
+    return _facing_routines[id(rom)]
+
+
+def in_facing_routine(rom, off):
+    """True for an instruction inside a copy of the facing routine (from its start to its return): never emitted,
+    since every call to the routine becomes a direction branch."""
+    data = getattr(rom, "data", b"")
+    for start in facing_routines(rom):
+        end = data.find(b"\xFE",0x0A0000 + start + len(FACING_PATTERN)) - 0x0A0000
+        if start <= off <= end:
+            return True
+    return False
+
+
 TINTS = {0: (0, 0, 0), 1: (255, 0, 0), 2: (0, 255, 0), 3: (255, 255, 0), 4: (0, 0, 255), 5: (255, 0, 255),
          6: (0, 255, 255), 7: (255, 255, 255)}
 FRAME = 1 / 60
@@ -99,6 +169,7 @@ WORLD = {0: "Map_10010", 1: "Map_10020"}   # the World of Balance / Ruin
 JUMP_OPERANDS = {"Jump": (0,), "Call": (0,), "Branch": (2,), "SetPuppet": (2,), "BranchByCharacter": (3,),
                  "BranchByPlayerDirection": (0, 1, 2, 3), "BranchByLeader": (1,), "BranchByOriginalAudioType": (0,),
                  "BranchByNumOfMember": (2,), "BranchByEntityActive": (2,)}
+RANDOM_LOCAL = "$random_local"
 NL = chr(10)
 
 
@@ -175,6 +246,26 @@ def key_scripts():
             if name not in out[k]:
                 out[k].append(name)
     return out
+
+
+def index_dialog_hook(path):
+    """A Translator `dialog` hook from the porter's dialogue index (rom_dialog.write_index: {"dialogues": {n: {"keys",
+    "options"}}}): a mod's own dialogue -> its keys and choice keys; one the index doesn't list (kept, or written onto
+    the PR's own lines) -> the PR's keys for that dialogue. None when there is no index."""
+    if not path or not os.path.exists(path):
+        return None
+    index = read_json(path)["dialogues"]
+
+    def hook(key):
+        row = index.get(str(key)) if isinstance(key, int) else None
+        if row and (row.get("keys") or row.get("options")):
+            return list(row.get("keys") or []), list(row.get("options") or [])
+        if row:
+            return None, []
+        keys = dialog_keys().get(key, []) if isinstance(key, int) else []
+        msg = [k for k in keys if "_c_" not in k]
+        return (msg[0] if msg else None), [k for k in keys if "_c_" in k]
+    return hook
 
 
 def dialog_keys():
@@ -412,7 +503,7 @@ def read_json(path, tries=10):
     import time
     for attempt in range(tries):
         try:
-            with open(path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8-sig") as f:
                 return json.load(f)
         except PermissionError:
             if attempt == tries - 1:
@@ -440,10 +531,29 @@ def write_json(path, obj, **dump_args):
             time.sleep(0.05)
 
 
+# A ported mod's own song table {SNES song: PR bgm id} (tools/snes_music.py's song_bgm.json: its own songs 1000 + n,
+# the song pack's ids; vanilla's songs their tracks), set by use_mod_songs; empty: vanilla's songs only
+MOD_SONGS = {}
+
+
+def use_mod_songs(table):
+    """Translate song commands with a mod's own song table: a dict, or the path of snes_music's song_bgm.json (or of
+    the music folder holding it). Returns how many songs it names."""
+    if isinstance(table, str):
+        path = os.path.join(table, "song_bgm.json") if os.path.isdir(table) else table
+        table = {int(k): v for k, v in _json(path)["songs"].items()}
+    MOD_SONGS.clear()
+    MOD_SONGS.update({int(k): v for k, v in table.items()})
+    return len(MOD_SONGS)
+
+
 def song_bgm(song):
-    """An SNES song id -> the PR's bgm id: the kit's song table (snes_songs.FF6_SONG_PR_BGM, checked
-    by hand), else a tie learned from paired scenes; None: no PR track (jingles, a mod's new songs)."""
+    """An SNES song id -> the PR's bgm id: a ported mod's own table (use_mod_songs), the kit's song table
+    (snes_songs.FF6_SONG_PR_BGM, checked by hand), else a tie learned from paired scenes; None: no PR track
+    (jingles, a mod's new songs without a song pack)."""
     import snes_songs
+    if song in MOD_SONGS:
+        return MOD_SONGS[song]
     b = snes_songs.FF6_SONG_PR_BGM.get(song)
     return b if b is not None else maps()["bgm"].get(song)
 
@@ -464,19 +574,33 @@ def maps():
             o = _json(OVERRIDES_FILE)
             for k, v in o.get("flags", {}).items():
                 _maps["flags"][int(k, 16)] = (v[0], v[1])
+            for k, v in o.get("se", {}).items():         # SNES sound (decimal) -> PR SE id
+                if not k.startswith("_"):
+                    _maps["se"].setdefault(int(k), v)
     return _maps
 
 
 # --- flags of a mod's own --------------------------------------------------------------------------
+# The PR's flags no vanilla script or master table uses (one 1024-flag array, ScenarioFlag1-4 x 256; the minimap's
+# map_flag uses ScenarioFlag4 132-206), in the order a mod's own bits take them: 366 flags. The PR's 1024 treasure
+# flags past its chests (0-272) are free too, but a port's new chests take them from 300 (mod_maps.CHEST_FLAGS): a
+# caller adds a treasure range above its chests' (TreasureFlag3 = treasure flags 512-767).
+FREE_FLAG_RANGES = (("ScenarioFlag4", 0, 131), ("ScenarioFlag3", 80, 255), ("ScenarioFlag4", 207, 255),
+                    ("ScenarioFlag3", 23, 31))
+
+
 class FlagAlloc:
     """PR flags for SNES bits vanilla's PR has no tie for (a mod's new story bits, NPC bits on its
     own maps): handed out in order from a free range and kept in a JSON file, so a bit keeps its
     flag from one build to the next. Default range: ScenarioFlag4 0-131, which no vanilla script
-    touches (Worlds Collide uses the same range for its own flags: the two mods never run together)."""
+    touches (a mod uses the same range for its own flags: the two mods never run together).
+    `ranges`: [(category, first, last)] handed out in order instead (FREE_FLAG_RANGES: all of the
+    PR's free scenario flags)."""
 
-    def __init__(self, path, category="ScenarioFlag4", first=0, last=131):
+    def __init__(self, path, category="ScenarioFlag4", first=0, last=131, ranges=None):
         assert category.startswith("ScenarioFlag"), "treasure flags are the chests' (T-Edition's new ones: 300-369)"
         self.path, self.category, self.first, self.last = path, category, first, last
+        self.ranges = tuple(ranges) if ranges else ((category, first, last),)
         self.table = self._disk()
 
     def _disk(self):
@@ -486,13 +610,15 @@ class FlagAlloc:
 
     def get(self, bit):
         if bit not in self.table:
-            # another session may share the file (T-Edition's events and EX's): take its entries first
+            # another session may share the file (a mod's events and EX's): take its entries first
             for k, v in self._disk().items():
                 self.table.setdefault(k, v)
         if bit not in self.table:
-            used = {v[1] for v in self.table.values() if v[0] == self.category}
-            free = next(i for i in range(self.first, self.last + 1) if i not in used)
-            self.table[bit] = (self.category, free)
+            used = {tuple(v) for v in self.table.values()}
+            free = next(((c, i) for c, a, b in self.ranges for i in range(a, b + 1) if (c, i) not in used), None)
+            if free is None:
+                raise ValueError(f"{self.path}: every free PR flag is taken ({self.ranges}); bit {bit:03X} has none")
+            self.table[bit] = free
         return self.table[bit]
 
     def reserve(self, bits):
@@ -532,8 +658,33 @@ def lab(name, kind=1):
     return S.label(name, kind=kind)
 
 
+def _with_bits(ins, bits):
+    """A copy of condition `ins` testing only `bits` (the terms another part of a translation left)."""
+    out = copy.copy(ins)
+    out.args = dict(ins.args, bits=bits)
+    return out
+
+
 def stub(ins, why=""):
     return op("SysCall", s=[f"SNES:{ins.name}"], comment=f"{E.fmt(ins.off)} {ins.raw.hex(' ').upper()} {why}".strip())
+
+
+def trigger_uses_action(kind, object_type=None):
+    """Whether an entrance, NPC talk or tile binding starts with the action button."""
+    return kind == "npc" or (kind == "tile" and object_type in EXAMINE_OBJECT_TYPES)
+
+
+class BattleContinuations:
+    """Share translated post-battle scripts across entry points with the same room bindings.
+
+    Use one instance per decoded program and matching event bindings, and a unique script-name
+    prefix. The caller writes each entry's newly generated scripts from Translator.after.
+    """
+
+    def __init__(self, prefix):
+        self.prefix = prefix
+        self.scripts = {}
+        self.calls = {}
 
 
 class Translator:
@@ -558,11 +709,80 @@ class Translator:
         self.stub_at = {}                        # SNES address -> (class, command) left as a stub
         self.fallbacks = {}                      # SNES routine -> a PR script to graft in its place
         self.needs_formations = set()            # formations whose battles wait for a PR party
+        self.needs_npcs = set()                  # (PR map, SNES map, NPC) a scene shows that the PR room lacks
         self.grafted = {}                        # PR script name -> its Main label here
         self.extra_locals, self.extra_anims = [], []
         self._dk = None
 
     # --- hooks ----------------------------------------------------------------------------------
+    pressed_a = None                  # set per entry once its trigger is known
+    battle_continuations = None       # opt in for field subroutines that cross a battle
+    native_random_jump = False       # opt in to emitting the PR's native roll and branch
+    gil_award_syscall = None          # runtime command for awarding a literal amount of gil
+    # runtime command for a tile change the PR map can't show by itself (73/74: cells copied from other cells of the
+    # same PR map, `tiles_call`): PrKit's KIT:tiles (plugin/PrKit/Ff6/FieldTiles.cs; the mod's plugin opts in with
+    # FieldTiles.Enable); None: such a change stays a stub
+    tiles_command = "KIT:tiles"
+    # runtime command that opens a PR product group (9B): PrKit's KIT:shop (plugin/PrKit/Ff6/FieldShops.cs; the mod's
+    # plugin opts in with FieldShops.Enable); shop_groups: {SNES shop: [PR groups]} (None: vanilla_shop_groups)
+    shop_command = "KIT:shop"
+    # runtime command that unequips one character (8D outside an all-14 run): PrKit's KIT:unequip
+    # (plugin/PrKit/Ff6/FieldEquip.cs; FieldEquip.Enable); None: a stub
+    unequip_command = "KIT:unequip"
+    # field timers (A0 / A1): PrKit's KIT:timer_start / KIT:timer_reset (plugin/PrKit/Ff6/FieldTimers.cs;
+    # FieldTimers.Enable plus its Update / OnGUI each frame); None: stubs
+    timer_command = "KIT:timer"
+    shop_groups = None
+    # the case word (1A0-1AF) as the last load left it: "facing", "cmp" (cmp_state = (category, index, value) the
+    # result tests compare), or the DE-E3 load's name; tests and switches of the case bits read it (cond, switch)
+    case_kind = None
+    cmp_state = None
+    # the case word's loads the PR can test per character: DE (the active party) -> BranchByCharacter scope 0; the
+    # created / recruited / available / any-party loads -> scope 1 (the PR's "who's here at all" checks)
+    CASE_SCOPE = {"case_party": 0, "case_created": 1, "case_recruited": 1, "case_available": 1, "case_parties": 1}
+
+    def untied(self, bit):
+        """A story bit with no PR flag: no learned tie, not one of the mod's own (own_bits), not already given a flag
+        of the mod's (alloc). Setting an NPC's show bit that is untied shows or hides its PR entity instead."""
+        return (bit not in self.own_bits and maps()["flags"].get(bit) is None and bit not in SCRATCH
+                and bit not in ENGINE_BITS and bit not in CHAR_BITS
+                and bit not in (self.alloc.table if self.alloc is not None else ()))
+
+    def npc_absent(self, obj):
+        """Whether SNES object `obj` is an NPC of this map (its record exists) that the PR room the scene runs in has
+        no entity for in any of its layers (npc_entity found none)."""
+        if not 0x10 <= obj < 0x30 or self.snes_map is None or self.pr_map is None:
+            return False
+        import snes_maps
+        if self.pr_map not in snes_maps.pr_tilemaps():
+            return False
+        return (self.snes_map, obj - 0x10) in snes_npcs(self.rom)
+
+    def npc_show_bits(self, snes_map):
+        """{NPC index: its show bit (event bit)} of an SNES map (the ROM's NPC records)."""
+        return {n: det["bit"] for (m, n), det in snes_npcs(self.rom).items() if m == snes_map}
+
+    def room_offset(self, m, pr_map):
+        """(dx, dy): SNES map m's tile -> PR room pr_map's tile (snes_maps' room match), or None."""
+        import snes_maps
+        mt = next((mt for mt in snes_maps.pr_maps(m) if mt.pr == pr_map), None)
+        return (mt.dx, mt.dy) if mt else None
+
+    def same_room_ok(self, m):
+        """Whether a warp to SNES map m may stay in the event's own PR room (_same_room); a mod's own maps with
+        rooms of their own say no."""
+        return True
+
+    def plan_tiles(self, m, pr_map, x, y, w, h, tiles):
+        """A tile change on SNES map m drawn on PR room pr_map -> snes_rooms.tile_plan's {"tag", "cells", "why"}:
+        this ROM's layouts as the map loads (vanilla's are what the PR drew). A mod whose maps load differently or
+        whose rooms are its own overrides this (e.g. a mod module's tile_plan)."""
+        return vanilla_tile_plan(self.rom, self.prog, m, pr_map, x, y, w, h, tiles)
+
+    def gil_payment_command(self, ins):
+        """Optional literal payment syscall. Like RemoveGil, it writes the result to map-local 0."""
+        return None
+
     def dialog(self, key):
         """SNES dialogue -> (PR message key, [choice keys]); vanilla: the PR's own keys."""
         if self.dialog_hook:
@@ -594,14 +814,19 @@ class Translator:
         return self.npc_entity(obj - 0x10)
 
     layers = None        # the PR entity layer the scene runs with (its NPCs' ids are looked up there first)
+    created = None       # {(PR map, SNES map, NPC): entity id} of NPC entities a builder added to the PR room
+    party_lookup = None  # a port's own parties: formation -> PR party, None (no party yet) or False (party_for's own)
 
     def npc_entity(self, n):
-        """SNES NPC n of this map -> the PR entity standing on its spot (within 2 tiles: the PR moved
-        a few) in the PR map's entity layers, the scene's layer (`layers`) first, then the others its
-        package lists, then entity_default. The PR keeps a room's NPCs per story state (ev_e_* layers,
-        chosen by the map script): the same NPC can carry another entity id in each."""
+        """SNES NPC n of this map -> an entity a builder added for it (`created`), else the PR entity standing on its
+        spot (within 2 tiles: the PR moved a few) in the PR map's entity layers, the scene's layer (`layers`) first,
+        then the others its package lists, then entity_default. The PR keeps a room's NPCs per story state (ev_e_*
+        layers, chosen by the map script): the same NPC can carry another entity id in each."""
         if self.snes_map is None:
             return None
+        e = self.created.get((self.pr_map, self.snes_map, n)) if self.created else None
+        if e is not None:
+            return e
         det = snes_npcs(self.rom).get((self.snes_map, n))
         if det is None:
             return None
@@ -633,6 +858,15 @@ class Translator:
         snes_maps draws at that tile (the nearest arrival point is picked by the caller), else the PR
         map most of this SNES map's learned arrivals went to (at the SNES tile), else the world maps
         (0 = Map_10010, 1 = Map_10020: SNES and PR world tiles agree)."""
+        r = self._place(m, x, y)
+        if r is not None and r[1] != self.pr_map:
+            here = self._same_room(m, x, y)
+            if here is not None:
+                self.report[("map", "same SNES map: the event's own room")] += 1
+                return here
+        return r
+
+    def _place(self, m, x, y):
         import snes_maps
         ids, names = map_ids()
         learned = maps()["arrivals"].get((m, x, y))
@@ -649,10 +883,10 @@ class Translator:
         return None
 
     # --- assembly --------------------------------------------------------------------------------
-    def translate(self, entry, mode="field", preamble=()):
+    def translate(self, entry, mode="field", preamble=(), returns=()):
         """The script; `preamble`: ops to run first (a test entry: flags set, an entity layer)."""
         main = [lab("Main")] + list(preamble)
-        main += self.body(entry, mode, sub=False)
+        main += self.body(entry, mode, sub=False, returns=returns)
         script = self.assemble(self.name, main + [op("Exit")], self.blocks)
         return script
 
@@ -660,15 +894,22 @@ class Translator:
         sc = {"SystemFlag": {"SkipInitialize": 0, "KeepPlayerPuppet": 0, "KeepBadStatusVisual": 0, "RidingVehicle": 0},
               "Segments": [], "ScriptLocal": ["なし"], "ScriptLocalValue": [0], "Mnemonics": [],
               "Animations": [], "Name": name, "Title": {"main": "SNES event (event_translate.py)", "sub": ""}}
-        if self.extra_locals:                  # a grafted script's local variables (by position)
-            names, values = zip(*self.extra_locals)
-            sc["ScriptLocal"], sc["ScriptLocalValue"] = list(names), list(values)
         sc["Animations"] = list(self.extra_anims)
         ops = []
         segs = [("Main", main)] + blocks
         for label, block in segs:
             sc["Segments"].append({"Label": label, "EntryPoint": len(ops), "Count": len(block)})
             ops.extend(block)
+        locals_ = self.extra_locals
+        random_operands = [iv for o in ops if (iv := o["operands"]["iValues"])[:1] == [RANDOM_LOCAL]]
+        if random_operands:
+            # Append the roll after any grafted locals and keep the SNES map scratch bits intact.
+            for iv in random_operands:
+                iv[0] = len(locals_)
+            locals_ = [*locals_, ("SNES Random Roll", 0)]
+        if locals_:
+            names, values = zip(*locals_)
+            sc["ScriptLocal"], sc["ScriptLocalValue"] = list(names), list(values)
         names = {}
         for n, o in enumerate(ops):
             if o["mnemonic"] == "Nop" and o["label"]:
@@ -688,35 +929,55 @@ class Translator:
         sc["Mnemonics"] = ops
         return sc
 
-    def body(self, entry, mode, sub):
+    def body(self, entry, mode, sub, returns=()):
         """PR ops for the code reachable from `entry` in one context (an event's body, or a called
         block when `sub`): straight-line runs, each jump target labelled L_<address>."""
         prog = self.prog
         if (entry, mode) not in prog.code:
             prog.walk([(entry, "tile", self.snes_map, None)] if mode == "field" else
                       [(entry, "tile", 0, None)])
-        runs, todo, emitted = {}, [(entry, mode)], set()
+        first_run = (entry, mode, returns)
+        runs, todo, emitted = {}, [first_run], set()
         targets = self._targets(entry, mode)
+        resumable = self.battle_continuations is not None and not sub and mode == "field"
         while todo:
-            off, md = todo.pop(0)
-            if (off, md) in emitted:
+            off, md, stack = run = todo.pop(0)
+            if run in emitted:
                 continue
-            out = runs[(off, md)] = [lab(f"L_{off:06X}")]
+            out = runs[run] = [lab(self.flow_label(off, stack))]
             last = None
             while True:
-                if (off, md) in emitted:
-                    out.append(op("Jump", i=[f"@L_{off:06X}"]))
+                state = (off, md, stack)
+                label = self.flow_label(off, stack)
+                if state in emitted:
+                    out.append(op("Jump", i=["@" + label]))
                     break
                 ins = prog.code.get((off, md))
                 if ins is None:
                     out.append(op("SysCall", s=["SNES:not_code"], comment=E.fmt(off)))
                     out.append(op("Exit"))
                     break
-                emitted.add((off, md))
-                if ((off, md) in targets or off in prog.callers) and out[-1].get("label") != f"L_{off:06X}":
-                    out.append(lab(f"L_{off:06X}"))
+                emitted.add(state)
+                if (resumable or (off, md) in targets or off in prog.callers) and out[-1].get("label") != label:
+                    out.append(lab(label))
+                if resumable and ins.name == "call" and self.call_crosses_battle(ins.args["event"], md):
+                    next_off = off + ins.size
+                    following = prog.code.get((next_off, md))
+                    if following is None or following.name != "return":
+                        if next_off in stack:
+                            ops, _ = self.left(ins, "recursive call across battle")
+                            out.extend(ops + [op("Exit")])
+                            break
+                        stack += (next_off,)
+                    off = ins.args["event"]
+                    continue
+                if stack and ins.name == "return":
+                    off, stack = stack[-1], stack[:-1]
+                    continue
                 self.skip_to = None
+                self.battle_returns = stack
                 ops, cont = self.instr(ins, sub, last)
+                self.label_flow_ops(ops, stack)
                 out.extend(ops)
                 if self.skip_to is not None:
                     off = self.skip_to
@@ -727,7 +988,7 @@ class Translator:
                     last = last if ins.name == "obj" else None
                 for kind, t in ins.targets:
                     if kind in ("cond", "choice", "switch", "random"):
-                        todo.append((t, md))
+                        todo.append((t, md, stack))
                 if not cont or ins.flow in ("end", "choice") or off in prog.dead or off in prog.map_ends:
                     if off in prog.dead or (off in prog.map_ends and ins.flow != "end"):
                         out.append(op("Exit" if not sub else "Return"))
@@ -737,8 +998,39 @@ class Translator:
                 md = nm if nm in ("field", "vehicle") else md
         # every run ends in Exit/Return/Jump/a battle, so runs can go in the SNES's address order
         # (the entry's first: Main falls into it), which is how the scene reads
-        first = runs.pop((entry, mode))
+        first = runs.pop(first_run)
         return first + [o for k in sorted(runs) for o in runs[k]]
+
+    @staticmethod
+    def flow_label(off, stack):
+        return f"L_{off:06X}" + "".join(f"_{caller:06X}" for caller in stack)
+
+    @staticmethod
+    def label_flow_ops(ops, stack):
+        if not stack:
+            return
+        suffix = "".join(f"_{caller:06X}" for caller in stack)
+        local = {o["label"] for o in ops if o.get("label")}
+        for o in ops:
+            if o.get("label"):
+                o["label"] += suffix
+            iv = o["operands"]["iValues"]
+            for k, v in enumerate(iv):
+                if isinstance(v, str) and (v.startswith("@L_") or v[1:] in local):
+                    iv[k] = v + suffix
+
+    battle_returns = ()
+
+    def call_crosses_battle(self, target, mode):
+        if target in self.fallbacks or self.game_over_check(target):
+            return False
+        calls = self.battle_continuations.calls
+        key = (target, mode)
+        if key not in calls:
+            calls[key] = any(
+                ins.name in ("battle", "battle_nogameover") for ins in scene(self.prog, target, mode)
+            )
+        return calls[key]
 
     def _targets(self, entry, mode):
         return {(t, mode) for ins in scene(self.prog, entry, mode, follow_calls=False) for _, t in ins.targets}
@@ -752,6 +1044,23 @@ class Translator:
                 setattr(t, k, v)
         t.joined = self.joined
         return t
+
+    def timer_script(self, event):
+        """A0's expiry event -> the name of its script (a continuation in this script's PR room, translated once per
+        event and room; a child translator shares the cache so a repeating timer reuses its script)."""
+        if getattr(self, "timer_scripts", None) is None:
+            self.timer_scripts = {}
+        key = (event, self.pr_map)
+        after = self.timer_scripts.get(key)
+        if after is None:
+            after = self.timer_scripts[key] = "%s_t%d" % (self.name, len(self.after) + 1)
+            t = self.child(after, self.snes_map, self.pr_map)
+            script = t.translate(event)
+            self.after.append((after, script, self.pr_map))
+            self.after.extend(t.after)
+            for k in ("report", "stubs", "done", "stub_at", "needs_formations", "needs_npcs"):
+                getattr(self, k).update(getattr(t, k))
+        return after
 
     def graft(self, pr_sc, callable_=False):
         """A PR script's code as blocks of this one (labels prefixed G<k>_, jump indices made
@@ -769,6 +1078,17 @@ class Translator:
             for m in ms:
                 if m["mnemonic"] == "Exit" and m.get("type", 1) == 1:
                     m["mnemonic"] = "Return"
+        # a label vanilla uses twice (12 scripts: sc_map_30531_4's OFF457_OFF458 names a Main branch target and the
+        # subroutine its Call reaches) would send every jump to one copy: Call [354] became a Call of the label just
+        # before it, endless recursion, and map 408 (the Cave to the Sealed Gate) never loaded (2026-11-28). Every
+        # copy after the first gets its own name.
+        seen, renamed = {}, {}
+        for n, m in enumerate(ms):
+            if m["mnemonic"] == "Nop" and m["label"]:
+                if m["label"] in seen:
+                    m["label"] = renamed[n] = f"{m['label']}__{n}"
+                seen.setdefault(m["label"], n)
+        seg_label = {sg["EntryPoint"]: renamed[sg["EntryPoint"]] for sg in pr_sc["Segments"] if sg["EntryPoint"] in renamed}
         for n, m in enumerate(ms):                       # every target becomes a labelled Nop
             for k in JUMP_OPERANDS.get(m["mnemonic"], ()):
                 t = m["operands"]["iValues"][k]
@@ -787,14 +1107,14 @@ class Translator:
         segs = pr_sc["Segments"]
         for sg in segs:
             block = ms[sg["EntryPoint"]:sg["EntryPoint"] + sg["Count"]]
-            self.blocks.append((pre + sg["Label"], block))
+            self.blocks.append((pre + seg_label.get(sg["EntryPoint"], sg["Label"]), block))
         locals_ = list(zip(pr_sc.get("ScriptLocal") or [], pr_sc.get("ScriptLocalValue") or []))
         if [x for x in locals_ if x[0] != "なし"]:
             if self.extra_locals and self.extra_locals != locals_:
                 raise ValueError(f"{name}: its local variables clash with another grafted script's")
             self.extra_locals = locals_
         self.extra_anims += [a for a in pr_sc.get("Animations") or [] if a not in self.extra_anims]
-        self.grafted[key] = pre + segs[0]["Label"]
+        self.grafted[key] = pre + seg_label.get(segs[0]["EntryPoint"], segs[0]["Label"])
         return self.grafted[key]
 
     def sub_label(self, t, mode="field"):
@@ -820,10 +1140,25 @@ class Translator:
 
         if ins.mode == "vehicle":
             return self.vehicle(ins, sub)
+        if (0xC0 <= ins.op <= 0xCF or n in ("bit_set", "bit_clear")) and in_facing_routine(self.rom, ins.off):
+            return ok([], "facing routine body (its calls become direction branches)")
+        if n == "random_jump" and self.native_random_jump:
+            # BD compares a fair roll against one of its two outcomes.
+            target = next(t for kind, t in ins.targets if kind == "random")
+            local = "ScriptLocalVariable"
+            return ok([op("SetRandomValue", i=[RANDOM_LOCAL, 2], s=[local], comment="SNES BD: 50%"),
+                       op("Branch", i=[RANDOM_LOCAL, 1, f"@L_{target:06X}"], s=[local, EQ, "imm"])],
+                      "random jump")
         if n == "obj":
             return ok(self.puppet(ins))
         if n in ("obj_show", "obj_hide", "obj_create", "obj_delete"):
             e = self.entity(a["obj"])
+            if e is None and self.npc_absent(a["obj"]):
+                if n in ("obj_hide", "obj_delete"):
+                    # an NPC of this SNES map the PR room has no entity for: the room doesn't show it anyway
+                    return ok([], "NPC not in the PR room: nothing to hide")
+                # one the scene shows: a builder adds an entity for it (needs_npcs), then translates again
+                self.needs_npcs.add((self.pr_map, self.snes_map, a["obj"] - 0x10))
             if e is None:
                 return self.left(ins, "no PR entity")
             verb = "Show" if n in ("obj_show", "obj_create") else "Hide"
@@ -844,6 +1179,14 @@ class Translator:
                           comment=f"SNES scratch bit {a['bit'][0]:03X}")], "scratch")
         if n in ("bit_set", "bit_clear") and a["bit"][0] in CHAR_BITS:
             return ok(self.char_bit(*a["bit"]), "character")
+        if n in ("bit_set", "bit_clear") and a["bit"][0] in NPC_BITS and self.snes_map is not None \
+                and self.untied(a["bit"][0]):
+            return self.npc_show_bit(ins)
+        if n in ("bit_set", "bit_clear") and a["bit"][0] in FIELD_ENGINE_BITS and a["bit"][0] != GIL_SHORT \
+                and a["bit"][0] not in self.story_engine_bits:
+            self.done["flag"] += 1
+            self.report[("flag", "engine bit, nothing in the PR")] += 1
+            return [], True
         if n in ("bit_set", "bit_clear") and a["bit"][0] in ENGINE_BITS and a["bit"][0] not in self.story_engine_bits:
             return self.left(ins, "engine bit")
         if n in ("bit_set", "bit_clear"):
@@ -852,6 +1195,30 @@ class Translator:
                           comment=f"SNES bit {a['bit'][0]:03X}")])
         if 0xC0 <= ins.op <= 0xCF:
             return ok(self.cond(ins))
+        if n == "call" and a["event"] in facing_routines(self.rom):
+            # the facing routine copies the party's facing into the case bits: nothing to run in the PR; the tests and
+            # switch after it read the facing (cond, switch)
+            self.case_kind = "facing"
+            return ok([], "facing -> case bits")
+        if n in self.CASE_SCOPE or n == "case_leader":
+            # DE-E3 load the case word (who's in the party, recruited, available, the leader): the tests after it
+            # become the PR's per-character branches (cond)
+            self.case_kind = n
+            return ok([], "case load")
+        if n in ("word_set", "word_add", "word_sub", "word_cmp") and a["word"] in WORD_VARIABLES:
+            # an event word the PR keeps as a ScenarioVariable: Calc; a compare leaves its operands for the result
+            # tests (cond) and switch that follow
+            idx, v = WORD_VARIABLES[a["word"]], a["value"]
+            if n == "word_cmp":
+                self.case_kind, self.cmp_state = "cmp", ("ScenarioVariable", idx, v)
+                return ok([], "word compare")
+            sym = {"word_set": "←", "word_add": "＋", "word_sub": "－"}[n]
+            return ok([op("Calc", i=[idx, v], s=["ScenarioVariable", sym, "imm"],
+                          comment=f"SNES {n} word {a['word']} {v}")], "word -> ScenarioVariable")
+        if n == "switch":
+            r = self.switch(ins)
+            if r is not None:
+                return ok(r, "switch on " + self.case_kind)
         if n == "call" and a["event"] in self.fallbacks:
             # a mod's event that ends in vanilla's routine: the PR's own script for it, grafted in
             # (its Exit ends the event, so this is a jump; the SNES's return after the call is moot)
@@ -865,7 +1232,7 @@ class Translator:
             return ok([op("Jump", i=[f"@{label}"], comment=f"SNES call {E.fmt(a['event'])}: the PR's own script")],
                       "fallback")
         if n == "call" and self.game_over_check(a["event"]):
-            # after a battle: "lost -> the game-over scene" (US CA/5EA9, T-Edition CA/5E9F); the PR's
+            # after a battle: "lost -> the game-over scene" (US CA/5EA9, a mod CA/5E9F); the PR's
             # Encount ends in its own game over, and its after-battle script only runs on a win
             return ok([], "game over check")
         if n == "call":
@@ -896,6 +1263,8 @@ class Translator:
             return ok([op("Flash", i=[255, 255, 255, 255], r=[0.2])])
         if n in ("song", "song_volume", "song_fade_in") or n in self.song_commands:
             song = a["song"] & 0x7F if n == "song" else a["song"]    # F0: bit 7 picks a play mode
+            if n == "song" and song == 0:
+                return ok([op("StopBGM", r=[0.0], comment="SNES F0: explicit silence")])
             b = self.song_bgm(song, n)
             if b is None:
                 return self.left(ins, "song not tied")
@@ -906,6 +1275,9 @@ class Translator:
             return ok([op("ReplayBgm")])
         if n == "song_fade_out":
             return ok([op("StopBGM", r=[0.7])])
+        if n == "sound_wait":
+            # FB advances the event pointer and returns to the field loop (C0/9AA5).
+            return ok([op("Wait", r=[1 / 60], comment="SNES FB: yield one field frame")])
         if n == "sound":
             se = maps()["se"].get(a["sound"])
             if se is None:
@@ -927,7 +1299,15 @@ class Translator:
             if a["esper"] >= 0x36 and idmap.esper_content(a["esper"] - 0x36):
                 return ok([op("GetItem", i=[idmap.esper_content(a["esper"] - 0x36), 1])])
             return self.left(ins, "esper")
+        if n == "gil_add" and self.gil_award_syscall is not None:
+            if a["gil"] == 0:
+                return ok([])
+            command = self.gil_award_syscall
+            return ok([op("SysCall", s=[f"{command} {a['gil']}"], comment="SNES 84")], f"gil -> {command}")
         if n == "gil_remove":
+            command = self.gil_payment_command(ins)
+            if command is not None:
+                return ok([op("SysCall", s=[f"{command} {a['gil']}"], comment="SNES 85")], f"gil -> {command}")
             return ok([op("RemoveGil", i=[a["gil"]])])
         if n == "party_char":
             # 3F puts a character in party n (1-3) or out of the parties (0): the PR's join SysCall
@@ -959,6 +1339,16 @@ class Translator:
             # dungeon's split): the PR's party menu for that many parties either way
             return ok([op("SysCall", s=[PARTY_MENU.format("１２３"[(a["parties"] & 0x7F) - 1])],
                           comment="SNES 99 %02X" % a["parties"] if a["parties"] > 0x80 else "")])
+        if n == "timer_start" and self.timer_command:
+            # A0: field timer n (0-3) running `frames`, then its event -> `timer_command`_start <n> <frames> <flags>
+            # <script>: the event as a script of this room; flags = zz & F0 (bits 4-6 show a countdown)
+            zz = a["timer_flags"] << 2
+            after = self.timer_script(a["event"])
+            return ok([op("SysCall", s=["%s_start %d %d 0x%02X %s" % (self.timer_command, (zz >> 2) & 3, a["frames"],
+                                                                      zz & 0xF0, after)],
+                          comment="SNES A0 -> %s" % E.fmt(a["event"]))], "timer start")
+        if n == "timer_reset" and self.timer_command:
+            return ok([op("SysCall", s=["%s_reset %d" % (self.timer_command, a["timer"])])], "timer reset")
         if n == "shop":
             ops = self.shop_ops(a["shop"])
             if ops is None:
@@ -966,13 +1356,152 @@ class Translator:
             return ok(ops)
         if n in ("hp_restore", "mp_restore"):
             return ok([op("RecoveryHP" if n == "hp_restore" else "RecoveryMP", i=[9999, 1, 1] if n == "hp_restore" else [9999, 1, 1, 1])])
+        if n in ("tiles_set", "tiles_set_later", "tiles_refresh") and self.pr_map:
+            r = self.tiles(ins)
+            if r is not None:
+                return r
+        if n == "status_remove":
+            # 88 <char> <statuses>: the PR's own cure, RemoveCondition [0, 0, 0, 0] (its form in 223 vanilla scripts,
+            # next to RecoveryHP/MP: the whole party's statuses)
+            return ok([op("RemoveCondition", i=[0, 0, 0, 0], comment="SNES 88 %s" % ins.raw[1:].hex(" ").upper())],
+                      "status cure")
+        if n == "party_active" and 1 <= a["party"] <= 3:
+            # 46 n: party n takes over (multi-party scenes) -> the PR's ChangePartySlot [n, 1, 0] (its form where
+            # paired vanilla scenes keep the switch)
+            self.done["party"] += 1
+            self.report[("party", "party switch")] += 1
+            return [op("ChangePartySlot", i=[a["party"], 1, 0, 0], comment="SNES 46 %02X" % a["party"])], True
+        if n == "char_unequip":
+            # a run of 8D covering all 14 characters (New Game+, a mod's reset) -> the PR's "everyone's equipment off"
+            # once, at the run's start; one character -> `unequip_command` (the PR has no per-character unequip)
+            run = unequip_run(self.prog, ins.off, ins.mode)
+            if run is not None:
+                self.done["party"] += 1
+                if ins.off != run:
+                    return [], True
+                self.report[("party", "unequip all -> " + UNEQUIP_ALL)] += 1
+                return [op("SysCall", s=[UNEQUIP_ALL], comment="SNES 8D x14: every character unequipped")], True
+            if a["char"] < 14 and self.unequip_command:
+                # one character: PrKit's KIT:unequip (plugin/PrKit/Ff6/FieldEquip.cs), the PR character id
+                return ok([op("SysCall", s=[f"{self.unequip_command} {a['char'] + 1}"],
+                              comment=f"SNES 8D: character {a['char']} unequipped")], "unequip one character")
+        if n in ("char_props", "char_name") and a["char"] < 14 and a["char"] == a.get("props", a.get("name")):
+            # 40 c c / 7F c c: character c gets its own properties / name back, which the PR's join (and its naming)
+            # gives a character: nothing to do
+            return ok([], "own properties: the PR's join")
+        if n == "if_battle_bit_clear" and a.get("bit") == 0x40:
+            prev = self.prog.code.get((ins.off - 3, ins.mode))
+            if prev is not None and prev.name == "battle":
+                # right after a battle the PR's Encount ends a lost one in its own game over: "not lost" holds
+                self.done["flow"] += 1
+                self.report[("flow", "lost-battle test after a battle")] += 1
+                tgt = next(x for k, x in ins.targets if k == "cond")
+                return [op("Jump", i=["@L_%06X" % tgt], comment="SNES B7 40: won (a loss is Encount's game over)")], True
         if n in ("map", "map_fade"):
             return self.warp(ins, sub)
         if n in ("screen_hold", "screen_free", "player_control", "objs_refresh", "party_formation", "obj_pass_on",
-                 "obj_pass_off", "party_leader", "tiles_refresh", "colors_reset", "nop", "case_party",
+                 "obj_pass_off", "party_leader", "tiles_refresh", "colors_reset", "nop",
                  "obj_touch_on", "obj_touch_off"):
             return ok([], "no-op")
         return self.left(ins)
+
+    def switch(self, ins):
+        """BE (jump to the first case whose case bit is set) after a compare, a facing copy or a party load -> the
+        PR's branches, or None (another case word: a stub)."""
+        cases = ins.args["cases"]
+        if self.case_kind == "cmp" and self.cmp_state:
+            cat, idx, val = self.cmp_state
+            syms = ("＝", "＞", "＜")
+            return [op("Branch", i=[idx, val, f"@L_{tgt:06X}"], s=[cat, syms[k], "imm"], comment=f"SNES BE case {k}")
+                    for k, tgt in cases if k < 3]
+        if self.case_kind == "facing":
+            cont, first = f"sw_{ins.off:06X}", {}
+            for k, tgt in cases:
+                if k < 4:
+                    first.setdefault(k, tgt)
+            return [op("BranchByPlayerDirection", i=[f"@L_{first[d]:06X}" if d in first else "@" + cont
+                                                     for d in range(4)]), lab(cont)]
+        if self.case_kind in self.CASE_SCOPE:
+            scope = self.CASE_SCOPE[self.case_kind]
+            return [op("BranchByCharacter", i=[k + 1, 0, scope, f"@L_{tgt:06X}"], comment=f"SNES BE case {k}")
+                    for k, tgt in cases if k < 14]
+        return None
+
+    def case_cond(self, ins, any_of):
+        """A condition on the case word or the party's facing (see case_kind) -> ops, or None (not one)."""
+        bits, target = ins.args["bits"], f"@L_{ins.args['event']:06X}"
+
+        def split(terms, branch, per):
+            # terms -> branches: any of them jumps; all of them: a failing one skips the jump. `per`(b, w, to,
+            # negate) is one term's branch; the other bits are tested after them as usual
+            rest = [(b, w) for b, w in bits if (b, w) not in terms]
+            if any_of:
+                out = [x for b, w in terms for x in per(b, w, target, False)]
+                return out + (self.cond(_with_bits(ins, rest)) if rest else [])
+            skip = f"skip_{ins.off:06X}"
+            out = [x for b, w in terms for x in per(b, w, "@" + skip, True)]
+            out += self.cond(_with_bits(ins, rest)) if rest else [op("Jump", i=[target])]
+            return out + [lab(skip)]
+
+        if self.case_kind == "case_leader":
+            lead = [(b, w) for b, w in bits if b in CASE_BITS]
+            if lead:
+                # after E2: "the leader is c" -> BranchByLeader [c + 1, target]
+                self.report[("flow", "leader check")] += 1
+
+                def per(b, w, to, negate):
+                    if w != negate:
+                        return [op("BranchByLeader", i=[b - 0x1A0 + 1, to])]
+                    other = f"lead_{ins.off:06X}_{b:03X}"
+                    return [op("BranchByLeader", i=[b - 0x1A0 + 1, "@" + other]), op("Jump", i=[to]), lab(other)]
+                return split(lead, None, per)
+
+        def facing_of(b):
+            if b in FACING_BITS:
+                return b - 0x1B0
+            if self.case_kind == "facing" and 0x1A0 <= b <= 0x1A3:
+                return b - 0x1A0
+            return None
+        facing = [(facing_of(b), w) for b, w in bits if facing_of(b) is not None]
+        if facing:
+            # the party's facing (up / right / down / left) -> BranchByPlayerDirection per direction
+            rest = [(b, w) for b, w in bits if facing_of(b) is None]
+            self.report[("flow", "facing test")] += 1
+            if any_of:
+                dirs = {d for d in range(4) if any((d == k) == w for k, w in facing)}
+                cont = f"dir_{ins.off:06X}"
+                out = [op("BranchByPlayerDirection", i=[target if d in dirs else "@" + cont for d in range(4)]),
+                       lab(cont)]
+                return out + (self.cond(_with_bits(ins, rest)) if rest else [])
+            dirs = {d for d in range(4) if all((d == k) == w for k, w in facing)}
+            ok_, skip = f"dirok_{ins.off:06X}", f"skip_{ins.off:06X}"
+            out = [op("BranchByPlayerDirection", i=["@" + (ok_ if d in dirs else skip) for d in range(4)]), lab(ok_)]
+            out += self.cond(_with_bits(ins, rest)) if rest else [op("Jump", i=[target])]
+            return out + [lab(skip)]
+        if self.case_kind == "cmp" and self.cmp_state and self.cmp_state[0] == "ScenarioVariable":
+            terms = [(b, w) for b, w in bits if b in COMPARE_BITS]
+            if terms:
+                # a compare's result (1A0 equal, 1A1 greater, 1A2 less) -> a Branch on the compared variable
+                cat, idx, val = self.cmp_state
+                self.report[("flow", "compare result")] += 1
+
+                def per(b, w, to, negate):
+                    sym = COMPARE_BITS[b][0 if w else 1]
+                    return [op("Branch", i=[idx, val, to], s=[cat, FLIP[sym] if negate else sym, "imm"],
+                               comment=f"SNES compare bit {b:03X}")]
+                return split(terms, None, per)
+        if self.case_kind in self.CASE_SCOPE:
+            case = [(b, w) for b, w in bits if b in CASE_BITS]
+            if case:
+                # "character c is here" -> BranchByCharacter [c + 1, 0 = here / 1 = not, scope, target]
+                scope = self.CASE_SCOPE[self.case_kind]
+                self.report[("flow", "party check")] += 1
+
+                def per(b, w, to, negate):
+                    return [op("BranchByCharacter", i=[b - 0x1A0 + 1, 0 if w != negate else 1, scope, to],
+                               comment=f"SNES {self.case_kind} bit {b:03X}")]
+                return split(case, None, per)
+        return None
 
     def left(self, ins, why=""):
         """An SNES command the translator doesn't do yet: a SysCall stub, counted."""
@@ -980,6 +1509,77 @@ class Translator:
         self.report[(ins.cls, "stub:" + ins.name)] += 1
         self.stub_at[ins.off] = (ins.cls, ins.name)
         return [stub(ins, why)], True
+
+    def npc_show_bit(self, ins):
+        """An untied NPC show bit set / cleared: what the scene means is "this NPC appears / goes": Show / Hide its PR
+        entity in this room (the PR keeps NPC visibility in entity layers); no NPC of this room shows by it (a
+        scene's placeholder bit, 3FE): nothing to do in the PR."""
+        bit, on = ins.args["bit"]
+        ents = [e for n, b in sorted(self.npc_show_bits(self.snes_map).items()) if b == bit
+                for e in [self.npc_entity(n)] if e is not None]
+        if ents:
+            self.done["object"] += 1
+            self.report[("object", "NPC show bit -> %s" % ("Show" if on else "Hide"))] += 1
+            return self.puppet_ops(ents, [[op("Show" if on else "Hide", kind=2)] for _ in ents]), True
+        self.done["flag"] += 1
+        self.report[("flag", "NPC show bit, no NPC here")] += 1
+        return [], True
+
+    def tiles(self, ins):
+        """73/74 (tile change), 75 (redraw) in a known PR room -> (ops, True), or None (left to the caller). The PR
+        changes map tiles only through regions its maps carry (TileAnimRegion objects, played by CueAnim: the Big
+        Bridge's staircase): a change over such a region cues it; 75 needs nothing; a change the PR map already
+        shows needs nothing; any other -> `tiles_command` (cells copied from cells of the same PR map that show the
+        new look, on passability changes the cell's PR collision too: plan_tiles), when the mod has that runtime."""
+        if ins.name == "tiles_refresh":
+            self.done["map"] += 1
+            self.report[("map", "tiles redraw")] += 1
+            return [], True
+        a = ins.args
+        m, pr = self.snes_map, self.pr_map      # after a map load: a child translator on that map
+        off = self.room_offset(m, pr) if m is not None else None
+        px, py = (a["x"] + off[0], (a["y"] & 0x3F) + off[1]) if off else (a["x"], a["y"] & 0x3F)
+        ents = tile_regions(pr, (px, py, max(1, a["w"]), max(1, a["h"])))
+        if ents:
+            self.done["map"] += 1
+            self.report[("map", "tiles -> CueAnim")] += 1
+            return self.puppet_ops(ents, [[op("CueAnim", kind=2)] for _ in ents]), True
+        if m is None:
+            return None
+        p = self.plan_tiles(m, pr, a["x"], a["y"], a["w"], a["h"], bytes(ins.raw[5:]))
+        if p["tag"] == "none":
+            self.done["map"] += 1
+            self.report[("map", "tiles: the PR map shows it")] += 1
+            return [], True
+        if p["cells"] and self.tiles_command:
+            self.done["map"] += 1
+            self.report[("map", "tiles -> %s %s" % (self.tiles_command, p["tag"]))] += 1
+            return [op("SysCall", s=[tiles_call(self.tiles_command, p["cells"])],
+                       comment="SNES %02X %s on map %d" % (ins.op, p["tag"], m))], True
+        return None
+
+    def _same_room(self, m, x, y):
+        """A warp to the event's own SNES map, to a tile inside the PR room the event runs in: that room. One SNES
+        map is several PR rooms when the PR drew it for several towns (SNES map 206, the shared inn interior: the
+        inns of Map_20431_5, 20151_5, 20331_2, 20191_2): an inn routine that walks the party to the bed and warps to
+        map 206 itself resolved to one town's inn for all four. A tile outside the room (another part of a split
+        SNES map) is left to the usual placing."""
+        if self.pr_map is None or m != self.snes_map or not self.same_room_ok(m):
+            return None
+        import snes_maps as SM
+        if self.pr_map not in map_ids()[0] or self.pr_map not in SM.pr_tilemaps():
+            return None
+        off = self.room_offset(m, self.pr_map)
+        if off is None:
+            return None
+        # walkable at or next to the spot (snes_maps.to_pr's test): a split SNES map's rooms each draw the whole
+        # layout but are walkable only in their own part (SNES map 7's warps went to Map_20171_2's far point by
+        # tile bounds alone)
+        px, py = x + off[0], y + off[1]
+        wk = SM.pr_walkable(self.pr_map)
+        if not any((px + a, py + b) in wk for a in (-1, 0, 1) for b in (-1, 0, 1)):
+            return None
+        return map_ids()[0][self.pr_map], self.pr_map, px, py, None
 
     # --- pieces ----------------------------------------------------------------------------------
     def char_bit(self, bit, value):
@@ -1070,12 +1670,37 @@ class Translator:
         out.append(op("Jump", i=[f"@L_{ts[-1]:06X}"]))
         return out
 
+    def condition_matches_any(self, ins):
+        return ins.op >= 0xC8
+
     def cond(self, ins):
-        """C0-C7 (all of n bits) / C8-CF (any): Branch chains on the mapped flags. A bit of the
-        case word (1A0-1AF: party checks after DE-E4, word compares) is left as a stub test."""
+        """Branch chains on mapped flags. A bit of the case word (1A0-1AF: party checks
+        after DE-E4, word compares) is left as a stub test."""
         a = ins.args
         t = f"@L_{a['event']:06X}"
         bits = a["bits"]
+        any_of = self.condition_matches_any(ins)
+        if self.pressed_a is not None and any(b == ACTION_BUTTON_BIT for b, _ in bits):
+            met = [w == self.pressed_a for b, w in bits if b == ACTION_BUTTON_BIT]
+            rest = [(b, w) for b, w in bits if b != ACTION_BUTTON_BIT]
+            self.done["flow"] += 1
+            self.report[("flow", "A button (1B4) decided")] += 1
+            jump = [op("Jump", i=[t], comment=f"SNES bit 1B4: {self.pressed_a}")]
+            if any_of:
+                if any(met):
+                    return jump
+                if not rest:
+                    return []
+            elif not all(met):
+                return []
+            elif not rest:
+                return jump
+            ins2 = copy.copy(ins)
+            ins2.args = dict(a, bits=rest)
+            return self.cond(ins2)
+        cased = self.case_cond(ins, any_of)
+        if cased is not None:
+            return cased
         static = [(b, w) for b, w in bits if b in STATIC_ENGINE_BITS]
         if static:
             # engine bits with a known value when the party walks in (STATIC_ENGINE_BITS): the condition is decided,
@@ -1084,7 +1709,7 @@ class Translator:
             met = [STATIC_ENGINE_BITS[b] == w for b, w in static]
             rest = [(b, w) for b, w in bits if b not in STATIC_ENGINE_BITS]
             jump = [op("Jump", i=[t], comment="SNES bits %s as on a walk-in" % " ".join("%03X" % b for b, _ in static))]
-            if ins.op >= 0xC8:                     # any
+            if any_of:
                 if any(met):
                     return jump
                 if not rest:
@@ -1122,7 +1747,6 @@ class Translator:
             tests = [x for x in tests if x is not None]
             if not tests:
                 return out
-        any_of = ins.op >= 0xC8
         if any_of or len(tests) == 1:
             for cat, idx, v in tests:
                 out.append(op("Branch", i=[idx, v, t], s=[cat, EQ, "imm"]))
@@ -1146,11 +1770,20 @@ class Translator:
             off += i.size
         if i is None or i.name != "repeat_end" or not body:
             return self.left(ins, "repeat")
-        ops = []
-        for _ in range(min(ins.args["count"], 32)):
-            for b in body:
-                o, _ = self.instr(b, sub, None)
-                ops.extend(copy.deepcopy(o))
+        count = min(ins.args["count"], 32)
+        if count > 1 and len(body) == 1 and body[0].name == "tint_sprite_range":
+            # The SNES reapplies the same palette each frame. The PR approximation
+            # is already a timed fade, so restarting it once per frame stalls the scene.
+            ops, _ = self.instr(body[0], sub, None)
+            for fade in ops:
+                if fade["mnemonic"] == "ColorFade":
+                    fade["operands"]["rValues"][0] = count / 60
+        else:
+            ops = []
+            for _ in range(count):
+                for b in body:
+                    o, _ = self.instr(b, sub, None)
+                    ops.extend(copy.deepcopy(o))
         self.done["flow"] += 1
         self.report[("flow", "repeat")] += 1
         self.skip_to = off            # the body was emitted: go on after B1
@@ -1167,16 +1800,31 @@ class Translator:
             return self.left(ins, f"formation {f} has no PR party yet")
         self.done["battle"] += 1
         self.report[("battle", "ok")] += 1
-        after = f"{self.name}_b{len(self.after) + 1}"
         cont = ins.off + ins.size
-        t = self.child(after, self.snes_map, self.pr_map)
-        script = t.translate(cont)
-        self.after.append((after, script, self.pr_map))
-        self.after.extend(t.after)
-        for k in ("report", "stubs", "done", "stub_at", "needs_formations"):
-            getattr(self, k).update(getattr(t, k))
+        registry = self.battle_continuations
+        if registry is None:
+            after = f"{self.name}_b{len(self.after) + 1}"
+            self.add_battle_script(after, cont, ())
+        else:
+            returns = self.battle_returns
+            key = (self.pr_map, self.snes_map, self.pressed_a, cont, returns)
+            after = registry.scripts.get(key)
+            if after is None:
+                after = f"{registry.prefix}_{len(registry.scripts) + 1}"
+                registry.scripts[key] = after
+                self.add_battle_script(after, cont, returns)
         return [op("Encount", i=[party], s=[after], comment=f"SNES pack {ins.args['pack']} formation {f}"),
                 op("Exit")], False
+
+    def add_battle_script(self, name, entry, returns):
+        t = self.child(name, self.snes_map, self.pr_map)
+        if self.battle_continuations is not None:
+            t.fallbacks.update(self.fallbacks)
+        script = t.translate(entry, returns=returns)
+        self.after.append((name, script, self.pr_map))
+        self.after.extend(t.after)
+        for k in ("report", "stubs", "done", "stub_at", "needs_formations", "needs_npcs"):
+            getattr(self, k).update(getattr(t, k))
 
     def game_over_check(self, t):
         """True when the routine at `t` is the battle loss check: `if_battle_bit_clear 40 -> R;
@@ -1190,9 +1838,9 @@ class Translator:
         return (b is not None and b.name == "call" and r is not None and r.name == "return"
                 and a.targets[0][1] == t + a.size + b.size)
 
-    # a mod's own song commands (T-Edition: 76, 9E, 9F on its second sound driver): played like F0/EF/F1
+    # a mod's own song commands (e.g. 76, 9E, 9F on its second sound driver): played like F0/EF/F1
     song_commands = frozenset()
-    # bits in the engine's range (1B0-1CF) a mod uses as story flags (vanilla's events never touch them; T-Edition's
+    # bits in the engine's range (1B0-1CF) a mod uses as story flags (vanilla's events never touch them; a mod's
     # costume unlocks and dream chapters): set, cleared and tested as flags (self.flag) instead of left as engine bits
     story_engine_bits = frozenset()
 
@@ -1203,18 +1851,27 @@ class Translator:
 
     def battle_party(self, pack):
         """An event battle's pack -> (its formation, the PR party to fight or None). A mod whose packs
-        map straight to parties of its own overrides this (T-Edition EX: packs 0-12 -> 30768+)."""
+        map straight to parties of its own overrides this (a mod's EX data: packs 0-12 -> 30768+)."""
         f = self.pack_formation(pack)
         return f, (None if f is None else self.party_for(f))
 
     def shop_ops(self, shop):
-        """9B <shop> -> PR ops that open it, or None (a stub). The PR opens its shops by name
-        (SysCall "ショップを開く:<place>"), a mod's through its plugin: a mod overrides this."""
-        return None
+        """9B <shop> -> PR ops that open it, or None (a stub): `shop_command` with the PR product group the porter
+        gave that shop (`shop_groups`; the porter's stock match of vanilla's shops, which a mod's stock fills). A mod
+        whose plugin opens shops another way overrides this."""
+        groups = (self.shop_groups if self.shop_groups is not None else vanilla_shop_groups()).get(shop)
+        if not groups or not self.shop_command:
+            return None
+        return [op("SysCall", s=[f"{self.shop_command} {groups[0]}"], comment=f"SNES shop {shop}")]
 
     def party_for(self, formation):
         """The PR monster party of an SNES formation, or None when the PR has none (a mod's new
-        formation the porter hasn't made yet): idmap.party (vanilla's, or the porter's numbering)."""
+        formation the porter hasn't made yet): `party_lookup`'s answer when it has one (a port's parties for the
+        formations its mod changed), else idmap.party (vanilla's, or the porter's numbering)."""
+        if self.party_lookup is not None:
+            found = self.party_lookup(formation)
+            if found is not False:
+                return found
         import idmap
         return idmap.party(formation)
 
@@ -1224,10 +1881,17 @@ class Translator:
         a = C.PACK2 + 4 * pack
         return (d[a] | d[a + 1] << 8) & 0x7FFF
 
+    def parent_map(self, m):
+        """(SNES map, x, y) a parent-map warp (0x1FF) on SNES map m goes to (parent_spot), or None."""
+        return parent_spot(self.rom, m, self.prog) if m is not None else None
+
     def warp(self, ins, sub):
         a = ins.args
         if a["map"] == E.PARENT_MAP:
-            return self.left(ins, "parent map")
+            spot = self.parent_map(self.snes_map)
+            if spot is None:
+                return self.left(ins, "parent map")
+            a = dict(a, map=spot[0], x=spot[1], y=spot[2])
         p = self.place(a["map"], a["x"], a["y"])
         if p is None or p[0] is None:
             return self.left(ins, "no PR map")
@@ -1259,7 +1923,7 @@ class Translator:
             script = t.translate(cont)
             self.after.append((after, script, pr_name))
             self.after.extend(t.after)
-            for k in ("report", "stubs", "done", "stub_at", "needs_formations"):
+            for k in ("report", "stubs", "done", "stub_at", "needs_formations", "needs_npcs"):
                 getattr(self, k).update(getattr(t, k))
         iv = [pr_id, point] + ([0, 0, 1 if ins.op == 0x6B else 0, 0] if after else [])
         return [op("ChangeMap", i=iv, s=[after] if after else [],
@@ -1280,6 +1944,256 @@ def snes_npcs(rom):
     if id(rom) not in _npc_cache:
         _npc_cache[id(rom)] = {(e[2], e[3]["npc"]): e[3] for e in E.entry_points(rom) if e[1] in ("npc", "npc_object")}
     return _npc_cache[id(rom)]
+
+
+_parents = {}
+
+
+def parent_spot(rom, m, prog=None):
+    """(SNES map, x, y) where a parent-map warp (0x1FF) on SNES map m lands: the SNES keeps the world-map spot the
+    party last entered from, so it is the world-map entrance of m, else of the maps leading into m (a town's, for a
+    house in it), the nearest such maps first, on the tile below it; None unless that is one spot of one world map
+    (an entrance of a tile or two). Read at the ROM's own map tables. A map no exit leads into (a place reached only
+    by a scene) is looked up again with the warps of the walked event code (`prog`) as ways in: a world-map event
+    tile's scene gives its tile, another map's scene that map."""
+    if id(rom) not in _parents:
+        import snes_maps as SM
+        t = rom_map_tables(rom) or SM.US
+        world, into = collections.defaultdict(set), collections.defaultdict(set)
+        for v in range(t.maps):
+            try:
+                found = SM.exits(rom.data, v, t)
+            except (IndexError, ValueError):
+                continue
+            for e in found:
+                if e["dest"] == v or e["dest"] == E.PARENT_MAP or not e["tiles"]:
+                    continue
+                if v in E.WORLD_MAPS:
+                    world[e["dest"]].update((v, x, y) for x, y in e["tiles"])
+                else:
+                    into[e["dest"]].add(v)
+        _parents[id(rom)] = world, into, None
+    world, into, by_event = _parents[id(rom)]
+    spots = _parent_search(m, world, into)
+    if spots is None and prog is not None:
+        if by_event is None:
+            by_event = _event_ways_in(prog)
+            _parents[id(rom)] = world, into, by_event
+        ev_world, ev_into = by_event
+        both = lambda a, b: {k: a.get(k, set()) | b.get(k, set()) for k in a.keys() | b.keys()}
+        spots = _parent_search(m, both(world, ev_world), both(into, ev_into))
+    if not spots or len({v for v, _, _ in spots}) != 1:
+        return None
+    xs, ys = [x for _, x, _ in spots], [y for _, _, y in spots]
+    if max(xs) - min(xs) > 2 or max(ys) - min(ys) > 2:
+        return None
+    v, x, y = min(spots)
+    return v, x, y + 1
+
+
+def _parent_search(m, world, into):
+    """The world-map spots of m's nearest ways in (None when nothing leads in from a world map)."""
+    seen, level, spots = {m}, [m], set()
+    while level and not spots:
+        spots = set().union(*(world.get(x, set()) for x in level))
+        level = sorted({v for x in level for v in into.get(x, ()) if v not in seen})
+        seen.update(level)
+    return spots or None
+
+
+EVENT_WARPS = ("map", "map_fade", "v_map", "v_map2")
+
+
+def _event_ways_in(prog, shared=3):
+    """({dest: {(world map, x, y)}}, {dest: {map}}) from the warps of walked event code: a world-map event tile's
+    scene (followed through its calls) gives that tile; other code the maps whose triggers reach it, when no more
+    than `shared` do (a routine many places call says nothing of where a place is entered from)."""
+    world, into = collections.defaultdict(set), collections.defaultdict(set)
+    by_off = {}
+    for (off, _), ins in prog.code.items():
+        by_off.setdefault(off, ins)
+    for (off, _), ins in prog.code.items():
+        if ins.name not in EVENT_WARPS or not isinstance(ins.args, dict) or "map" not in ins.args:
+            continue
+        maps = {v for v in prog.maps_of.get(off, ()) if v not in E.WORLD_MAPS}
+        if 0 < len(maps) <= shared:
+            for v in maps:
+                if v != ins.args["map"]:
+                    into[ins.args["map"]].add(v)
+    for off, kind, v, det in prog.entries:
+        if kind != "tile" or v not in E.WORLD_MAPS:
+            continue
+        todo, seen = [off], set()
+        while todo and len(seen) < 2000:
+            o = todo.pop()
+            while o not in seen and o in by_off:
+                seen.add(o)
+                ins = by_off[o]
+                if ins.name in EVENT_WARPS and isinstance(ins.args, dict) and ins.args.get("map") not in (None, v):
+                    world[ins.args["map"]].add((v, det[0], det[1]))
+                todo += [t for _, t in ins.targets]
+                if ins.flow in ("end", "choice") or o in prog.dead:
+                    break
+                o += ins.size
+    return world, into
+
+
+# --- tile changes (73/74) ------------------------------------------------------------------------------------------
+def unequip_run(prog, off, mode="field"):
+    """The start of the run of consecutive 8D (char_unequip) holding `off` when that run unequips all 14 characters
+    (0-13), else None."""
+    def at(o):
+        i = prog.code.get((o, mode))
+        return i if i is not None and i.name == "char_unequip" else None
+    start = off
+    while at(start - 2) is not None:
+        start -= 2
+    chars, o = set(), start
+    while at(o) is not None:
+        chars.add(at(o).args["char"])
+        o += 2
+    return start if chars >= set(range(14)) else None
+
+
+def tiles_call(command, cells):
+    """A runtime tile-change SysCall, one item per PR cell: "px,py=sx,sy" (copy every tile layer of PR cell (sx, sy)
+    as the map loaded), "px,py=#b/g/u/c" (these gids: Bottom, Ground, Upper, Ceil; 0 = none) or "px,py=-" (no look),
+    then ":attr" when the cell's collision changes (snes_rooms.tile_plan's cells)."""
+    def look(src):
+        if src is None:
+            return "-"
+        if src[0] == "gids":
+            return "#" + "/".join(str(g) for g in src[1])
+        return "%d,%d" % src
+    return command + " " + " ".join("%d,%d=%s%s" % (px, py, look(src), "" if attr is None else ":%d" % attr)
+                                    for px, py, src, attr in cells)
+
+
+_tile_regions = {}
+
+
+def tile_regions(pr_map, rect):
+    """The entity ids of the PR room's TileAnimRegion objects (its pre-made tile changes, played by CueAnim)
+    that overlap rect (x, y, w, h in the room's tiles)."""
+    if pr_map not in _tile_regions:
+        out = []
+        pk = room_file(pr_map, "../package.json")
+        if pk:
+            pk = _json(pk)
+            entry = next((m for m in pk["map"] if m["name"] == pr_map), {})
+            for nm in [x["name"] for x in entry.get("entity", [])] + ["entity_default"]:
+                f = room_file(pr_map, nm + ".json")
+                if not f:
+                    continue
+                for lay in _json(f).get("layers", []):
+                    for o in lay.get("objects") or []:
+                        if not str(o.get("name", "")).startswith("TileAnimRegion"):
+                            continue
+                        p = {q["name"]: q["value"] for q in o.get("properties", [])}
+                        x0, y0 = o["x"] / 16, o["y"] / 16 - (1 if "gid" in o else 0)
+                        out.append((x0, y0, o.get("width", 16) / 16, o.get("height", 16) / 16, p.get("entity_id")))
+        _tile_regions[pr_map] = out
+    x, y, w, h = rect
+    return sorted({e for x0, y0, w0, h0, e in _tile_regions[pr_map]
+                   if e and x0 < x + w and x < x0 + w0 and y0 < y + h and y < y0 + h0})
+
+
+_vanilla_layouts, _vanilla_writes, _tile_models, _rom_map_tables = {}, {}, {}, {}
+
+
+def rom_map_tables(rom):
+    """snes_maps.Tables where `rom` keeps its map tables, or None: vanilla's (the US and JP ROMs, and a mod whose
+    field code still reads them there). A mod that moved them (RotDS: properties in bank 50, layouts re-based)
+    gets what tools/mod_maps.locate finds from its field code; read at vanilla's places its layouts are garbage."""
+    if rom.name in ("us", "jp"):
+        return None
+    if id(rom) not in _rom_map_tables:
+        import mod_maps as MM
+        import snes_rooms as R
+        t, _ = MM.locate(rom.data, R.vanilla().us)
+        _rom_map_tables[id(rom)] = t if MM.moved(t) else None
+    return _rom_map_tables[id(rom)]
+
+
+def rom_layouts(rom, m):
+    """(BG1, BG2, tile props) of SNES map m as the map loads, read at the ROM's own map tables (rom_map_tables).
+    A layout that doesn't decode is None (no plan: the tile change stays a stub)."""
+    key = (id(rom), m)
+    if key not in _vanilla_layouts:
+        import snes_maps as SM
+        t = rom_map_tables(rom)
+        out = []
+        for layer in (0, 1):
+            try:
+                out.append(SM.layout(rom.data, m, layer) if t is None else SM.layout(rom.data, m, layer, t=t))
+            except (IndexError, ValueError):
+                out.append(None)
+        if t is None:
+            props = SM.tile_props(rom.data, m)
+        else:
+            import mod_maps as MM
+            props = MM.tile_props(rom.data, m, t)
+        _vanilla_layouts[key] = (out[0], out[1], props)
+    return _vanilla_layouts[key]
+
+
+def rom_tile_writes(rom, prog):
+    """{(SNES map, layer, x, y): True if some write there changes the BG1 tile's SNES properties} for every tile
+    change (73/74) the program reaches, against the map as it loads: the cells a later change may have to put back."""
+    if id(prog) not in _vanilla_writes:
+        out = {}
+        for (off, md), ins in prog.code.items():
+            if md != "field" or ins.op not in (0x73, 0x74):
+                continue
+            a, tiles = ins.args, bytes(ins.raw[5:])
+            layer, y = a["y"] >> 6, a["y"] & 0x3F
+            if layer > 1:
+                continue
+            for m in prog.maps_of.get(off, ()):
+                if m is None or m in E.WORLD_MAPS:
+                    continue
+                bg1, bg2, props = rom_layouts(rom, m)
+                L = (bg1, bg2)[layer]
+                if not L:
+                    continue
+                for j in range(a["h"]):
+                    for i in range(a["w"]):
+                        cx, cy, n = (a["x"] + i) % len(L[0]), (y + j) % len(L), j * a["w"] + i
+                        if n >= len(tiles) or L[cy][cx] == tiles[n]:
+                            continue
+                        k = (m, layer, cx, cy)
+                        out[k] = out.get(k, False) or (layer == 0 and props[L[cy][cx]] != props[tiles[n]])
+        _vanilla_writes[id(prog)] = out
+    return _vanilla_writes[id(prog)]
+
+
+def vanilla_tile_plan(rom, prog, m, pr_map, x, y, w, h, tiles):
+    """snes_rooms.tile_plan for a ROM with vanilla's map tables (vanilla, or a mod that kept them): its layouts as
+    the map loads, vanilla US's as what the PR drew, the room's model, and the other changes' writes."""
+    import snes_maps as SM
+    import snes_rooms as R
+    mt = next((mt for mt in SM.pr_maps(m) if mt.pr == pr_map), None)
+    if mt is None or pr_map not in SM.pr_tilemaps():
+        return {"tag": "no PR tiles", "cells": [], "why": collections.Counter()}
+    cells = R._cells(pr_map)[0]
+    bg1, bg2, props = rom_layouts(rom, m)
+    if bg1 is None:
+        return {"tag": "no SNES layout", "cells": [], "why": collections.Counter()}
+    t = rom_map_tables(rom)
+    drawn = None
+    if rom.name not in ("us", "jp"):
+        us = R.vanilla().us
+        drawn = (SM.layout(us, m, 0), SM.layout(us, m, 1))
+    mine = {(k[1], k[2], k[3]): v for k, v in rom_tile_writes(rom, prog).items() if k[0] == m}
+
+    def model():
+        key = (id(rom), m, pr_map)
+        if key not in _tile_models:
+            _tile_models[key] = (R.model(rom.data, m, group=R.group_of(pr_map), rows=bg1, rows2=bg2) if t is None else
+                                 R.model(rom.data, m, props=t.props, group=R.group_of(pr_map), rows=bg1, rows2=bg2, t=t))
+        return _tile_models[key]
+    return R.tile_plan(cells, (mt.dx, mt.dy), bg1, bg2, props, x, y, w, h, tiles, drawn=drawn, model=model,
+                       tilesets=R._tilesets_of.get(pr_map), writes=mine)
 
 
 _looks = {}
@@ -1306,6 +2220,46 @@ def sprite_assets(rom):
 
 NOT_NPCS = {"PointIn", "GotoMap", "OpenTrigger", "TileAnimRegion", "MoveArea", "MapRange", "EffectEntity_fire"}
 _layers = {}
+MAP_ROOTS = []      # port folders whose rooms are read before the extract's (add_map_root)
+_room_dirs = {}     # {PR room: [its folders, a port folder's first]}
+ROOM_SUBDIR = ("Assets", "GameAssets", "Serial", "Res", "Map")
+
+
+def add_map_root(root):
+    """Read PR rooms from a port's Magicite folder `root` before the extract (its new rooms, and its copies of
+    vanilla rooms whose entities or tiles it changed): pr_entities, pr_points, tile_regions and map_ids see them; a
+    room only the port has is added to snes_maps.pr_tilemaps. Caches of rooms already read are cleared."""
+    import glob
+    import snes_maps
+    root = os.path.abspath(root)
+    if root not in MAP_ROOTS:
+        MAP_ROOTS.insert(0, root)
+    tilemaps = snes_maps.pr_tilemaps()
+    for p in glob.glob(os.path.join(root, "map_*", *ROOM_SUBDIR, "*", "*", "tilemap.json")):
+        tilemaps.setdefault(os.path.basename(os.path.dirname(p)), p)
+    global _ids
+    _ids = None
+    for cache in (_room_dirs, _layers, _points, _tile_regions):
+        cache.clear()
+
+
+def room_file(pr_map, name):
+    """The path of a PR room's file `name` (e.g. "entity_default.json"; "../package.json" for its folder's package),
+    from the first port folder (add_map_root) that has it, else the extract's; None when none has it."""
+    if pr_map not in _room_dirs:
+        import glob
+        import snes_maps
+        dirs = [d for root in MAP_ROOTS for d in glob.glob(os.path.join(root, "map_*", *ROOM_SUBDIR, "*", pr_map))]
+        tm = snes_maps.pr_tilemaps().get(pr_map)
+        van = os.path.dirname(tm) if tm else None
+        if van and van not in dirs:
+            dirs.append(van)
+        _room_dirs[pr_map] = dirs
+    for d in _room_dirs[pr_map]:
+        p = os.path.normpath(os.path.join(d, name))
+        if os.path.exists(p):
+            return p
+    return None
 
 
 def pr_entities(pr_map, prefer=None):
@@ -1314,14 +2268,10 @@ def pr_entities(pr_map, prefer=None):
     key = (pr_map, prefer)
     if key in _layers:
         return _layers[key]
-    import snes_maps
-    if not hasattr(pr_entities, "paths"):
-        pr_entities.paths = snes_maps.pr_tilemaps()
-    path = pr_entities.paths.get(pr_map)
     out = []
-    if path:
-        room = os.path.dirname(path)
-        with open(os.path.join(os.path.dirname(room), "package.json"), encoding="utf-8") as f:
+    pk = room_file(pr_map, "../package.json")
+    if pk:
+        with open(pk, encoding="utf-8-sig") as f:
             pk = json.load(f)
         entry = next((m for m in pk["map"] if m["name"] == pr_map), {})
         names = [x["name"] for x in entry.get("entity", [])]
@@ -1329,11 +2279,11 @@ def pr_entities(pr_map, prefer=None):
             names.remove(prefer)
             names.insert(0, prefer)
         for nm in names + ["entity_default"]:
-            f = os.path.join(room, nm + ".json")
-            if not os.path.exists(f):
+            f = room_file(pr_map, nm + ".json")
+            if not f:
                 continue
             objs = []
-            with open(f, encoding="utf-8") as fh:
+            with open(f, encoding="utf-8-sig") as fh:
                 doc = json.load(fh)
             for lay in doc.get("layers", []):
                 for o in lay.get("objects") or []:
@@ -1353,6 +2303,12 @@ def map_ids():
     global _ids
     if _ids is None:
         a = {row["map_name"]: int(row["id"]) for row in P.Table("map")}
+        for root in MAP_ROOTS[::-1]:       # a port folder's own map rows (its new rooms)
+            path = os.path.join(root, "master", "Assets", "GameAssets", "Serial", "Data", "Master", "map.csv")
+            if os.path.exists(path):
+                import csv
+                with open(path, encoding="utf-8-sig", newline="") as f:
+                    a.update({row["map_name"]: int(row["id"]) for row in csv.DictReader(f)})
         _ids = (a, {v: k for k, v in a.items()})
     return _ids
 
@@ -1363,14 +2319,10 @@ _points = {}
 def pr_points(pr_name):
     """A PR map's arrival points (PointIn objects): [(point id, tile x, tile y)]."""
     if pr_name not in _points:
-        import snes_maps
-        if not hasattr(pr_points, "paths"):
-            pr_points.paths = snes_maps.pr_tilemaps()
         out = []
-        path = pr_points.paths.get(pr_name)
-        if path:
-            ent = os.path.join(os.path.dirname(path), "entity_default.json")
-            if os.path.exists(ent):
+        ent = room_file(pr_name, "entity_default.json")
+        if ent:
+            if True:
                 d = _json(ent)
                 for lay in d.get("layers", []):
                     for o in lay.get("objects") or []:
@@ -1472,7 +2424,7 @@ def validate(entries=VALIDATION, prog=None):
 
 
 def _main(argv):
-    argv = E.cli_modules(argv)          # --module ted_events: a mod's ROMs for `translate`
+    argv = E.cli_modules(argv)          # --module <module>: a mod's ROMs for `translate`
     cmd = argv[0] if argv else "learn"
     if cmd == "learn":
         out = learn()

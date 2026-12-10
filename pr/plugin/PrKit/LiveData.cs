@@ -9,7 +9,7 @@ using UnityEngine;
 namespace PrKit
 {
     // Applies a Magicite-format folder's master rows and text to the running game, no restart (the
-    // way Worlds Collide switches seeds in game; from WcPlugin's LiveData, 2026-11):
+    // way a seed mod can switch seeds in game; moved into the kit from a mod's plugin, 2026-11):
     //  * master/.../Master/<table>.csv (header + rows): each row rebuilt with the table type's own
     //    CreateMaster(line) (columns by position: the game's column order) and set in
     //    MasterManager.GetList<T>()[id]
@@ -40,7 +40,7 @@ namespace PrKit
             var r = new Result();
             var t0 = Time.realtimeSinceStartup;
             var mm = MasterManager.Instance;
-            if (mm == null || !mm.isInitialized) { r.Failed = -1; return r; }
+            if (mm == null || !Master.Ready) { r.Failed = -1; return r; }
             var getListOpen = typeof(MasterManager).GetMethod("GetList", BindingFlags.Public | BindingFlags.Instance);
             var master = Path.Combine(dir, MasterDir);
             if (Directory.Exists(master))

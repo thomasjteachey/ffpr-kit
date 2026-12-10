@@ -8,17 +8,17 @@ using UnityEngine;
 
 namespace PrKit.Ff6
 {
-    // WC's (the SNES's) ATB fill in place of the PR's (the user, 2026-11-11: "is ATB/etc on parity
-    // with WC too?"). WC doesn't change it, so WC's is vanilla FF6's.
+    // The SNES's ATB fill in place of the PR's (first built when a mod asked for ATB parity
+    // with the SNES). A mod that doesn't change the ROM's ATB gets vanilla FF6's.
     // SNES (C2/09D2 CalcSpeed, C2/111B UpdateBattleTime): every 2 frames (NTSC 60.0988 Hz) a gauge of
     // 65536 gains (Speed + 20) x k / 16, k = 96, Haste 126, Slow 48 (Slow wins); a monster's
     // Speed + 20 first becomes (Speed + 20) x (255 - 24 x battle speed) / 256 (high byte), battle
     // speed 0-5 = the menu's Bat.Speed 1-6 (default 3); characters aren't affected by it.
-    // PR (measured headless 2026-11-11, WcTest "atb"; gauge 0-100 per second): party
+    // PR (measured headless 2026-11-11, mod test "atb"; gauge 0-100 per second): party
     // 0.260 x (Speed + 13), monsters 0.216 x (Speed + 21) at its middle battle speed, Haste x1.5, and
     // its battle speed (BattleUtility.GetBattleSpeedByConfigValue: 0-4 = x0.5, 0.75, 1, 1.5, 2) scales
     // both sides. The SNES at Bat.Speed 3: party 0.275 x (Speed + 20), monsters x0.81 of that: the
-    // party's turns came 11-37% slower than WC's (more at low Speed) while the monsters' matched.
+    // party's turns came 11-37% slower than the SNES's (more at low Speed) while the monsters' matched.
     // BattleProgressATBFF6.ATBCalc (a unit's gauge increase this frame) answers the SNES's rate x
     // Time.deltaTime wherever the game gives the unit any increase (a stopped or fallen unit's 0 stays
     // 0). The PR's five battle speeds pick the SNES's monster speeds Bat.Speed 6, 5, 3, 2, 1 (slower to
@@ -26,7 +26,7 @@ namespace PrKit.Ff6
     // Time runs while an action plays, in both: the SNES's battle-time counter ($3A3E) went on through
     // a Fight's attack (37 moves over its 86 frames: 1.43 s real, harness 2026-11-12), and the PR's FF6 update
     // (BattleProgressATBFF6.Update) stops only for BattleUIManager.IsWaiting / IsForceWaiting (Wait
-    // mode's menus, forced pauses): measured headless (WcTest turn_cycle), a turn had no stopped time,
+    // mode's menus, forced pauses): measured headless (mod test turn_cycle), a turn had no stopped time,
     // its attack 1.40 s real (the SNES's 1.43). An earlier note here said the PR stops; it doesn't.
     // (Auto-battle runs the PR's whole battle at 1.5x: BattleController.UpdateBattle, IsAuto.)
     // Left as the PR has it: the gauges' start (the PR: 50-80% at random; the SNES: Speed +
@@ -34,11 +34,11 @@ namespace PrKit.Ff6
     // The math is game-free in SnesAtbRules (offline tests: PrKit.Tests); these hooks read the game and ask it.
     public static class SnesAtb
     {
-        // what the mod sets (Worlds Collide: WcParity.cs; Beyond Chaos: its Plugin.cs)
+        // what the mod sets (each mod's plugin code)
         public static Func<bool> On = () => false;                  // the mod's rules are on (a seed of its own is active)
         public static Func<bool> Testing = () => TestRun.Running;   // a headless self-test (extra logs)
         public static string Tag = "[kit]";
-        public static Func<long> PerfNow = () => 0;                 // per-frame timing (WC's WcPerf)
+        public static Func<long> PerfNow = () => 0;                 // per-frame timing (a mod's perf counter)
         public static Action<int, string, long> PerfLap = (slot, name, since) => { };
 
         public static int Calls;
@@ -46,7 +46,7 @@ namespace PrKit.Ff6
         public static void Patch(Harmony h) => Patch(h, true);
 
         // chants: the commands' waits and Jump's air time too (vanilla's table, SnesAtbRules.CommandWait); false
-        // for a mod with a wait table of its own (the mod: the fill rates only)
+        // for a mod with a wait table of its own (it takes the fill rates only)
         public static void Patch(Harmony h, bool chants)
         {
             var m = AccessTools.Method(typeof(BattleProgressATBFF6), "ATBCalc");
@@ -63,7 +63,7 @@ namespace PrKit.Ff6
         }
 
         // the ATB's multipliers (normal, Haste, Slow) and the monsters' battle-speed term: vanilla's by default
-        // (WC, BC); a mod whose ROM changed them sets them (T-Edition: HasteK 144, MonsterSpeedTerm 4; C2/2482)
+        // (mods that leave them alone); a mod whose ROM changed them sets them (for example HasteK 144, MonsterSpeedTerm 4; C2/2482)
         // They live in SnesAtbRules; these names stay for the mods that set them.
         public static int NormalK { get => SnesAtbRules.NormalK; set => SnesAtbRules.NormalK = value; }
         public static int HasteK { get => SnesAtbRules.HasteK; set => SnesAtbRules.HasteK = value; }
@@ -172,7 +172,7 @@ namespace PrKit.Ff6
         }
         public static int JumpChants, CommandChants;
         public static bool CommandWaits = true;      // the headless check turns it off to compare
-        // test only (WcTest status_timers): battle time, unit, command, the SNES wait given
+        // test only (mod test status_timers): battle time, unit, command, the SNES wait given
         public static readonly List<(float Time, IntPtr Unit, int Command, float Wait)> ChantLog = new List<(float, IntPtr, int, float)>();
 
         public static int SnesBattleSpeed() => SnesAtbRules.BattleSpeedOf(UserDataManager.Instance()?.Config?.BattleSpeed ?? 2);

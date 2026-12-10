@@ -12,7 +12,7 @@ Each folder (a Magicite mod folder: <group>/Assets/GameAssets/Serial/..., keys/,
     each script and entity) is a file of this folder or of the game (DIR, default pr/vanilla, the same path);
   * every script or entity file (sc_*.json / ev_*.json) beside a map package is listed by that package (this
     folder's, else the game's): one that isn't never runs ("script ... didn't start (not in this map's list?)",
-    T-Edition, 2026-11-20).
+    a mod, 2026-11-20).
 Two or more folders: an asset path that two of them ship (the game reads one copy and the other folder's changes
 vanish: tools/magicite_merge.py makes one folder of them); keys/*.json and files outside <group>/Assets aside.
 Exit 1 with the errors (the first N, default 20, then a count) when there are any; else 0 and a summary line.

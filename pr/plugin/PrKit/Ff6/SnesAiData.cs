@@ -7,8 +7,8 @@ namespace PrKit.Ff6
 {
     // A mod's SNES monster AI as the porter exports it (tools/port_ai.py snes_ai_data): SNES monster id ->
     // its AI script (main and counter sections), its Battle / special abilities; SNES attack index -> PR
-    // ability; battle lines; the formations' slots. Worlds Collide ships it in each seed (wc_seed.json),
-    // the mod in mod_data.json; SnesAiHost runs the scripts with it.
+    // ability; battle lines; the formations' slots. A mod ships it in each seed,
+    // another in its data file; SnesAiHost runs the scripts with it.
     public sealed class SnesAiData
     {
         public int Version;
@@ -27,18 +27,24 @@ namespace PrKit.Ff6
         public Dictionary<int, int[][]> PartyMembers = new Dictionary<int, int[][]>();
         public Dictionary<int, int> Weak = new Dictionary<int, int>();          // SNES monster -> weak element bits
         public Dictionary<int, int> Formations = new Dictionary<int, int>();    // PR party -> SNES formation
-        // monsters HP loss never kills (the rules' BossDeathByScript: the mod's boss flag): their script does
+        // Monsters whose scripts decide whether the unit dies or recovers at 0 HP.
         public HashSet<int> BossDeath = new HashSet<int>();
         // SNES monster -> {its battle event (F7) -> the PR monster mode the plugin sets}: the PR's own battle
-        // script reads that mode (GetEnemyMode) and plays the scene (the mod's Vargas: event 07, Mash joins)
+        // script reads that mode (GetEnemyMode) and plays the scene (a mod's Vargas: event 07, Mash joins)
         public Dictionary<int, Dictionary<int, int>> EventModes = new Dictionary<int, Dictionary<int, int>>();
         // SNES monster -> {its battle event (F7) -> the story_mes keys of the event's talk}: events with only
-        // talk that the PR has no scene for, shown as the monster's battle lines (the mod's Kaiser, Ziegfried, Wrexsoul)
+        // talk that the PR has no scene for, shown as the monster's battle lines (a mod's Kaiser, Ziegfried, Wrexsoul)
         public Dictionary<int, Dictionary<int, string[]>> EventLines = new Dictionary<int, Dictionary<int, string[]>>();
         // SNES monsters whose fight the PR's battle script ends (its scripted exit: the host leaves their
         // "end the battle" / "everyone dies like a boss" to it), and bosses that wait at 0 HP for good (their
-        // script keeps fighting there: the mod's Vargas until Pummel), not the host's one-minute limit
+        // script keeps fighting there: a mod's Vargas until Pummel), not the host's one-minute limit
         public HashSet<int> PrEnds = new HashSet<int>(), ZeroWait = new HashSet<int>();
+        // SNES monsters whose formation change (F2) the fight's PR battle routine stages after their death (a mod's
+        // Intangir: the PR brings in Intangir Z itself): at F2 the host lets the monster die the game's way
+        public HashSet<int> FormationDeaths = new HashSet<int>();
+        // Current SNES formation -> requested SNES formation -> imported PR party layout.
+        public Dictionary<int, Dictionary<int, int>> FormationChanges = new Dictionary<int, Dictionary<int, int>>();
+        public HashSet<int> FormationFinalOnly = new HashSet<int>();
         // parties whose PR battle script hides a member the mod's formation shows from the start (Shiva by
         // NoSelect): the host lifts it in the battle's first seconds
         public HashSet<int> StartShows = new HashSet<int>();
@@ -46,7 +52,7 @@ namespace PrKit.Ff6
         // Force's bays, the Stooges...): their scripts run, their own bring-ins and hides are the routine's
         public HashSet<int> PrEntrances = new HashSet<int>();
         // SNES battle event bits a mod's scene reads after the fight, each on a PR flag: the battle var
-        // ($04-$17 hold $1DC9-$1DDC), its mask and the flag's DataStorage category / index (the mod's Dadaluma:
+        // ($04-$17 hold $1DC9-$1DDC), its mask and the flag's DataStorage category / index (a mod's Dadaluma:
         // fed Dried Meat, battle bit 4F, a Hell Claw after; tools/port_ai.py "event_bits")
         public List<(int Var, int Mask, string Category, int Index)> EventBits = new List<(int, int, string, int)>();
 
@@ -83,6 +89,13 @@ namespace PrKit.Ff6
             if (sai.TryGetProperty("items", out var its)) d.Items = its.EnumerateArray().Select(x => x.GetInt32()).ToArray();
             Ints(sai, "weak", d.Weak);
             Ints(sai, "formations", d.Formations);
+            if (sai.TryGetProperty("formation_changes", out var changes))
+                foreach (var p in changes.EnumerateObject())
+                {
+                    var map = new Dictionary<int, int>();
+                    Ints(changes, p.Name, map);
+                    d.FormationChanges[int.Parse(p.Name)] = map;
+                }
             if (sai.TryGetProperty("party_members", out var pm))
                 foreach (var p in pm.EnumerateObject())
                     d.PartyMembers[int.Parse(p.Name)] = p.Value.EnumerateArray()
@@ -119,7 +132,9 @@ namespace PrKit.Ff6
                     Lines(el, p.Name, map);
                     d.EventLines[int.Parse(p.Name)] = map;
                 }
-            foreach (var (key, set) in new[] { ("pr_ends", d.PrEnds), ("zero_hp_wait", d.ZeroWait), ("start_shows", d.StartShows), ("pr_entrances", d.PrEntrances) })
+            foreach (var (key, set) in new[] { ("pr_ends", d.PrEnds), ("zero_hp_wait", d.ZeroWait), ("start_shows", d.StartShows), ("pr_entrances", d.PrEntrances),
+                                               ("formation_deaths", d.FormationDeaths), ("formation_final_only", d.FormationFinalOnly),
+                                               ("scripted_defeats", d.BossDeath) })
                 if (sai.TryGetProperty(key, out var arr) && arr.ValueKind == JsonValueKind.Array)
                     foreach (var x in arr.EnumerateArray()) set.Add(x.GetInt32());
             if (sai.TryGetProperty("event_bits", out var eb) && eb.ValueKind == JsonValueKind.Array)
@@ -128,7 +143,7 @@ namespace PrKit.Ff6
                     var a = x.EnumerateArray().ToArray();
                     if (a.Length == 4) d.EventBits.Add((a[0].GetInt32(), a[1].GetInt32(), a[2].GetString(), a[3].GetInt32()));
                 }
-            if (sai.TryGetProperty("boss_death", out var bd))
+            if (d.Rules.BossDeathByScript && sai.TryGetProperty("boss_death", out var bd))
                 foreach (var x in bd.EnumerateArray()) d.BossDeath.Add(x.GetInt32());
             return d;
         }

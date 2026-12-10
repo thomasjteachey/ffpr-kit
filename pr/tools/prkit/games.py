@@ -101,9 +101,45 @@ def _manifest_installdir(text):
     return m.group(1) if m else None
 
 
-def find_install(spec):
-    """(folder, installdir) of a game on this PC, or (None, spec.installdir)."""
-    env = os.environ.get(f"PRKIT_{spec.id.upper()}_DIR")
+def _pids(process):
+    """pids of running <process>.exe (tasklist; [] where there is none)."""
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {process}.exe", "/FO", "CSV", "/NH"],
+                             capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    pids = []
+    for line in out.splitlines():
+        parts = [p.strip('"') for p in line.split('","')]
+        if len(parts) > 1 and parts[1].isdigit():
+            pids.append(int(parts[1]))
+    return pids
+
+
+def _exe_path(pid):
+    """A process's exe path, or None where it can't be read."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = wintypes.HANDLE
+    h = k32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(buf))
+        ok = k32.QueryFullProcessImageNameW(wintypes.HANDLE(h), 0, buf, ctypes.byref(size))
+        return os.path.normpath(buf.value) if ok else None
+    finally:
+        k32.CloseHandle(wintypes.HANDLE(h))
+
+
+def find_install(spec, steam_only=False):
+    """(folder, installdir) of a game on this PC, or (None, spec.installdir). steam_only: Steam's own
+    install, ignoring PRKIT_<ID>_DIR (the copy the user plays)."""
+    env = None if steam_only else os.environ.get(f"PRKIT_{spec.id.upper()}_DIR")
     if env:
         return (os.path.normpath(env) if os.path.isdir(env) else None), os.path.basename(os.path.normpath(env))
     for lib in libraries():
@@ -227,6 +263,22 @@ class Game:
             "plugins": plugins,
             "magicite_mods": magicite,
         }
+
+    @property
+    def steam_install(self):
+        """Steam's install of the game (the one the user plays), whatever PRKIT_<ID>_DIR says."""
+        return find_install(self.spec, steam_only=True)[0]
+
+    def running_in(self, *folders):
+        """pids of this game's process running from one of these folders. A process whose path
+        can't be read counts as in them (it may be the user's game)."""
+        want = {os.path.normcase(os.path.normpath(f)) for f in folders if f}
+        found = []
+        for pid in _pids(self.process):
+            path = _exe_path(pid)
+            if path is None or os.path.normcase(os.path.dirname(path)) in want:
+                found.append(pid)
+        return found
 
     def running(self):
         """Is the game running on this PC? (tasklist; False where there is none)."""

@@ -1,0 +1,5 @@
+# Key help bar paging (2026-12-04): esper details footer flashing on the Deck
+KeyHelpController\$\$
+KeyHelpController\.<UpdateIcons>
+KeyIconController\$\$UpdateView
+AbilityWindowController\$\$SetMagicStoneDetailsKeyHelp

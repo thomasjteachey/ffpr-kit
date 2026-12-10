@@ -7,6 +7,7 @@ compile in, and the tools to build, test, package and install them.
 The mods have their own repositories and pin this one as their `kit/` git submodule:
 
 - [Worlds Collide](https://github.com/thomasjteachey/ff6pr-worlds-collide), the open-world randomizer, played in the Pixel Remaster
+- [Brave New World](https://github.com/thomasjteachey/ff6pr-brave-new-world) (in development)
 
 ## What's here
 
@@ -18,16 +19,22 @@ The mods have their own repositories and pin this one as their `kit/` git submod
   tables, and the mapping between them.
 - `pr/tools/snes_ai.py`, `ai_compile.py`, `port_ai.py`: FF6's monster AI scripts, read and
   compiled to the Pixel Remaster's.
+- `pr/tools/event_port.py`: inventory FF6 field events from a patched ROM and stage their
+  Pixel Remaster scripts using reviewed room bindings. [Field event porting guide](pr/MODDING.md#porting-a-field-event).
+- `pr/tools/event_replay.py`: drive both game harnesses from one scene case and compare the
+  [observed outcomes](pr/docs/event-replay.md).
 - `pr/plugin/PrKit`: the C# library a plugin compiles in (`PrKit.props`): hooking rules,
   switchable features, master data and text, headless test runs, a test harness. See
   [game hooks](pr/docs/hooks.md) for patch groups and FF6 Esper equip policies.
 - `pr/tools/kit.py` (package `prkit`): every PR game Steam has installed, extract a game's data,
   set up BepInEx + Magicite, start a mod, check, package and deploy it, run the game headless.
+  `pr/MODDING.md` is the guide.
 - `pr/tools/snes_harness.py`: a windowless SNES (a libretro core in-process) for side-by-side
   checks against the SNES game. `pr/tools/game_harness.py`: talk to a plugin's harness in a
   headless game run.
 - `pr/tools/ghidra`, `pr/tools/TypeDump`: decompile the game's code (Ghidra, headless) and dump
   its types, to find what to hook.
+- `pr/PORTING.md`: the project's full development log.
 
 No game files and no ROMs are here or in any mod built with it: a mod makes the copies it
 needs on the player's machine from their own game.
@@ -40,7 +47,7 @@ needs on the player's machine from their own game.
     .venv/Scripts/python tools/kit.py extract ff6          # pr/vanilla from your game
 
 As a mod repository's `kit/` submodule, the tools work on that repository's `pr/` (its data,
-builds and output): `prdata.ROOT` and `prkit.PR` find it themselves
+builds and output): `prdata.ROOT`, `prkit.PR` and `deploy.sh` find it themselves
 (`FF6PR_ROOT` overrides), and the mod's own tools put the kit on their path (`kitpath.py`).
 
 Needs Windows, the game with BepInEx 6 (IL2CPP) and Magicite, .NET 6 SDK, Python 3.12, and the

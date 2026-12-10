@@ -1,0 +1,4 @@
+# Every method of the game's own code: all namespaces except the bundled libraries
+# (.NET, Unity, Steam, Cysharp/UniTask, Mono, ads/store/sound plugins). Used for the full
+# per-game decompiles (tools/decomp_<game>/all).
+^(?!(System|UnityEngine|UnityEngineInternal|Unity|Steamworks|Cysharp|Mono|Prime31|Microsoft|GooglePlayGames|SimpleDiskUtils|DevicePermissionPlugin|SEAD|TMPro|DG|Newtonsoft|JetBrains|AOT|Internal)[.$])

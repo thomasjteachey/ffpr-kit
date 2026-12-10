@@ -13,7 +13,7 @@ namespace PrKit.Ff6
     // list of regulars alone lets Suplex land on a flagged monster there: VanillaNoSuplexCopies are the copies of
     // VanillaNoSuplex's monsters (tools/port.py monster_copies: same name key, HP, level, attack, defense in the
     // PR's vanilla monster table; tests/test_snes_rules.py checks it), and VanillaWithCopies both. A mod with its
-    // own list adds its copies the same way (modded ROM).
+    // own list adds its copies the same way (e.g. a data file's no_suplex list).
     public static class SnesSuplexRules
     {
         public const int SuplexAbility = 134;   // the PR's Suplex (Blitz, ability group 4, function 2)

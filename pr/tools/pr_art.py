@@ -1,13 +1,13 @@
 """Art for the Pixel Remaster from a mod's own sources, made on the player's machine and served live by the
 kit's ArtSwap (plugin/PrKit/ArtSwap.cs): character sprites and portraits, monster images under keys of their
-own, bestiary thumbnails, UI sprites. Kit tool (FF6 addresses; any mod: Beyond Chaos' seeds, T-Edition's
-costumes and new monsters, Worlds Collide's custom sprites). MODDING.md "SNES sprites -> PR art".
+own, bestiary thumbnails, UI sprites. Kit tool (FF6 addresses; any mod: a randomizer's seeds, a mod's
+costumes and new monsters, custom sprites). MODDING.md "SNES sprites -> PR art".
 
     import pr_art, snes_charsprites as C
     game = pr_art.GameArt()                          # the player's game: its textures, read once, cached
     out = pr_art.ArtWriter(folder)                   # folder/art.json + PNG sheets (merged with what's there)
-    frames = C.group_frames(sheet, palette, C.frame_names("bc_ff6_p001"))
-    out.character("bc_ff6_p001", frames, field="mo_ff6_p001")   # battle addresses + the field atlas
+    frames = C.group_frames(sheet, palette, C.frame_names("<battle key>"))
+    out.character("<battle key>", frames, field="mo_ff6_p001")   # battle addresses + the field atlas
     out.face("fa_ff6_p001", C.portrait(raw, pal))
     m = out.monster(0, w, h, rgba, pivot=pr_art.pivot(box, w, h, 0, 0))   # monster 0 on its own image key
     out.save()                                       # art.json for ArtSwap.Load(folder)
@@ -265,7 +265,7 @@ class ArtWriter:
         """SNES monster m on an image of its own: key {GROUP}_B{m:03} in `group` (an image group whose shadow and
         bestiary place it takes: its own image's, or a stand-in's for a new monster), monster_asset row
         `asset_id` (default 2000+m; a copy of `asset_row` with the new id and asset name b{m:03}) for the PR
-        monster row `pr_id` (default m+1; a mod's new monster: its own id, e.g. T-Edition's 1000+e). thumb: its
+        monster row `pr_id` (default m+1; a mod's new monster: its own id, e.g. 1000+e). thumb: its
         bestiary thumbnail (226x226 rgba; None: made from the image, see thumbnail(); False: none). Written at
         save(); the table rows in monster_rows {pr_id: (asset id, row)}."""
         key = f"{group.upper()}_B{m:03d}"

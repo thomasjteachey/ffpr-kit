@@ -324,7 +324,7 @@ def room_ids(out_root, room, extra=(), skip=()):
     """(highest Tiled object id, highest entity_id) over a PR room's object files (room_objects: its event layers
     too). A new object takes max + 1 of each: one room's files share both numberings (vanilla repeats an entity_id
     only for versions of one object, and 0 = none), and SetPuppet/Show/Hide find an entity by its id in whatever
-    layers are loaded. Numbering past one file alone hung the game: the mod's recovery point in the Phantom Train's
+    layers are loaded. Numbering past one file alone hung the game: a mod's recovery point in the Phantom Train's
     caboose took entity 14 from entity_default.json, the id of the hidden Tent's sparkle in ev_e_1106, and picking
     up the rack's Fire Scroll then never ended (2026-11-25)."""
     objs = room_objects(out_root, room, extra, skip)

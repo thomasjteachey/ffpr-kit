@@ -5,6 +5,7 @@ using System.Linq;
 using BepInEx.Configuration;
 using HarmonyLib;
 using PrKit;
+using PrKit.Ff6;
 
 // Tiny test runner (as Rules.Tests): each Test() prints PASS/FAIL; exit code = number of failures.
 // Only the kit's parts that need no game run here: which PR a process name is, request files,
@@ -22,14 +23,16 @@ static class Program
         Test("snake_case table to master type name", Pascal);
         Test("art new groups: art.json parsing, keys and the atlas address", ArtNewGroupsPlan);
         Test("SNES encounter rules: vanilla", EncountersVanilla);
-        Test("SNES encounter rules: the mod's roll and tables", EncountersCustom);
+        Test("SNES encounter rules: BNW's roll and tables", EncountersBnw);
+        Test("SNES battle openings: weighted layouts, relics and forced layouts", BattleOpenings);
         Test("monster images: recipe, pixels, thumbnail", MonsterImagesRecipe);
         Test("monster images: files, keys, marker", MonsterImagesWrite);
         Test("monster images: slot-form color tables", MonsterImagesSlots);
         Test("SNES Suplex: the monsters it misses", SuplexRules);
         Test("SNES ATB: fill rates, waits, Jump's air time", AtbRules);
+        Test("SNES SwdTech: each mod's gauge + wait against the harness", SwdTechRules);
         Test("SNES ATB: which acts wait", AtbChants);
-        Test("SNES ATB: the mod's Speed Balance, Quickfill, time held for actions", AtbCustom);
+        Test("SNES ATB: BNW's Speed Balance, Quickfill, time held for actions", AtbBnw);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
@@ -109,6 +112,30 @@ static class Program
     static void Eq<T>(T want, T got, string what)
     {
         if (!EqualityComparer<T>.Default.Equals(want, got)) throw new Exception($"{what}: want {want}, got {got}");
+    }
+
+    static void BattleOpenings()
+    {
+        var rules = new SnesBattleOpeningRules(208, 8, 8, 31, 256, 32, 4, 3);
+        const BattleOpeningTypes front = BattleOpeningTypes.Front, back = BattleOpeningTypes.Back,
+            pincer = BattleOpeningTypes.Pincer, side = BattleOpeningTypes.Side, preemptive = BattleOpeningTypes.Preemptive;
+        const BattleOpeningTypes all = front | back | pincer | side | preemptive;
+        void Check(string expected, BattleOpeningTypes allowed, int partyCount, bool guard = false, bool hairpin = false) =>
+            Eq(expected, string.Join(",", rules.Weights(allowed, partyCount, guard, hairpin)),
+                $"{allowed}, party {partyCount}, guard {guard}, preemptive gear {hairpin}");
+
+        Check("46592,6656,2048,0,2048,7936", all, 4);
+        Check("26624,26624,2048,0,2048,7936", all, 4, hairpin: true);
+        Check("46592,6656,0,0,0,7936", all, 4, guard: true);
+        Check("26624,26624,0,0,0,0", all, 2, guard: true, hairpin: true);
+        Check("0,0,2048,0,2048,0", back | pincer | side, 2);
+        Check("0,0,2048,0,0,0", back | pincer, 2, guard: true);
+        Check("0,0,0,0,2048,0", pincer, 4, guard: true);
+        Check("0,0,0,0,0,7936", back | pincer | side, 2, guard: true);
+        Check("0,0,0,0,0,7936", side | preemptive, 3, hairpin: true);
+        Check("53248,0,0,0,0,0", front, 4, hairpin: true);
+        Check("0,1,0,0,0,0", preemptive, 4);
+        Check("1,0,0,0,0,0", 0, 4);
     }
 
     // PrKit/Ff6/SnesSuplexRules.cs (tests/test_snes_rules.py checks the list against the US ROM)
@@ -223,7 +250,7 @@ static class Program
         Eq("MO_TED_S183", gs[0].Atlas, "default atlas name: the group in capitals");
         Eq("MO_X_ATLAS", gs[1].Atlas, "an atlas name given");
         using var none = System.Text.Json.JsonDocument.Parse("{\"sprites\": {}}");
-        Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing (WC, mod, BC)");
+        Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing (WC, BNW, BC)");
         const string dir = "Assets/GameAssets/Serial/Res/Chara/Map/MO_FF6_N001_C00/";
         var like = new Dictionary<string, string>
         {
@@ -247,7 +274,7 @@ static class Program
         Eq("AbilityRandomGroup", LiveData.Pascal("ability_random_group"), "ability_random_group");
     }
 
-    // PrKit/Ff6/SnesEncounterRules.cs: vanilla's numbers (WcTest's encounters check expects these means),
+    // PrKit/Ff6/SnesEncounterRules.cs: vanilla's numbers (a mod's headless encounters check expects these means),
     // a step's danger, the relics
     static void EncountersVanilla()
     {
@@ -267,9 +294,9 @@ static class Program
         Eq(-2, r.WorldCode(1, 0, 0), "no tables: the mod's own RateCode");
     }
 
-    // the mod's (its ROM, tools/port_encounter_rates.py): the roll 4 + random x 233 / 256, so no battle until
-    // the danger's high byte passes 4; a zone byte's terrain groups; the data as mod_data.json has it
-    static void EncountersCustom()
+    // a mod's (its ROM, tools/port_encounter_rates.py): the roll 4 + random x 233 / 256, so no battle until
+    // the danger's high byte passes 4; a zone byte's terrain groups; the data as a mod's data file has it
+    static void EncountersBnw()
     {
         var r = PrKit.Ff6.SnesEncounterRules.Parse(System.Text.Json.JsonDocument.Parse(
             "{\"name\":\"mod\",\"roll\":{\"add\":4,\"range\":233},\"world_zones\":{\"1\":[" + string.Join(",", new int[64].Select((_, i) => i == 1 ? 0x23 : 0xFF)) + "]}," +
@@ -400,12 +427,43 @@ static class Program
     }
 
     // ---- the SNES's battle timing, game-free (architecture roadmap item 3): PrKit/Ff6/SnesAtbRules.cs and
-    // SnesStatusClock.cs on a fake clock. The reference numbers are the BC lead's and WC's (Wc.Tests'
-    // status-clock line, WcTest atb measured against the SNES).
+    // SnesStatusClock.cs on a fake clock. The reference numbers are the mods' own (their test projects'
+    // status-clock line, headless atb timing measured against the SNES).
 
     static void Near(double want, double got, double tol, string what)
     {
         if (double.IsNaN(got) || Math.Abs(want - got) > tol) throw new Exception($"{what}: want {want} (+-{tol}), got {got:0.0000}");
+    }
+
+    // SwdTech's charge per technique (PrKit/Ff6/SnesSwdTechRules.cs) against tools/snes_swdtech_charge.py's frames from
+    // SwdTech chosen to the act ready (2026-12-03), within 3 frames (0.05 s)
+    static void SwdTechRules()
+    {
+        void Charge(string what, PrKit.Ff6.SnesSwdTechRules.Gauge g, int known, int wait, int speed, int[] frames)
+        {
+            for (int n = 0; n < 8; n++)
+                Near(frames[n] / 60.0988, PrKit.Ff6.SnesSwdTechRules.ChargeSeconds(n, g, known, wait, speed, false, false), 3 / 60.0988,
+                     $"{what}: technique {n + 1}");
+        }
+        Charge("vanilla", PrKit.Ff6.SnesSwdTechRules.Gauge.Vanilla, 8, 16, 33, new[] { 67, 193, 321, 447, 577, 705, 833, 959 });
+        Charge("WC -fst", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 16, 33, new[] { 67, 99, 131, 161, 195, 227, 259, 289 });
+        Charge("T-Edition 3.0.7 (wait $40)", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 64, 33, new[] { 223, 253, 285, 317, 349, 381, 413, 445 });
+        Charge("BC swdtechspeed:faster", PrKit.Ff6.SnesSwdTechRules.Gauge.TwoEveryFrame, 8, 16, 33, new[] { 67, 83, 99, 113, 131, 147, 163, 177 });
+        Charge("BC swdtechspeed:fastest", PrKit.Ff6.SnesSwdTechRules.Gauge.FourEveryFrame, 8, 16, 33, new[] { 67, 75, 83, 89, 99, 107, 115, 121 });
+        Eq((7, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8), "BNW, eight known: +7 every 4 frames (the BCC skips the INC)");
+        Eq((9, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 7), "BNW, seven known: +9");
+        Eq((3, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 1), "BNW, one known: +3");
+        int nk = PrKit.Ff6.SnesAtbRules.NormalK, cb = PrKit.Ff6.SnesAtbRules.CharBias;
+        try
+        {
+            PrKit.Ff6.SnesAtbRules.NormalK = 75; PrKit.Ff6.SnesAtbRules.CharBias = 51;     // a mod's own ATB numbers
+            Charge("BNW 3.0 (Speed 30, wait $20)", PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8, 32, 30, new[] { 132, 148, 168, 182, 206, 218, 240, 256 });
+            for (int n = 0; n < 8; n++)
+                Near(new[] { 89, 104, 125, 139, 162, 175, 197, 212 }[n] / 60.0988,
+                     PrKit.Ff6.SnesSwdTechRules.ChargeSeconds(n, PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8, 32, 30, false, false, true), 3 / 60.0988,
+                     $"BNW under Quickfill: technique {n + 1}");
+        }
+        finally { PrKit.Ff6.SnesAtbRules.NormalK = nk; PrKit.Ff6.SnesAtbRules.CharBias = cb; }
     }
 
     static void AtbRules()
@@ -431,7 +489,7 @@ static class Program
         Eq(2, PrKit.Ff6.SnesAtbRules.BattleSpeedOf(2), "the PR's middle battle speed is the SNES's default");
         Eq(5, PrKit.Ff6.SnesAtbRules.BattleSpeedOf(0), "the PR's slowest is Bat.Speed 6");
         Eq(2, PrKit.Ff6.SnesAtbRules.BattleSpeedOf(9), "an unknown setting: the default");
-        // a mod's own values (T-Edition: HasteK 144) take, and go back
+        // a mod's own values (e.g. HasteK 144) take, and go back
         int was = PrKit.Ff6.SnesAtbRules.HasteK;
         try
         {
@@ -441,9 +499,9 @@ static class Program
         finally { PrKit.Ff6.SnesAtbRules.HasteK = was; }
     }
 
-    // the mod's ATB (its c2.asm C2/09D2 ATBMultipliers, ef.asm EF/FBC8 Quickfill, C2/1124 nATB): the kit's
-    // settings for it give the mod's numbers, and the vanilla defaults (WC, BC, T-Edition) are untouched once put back.
-    static void AtbCustom()
+    // a mod's ATB (its c2.asm C2/09D2 ATBMultipliers, ef.asm EF/FBC8 Quickfill, C2/1124 nATB): the kit's
+    // settings for it give a mod's numbers, and the vanilla defaults (some mods) are untouched once put back.
+    static void AtbBnw()
     {
         var R = typeof(PrKit.Ff6.SnesAtbRules);
         int nk = PrKit.Ff6.SnesAtbRules.NormalK, hk = PrKit.Ff6.SnesAtbRules.HasteK, sk = PrKit.Ff6.SnesAtbRules.SlowK;
@@ -578,7 +636,7 @@ static class Program
         EveryGap(RunClock(100, 0, Re | Sa), "Sap", 8.519, "Sap (Regen's flag, C2/5B74)");
         Near(6.487, MeanGap(RunClock(400, 0, Ha | Po | Re), "Regen"), 0.01, "Haste's Regen, on average (12-13 visits)");
         EveryGap(RunClock(300, 0, Sl | Re), "Regen", 2 * 8.519, "Slow's Regen");
-        // a mod's own add (T-Edition: AddHaste 96) takes, and goes back
+        // a mod's own add (e.g. AddHaste 96) takes, and goes back
         int was = PrKit.Ff6.SnesStatusClock.AddHaste;
         try
         {
@@ -629,7 +687,7 @@ static class Program
         Eq(81 - 1, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, new Random(0)), "vanilla Condemned at level 1: 81 - 1");
     }
 
-    // bc-junction's rules (Beyond Chaos) through the clock's hooks; with none, nothing changes (WC, vanilla)
+    // a mod's rules through the clock's hooks; with none, nothing changes (vanilla)
     static void StatusClockHooks()
     {
         string Run(Func<int, int> f, Func<PrKit.Ff6.SnesStatusClock, char, char> kind, PrKit.Ff6.SnesStatus s) =>

@@ -11,7 +11,7 @@ Tables at other places (a mod's relocated tables, a second copy of the driver), 
   --pointers: where the 3-byte pointers to the tables are (keys song, inst, brr, loop, pitch, adsr; count: where
               the song count byte is). Default FF6's (below).
   --tables:   the tables themselves (same keys, SNES or file addresses; count: the number of songs), over pointers.
-  --slot-offset / --sample-offset: added to the slots and sample ids read, so a second table (T-Edition's
+  --slot-offset / --sample-offset: added to the slots and sample ids read, so a second table (a mod's
               bank-$43 driver copy) sits beside the first in one pack (--merge adds to the pack in --out; a
               sample both share, same id and bytes, is one sample). --no-lookahead-patch: an unpatched driver.
   Addresses: $C0-$FF banks (HiROM), $40-$7D (a 6 MB ExHiROM's upper half: file offset = address), $3E-$3F
@@ -28,8 +28,8 @@ leave pointers at the same places, as mfvitools/johnnydmad do):
 The pack (plugin/PrKit/Snes/SongPack.cs reads it): songs.json + songs.bin, the samples a pack's songs
 use and the songs' bytes. Nothing of the driver itself is read or written: only song data.
 
-A pack is made on the player's machine from their own seed (Beyond Chaos: tools/bc_music.py); it is
-never shipped. Samples in a Beyond Chaos seed are BC's own BRR files (MIT); a vanilla ROM's songs use
+A pack is made on the player's machine from their own seed (e.g. a mod's music tool); it is
+never shipped. Samples in a seed are a mod's own BRR files (MIT); a vanilla ROM's songs use
 the game's samples, so a pack from one is for testing only. FF6's driver's 8 built-in waveforms (programs
 $00-$07, `resident`) may ship with a mod (the user, 2026-11-20): `--file` writes them to a small JSON file a
 bundle carries, add_resident() puts them in a pack (songs.json "resident" rows); without them the player
@@ -186,7 +186,7 @@ def write_pack(out_dir, songs, samples, meta=None, sample_names=None):
 
 
 # FF6's resident waveforms (programs $00-$07: its sound effects' waves, which some songs use): the BRR block
-# the sound code loads at SPC $4800 and its start/loop, ADSR and pitch tables (US v1.0 layout; T-Edition's
+# the sound code loads at SPC $4800 and its start/loop, ADSR and pitch tables (US v1.0 layout; a mod's
 # copies are the same). The user may ship these (2026-11-20); made from the ROM on the developer's PC.
 RES_BRR, RES_LOOPS, RES_ADSR, RES_TUNE, RES_BASE = 0x51EC7, 0x52018, 0x5203A, 0x5204C, 0x4800
 

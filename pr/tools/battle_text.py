@@ -2,7 +2,7 @@
 
 The SNES keeps monster speech in one table: C1/9846 reads it with LDA $CFDFE0,X (256 pointers
 into bank CF, text in the menu/battle encoding: $FF space, $00 end, $01 new line, $05 pause,
-$02 nn = character nn's name; mod adds $D3 as an opening quote and icons $D0/$D1/$D6 (the
+$02 nn = character nn's name; the mod adds $D3 as an opening quote and icons $D0/$D1/$D6 (the
 D-pad arrows of its Blitz tutorial) and $D5 (a music note: Guardian's song)). The pointer is
 read from that instruction, so a mod that moves the table still works.
 
@@ -65,7 +65,7 @@ def lines(rom, index, icons):
     return clean
 
 
-# The PR's own lines for the vanilla messages WC's scripts show (WC keeps them unchanged), so a
+# The PR's own lines for the vanilla messages the seed mod's scripts show (the seed mod keeps them unchanged), so a
 # seed shows the game's text in the player's language and the ROM-free generator needs no SNES
 # dialogue: SNES message index -> story_mes keys, shown in turn (a multi-line SNES box can be
 # several PR lines). Matched by monster and wording (vanilla PR scripts and battle scripts).

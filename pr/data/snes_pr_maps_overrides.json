@@ -17,6 +17,14 @@
     "note": "World of Ruin: as the World of Balance"
    }
   ],
+  "6": [
+   {
+    "pr": "Map_20170",
+    "dx": 0,
+    "dy": 0,
+    "note": "BO SNES Graphics 2026-11-29: the Blackjack's deck (WC starts there). Map 6's exit to the cabins (map 7) is at (20, 6), as Map_20170's GotoMap to PR map 120; WC's events load map 0x06 at (16, 6). Its BG1 layout is 32x16 under a 32x32 map, so tiles alone paired the deck with castle map 67 at (-14, -18)"
+   }
+  ],
   "7": [
    {
     "pr": "Map_20171_2",
@@ -31,6 +39,22 @@
     "dx": 0,
     "dy": 0,
     "note": "ted-maps 2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 2 of the 2 SNES entities no pair placed; PR-side tiles 0.88, coverage 1.0, walk 1.0 over 25 cells"
+   }
+  ],
+  "19": [
+   {
+    "pr": "Map_20010",
+    "dx": 0,
+    "dy": 0,
+    "note": "Opening Narshe uses map 20’s exact layout with scene-specific collision. The north exit occupies the same columns as the native snowfield gate."
+   }
+  ],
+  "39": [
+   {
+    "pr": "Map_20020",
+    "dx": 0,
+    "dy": 0,
+    "note": "Opening snowfield uses map 21’s exact layout. The town and mine doors match the native north approach, including the mine stair at (31,20)."
    }
   ],
   "55": [
@@ -77,12 +101,28 @@
     "note": "ted-maps 2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): its other-world twin (walk 0.96, 285 cells)"
    }
   ],
+  "113": [
+   {
+    "pr": "Map_30380",
+    "dx": 0,
+    "dy": 0,
+    "note": "Lethe River approach: Map_20081_6 exits at (8,60) and arrives at (30,50) in both games. The return exit is at (30,49)."
+   }
+  ],
   "119": [
    {
     "pr": "Map_30410",
     "dx": 0,
     "dy": 0,
     "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; 4 of 4 spots, tiles 0.83/0.58, coverage 1.0"
+   }
+  ],
+  "126": [
+   {
+    "pr": "Map_20451_2",
+    "dx": 0,
+    "dy": 3,
+    "note": "Doma Castle (WoR) east wing: BNW's merchant room, the Remedy chest SNES (55, 5) = PR (55, 8) (profile_bnw.py)"
    }
   ],
   "136": [
@@ -165,6 +205,14 @@
     "dx": 0,
     "dy": 3,
     "note": "ted-maps 2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 1 of the 9 SNES entities no pair placed; PR-side tiles 0.68, coverage 0.96, walk 0.97 over 135 cells"
+   }
+  ],
+  "278": [
+   {
+    "pr": "Map_30791_8",
+    "dx": 2,
+    "dy": 3,
+    "note": "Gogo inside the Zone Eater: his native recruitment and the return door agree with (+2,+3). Pixel Remaster inserts more rooms before this chamber."
    }
   ],
   "297": [
@@ -271,6 +319,30 @@
     "dx": 8,
     "dy": 15,
     "note": "Kefka's Tower's outer stair (16x32, reached from 384): the PR room's 9-wide platform and its one-tile stair lie exactly on the SNES map's walkable platform and stair at this offset (walk 0.96 over 48 cells, tiles share 1.0 / 0.75); confirmed 2026-11-20 by overlaying the two (ted-maps). T-Edition's map 435 copies this layout."
+   }
+  ],
+  "397": [
+   {
+    "pr": "Map_20291_1",
+    "dx": 0,
+    "dy": 0,
+    "note": "Cid’s hut: island doorway enters (100,45) in both games; same position of Cid’s bed."
+   }
+  ],
+  "398": [
+   {
+    "pr": "Map_20300",
+    "dx": 6,
+    "dy": 0,
+    "note": "Lonely Island fishing shore: both exits return to the island exterior, with 97% agreeing walkable cells at (+6,0)."
+   }
+  ],
+  "400": [
+   {
+    "pr": "Map_20300",
+    "dx": 6,
+    "dy": 0,
+    "note": "Lonely Island’s alternate shore has the same layout and exterior exit as map 398. Pixel Remaster stages the alternate scene on the shared shore."
    }
   ],
   "404": [

@@ -1,9 +1,9 @@
-"""Port mod spells/skills (SNES slots 0-255) and espers onto PR abilities.
+"""Port a mod spells/skills (SNES slots 0-255) and espers onto PR abilities.
 
-Slot-based: PR ability idmap.spell(i) becomes the mod's spell i, because every mod
-reference (espers, weapon procs, AI, Lores) uses mod slot numbers. Presentation
+Slot-based: PR ability idmap.spell(i) becomes a mod's spell i, because every mod
+reference (espers, weapon procs, AI, Lores) uses a mod slot numbers. Presentation
 (animation, menu category, icon) comes from a *template*: the vanilla spell with
-the same identity as the mod's spell (by name / alias), so e.g. mod slot 24 "Drain"
+the same identity as a mod's spell (by name / alias), so e.g. A mod slot 24 "Drain"
 looks and sorts like vanilla Drain even though it sits in vanilla Scan's slot.
 """
 import os
@@ -28,6 +28,41 @@ DESPERATION_TYPES = {"620", "621"}  # ability.type_id: desperation attacks (228-
 HEAL_FLAG = 0x01  # flags3 bit: the spell heals (Cure, Cura...)
 HEAL_FUNC = (1, 2, 2, 0)  # the PR's recovery by Magic (every vanilla Cure-type ability's function 1)
 FIXED_HP_HEAL_FUNC = (1, 1, 2, 0)  # recover the ability's standard_value HP
+
+# A mod name -> vanilla SNES name of the spell whose PR look to borrow.
+ALIASES = {
+    "holy": "pearl", "rerise": "life 3", "restore": "remedy", "hastex": "haste2",
+    "slowx": "slow 2", "sleepx": "sleep", "regenx": "regen", "sap": "poison",
+    "dark": "bio", "storm": "aero", "muddle": "muddle", "ninja fire": "fire skean",
+    "ninja wave": "water edge", "ninja bolt": "bolt edge", "razor leaf": "rage",
+    "moonlight": "specter", "bedevil": "specter", "avalanche": "land slide",
+    "mirage": "sonic boom", "meerkat": "kitty", "jackrabbit": "whump", "raccoon": "wild bear",
+    "toxic frog": "pois. frog", "snowbird": "ice rabbit", "trifecta": "chocobop",
+    "blackjack": "h-bomb", "solitaire": "7-flush", "aqualung": "aqua rake",
+    "bad breath": "sour mouth", "black omen": "l.4 flare", "blow fish": "blow fish",
+    "discord": "dischord", "holy wind": "pearl wind", "leech": "raid", "raze": "fire wall",
+    "refract": "reflect???", "safeguard": "big guard", "tsunami": "cleansweep",
+    "head bonk": "megahit", "boil": "fire wall", "starlight": "pearl wind", "repair": "pep up",
+    "fireball": "fire ball", "volt array": "diffuser", "discharge": "wavecannon",
+    "magnitude": "magnitude8", "barrier": "tekbarrier", "g-force": "50 gs", "n.cross": "n. cross",
+    "grab": "seize", "polarity": "r.polarity", "s.cross": "s. cross", "hyperdrive": "hyperdrive",
+    "pale omen": "dread", "thriller": "disaster", "condemn": "condemned", "soul eater": "soul out",
+    "purge": "revenger", "glare": "dread", "aero": "aero", "step mine": "step mine",
+    "air blast": "aero", "blight": "scar beam", "snot rocket": "sneeze", "brown note": "lullaby",
+    "landslide": "slide", "riot blast": "riot blade", "dark heart": "back blade",
+    "ninja flip": "shadowfang", "last ditch": "royalshock", "hadouken": "tigerbreak",
+    "tornado": "spin edge", "soul reaver": "sabresoul", "full house": "red card",
+    "mig rush": "moogle rush", "reprisal": "takedown", "good boy": "wild fang",
+    "go fish": "lagomorph", "loki": "raiden", "seraph": "sraphim", "zoneseek": "zoneseek",
+    "aqua slash": "aqua rake", "meltdown": "merton", "exploder": "exploder", "rock": "land slide",
+    "tentacle": "tentacle", "shrapnel": "shrapnel", "defib": "life",
+    # A mod's Rage-only Blink (slot 136, Hornet: Image + Haste, no damage) was "clear": vanilla's monster Clear (164),
+    # a slot the PR dropped, so no template matched and it fell back to Fire Ball's look and damage function, a
+    # fireball doing 0 (the user, 2026-11-28). Then "vanish" (0.26.21): its animation fades the caster out, so Blink
+    # looked like it turned you invisible (the user). Haste's look: a buff on the caster, no damage function
+    "blink": "haste",
+}
+
 
 def norm(name):
     return re.sub(r"[^a-z0-9.?]", " ", name.lower()).strip()
@@ -58,10 +93,10 @@ def spell_record(s):
 
 
 class SpellPorter:
-    def __init__(self, van, mod, tables, messages, log, profile=None):
+    def __init__(self, van, bnw, tables, messages, log, profile=None):
         import profiles
         self.profile = profile or profiles.Profile()
-        self.van, self.mod, self.log = van, mod, log
+        self.van, self.bnw, self.log = van, bnw, log
         self.ab = tables.setdefault("ability", P.Table("ability"))
         self.vab = P.Table("ability")  # untouched vanilla rows: templates must never see ported data
         self.fg = tables.setdefault("function_group", P.Table("function_group"))
@@ -71,7 +106,7 @@ class SpellPorter:
         self.content = P.Table("content")
         self.msg = P.messages()
         self.vsp = S.spells(van)
-        self.bsp = S.spells(mod)
+        self.bsp = S.spells(bnw)
         self.changed = defaultdict(set)
         self.next_group = max(int(r["group_id"]) for r in self.cg) + 1
         self.next_cg_row = max(self.cg.rows) + 1
@@ -105,9 +140,9 @@ class SpellPorter:
                 if pr:
                     self.by_name.setdefault(norm(pr), inv[k])
 
-    def template(self, slot, mod_name):
-        n = norm(mod_name)
-        for key in (n, norm(getattr(self.profile, "spell_aliases", {}).get(n, ""))):
+    def template(self, slot, bnw_name):
+        n = norm(bnw_name)
+        for key in (n, norm(ALIASES.get(n, ""))):
             if key and key in self.by_name:
                 return self.by_name[key], True
         if M.spell(slot) not in self.vab.rows:
@@ -117,7 +152,7 @@ class SpellPorter:
     # --- status groups ----------------------------------------------------------
     # New group ids come after the table's highest at the time: other porters (port_effects, port_resist) add rows
     # to the same tables between this porter's calls (port_tools / port_slots call in late), and a counter fixed at
-    # the start handed out their ids again, overwriting their rows (mod: four armors' wear effects became the MP
+    # the start handed out their ids again, overwriting their rows (e.g. four armors' wear effects became the MP
     # heal's and the Jackpot's; the Architecture lead, 2026-11-20). Without a clash the ids are the same as before.
     def new_condition_group(self, conds):
         gid = max(self.next_group, max(int(r["group_id"]) for r in self.cg) + 1)
@@ -160,7 +195,7 @@ class SpellPorter:
         return spell.power * scale if scale is not None and spell.flags3 & HEAL_FLAG else None
 
     def effects(self, tmpl_spell, tmpl_row, b):
-        """Template's function group, with statuses rebuilt if the mod's differ, and the damage
+        """Template's function group, with statuses rebuilt if a mod's differ, and the damage
         function made Physical/Magic by the spell's physical bit."""
         gid = int(tmpl_row["battle_function_group_id"])
         tb, bb = status_bits(tmpl_spell), status_bits(b)
@@ -169,8 +204,8 @@ class SpellPorter:
         sig = fsig(self.fg, gid)
         swap = (phys is True and any(f[0] == 3 for f in sig)) or (phys is False and any(f[0] == 2 for f in sig))
         fixed_heal = self.fixed_heal_amount(b) is not None
-        # an HP heal the mod added (flags3 bit 0, as Cure's): the template has no recovery function (the mod's
-        # Harvesters: vanilla's dance only cures statuses, the mod's heals HP; the enemy one, statuses gone,
+        # an HP heal the mod added (flags3 bit 0, as Cure's): the template has no recovery function (a mod's
+        # Harvesters: vanilla's dance only cures statuses, a mod's heals HP; the enemy one, statuses gone,
         # kept the dance's status cure alone and showed "Miss" on every target, the user 2026-11-22)
         heal = (bool(b.flags3 & HEAL_FLAG) and not tmpl_spell.flags3 & HEAL_FLAG
                 and not any(f[0] == 1 and f[1] == 2 for f in sig))
@@ -183,7 +218,7 @@ class SpellPorter:
             funcs = [list(FIXED_HP_HEAL_FUNC)]
         elif heal:
             funcs = [list(HEAL_FUNC)] + [f for f in funcs if f[0] not in (1, 2, 3)]   # no damage beside it
-            self.heals_added.append(b.name.strip() or str(b.id))
+            self.heals_added.append(S.spell_label(self.bnw, b.id, b.name) or str(b.id))
         if swap:
             funcs = [[2, 0, 0, 0] if phys and f[0] == 3 else [3, 1, 0, 0] if not phys and f[0] == 2 else list(f) for f in funcs]
             self.physical_swaps += 1
@@ -205,12 +240,14 @@ class SpellPorter:
 
     def port(self):
         unmatched = []
+        lore_slots = getattr(self.profile, "lore_slots", None)
+        lore_group = self.vab[M.spell(139)]["ability_group_id"] if lore_slots is not None else None
         for b in self.bsp:
             k = M.spell(b.id)
             if k is None or b.id == 255:
                 continue
             if k not in self.ab.rows:
-                self.add_missing(k)  # the PR dropped this slot (e.g. 164/170); mod reuses it
+                self.add_missing(k)  # the PR dropped this slot (e.g. 164/170); a mod reuses it
             v = self.vsp[b.id]
             name = b.name or v.name
             tslot, matched = self.template(b.id, name)
@@ -227,13 +264,18 @@ class SpellPorter:
                 new["type_id"] = self.vab[k]["type_id"]
                 new["ability_group_id"] = self.vab[k]["ability_group_id"]
             if tmpl_row["type_id"] == DANCE_TYPE and self.vab.rows.get(k, {}).get("type_id") == ENEMY_SKILL_TYPE:
-                new["type_id"] = ENEMY_SKILL_TYPE   # a monster's skill named like a dance (the mod's enemy Harvester) stays one
+                new["type_id"] = ENEMY_SKILL_TYPE   # a monster's skill named like a dance (a mod's enemy Harvester) stays one
             own_type = self.vab.rows.get(k, {}).get("type_id")
             if own_type in DESPERATION_TYPES and tmpl_row["type_id"] != own_type:
-                # a desperation attack named like a spell (the mod's Tornado, Celes's: the PR's W Wind by name) stays
+                # a desperation attack named like a spell (a mod's Tornado, Celes's: the PR's W Wind by name) stays
                 # one: the type picks the menu, and the spell's put it in Celes's Magic list at 0 MP with no
                 # description (the user's Deck, 2026-11-28); the look stays the spell's
                 new["type_id"], new["ability_group_id"] = own_type, self.vab[k]["ability_group_id"]
+            if lore_slots is not None:
+                if b.id in lore_slots:
+                    new["type_id"], new["ability_group_id"] = own_type, lore_group
+                elif new["ability_group_id"] == lore_group:
+                    new["ability_group_id"] = "0"
             new["use_value"] = str(b.mp)
             direct_power = tmpl_row["standard_value"] == str(tmpl_spell.power)
             fixed_heal = self.fixed_heal_amount(b)
@@ -249,9 +291,9 @@ class SpellPorter:
                 new[col] = (tmpl_row[col] if b.targets == tmpl_spell.targets
                             else self.convert(self.maps.get(col), b.targets, tmpl_row[col]))
                 # range 9 (the whole field: Quake, W Wind, Merton) only on a template whose function is built for
-                # it; any other function, given 9, hits the wrong side: the mod's Exploder (byte $04, templated on the
+                # it; any other function, given 9, hits the wrong side: a mod's Exploder (byte $04, templated on the
                 # Lore's 163, range 3) blew up the Bomb's fellow monsters instead of the party its script aims at
-                # (the user's Veldt Conjurers, 2026-11-28; batch mod-bomb-exploder). Range 4 (all of one side,
+                # (the user's Veldt Conjurers, 2026-11-28; a QA batch). Range 4 (all of one side,
                 # multi-target) takes the script's targets: the whole party, the Conjurers untouched.
                 if new[col] == "9" and tmpl_row[col] != "9":
                     new[col] = "4"
@@ -261,7 +303,7 @@ class SpellPorter:
                 self.ab.rows[k] = new
                 self.changed["ability"].add(k)
             if 85 <= b.id <= 92:
-                # Bushido's names are its own table's (Beyond Chaos also writes them into the skill
+                # Bushido's names are its own table's (a mod also writes them into the skill
                 # name table's spare slots, for its skill commands: not a rename)
                 renamed = self.profile.rename_all or self.display_name(b.id, name) != self.vanilla_display_name(b.id, v.name)
             else:
@@ -283,18 +325,18 @@ class SpellPorter:
         self.ab.rows[k] = dict(next(iter(self.vab)), id=str(k), sort_id=str(k))
         self.changed["ability"].add(k)
         cid = max(self.content.rows) + 1
-        self.content.rows[cid] = {"id": str(cid), "mes_id_name": f"MSG_MOD_MAGIC_NAME_{k}", "mes_id_battle": "None",
+        self.content.rows[cid] = {"id": str(cid), "mes_id_name": f"MSG_BNW_MAGIC_NAME_{k}", "mes_id_battle": "None",
                                   "mes_id_description": "None", "icon_id": "0", "type_id": "4",
                                   "type_value": str(k)}
         self.content_by_ability[k] = self.content.rows[cid]
         self.changed["content"].add(cid)
 
     BUSHIDO_NAMES = 0x0F3C40  # 12 bytes x 8, separate from the skill name table
-    LORE_SLOTS = range(139, 151)  # the mod's 12 Lores
+    LORE_SLOTS = range(139, 151)  # A mod's 12 Lores
 
     def display_name(self, slot, name):
         if 85 <= slot <= 92:
-            return S.decode_name(self.mod.b(self.BUSHIDO_NAMES + 12 * (slot - 85), 12))
+            return S.spell_label(self.bnw, slot)
         return name
 
     def vanilla_display_name(self, slot, name):
@@ -319,6 +361,9 @@ class SpellPorter:
         return None if text == own else text
 
     def description(self, slot):
+        override = getattr(self.profile, "spell_description_overrides", {}).get(slot)
+        if override is not None:
+            return override
         if not hasattr(self, "_descs"):
             self._descs = self.profile.descriptions() or {}
             self._esper_descs = self.profile.esper_descriptions() or []
@@ -357,7 +402,10 @@ class SpellPorter:
             icon = m.group(1) if m else ""
         if name:
             self.messages[row["mes_id_name"]] = icon + name
-        if desc and row["mes_id_description"] not in ("None", ""):
+        if desc:
+            if row["mes_id_description"] in ("None", ""):
+                row["mes_id_description"] = f"MSG_PORT_ABILITY_INF_{k}"
+                self.changed["content"].add(int(row["id"]))
             self.messages[row["mes_id_description"]] = " ".join(desc.split("\n"))
 
 
@@ -390,7 +438,7 @@ def snes_offset(addr, size):
 
 def natural_table(d, off):
     """A natural-magic routine (at file offset `off`) that teaches from a table per character, as
-    {character: [(spell, level)]}, or None when it isn't that shape. The shape (Beyond Chaos's F0/0C00):
+    {character: [(spell, level)]}, or None when it isn't that shape. The shape (a mod's F0/0C00):
     CMP #n / BCS first (n characters), then, in it or a subroutine it JSRs to, LDA long,X of both bytes of
     a pair (spell at A, level at A+1) and LDY #count (pairs per character, else the vanilla lists' 16):
     character c's pairs at A + c * 2 * count. Spells must be magic (0-53) or FF and levels 1-99 (FF FF =
@@ -427,8 +475,8 @@ def natural_table(d, off):
 
 
 class LearningPorter:
-    def __init__(self, van, mod, sp, log):
-        self.van, self.mod, self.sp, self.log = van, mod, sp, log
+    def __init__(self, van, bnw, sp, log):
+        self.van, self.bnw, self.sp, self.log = van, bnw, sp, log
         self.le = sp.le
         self.ch = sp.changed["learning"]
 
@@ -452,7 +500,7 @@ class LearningPorter:
         # character at the first level check, and a magicite row at value1 0 counted as the
         # spells of "no magicite" (MagicStoneData.GetLearnableAbilityList: type 2 and value1 =
         # the equipped magicite, no job check), so after each battle every character without
-        # magicite got those spells' entries (Biggs and Wedge: 19 spells after the mod's first battle,
+        # magicite got those spells' entries (Biggs and Wedge: 19 spells after a mod's first battle,
         # the user's report, reproduced 2026-11-07 with the game harness).
         self.set_row(rid, type_id=0, job_id=0, value1=0, value2=0)
 
@@ -468,9 +516,9 @@ class LearningPorter:
     @staticmethod
     def natural_learners(rom, log=None):
         """Who learns the two natural-magic lists: {"terra": SNES character index or None,
-        "celes": ...}. WC moves them in assembly: the routine the JSR at C0/A182 calls compares
+        "celes": ...}. A mod moves them in assembly: the routine the JSR at C0/A182 calls compares
         the character (CMP #n) before each list's learner (JSR $A196 = Terra's list, JSR $A1B8 =
-        Celes's); NOPs there = nobody. Vanilla/mod: Terra 0, Celes 6. A JSL there: see
+        Celes's); NOPs there = nobody. Vanilla and most mods: Terra 0, Celes 6. A JSL there: see
         natural_jsl (it can add "table": {character: [(spell, level)]})."""
         d = rom.data
         out = {"terra": 0, "celes": 6}
@@ -494,7 +542,7 @@ class LearningPorter:
     def natural_jsl(d, vanilla, log):
         """C0/A182 holds a JSL: its routine is read as the JSR's (CMP #n before a call to a list's
         learner, here JSL $C0A196 / $C0A1B8, or JSR in bank C0), or as a table per character
-        (natural_table: Beyond Chaos's JSL $F00C00, its table at F0/0C6C); the vanilla compares the
+        (natural_table: a mod's JSL $F00C00, its table at F0/0C6C); the vanilla compares the
         mod left after it (C0/A186 on: CMP #n, BEQ to a learner; NOPs skipped) still teach their list.
         Neither shape: vanilla's learners, logged."""
         target = d[NATURAL_HOOK + 1] | d[NATURAL_HOOK + 2] << 8 | d[NATURAL_HOOK + 3] << 16
@@ -551,7 +599,7 @@ class LearningPorter:
             if c is None:
                 continue
             have = {s for s, _ in lists.get(c, [])}
-            lists.setdefault(c, []).extend(p for p in natural_pairs(self.mod.b(off, 32)) if p[0] not in have)
+            lists.setdefault(c, []).extend(p for p in natural_pairs(self.bnw.b(off, 32)) if p[0] not in have)
         also = {jobs[0]: tuple(jobs[1:]) for _, jobs in NATURAL.values()}      # Terra: PR jobs 1 and 19
         want = [(job, lv, spell) for c, pairs in sorted(lists.items()) for job in (c + 1,) + also.get(c + 1, ())
                 for spell, lv in pairs]
@@ -569,29 +617,38 @@ class LearningPorter:
         rows = defaultdict(list)
         for r in self.le:
             rows[(r["type_id"], int(r["job_id"]))].append(int(r["id"]))
-        # Esper spells (type 2): one pool of row ids, refilled with the mod's lists.
+        # Esper spells (type 2): one pool of row ids, refilled with a mod's lists.
         pool = sorted(i for (t, j), ids in rows.items() if t == "2" for i in ids)
         entries = []
-        for e, raw in enumerate(self.mod.table(*S.ESPERS)):
+        bnw_rule = getattr(self.sp.profile, "esper_learning", "snes") == "bnw"
+        for e, raw in enumerate(self.bnw.table(*S.ESPERS)):
             esper_content = M.esper_content(e)
             if esper_content is None:
                 continue
-            for spell, rate in self.sp.profile.esper_spell_rates(raw):
+            for j in ((0, 2, 4) if bnw_rule else (0, 2, 4, 6, 8)):
+                first, spell = raw[j], raw[j + 1]
+                if spell == 0xff or not first:
+                    continue
+                if bnw_rule:
+                    # A mod: an SP cost; no learning from battles, only the SP bank (rate 0 = no progress)
+                    rate = 0 if self.sp.profile.spell_bank_only else max(1, round(100 / first))
+                else:
+                    rate = first                                  # the SNES learn rate (x1..x20)
                 entries.append((esper_content, rate, self.content_for_spell(spell)))
         while len(pool) < len(entries):
-            pool.append(self.new_row(pool[0]))                    # WC's espers can teach 5 spells each
+            pool.append(self.new_row(pool[0]))                    # A mod's espers can teach 5 spells each
         for rid, (esper, rate, content) in zip(pool, entries):
             self.set_row(rid, type_id=2, job_id=0, value1=esper, value2=rate, content_id=content)
         for rid in pool[len(entries):]:
             self.neutralize(rid)
         # Natural magic (type 1, by level), learned by whoever the mod's assembly picks for each list
-        sp = S.spells(self.mod)
-        learners = self.natural_learners(self.mod, self.log)
+        sp = S.spells(self.bnw)
+        learners = self.natural_learners(self.bnw, self.log)
         table = learners.pop("table", None)
         if table is not None:
             self.teach_natural_table(rows, learners, table, sp)
         for who, (off, jobs) in (NATURAL.items() if table is None else ()):
-            t = self.mod.b(off, 32)
+            t = self.bnw.b(off, 32)
             seen, spells = set(), []
             for i in range(0, 32, 2):
                 if t[i] != 0xff and t[i] not in seen:
@@ -613,9 +670,9 @@ class LearningPorter:
                 ids_by_job = {learner + 1: moved}
                 self.log(f"  {who}'s natural magic -> SNES character {learner} (job {learner + 1})")
             if learner == 0 and "WC_FLAGS" not in os.environ:
-                # PR gives Terra her lv1 spell up front (modded ROM). Not in a WC seed (tools/wc_seed.py
-                # sets WC_FLAGS): its lists are random, so a level-1 spell needs its row, and the
-                # plugin drops the PR's built-in Cure/Fire where the seed doesn't teach them (WcSpells)
+                # PR gives Terra her lv1 spell up front. Not in a seed (the seed tool
+                # sets the seed flags): its lists are random, so a level-1 spell needs its row, and the
+                # plugin drops the PR's built-in Cure/Fire where the seed doesn't teach them
                 spells = [x for x in spells if x[1] > 1]
             for job, ids in ids_by_job.items():
                 ids = list(ids)
@@ -628,16 +685,16 @@ class LearningPorter:
             self.log(f"  {who}: {', '.join(f'{sp[s].name} {lv}' for s, lv in spells)}")
         # Bushido (Cyan, job 3) and Blitz (Sabin, job 6) learn levels.
         for job, off, first in ((3, BUSHIDO_LV, 85), (6, BLITZ_LV, 93)):
-            levels = self.mod.b(off, 8)
+            levels = self.bnw.b(off, 8)
             for n, rid in enumerate(sorted(rows[("1", job)])):
                 self.set_row(rid, value1=levels[n], content_id=self.content_for_spell(first + n))
-        # WC's -sel / -bel (SwdTechs / Blitzes everyone learns): whoever WC gives the command learns
-        # them at the same levels too (their own job's rows; WC_FLAGS from tools/wc_seed.py)
+        # The seed flag -sel / -bel (SwdTechs / Blitzes everyone learns): whoever a mod gives the command learns
+        # them at the same levels too (their own job's rows; the seed flags come from the seed tool)
         flags = os.environ.get("WC_FLAGS", "").split()
         for flag, snes_cmd, job in (("-sel", 7, 3), ("-bel", 10, 6)):
             if flag not in flags:
                 continue
-            for ch in S.characters(self.mod)[:14]:
+            for ch in S.characters(self.bnw)[:14]:
                 if snes_cmd not in ch.commands or ch.id + 1 == job:
                     continue
                 for rid in sorted(rows[("1", job)]):
@@ -645,11 +702,11 @@ class LearningPorter:
                     self.set_row(new, job_id=ch.id + 1)
                 self.log(f"  {flag}: character {ch.id} learns job {job}'s techniques by level")
         # Equipment that teaches a spell while worn (type 4: value1 = item content, value2 = rate,
-        # content = the spell; SNES item byte 3 = rate, byte 4 = spell): the mod's (WC drops some:
+        # content = the spell; SNES item byte 3 = rate, byte 4 = spell): the mod's (a mod drops some:
         # -pd's Life spells), rows that lost theirs never teach (rate 0)
         item_rows = {int(self.le[rid]["value1"]): rid for rid in rows.get(("4", 0), [])}
         taught = 0
-        for iv, ib in zip(S.items(self.van), S.items(self.mod)):
+        for iv, ib in zip(S.items(self.van), S.items(self.bnw)):
             cid = M.item_content(ib.id)
             if not cid or (iv.raw[3], iv.raw[4]) == (ib.raw[3], ib.raw[4]):
                 continue

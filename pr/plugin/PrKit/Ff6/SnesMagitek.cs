@@ -3,8 +3,8 @@ using HarmonyLib;
 
 namespace PrKit.Ff6
 {
-    // MagiTek as an ordinary command, for any FF6 mod that deals it (2026-11-20, from Worlds Collide's
-    // WcMagitek, for Beyond Chaos: its command shuffle can deal MagiTek, and its `metronome` code turns
+    // MagiTek as an ordinary command, for any FF6 mod that deals it (2026-11-20, from a mod's
+    // own Magitek code: its command shuffle can deal MagiTek, and its `metronome` code turns
     // the MagiTek command into Random Chaos for everyone). The PR's Magitek (command 26) is the armor's:
     // listed and usable only in Magitek armor (release_type 3, condition 53; CommandAvailableData
     // special-cases it), and every character keeps it as a hidden slot. For a character the mod names

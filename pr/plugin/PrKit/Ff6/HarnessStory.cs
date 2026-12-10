@@ -5,7 +5,7 @@ using Last.Management;
 
 namespace PrKit.Ff6
 {
-    // Story-state fixtures over the harness (2026-11-28, first for T-Edition's scenes past the first act): a test
+    // Story-state fixtures over the harness (2026-11-28, first for a mod's scenes past the first act): a test
     // puts the game at a point of the story (the flags a room's load script reads to show an NPC layer, the party
     // members it checks) and then warps in, so the NPCs of later story layers are there to talk to. The flags
     // come from tools/story_layers.py (the load script walked symbolically). A plugin opts in with Register().
@@ -39,7 +39,19 @@ namespace PrKit.Ff6
                 "would pick (0 = the first choice); no argument: the menus answered so far and the answers left");
             Harness.Register("story", Story, "story [flags CAT:I=V ... | undo | join ID ... | leave ID ...]: a story-state fixture: set story flags " +
                 "(the values before remembered; undo puts them back) and party members, then warp into a room (tools/story_layers.py)");
+            Harness.Register("storyteach", Teach, "storyteach <character status id> <ability id>: teach an ability to a recruited character in memory");
+            Harness.Register("storyskill", ReadSkill, "storyskill <character status id> <ability id>: read learned copies in the save list and command menu");
+            Harness.Register("storyprogress", Progress, "storyprogress [seconds steps]: read or stage playtime and steps in memory");
+            Harness.Register("storyclock", _ =>
+            {
+                var user = UserDataManager.Instance();
+                return user == null ? "error: no active save" : $"playtime: {Last.Data.PlayTimeStringProvider.GetPlayTime(user.PlayTime)}";
+            }, "storyclock: time formatted by the game's own menu clock");
+            Harness.Register("storyparties", StoryParties, "storyparties [ACTIVE SLOT1 SLOT2 SLOT3]: stage or inspect the three party slots. " +
+                "Use comma-separated status IDs, with b for back row (e.g. 7,3b)");
             Harness.Register("cores", _ => Cores(false), "cores: every interpreter core running a script: its address and instruction");
+            Harness.Register("fieldcell", FieldCell, "fieldcell <x> <y>: position the private fixture in the current room");
+            Harness.Register("fieldnpc", FieldNpc, "fieldnpc <script> [dx dy]: inspect an NPC or position the private fixture one cell away");
             // a scene that hangs fails its test, but the game goes on: the interpreter's own ExitAll ends every core
             Harness.Register("endscript", _ =>
             {
@@ -55,7 +67,111 @@ namespace PrKit.Ff6
             Harness.StateParts.Add(() => Stuck());
         }
 
-        // --- answer: a scene's menus picked from a queue (BC's bcanswer, for any FF6 mod) ---------------------------
+        static string FieldCell(string[] args)
+        {
+            if (args.Length != 2 || !int.TryParse(args[0], out int x) || !int.TryParse(args[1], out int y) || x < 0 || y < 0)
+                return "error: fieldcell <x> <y>";
+            var controller = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var player = controller?.player;
+            if (player == null || Last.Interpreter.Integrator.Instance?.IsMainCoreAlive() == true ||
+                Last.Battle.BattlePlugManager.Instance()?.IsBattle() == true)
+                return "error: fieldcell requires an idle field player";
+            var target = controller.ConvertCellPositionToWorldPosition(new UnityEngine.Vector3(x, y, 0));
+            player.transform.position = new UnityEngine.Vector3(target.x, target.y, player.transform.position.z);
+            var cell = controller.ConvertWorldPositionToCellPosition(player.transform.position);
+            return $"fieldcell: map {MapScripts.MapId} cell ({cell.x:0},{cell.y:0})";
+        }
+
+        static string FieldNpc(string[] args)
+        {
+            if (args.Length is not (1 or 3) || !int.TryParse(args[0], out int scriptId))
+                return "error: fieldnpc <script> [dx dy]";
+            int dx = 0, dy = 0;
+            if (args.Length == 3 && (!int.TryParse(args[1], out dx) || !int.TryParse(args[2], out dy) ||
+                Math.Abs((long)dx) + Math.Abs((long)dy) != 1))
+                return "error: fieldnpc offset must be one cardinal cell";
+
+            var controller = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var player = controller?.player;
+            if (player == null || MapScripts.Busy || Last.Battle.BattlePlugManager.Instance()?.IsBattle() == true)
+                return "error: fieldnpc requires an idle field player";
+
+            foreach (var entity in controller.entityList)
+            {
+                var npc = entity?.TryCast<Last.Entity.Field.FieldNonPlayer>();
+                if (npc?.Property?.TryCast<Last.Map.PropertyNpc>()?.ScriptId != scriptId) continue;
+                bool shown = npc.gameObject.activeInHierarchy;
+                var target = npc.transform.position;
+                if (args.Length == 3)
+                {
+                    if (!shown) return $"error: fieldnpc script {scriptId} is hidden";
+                    player.transform.position = target + new UnityEngine.Vector3(dx * 16f, -dy * 16f, 0f);
+                }
+                var from = player.transform.position;
+                return $"fieldnpc: map {MapScripts.MapId} script {scriptId} {(shown ? "shown" : "hidden")}; " +
+                    $"NPC ({target.x:0.#},{target.y:0.#}); player ({from.x:0.#},{from.y:0.#})";
+            }
+            return $"error: fieldnpc found no NPC for script {scriptId}";
+        }
+
+        static string Progress(string[] args)
+        {
+            var user = UserDataManager.Instance();
+            if (user == null) return "error: start a game before checking progress";
+            if (args.Length == 2 && int.TryParse(args[0], out int seconds) && seconds >= 0 &&
+                int.TryParse(args[1], out int steps) && steps >= 0)
+            {
+                user.PlayTime = seconds;
+                user.Steps = steps;
+            }
+            else if (args.Length != 0)
+                return "error: storyprogress [seconds steps]";
+            return $"storyprogress: {(int)user.PlayTime} seconds; {user.Steps} steps";
+        }
+
+        static string StoryParties(string[] args)
+        {
+            var user = UserDataManager.Instance();
+            if (user == null || user.OwnedCharacterList == null) return "error: start a game before staging parties";
+            var slots = FieldParty.Slots;
+            if (args.Length > 0)
+            {
+                if (args.Length != 4 || !int.TryParse(args[0], out int active) || active < 1 || active > slots.Length)
+                    return "error: storyparties ACTIVE SLOT1 SLOT2 SLOT3";
+                var requested = new List<(int Status, Last.Defaine.User.CorpsId Row)>[slots.Length];
+                var seen = new HashSet<int>();
+                for (int i = 0; i < slots.Length; i++)
+                {
+                    var members = args[i + 1].Split(',');
+                    if (members.Length > 4) return "error: each slot fits up to four members";
+                    requested[i] = new();
+                    foreach (var token in members)
+                    {
+                        if (!int.TryParse(token.TrimEnd('b'), out int status) || status < 1 || status > 14 || !seen.Add(status))
+                            return $"error: invalid or repeated character {token}";
+                        requested[i].Add((status, token.EndsWith('b') ? Last.Defaine.User.CorpsId.Back : Last.Defaine.User.CorpsId.Front));
+                    }
+                }
+
+                var owned = user.OwnedCharacterList.ToArray().Where(c => c != null).ToList();
+                foreach (int status in seen.Where(status => !owned.Any(c => c.characterStatusId == status)))
+                    Last.Interpreter.Instructions.SystemCall.Current.JoinCharacter(status, -1, Last.Defaine.User.CorpsId.Front, false, false, false);
+                owned = user.OwnedCharacterList.ToArray().Where(c => c != null).ToList();
+                if (seen.Any(status => !owned.Any(c => c.characterStatusId == status)))
+                    return "error: the game did not add all fixture characters";
+                foreach (var slot in slots) FieldParty.SetMembers(slot, Array.Empty<FieldParty.Member>());
+                for (int i = 0; i < slots.Length; i++)
+                {
+                    var party = requested[i].Select(m => new FieldParty.Member(owned.First(c => c.characterStatusId == m.Status).Id, m.Row)).ToArray();
+                    FieldParty.SetMembers(slots[i], party);
+                }
+                CorpsClient.Instance().SwitchSlot(slots[active - 1]);
+            }
+            return $"active {(int)FieldParty.ActiveSlot(user) + 1}; " +
+                string.Join("; ", slots.Select((slot, i) => $"slot {i + 1} [{FieldParty.Describe(user, slot)}]"));
+        }
+
+        // --- answer: a scene's menus picked from a queue (a mod's bcanswer, for any FF6 mod) ---------------------------
         static readonly Queue<int> answers = new Queue<int>();
         static readonly List<string> answered = new List<string>();
 
@@ -81,7 +197,7 @@ namespace PrKit.Ff6
             return false;
         }
 
-        // --- where a running scene waits (2026-11-28: ted-story-act1's scenes that never ended) ------------------
+        // --- where a running scene waits (2026-11-28: a story test's scenes that never ended) ------------------
 
         static int stuckAddr = -1;
         static float stuckSince;
@@ -120,6 +236,27 @@ namespace PrKit.Ff6
             }
             catch (Exception e) { parts.Add("cores: " + e.Message); }
             return parts.Count == 0 ? "no core runs" : string.Join(" | ", parts);
+        }
+
+        static string Teach(string[] args)
+        {
+            if (args.Length != 2 || !int.TryParse(args[0], out int status) || !int.TryParse(args[1], out int ability))
+                return "error: storyteach <character status id> <ability id>";
+            var member = StartSkills.Owned().FirstOrDefault(c => c.characterStatusId == status);
+            return StartSkills.Teach(member, ability)
+                ? $"storyteach: {status} learned {ability}; menu entries {StartSkills.Entries(member, false, true).Count(a => a.Ability.Id == ability)}"
+                : $"error: could not teach {ability} to owned character {status}";
+        }
+
+        static string ReadSkill(string[] args)
+        {
+            if (args.Length != 2 || !int.TryParse(args[0], out int status) || !int.TryParse(args[1], out int ability))
+                return "error: storyskill <character status id> <ability id>";
+            var member = StartSkills.Owned().FirstOrDefault(c => c.characterStatusId == status);
+            if (member == null) return $"error: no owned character {status}";
+            int saved = StartSkills.Entries(member, true, false).Count(a => a.Ability.Id == ability && a.SkillLevel >= 100);
+            int menu = StartSkills.Entries(member, false, true).Count(a => a.Ability.Id == ability && a.SkillLevel >= 100);
+            return $"storyskill: {status} ability {ability}; saved {saved}; menu {menu}";
         }
 
         static string Story(string[] a)
@@ -203,12 +340,44 @@ namespace PrKit.Ff6
             }
         }
 
+        // A replay can read any scene's state, including flags its fixture never set.
+        internal static string ReadEventState(string[] args)
+        {
+            var ds = Last.Interpreter.DataStorage.Instance;
+            var udm = UserDataManager.Instance();
+            if (ds == null || udm == null) return "error: no story state (load or start a game first)";
+            var values = new List<string> { $"party {string.Join(" ", PartyIds())}", $"gil {udm.OwendGil}" };
+            foreach (string arg in args)
+            {
+                int colon = arg.IndexOf(':');
+                if (colon < 1 || !int.TryParse(arg.Substring(colon + 1), out int id) || id < 0)
+                    return $"error: '{arg}' is not CATEGORY:INDEX, item:CONTENT_ID, key:CONTENT_ID or esper:CONTENT_ID";
+                string category = arg.Substring(0, colon);
+                int value = category switch
+                {
+                    "item" => udm.SearchOwnedItem(id)?.Count ?? 0,
+                    "key" => KeyItemCount(udm, id),
+                    "esper" => udm.OwnedMagicStoneList?.Contains(id) == true ? 1 : 0,
+                    _ => ds.Get(category, id),
+                };
+                values.Add($"{arg} {value}");
+            }
+            return string.Join("; ", values);
+        }
+
+        static int KeyItemCount(UserDataManager user, int content)
+        {
+            foreach (var item in user.GetImportantOwnedItemsClone())
+                if (item?.ContentId == content) return item.Count;
+            return 0;
+        }
+
         static string Summary(Last.Interpreter.DataStorage ds) =>
             $"story: {before.Count} flags changed" +
             (before.Count == 0 ? "" : ": " + string.Join(" ", before.Select(kv => $"{kv.Key.cat}:{kv.Key.index} {kv.Value}->{ds.Get(kv.Key.cat, kv.Key.index)}"))) +
             $"; party {string.Join(" ", PartyIds())}";
 
-        // the active party's character status ids (corps 1), as the mod's DreamTest reads them
+        // the active party's character status ids (corps 1), as a mod's DreamTest reads them
         static List<int> PartyIds()
         {
             var ids = new List<int>();

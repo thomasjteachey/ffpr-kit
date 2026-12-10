@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace PrKit
 {
-    // ArtSwap's "new_groups" (2026-11-21, T-Edition's own NPC sprites): a field NPC group the game never shipped,
+    // ArtSwap's "new_groups" (2026-11-21, a mod's own NPC sprites): a field NPC group the game never shipped,
     // made from one it has. The game draws an NPC from its group's SpriteAtlas and can't be handed a new atlas
     // (Unity has no public way to pack one at run time), so the new group borrows one:
     //   - its AssetBundlePathMatch keys are `like`'s (anim_info: the same frame names; each frame's address);

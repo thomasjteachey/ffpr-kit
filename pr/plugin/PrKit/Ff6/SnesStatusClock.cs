@@ -9,7 +9,7 @@ namespace PrKit.Ff6
         Sleep = 64, Reflect = 128, Freeze = 256, Doom = 512,
     }
 
-    // The SNES's status clock (vanilla FF6's; WC doesn't change it), one per fighter. No game types,
+    // The SNES's status clock (vanilla FF6's; a mod doesn't change it), one per fighter. No game types,
     // so the offline tests (Wc.Tests) run it as the plugin does (SnesStatusTicks: the game's side).
     //  * C2/111B: battle time moves every 2 frames (NTSC 60.0988 Hz); each move C2/5A83 visits one of
     //    16 slots in turn: fighters 0-9 (party 0-3, monsters 4-9), so a fighter every 32 frames.
@@ -32,15 +32,15 @@ namespace PrKit.Ff6
     // (vanilla ROM in the windowless harness, tools/snes_status_ticks.py, 2026-11-12): steps every
     // 128-131 frames, Regen and Sap 515-516, Poison 1031 (the engine's few lag frames); a jumping
     // character's ticks land in the air on time; a Stop of 18 steps holds every tick.
-    // A mod's own per-fighter rules hook in per clock (none in vanilla, WC, T-Edition; set each visit by
+    // A mod's own per-fighter rules hook in per clock (none in vanilla, some mods; set each visit by
     // SnesStatusTicks.Configure): AddFilter, StepKind below. The offline tests: PrKit.Tests, Wc.Tests.
     public sealed class SnesStatusClock
     {
         public const double FramesPerSecond = 60.0988;
         public const double TickSeconds = 2 / FramesPerSecond;
         public const int Slots = 16, Fighters = 10, PartySlots = 4;
-        // a mod whose SNES ROM changed these sets them before battle (Use(SnesClockRules.<mod>): each mod's
-        // numbers read from its ROM, below); the defaults are vanilla's (WC, BC)
+        // A mod whose SNES ROM changed these sets them before battle (Use(SnesClockRules.<mod>): each mod's
+        // numbers read from its ROM, below); the defaults are vanilla's (some mods)
         public static int AddNormal = 64, AddHaste = 84, AddSlow = 32;
         public static string StepTable = "R-P-R---";   // C2/5AEA: $5B45 Regen, $5B3B Poison, $5AE8 nothing
         public static int SleepSteps = 18, StopSteps = 18, ReflectSteps = 26, FreezeSteps = 34;   // 0: no timer
@@ -68,7 +68,7 @@ namespace PrKit.Ff6
         public int DoomLevel = -1;       // the level of the last attacker that tried Condemned on this fighter
         public bool DoomSynced;          // the game's countdown has been set to DoomLeft
 
-        // A mod's per-fighter rules (Beyond Chaos's junctions; null by default, and then nothing changes):
+        // A mod's per-fighter rules (a mod's junctions; null by default, and then nothing changes):
         //  * AddFilter: this visit's add (64 / Haste 84 / Slow 32, or the mod's) -> the add used, kept to 0-255
         //    (the SNES's byte $3ADD): Time Font x1.25 / Time Sink x0.75 per net junction;
         //  * StepKind: at each status step that reaches the step table (not a stopped fighter's), after the
@@ -186,14 +186,14 @@ namespace PrKit.Ff6
 
     // Each mod's status clock, read from its SNES ROM (2026-12-04, the user: "make sure the tick timings
     // are in the pr shared kit and fixed across all mods"): the adds (C2/09D3: LDY Slow / Normal / Haste),
-    // the 8-step table (C2/5AEA; T-Edition's moved to C2/5AD2, same pattern), the timers' starts (Sleep
+    // the 8-step table (C2/5AEA; a mod's moved to C2/5AD2, same pattern), the timers' starts (Sleep
     // C2/4634, Stop C2/467D, Reflect C2/4687, Freeze C2/4691) and Condemned's count (C2/09B4).
-    //   vanilla, Worlds Collide 1.4.3, Beyond Chaos CE 6.1.3: 32/64/84, R-P-R---, 18/18/26/34, 60+20 + level
-    //   T-Edition 3.0.7 and EX 2.0.6: Haste 96, Stop 9, the rest vanilla's
-    //   Brave New World 3.0: 60/75/90, RPR-RPR- ("double frequency of Regen and Poison"), Sleep 9, Stop 9,
+    //   vanilla, a mod version 1.4.3, a mod version 6.1.3: 32/64/84, R-P-R---, 18/18/26/34, 60+20 + level
+    //   A mod version 3.0.7 and EX 2.0.6: Haste 96, Stop 9, the rest vanilla's
+    //   A mod version 3.0: 60/75/90, RPR-RPR- ("double frequency of Regen and Poison"), Sleep 9, Stop 9,
     //     no Reflect timer (C2/4687 rewritten), Freeze 10, Condemned 30+10 without the level (NOPs at C2/09BB)
     // Normal speed: a step every 256/add visits of 32 frames: vanilla Regen/Sap 8.52 s and Poison 17.04 s;
-    // BNW Regen/Sap 3.64 s and Poison 7.27 s (Haste x90/75, Slow x60/75).
+    // A mod Regen/Sap 3.64 s and Poison 7.27 s (Haste x90/75, Slow x60/75).
     public sealed class SnesClockRules
     {
         public int AddNormal = 64, AddHaste = 84, AddSlow = 32;

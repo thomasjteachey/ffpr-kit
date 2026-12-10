@@ -5,8 +5,8 @@ namespace PrKit.Ff6
 {
     // FF6's monster AI script interpreter, ported from the SNES game's own code (bank C2 1A2F-2065:
     // everything8215/ff6 src/battle/ai_cmd.asm, ExecMonsterAction/ExecAIRetal in action_1/action_2.asm),
-    // so a monster runs its SNES script exactly as the SNES does. Written for Worlds Collide (the user,
-    // 2026-11-12: "please make all enemies/bosses behave like WC SNES"; WcPlugin/WcEnemyAi*.cs run it
+    // so a monster runs its SNES script exactly as the SNES does. Written for a mod (the user,
+    // 2026-11-12: "please make all enemies/bosses behave like the SNES"; the mod's own enemy-AI code runs it
     // in the PR's battles); in the modding kit since 2026-11-19 so any FF6 mod's plugin can run its
     // ROM's scripts (the mod next; compiled into FF6 plugins only: PrKit.props, Ff6/). Pure logic: the battle comes in through
     // ISnesAiBattle and the result is the list of actions the monster queues, in order (attacks with their
@@ -27,6 +27,7 @@ namespace PrKit.Ff6
         public int Attack;     // attack index (spell/skill id) or item id
         public int Targets;    // FF6 target mask (bits 0-3 characters, 8-13 monsters); 0 = the attack's default
         public int B1, B2, B3; // the command's data bytes as written in the script
+        public int UntargetableEntrySlots;  // FB 07 targeting a slot brought in earlier in the same pass
         public override string ToString() => Op switch
         {
             SnesAiOp.Attack => $"attack {Attack:x2} (cmd {Command:x2}) -> {Targets:x4}",
@@ -71,6 +72,13 @@ namespace PrKit.Ff6
         }
 
         public static SnesAiRules ByName(string name) => name != null && named.TryGetValue(name, out var rules) ? rules : Vanilla;
+
+        public SnesAiRules WithAttackTargets(int[] targets)
+        {
+            var r = (SnesAiRules)MemberwiseClone();
+            r.AttackTargets = targets;
+            return r;
+        }
 
         public SnesAiRules WithAttackTargets(int[] targets)
         {
