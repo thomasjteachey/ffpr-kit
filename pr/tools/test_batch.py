@@ -880,6 +880,11 @@ BOOT = ["totitle", "newgamego", "skipmsg on", "newfield", "warpfree", "freefield
 # the save folder at a copy: "savesandbox=<dir>")
 BOOT_SAVE = ["totitle", "titlesettle", "skipmsg on", "load party",
              r"until scene field; map [1-9]\d*;(?!.*title window) 60", "freefield"]
+# a run's "boot": "wc": a mod with its own start on the kit harness (testing.md "WC on the kit harness"): New Game only
+# once the title has settled, then the mod's own start on map 119; never the vanilla opening's warps
+BOOT_WC = ["until scene title 240", "skipmsg on", "sleep 12", "newgame",
+           r"until scene field; map 119;(?!.*; script ) 180 every 1 repeat press action", "freefield", "skipmsg on"]
+BOOTS = {"newgame": BOOT, "save": BOOT_SAVE, "wc": BOOT_WC}
 FRAME = re.compile(r"^frame \d+; ")
 
 
@@ -1174,6 +1179,36 @@ def warp_free(h, transcript, ctx=None):
                 pass
 
 
+# "untildrawn [s]" (graphics runs): the battle on screen, not just begun. "scene battle; battle phase X" matches
+# before anything is drawn (shots came out black, 2026-12-10): this waits for a battle past its set-up phases,
+# then for two small shots 0.5 s apart that aren't one colour. Its probe shots go to DRAWN_PROBE's folder
+# (remote_batch points it at the machine's shots folder).
+DRAWN_PROBE = os.path.join(LOGS, "drawn_probe.png")
+SETUP_PHASE = re.compile(r"battle phase (CreateObj|Init\w*|Load\w*|None|Start\w*)\b")
+
+
+def until_drawn(h, transcript, timeout=60):
+    end, good, last = time.time() + timeout, 0, ""
+    while time.time() < end:
+        r = h.ask("state")
+        if "scene battle" not in r or SETUP_PHASE.search(r):
+            good, last = 0, "battle not set up yet"
+            time.sleep(POLL)
+            continue
+        r = h.ask(f"shot {DRAWN_PROBE} 64")
+        if r.startswith("error"):
+            return False, f"'untildrawn': the shot failed ({r[:200]}; a graphics run is needed)"
+        if "one colour" in r:
+            good, last = 0, "the battle's picture is one colour (a fade, or nothing drawn)"
+        else:
+            good += 1
+            if good >= 2:
+                transcript.append(f"  ~ battle drawn: {r[:160]}")
+                return True, None
+        time.sleep(0.5)
+    return False, f"'untildrawn' timed out ({timeout} s): {last}"
+
+
 def free_field(h, transcript, timeout=120, hold=1.5):
     """a free field (no script, not the title) for `hold` seconds on end (an event script can start a moment
     after the field appears)"""
@@ -1373,6 +1408,9 @@ def run_step(h, st, transcript, ctx=None):
         return True, None
     if st == "warpfree":
         return warp_free(h, transcript, ctx)
+    if st.startswith("untildrawn"):
+        parts = st.split()
+        return until_drawn(h, transcript, int(parts[1]) if len(parts) > 1 else 60)
     if st == "loadfield":
         for attempt in range(3):
             ok, fail = run_step(h, "loadparty", transcript)
@@ -1394,14 +1432,18 @@ def run_step(h, st, transcript, ctx=None):
     m = UNTIL.match(st)
     if m:
         rx, timeout, rep, chk = re.compile(m["re"]), int(m["t"] or 120), m["rep"], m["chk"] or "state"
+        chk = {"log": "logfile"}.get(chk, chk)
         end, last = time.time() + timeout, None
-        # "check logfile": the BepInEx log's lines written since this step began (a plugin's log line)
-        log_from = log_size() if chk == "logfile" else 0
+        # "check logfile" (or "log"): the BepInEx log's lines written since this step began (a plugin's log line);
+        # "check any": the harness's "state" reply or such a log line; "check <cmd>": <cmd> sent again at every poll
+        log_from = log_size()
         while True:
-            if chk == "logfile":
+            if chk in ("logfile", "any"):
                 lines, _ = read_log_lines(log_from)
                 new = [l for l in lines if rx.search(l)]
                 r = new[0] if new else "(no matching log line yet)"
+                if chk == "any" and not new:
+                    r = h.ask("state")
             else:
                 r = h.ask(chk)
             if FRAME.sub("", r) != last:
@@ -1411,7 +1453,13 @@ def run_step(h, st, transcript, ctx=None):
                 transcript.append(f"  ~ matched: {m['re']}")
                 return True, None
             if time.time() > end:
-                return False, f"'{st}' timed out (last state: {r[:300]})"
+                hint = ""
+                if chk not in ("logfile", "any"):
+                    # a log-only line waited for on the harness's replies (a batch lost 9 min so, 2026-12-10)
+                    seen = next((l for l in read_log_lines(log_from)[0] if rx.search(l)), None)
+                    if seen:
+                        hint = f"; the BepInEx log had it ({seen.strip()[:160]}): wait on the log with 'check log'"
+                return False, f"'{st}' timed out (last {chk}: {r[:300]}){hint}"
             if rep:
                 command = rep.split()[0]
                 battle_wait = "scene battle" in m["re"] and command == "press"
@@ -1543,6 +1591,10 @@ def request_errors(req, run=None):
                 errs.append(f"step {st[:80]!r}: not an until step")
             elif regex_error(m["re"]):
                 errs.append(f"step {st[:80]!r}: {regex_error(m['re'])}")
+        elif st.startswith("untildrawn") and run is not None and not run.get("graphics"):
+            errs.append(f"step {st[:80]!r}: needs a graphics run (\"graphics\": true)")
+    if run is not None and (run.get("boot") or "newgame") not in BOOTS:
+        errs.append(f"boot {run.get('boot')!r}: one of {', '.join(BOOTS)}")
     for rx in req.get("pass", []):
         if regex_error(rx):
             errs.append(f"pass /{rx[:80]}/: {regex_error(rx)}")
@@ -1906,7 +1958,7 @@ def harness_requests(run, t, transcript, out_path, reuse, opts):
             ctx = {"fast_sleep": bool(req.get("fast_sleep")), "log_pos": log_size(), "speed": float(req.get("speed", 1) or 1),
                    "fast": run_fast,
                    "pending": [re.compile(x) for x in req.get("pass", []) if regex_error(x) is None],
-                   "boot": BOOT_SAVE if run.get("boot") == "save" else BOOT,
+                   "boot": BOOTS.get(run.get("boot") or "newgame", BOOT),
                    "deadline": t + budget_min * 60 + 60, "budget_min": budget_min}
             steps = req.get("steps", [])
             if req.get("needs") == "title":

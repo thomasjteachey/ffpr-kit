@@ -73,6 +73,56 @@ BNW is put back active. The runner waits for a closing game (~20 s) and holds wh
 Logs: `build/test_logs/` (harness transcripts written live); summaries: `build/test_runs.md` (newest
 first); batch files: `build/batches/*.py` generate the JSON; `build/batches/queue.sh` runs the lines of
 `build/batches/queue.txt` in order (edit the file to reorder; never kill the shell mid-batch).
+
+#### Waits, test machines and other plugins' commands (2026-12-10)
+
+Fixes for the ways sessions lost hours on 2026-12-10. Generic behaviour lives in the kit (`PrKit/Harness.cs`,
+`TestRun.cs`, `Features.cs`) and the runners; a mod's plugin gets the kit parts when it re-pins the kit.
+
+- **`until` reads only what you tell it.** `until <regex> [s] [check <what>] [every <s>] [repeat <cmd>]`:
+  - no `check`: the harness's `state` reply, asked again every 0.25 s;
+  - `check log` (or `logfile`): new BepInEx log lines since the step began (a plugin's log line, e.g. a seed's
+    "made in"). The harness replies never show these: an `until made in 600` without `check log` waits 10 min
+    for nothing;
+  - `check any`: a new log line, else the `state` reply;
+  - `check <cmd>`: `<cmd>` is sent again at every poll, so use only commands that just read state.
+  An `until` that times out on harness replies now says so when the BepInEx log had a matching line:
+  `... the BepInEx log had it (...): wait on the log with 'check log'`.
+- **`untildrawn [s]`** (graphics runs): waits for the battle on screen. `scene battle; battle phase X` matches
+  before anything is drawn (black shots). It waits past the set-up phases, then for two 64-pixel probe shots,
+  0.5 s apart, that aren't one colour. Use it between `battle <party>` and `shot`.
+- **Run option `"boot"`** picks what the `boot` step does: `"newgame"` (default: New Game, warp to map 112, free field),
+  `"save"` (the newest party save at the title), `"wc"` (Worlds Collide on the kit harness: the title settles,
+  New Game, its own start on map 119; no `tofield`/warps into the vanilla opening). `boot` then `battle <party>` is
+  the "on the field, ready for a battle" fixture for each mod.
+- **`resolution <w> <h>`** (kit harness, headless runs only): the game's screen size, e.g. `resolution 1280 800`
+  for the Steam Deck. Launch arguments don't hold (the game sets its window from its own config as it starts),
+  so the harness sets the asked size again whenever the game's differs. Extra Options' `bo resolution` did the
+  same once.
+- **One test run per process; every plugin's commands answer.** Each plugin compiles its own kit copy, and only
+  the harness whose request started the run listens. Now (kit): every `Harness.Register` also publishes the
+  command process-wide, the listening harness answers a name it doesn't know with another plugin's command
+  (its own win), and `help` lists the others. A plugin with no request of its own joins the run (saves blocked,
+  its test-only commands registered: `[test] joined the test run` in the log), through the AppDomain or, if it
+  loads first, a fresh `BepInEx/*.request` with `harness=1` (headless launches only). So under BNW's harness
+  `bo ...` answers, and under Extra Options' harness BNW's `aikeep`/`endfight` do, once both plugins carry the kit.
+- **`battle <party>` without a battle script.** The kit's `battle` used to fail when no `sc_b_` script ran in
+  5 s. A mod whose monsters act through its own AI can run a battle with none (BNW party 7404 under Extra Options'
+  harness: Play, every monster up, the party taking hits). Now it fails only when the game judges the battle over
+  (end judgment Win/Lose, a Win/Lose phase, or the battle gone); otherwise it answers `battle N started (no battle
+  script ran in 5 s, ...; the battle runs: phase P, end judgment E)`.
+- **Test machines: one batch at a time, and waiting instead of failing** (`tools/remote_batch.py`). Several
+  sessions share the laptop's single test copy; one session's install replaced another's mid-run, and launches
+  met each other's games ("BLOCKED: a test game runs already"). Now:
+  - a lock per machine (`~/.ff6pr-test-locks/<machine>.lock`, for every runner on this PC) is held for a batch's
+    install and runs; a lock whose process is gone doesn't count;
+  - `--wait MIN` (default 60) waits that long for the lock and, before each launch, for a busy machine: the user
+    playing (FF VI outside the test copy, or any game under `steamapps\common`, e.g. Final Fantasy Tactics on the
+    laptop), a test game, under 2 GB free, the Deck on battery. `--no-wait` fails at once (exit 5 for the lock);
+  - a test game older than `--stale MIN` (default 40) while this batch holds the lock is a leftover: stopped;
+  - `remote_batch.py --status --machine laptop` prints the holder, the user's games, test games and free memory.
+  Don't write your own "wait for the laptop" loops: run `remote_batch.py` with `--wait`.
+
 **Saves load headless at the title** (fixed 2026-11-20, `PrKit/ModSaves.cs` `LoadAtTitle`). Before:
 the in-game load (`GotoLoadSaveData`) does nothing at the title, and the title's path (`LoadAsync`,
 `RestoreSaveData`, `MapLoadProcessor.Start`, `SubSceneLoadingWait(false)`) read the save and stalled;
@@ -298,9 +348,9 @@ launch ~30 s to the title, then a fixed 25 s, New Game, the warp: ~90 s before a
   package restore once restored (`--no-restore`); build errors name the file's owner (pr/OWNERS).
   Remote runs (remote_batch.py) with graphics launch at 1920x1080, and the game keeps its window at that size
   whatever the launch arguments say. For the Steam Deck's screen (layouts that depend on its shape: the CRT Filter's
-  whole-pixel scale, the battle window) send the steps to Extra Options' harness (`"reqfile":
-  "battleoptions_test.request"` on the run; the kit's boot/warp/battle/shot are there too) and resize after boot with
-  `bo resolution 1280 800` (test runs only).
+  whole-pixel scale, the battle window) resize after boot with the kit harness's `resolution 1280 800` (kit since
+  2026-12-10; any mod's harness once it re-pins the kit). Before that: Extra Options' harness (`"reqfile":
+  "battleoptions_test.request"` on the run) and `bo resolution 1280 800`.
 - **Installs.** BNW active with the built DLL, `bnw_data.json`/`bnw_dialog.json` and the Magicite
   folder the same as the installed ones: nothing deployed (the warm game stays up). Otherwise `deploy.sh`
   (`DEPLOY_NO_BUILD=1`), then the batch's own pre-flight build is copied in as the csproj's Deploy target

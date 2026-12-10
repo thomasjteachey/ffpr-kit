@@ -41,7 +41,7 @@ namespace PrKit
         {
             if (Running) return true;
             var req = TakeRequest(RequestName);
-            if (req == null) return false;
+            if (req == null) return JoinIfRunning(h);
             Settings = req;
             Kit.Info($"[test] run requested: {string.Join(", ", req.Select(kv => kv.Key + "=" + kv.Value))}");
             if (BlockSaves(h) == 0)
@@ -51,9 +51,64 @@ namespace PrKit
                 return false;
             }
             Running = true;
+            Publish(req);
             quitAt = Time.realtimeSinceStartup + 60f * Math.Max(1, RequestFile.Int(req, "minutes", 30));
             Mute();
             if (RequestFile.Flag(req, "harness")) Harness.Start(h, RequestFile.Int(req, "port", Harness.DefaultPort));
+            return true;
+        }
+
+        // One test run per process, whichever plugin's request started it (2026-12-10). Each plugin compiles its own copy
+        // of the kit, and only the copy whose request file was there used to be in a test run: a plugin beside it kept
+        // its test-only commands unregistered ("unknown command") and its own saves unblocked. The copy that starts a
+        // run (or a harness: Harness.Start) publishes it in AppDomain data; a copy with no request of its own joins it,
+        // at its load (FeatureHost.ApplyAll) or, when it loads first, on a request file of another plugin's that asks
+        // for the harness (BepInEx/*.request with harness=1, read, not taken). A joined copy blocks saves, mutes and
+        // registers its commands (the listening harness answers them: Harness.Register), but listens on no port and
+        // never quits the game: the run's owner does.
+        public const string RunKey = "prkit.testrun";
+        public static bool Joined { get; private set; }
+
+        internal static void Publish(Dictionary<string, string> settings)
+        {
+            try
+            {
+                if (AppDomain.CurrentDomain.GetData(RunKey) == null)
+                    AppDomain.CurrentDomain.SetData(RunKey, new Dictionary<string, string>(settings ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase));
+            }
+            catch (Exception e) { Hooks.WarnOnce("testrun-publish", e); }
+        }
+
+        public static bool JoinIfRunning(Harmony h)
+        {
+            if (Running) return true;
+            Dictionary<string, string> run = null;
+            string from = null;
+            try
+            {
+                if (AppDomain.CurrentDomain.GetData(RunKey) is Dictionary<string, string> shared) { run = shared; from = "another plugin's run"; }
+                // a request file only in a headless launch and only a fresh one: a leftover request (a plugin that's no
+                // longer installed never takes its own) must never put a player's game in a test run with saves blocked
+                else if (Headless && System.IO.Directory.Exists(Game.BepInExDir))
+                    foreach (var f in System.IO.Directory.GetFiles(Game.BepInExDir, "*.request"))
+                    {
+                        if (DateTime.UtcNow - System.IO.File.GetLastWriteTimeUtc(f) > TimeSpan.FromMinutes(10)) continue;
+                        var r = RequestFile.Parse(System.IO.File.ReadAllText(f));
+                        if (RequestFile.Flag(r, "harness")) { run = r; from = System.IO.Path.GetFileName(f); break; }
+                    }
+            }
+            catch (Exception e) { Hooks.WarnOnce("testrun-join", e); }
+            if (run == null) return false;
+            if (BlockSaves(h) == 0)
+            {
+                Kit.Error("[test] joining a test run: saves couldn't be blocked: quitting rather than risk writing one");
+                Application.Quit();
+                return false;
+            }
+            Settings = new Dictionary<string, string>(run, StringComparer.OrdinalIgnoreCase);
+            Running = Joined = true;
+            Mute();
+            Kit.Info($"[test] joined the test run ({from}): saves blocked, this plugin's harness commands answered by the listening harness");
             return true;
         }
 

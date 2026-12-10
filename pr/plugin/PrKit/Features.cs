@@ -133,6 +133,12 @@ namespace PrKit
                 try { TestRun.StartIfRequested(Harmony); }
                 catch (Exception e) { Kit.Error($"[test] request: {e}"); }
             }
+            else
+            {
+                // no runs of its own: still part of another plugin's (no saves, its harness commands answered)
+                try { TestRun.JoinIfRunning(Harmony); }
+                catch (Exception e) { Kit.Error($"[test] join: {e}"); }
+            }
         }
 
         static string List(List<string> names) => names.Count == 0 ? "none" : string.Join(", ", names);
@@ -141,7 +147,7 @@ namespace PrKit
         public void Update()
         {
             frame++;
-            if (TestRuns) Safe("test run", TestRun.Update);
+            if (TestRuns || TestRun.Running) Safe("test run", TestRun.Update);
             foreach (var f in features)
             {
                 if (!f.Enabled) continue;

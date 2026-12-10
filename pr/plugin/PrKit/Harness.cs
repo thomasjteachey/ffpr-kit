@@ -93,21 +93,70 @@ namespace PrKit
         };
 
         public static void Register(string name, Func<string[], string> run, string help) =>
-            commands[name] = ((args, tick) => tick == 0 ? run(args) ?? "" : "", help);
+            Register(name, (args, tick) => tick == 0 ? run(args) ?? "" : "", help);
 
-        public static void Register(string name, Handler run, string help) => commands[name] = (run, help);
+        public static void Register(string name, Handler run, string help)
+        {
+            commands[name] = (run, help);
+            Publish(name, run, help);
+        }
 
-        // A command of a mod that sits beside the one running the test (each mod compiles its own copy of the kit, so
-        // their command tables are apart): published in AppDomain data, the running mod's harness answers a name it
-        // doesn't know with it, on the main thread like its own (a mod's "bo" in a mod run).
+        // Every plugin's commands, process-wide (2026-12-10). Each plugin compiles its own copy of the kit, so the
+        // command tables are apart, and only the harness whose request started the run listens: a plugin beside it
+        // answered "unknown command" for its own commands. Register also publishes each command in AppDomain data as
+        // framework types (Func<string[], int, string>: args, tick -> the reply, or null to be called again next
+        // frame); the listening harness answers a name it doesn't know with another copy's command, on the main
+        // thread like its own. Its own commands always win. "help" names the others.
         public const string SharedPrefix = "prkit.harness.shared.";
-        public static void Share(string name, Func<string[], string> run) => AppDomain.CurrentDomain.SetData(SharedPrefix + name, run);
+        const string SharedNamesKey = "prkit.harness.sharednames";
+
+        static void Publish(string name, Handler run, string help)
+        {
+            try
+            {
+                var d = AppDomain.CurrentDomain;
+                Func<string[], int, string> f = (args, tick) => run(args, tick);
+                d.SetData(SharedPrefix + name, f);
+                d.SetData(SharedPrefix + name + ".help", help);
+                lock (d)
+                {
+                    if (!(d.GetData(SharedNamesKey) is List<string> names)) d.SetData(SharedNamesKey, names = new List<string>());
+                    if (!names.Contains(name)) names.Add(name);
+                }
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-publish", e); }
+        }
+
+        // a command another plugin published (a kit copy older than the registry shares with Share: tick 0 only)
+        static bool SharedCommand(string name, out (Handler Run, string Help) cmd)
+        {
+            var d = AppDomain.CurrentDomain;
+            string help = d.GetData(SharedPrefix + name + ".help") as string ?? name + ": another plugin's command";
+            switch (d.GetData(SharedPrefix + name))
+            {
+                case Func<string[], int, string> f: cmd = ((args, tick) => f(args, tick), help); return true;
+                case Func<string[], string> old: cmd = ((args, tick) => tick == 0 ? old(args) ?? "" : "", help); return true;
+                default: cmd = default; return false;
+            }
+        }
+
+        static IEnumerable<string> SharedNames()
+        {
+            var d = AppDomain.CurrentDomain;
+            lock (d)
+                return d.GetData(SharedNamesKey) is List<string> names ? names.Where(n => !commands.ContainsKey(n)).ToList() : new List<string>();
+        }
+
+        // (kept for plugins that call it: Register publishes every command now)
+        public static void Share(string name, Func<string[], string> run) =>
+            Publish(name, (args, tick) => tick == 0 ? run(args) ?? "" : "", name + ": another plugin's command");
 
         public static void Start(Harmony h, int port = DefaultPort)
         {
             if (Active) return;
             Active = true;
             Port = port;
+            TestRun.Publish(TestRun.Settings);   // other plugins' kit copies join the run (TestRun.JoinIfRunning)
             RegisterBuiltIns();
             int n = HookInput(h);
             HookMessages(h);
@@ -248,6 +297,7 @@ namespace PrKit
         public static void Update()
         {
             if (!Active) return;
+            KeepResolution();
             IdleCheck();
             MeasureClock();
             int f = Time.frameCount;
@@ -294,14 +344,10 @@ namespace PrKit
                     else pending = c;
                     continue;
                 }
-                if (!commands.TryGetValue(name, out var cmd))
+                if (!commands.TryGetValue(name, out var cmd) && !SharedCommand(name, out cmd))
                 {
-                    if (!(AppDomain.CurrentDomain.GetData(SharedPrefix + name) is Func<string[], string> shared))
-                    {
-                        Answer(c, $"error: unknown command '{c.Args[0]}' (help lists them)");
-                        continue;
-                    }
-                    cmd = ((args, tick) => tick == 0 ? shared(args) ?? "" : "", name + ": another mod's command (Harness.Share)");
+                    Answer(c, $"error: unknown command '{c.Args[0]}' (help lists them)");
+                    continue;
                 }
                 c.Handler = SafeInOpening.Contains(name) ? cmd.Run : AfterOpening(c, cmd.Run);
                 pending = c;
@@ -396,7 +442,14 @@ namespace PrKit
                 if (!commands.ContainsKey(name)) Register(name, run, help);
             }
             Add("ping", _ => "pong", "ping: pong");
-            Add("help", _ => "press <key> [hold] | wait <frames> | " + string.Join(" | ", commands.Values.Select(c => c.Help)), "help: this list");
+            Add("help", _ =>
+            {
+                var others = SharedNames().ToList();
+                return "press <key> [hold] | wait <frames> | " + string.Join(" | ", commands.Values.Select(c => c.Help)) +
+                       (others.Count > 0 ? " | other plugins' commands: " + string.Join(", ", others) : "");
+            }, "help: this list");
+            Add("resolution", Resolution, "resolution <width> <height>: the game's screen size (headless test runs only; " +
+                "the Steam Deck's is 1280 800), kept for the run: a size the game sets from its own config is undone");
             Add("hold", a =>
             {
                 var error = StartPress(new[] { "hold" }.Concat(a).ToArray(), Time.frameCount);
@@ -685,6 +738,35 @@ namespace PrKit
             catch (Exception e) { Hooks.WarnOnce("harness-field-state", e); return null; }
         }
 
+        // resolution: a launch's -screen-width/-height doesn't hold (the game sets its window from its own config as it
+        // starts, 2026-12-10), so the size asked is set again whenever the game's differs (every half second at most)
+        static int wantWidth, wantHeight;
+        static float resolutionCheckedAt;
+
+        static string Resolution(string[] a)
+        {
+            if (!TestRun.Headless) return "error: resolution is for headless test runs only";
+            if (a.Length < 2 || !int.TryParse(a[0], out int w) || !int.TryParse(a[1], out int h) || w < 160 || h < 120)
+                return "error: resolution <width> <height> (e.g. 1280 800)";
+            wantWidth = w;
+            wantHeight = h;
+            Screen.SetResolution(w, h, FullScreenMode.Windowed);
+            resolutionCheckedAt = Time.realtimeSinceStartup;
+            return $"resolution {w}x{h} asked (was {Screen.width}x{Screen.height}); kept for the run";
+        }
+
+        static void KeepResolution()
+        {
+            if (wantWidth <= 0 || Time.realtimeSinceStartup - resolutionCheckedAt < 0.5f) return;
+            resolutionCheckedAt = Time.realtimeSinceStartup;
+            try
+            {
+                if (Screen.width != wantWidth || Screen.height != wantHeight)
+                    Screen.SetResolution(wantWidth, wantHeight, FullScreenMode.Windowed);
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-resolution", e); }
+        }
+
         static string RunScript(string[] a)
         {
             if (a.Length < 1) return "error: script <name>";
@@ -720,6 +802,10 @@ namespace PrKit
         // stuck in its opening): `state` right after showed no "script sc_b_..." where good runs showed sc_b_none. Players'
         // battles start from the field's own encounters and events; this is the harness's way in, so it says so loudly
         // (an error a runner can retry from a settled field) instead of a fake win.
+        // Since 2026-12-10 the error is for that outcome, not for the missing script alone: a battle can run without
+        // one (a mod's party 7404 under another plugin's harness: no sc_b_ script, still in Play with every monster up
+        // after 20 s, the party taking hits). With no battle script after 5 s, the reply says the battle runs, unless
+        // the game has judged it over (end judgment Win or Lose, or the battle gone).
         static int btPid;
         static float btStart, btInBattle;
 
@@ -737,16 +823,26 @@ namespace PrKit
             }
             var bm = BattlePlugManager.Instance();
             if (bm == null || !bm.IsBattle())
+            {
+                if (btInBattle >= 0f)
+                    return $"error: battle {btPid} ended at once with no battle script (the game judged it over, nothing defeated); " +
+                           "start it again from a settled field";
                 return now - btStart > 30f ? $"error: battle {btPid} didn't start in 30 s" : null;
+            }
             if (btInBattle < 0f) btInBattle = now;
             var integ = Last.Interpreter.Integrator.Instance;
             string script = MapScripts.MainCoreAlive(integ) ? integ.scriptName ?? "" : "";
             if (script.StartsWith("sc_b_", StringComparison.Ordinal))
                 return $"battle {btPid} started (script {script})";
-            if (now - btInBattle > 5f)
+            if (now - btInBattle <= 5f) return null;
+            string end = "?", phase = "?";
+            try { end = bm.BattleEndJugment?.GetEndJugment().ToString() ?? "?"; } catch (Exception) { }
+            try { phase = Object.FindObjectOfType<BattleController>()?.stateMachine?.Current.ToString() ?? "?"; } catch (Exception) { }
+            if (end == "Win" || end == "Lose" || phase.StartsWith("Win", StringComparison.Ordinal) || phase.StartsWith("Lose", StringComparison.Ordinal))
                 return $"error: battle {btPid} started without its battle script (none like sc_b_ ran in 5 s; running: " +
-                       $"{(script.Length > 0 ? script : "none")}): the game calls such a battle won at once; start it again from a settled field";
-            return null;
+                       $"{(script.Length > 0 ? script : "none")}) and the game judged it over ({end}, phase {phase}); start it again from a settled field";
+            return $"battle {btPid} started (no battle script ran in 5 s, running: {(script.Length > 0 ? script : "none")}; " +
+                   $"the battle runs: phase {phase}, end judgment {end})";
         }
 
         // test runs: each script's system calls, once per script and call, so an ErrorFactorBase out of Misc.SystemCall
