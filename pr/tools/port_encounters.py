@@ -8,8 +8,9 @@ PR model (learned from vanilla):
     use map.monster_set_id. So PR locations are tied to vanilla packs, not to
     SNES zone numbers.
 Port: match each PR set to its vanilla SNES pack (by enemy line-ups), find the
-SNES places that used that pack, look up which pack mod uses at those places
-(majority), and refill the PR set with the mod's formations. mod formations get new
+SNES places that used that pack, and refill the PR set with the mod's pack when the mod gives all
+of those places the same one; where it gives them different packs, each place gets a set of its own
+(place sets: the kit's encounter hook fights them). mod formations get new
 party rows (2000 + SNES formation id) so event/boss battles, which the PR's
 scripts call by party id, keep their original parties.
 A PR party also holds its battle's background and music; the SNES takes the background from
@@ -33,6 +34,8 @@ FORMATIONS, PACKS = 0x0F6200, 0x0F4800
 ZONES = {"WoB": 0x0F5400, "WoR": 0x0F5500}  # 64 zones x 4 terrain packs
 MAP_PACKS, MAPS = 0x0F5600, 416
 NEW_PARTY_BASE = 2000
+PLACE_SET_BASE = 3000   # a place's own set (EncounterPorter.make_place_sets): 3001 up (the PR's end at 484, port_monster_ext's 5001 up)
+LAST_PLACE_SETS = None  # the last port's place sets (port_encounter_rates.rules writes them for the kit's hook)
 VARIANT_BASE, VARIANT_STRIDE = 4000, 600    # past vanilla's parties (to 3410)
 EXT_FROM, EXT_BASE, EXT_STRIDE = 600, 30000, 1000   # formations 600+ (a mod's grown table): 30000 + 1000 k + f
 LOOK = ("battle_background_asset_id", "battle_bgm_asset_id")
@@ -238,6 +241,44 @@ def locations(rom):
     return out
 
 
+PAIR_RANK = {"manual": 0, "chests": 1, "exits": 2, "door": 2, "door-in": 2, "layout": 3, "tiles": 4}   # snes_pr_maps "how", surest first
+SNES_PR_MAPS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "snes_pr_maps.json")
+
+
+def pr_map_places(van, s2p):
+    """{PR map: [SNES maps]}: the SNES maps with random battles each PR map with a monster set stands for, so
+    the map fights what the mod puts there. snes_pr_maps.json's pairs for the PR map's name (its pr_id is one
+    of the map rows sharing a name: a room's story states), those whose vanilla pack is the PR map's set's
+    (s2p: EncounterPorter.set_to_pack), of the surest kind found (by hand, chests, exits, layout, tiles; tile
+    lookalikes last); with no such pair, every SNES map of that pack."""
+    with open(SNES_PR_MAPS, encoding="utf-8") as fh:
+        pairs = json.load(fh)["maps"]
+    by_name = defaultdict(lambda: defaultdict(list))   # PR map name -> rank -> SNES maps
+    for m, rows in pairs.items():
+        for e in rows:
+            rank = 9 if e.get("lookalike") else PAIR_RANK.get(e.get("how"), 8)
+            by_name[e["pr"]][rank].append(int(m))
+    vpack = {where[0]: p for (kind, *where), p in locations(van).items() if kind == "map"}
+    of_pack = defaultdict(list)
+    for m, p in vpack.items():
+        of_pack[p].append(m)
+    out = {}
+    for r in P.Table("map"):
+        pr, sid = int(r["id"]), int(r["monster_set_id"])
+        if sid <= 0:
+            continue
+        p = s2p.get(sid)
+        ranks = by_name.get(r["map_name"], {})
+        for rank in sorted(ranks):
+            found = sorted({m for m in ranks[rank] if m in vpack and (p is None or vpack[m] == p)})
+            if found:
+                break
+        else:
+            found = sorted(of_pack.get(p, [])) if p is not None else []
+        if found:
+            out[pr] = found
+    return out
+
 def party_members(row):
     return tuple(sorted(int(row[f"monster{k}"]) for k in range(1, 10) if row[f"monster{k}"] != "0"))
 
@@ -435,6 +476,107 @@ class EncounterPorter:
         row["get_value"] = str(formation_ap(self.mod, f))
         return row
 
+    def same_as_vanilla(self, p, q):
+        """True when the mod's pack q fights what vanilla's pack p does (the PR's own set needs no change)."""
+        forms = pack(self.mod, q)
+        return forms == pack(self.van, p) and all(formation(self.mod, f) == formation(self.van, f) for f in forms)
+
+    def template(self, sid):
+        """The vanilla party whose look (background, music) PR set sid's new parties take: its vanilla first party."""
+        if not hasattr(self, "_vms"):
+            self._vms = P.Table("monster_set")
+        vrow = self._vms.rows.get(sid) or self.ms[sid]
+        return self.vmp[int(vrow["monster_set1"])] if int(vrow["monster_set1"]) in self.vmp.rows else next(iter(self.vmp))
+
+    def fill(self, sid, srow, q):
+        """Set row srow's four parties: the mod's pack q with the look of PR set sid's vanilla parties."""
+        template = self.template(sid)
+        for k, f in enumerate(pack(self.mod, q), 1):
+            srow[f"monster_set{k}"] = str(self.party_for(f, template))
+        self.changed["monster_set"].add(int(srow["id"]))
+
+    def make_place_sets(self, s2p, vloc, bloc, empty):
+        """Each place's own set where its PR set doesn't hold the mod's pack there. -> {"world": {world: {zone:
+        {PR set: set}}}, "maps": {PR map: {PR set: set}}}: on a world map (1 WoB, 2 WoR) a cell's PR set in the
+        SNES zone the kit's hook counts the party in, on another map the map's set. The set is the one refilled
+        with that pack on the same look, else a new one (PLACE_SET_BASE + n: the PR set's row, weights and look,
+        the mod's pack's parties). Where a world cell's set's vanilla pack fills several terrain groups of its
+        zone and the mod gives those groups different packs, the cell's ground picks the group (foot_groups)."""
+        import port_encounter_rates as R
+        mine, made = {}, []                          # (pack, look) -> set holding it; the sets made
+        for sid, q in self.refilled.items():
+            mine.setdefault((q, self.look(sid)), sid)
+        out = {"world": {}, "maps": {}}
+
+        def set_for(sid, q):
+            key = (q, self.look(sid))
+            if key not in mine:
+                new = PLACE_SET_BASE + 1 + len(made)
+                if new in P.Table("monster_set").rows:
+                    raise ValueError(f"monster set {new} would overwrite one of the game's")
+                row = dict(self.ms[sid], id=str(new))
+                self.fill(sid, row, q)
+                self.ms.rows[new] = row
+                mine[key] = new
+                made.append(new)
+                self.stats["place sets made"] += 1
+            return mine[key]
+
+        def wanted(sid, q, p):
+            """The set a place with PR set sid (vanilla's pack p there) fights for the mod's pack q; None: its own."""
+            if q is None or q in empty:
+                return None
+            if sid in self.refilled:
+                return None if self.refilled[sid] == q else set_for(sid, q)
+            return None if self.same_as_vanilla(p, q) else set_for(sid, q)
+
+        feet = R.foot_groups(self.van, s2p)
+        for w, name in ((1, "WoB"), (2, "WoR")):
+            for i, ft, sid in R.world_cells(w):
+                if sid not in s2p:
+                    continue
+                z = (i // 256 // 32) * 8 + (i % 256) // 32
+                p = s2p[sid]
+                groups = [g for g in range(4) if vloc.get((name, z, g)) == p]
+                qs = {bloc.get((name, z, g)) for g in groups} - empty
+                if not groups or not qs:
+                    continue
+                if len(qs) > 1:
+                    g = feet.get(w, {}).get(ft)
+                    if g not in groups:
+                        self.stats["world cells: ground's group unknown (kept)"] += 1
+                        continue
+                    qs = {bloc.get((name, z, g))}
+                to = wanted(sid, next(iter(qs)), p)
+                if to is None:
+                    continue
+                by_set = out["world"].setdefault(w, {}).setdefault(z, {})
+                if by_set.setdefault(sid, to) != to:
+                    self.stats["world cells: one set two packs in a zone (first kept)"] += 1
+        for pr, snes in pr_map_places(self.van, s2p).items():
+            sid = int(P.Table("map").rows[pr]["monster_set_id"])
+            qs = {bloc.get(("map", m)) for m in snes}
+            if len(qs) > 1:
+                self.stats["maps: SNES maps disagree (kept)"] += 1
+                self.log(f"encounters: PR map {pr} stands for SNES maps {snes} with packs {sorted(qs, key=str)}: kept its set {sid}")
+                continue
+            vps = {vloc.get(("map", m)) for m in snes}
+            p = s2p.get(sid, next(iter(vps)) if len(vps) == 1 else None)
+            if p is None:
+                self.stats["maps: vanilla pack unknown (kept)"] += 1
+                continue
+            to = wanted(sid, next(iter(qs)), p)
+            if to is not None:
+                out["maps"][pr] = {sid: to}
+        self.stats["places with their own set"] = sum(len(b) for z in out["world"].values() for b in z.values()) + len(out["maps"])
+        global LAST_PLACE_SETS
+        LAST_PLACE_SETS = out
+        return out
+
+    def look(self, sid):
+        t = self.template(sid)
+        return tuple(t[c] for c in LOOK)
+
     def port(self):
         self.stats = Counter()
         vloc, bloc = locations(self.van), locations(self.mod)
@@ -445,28 +587,29 @@ class EncounterPorter:
         places = defaultdict(list)
         for place, p in vloc.items():
             places[p].append(place)
-        for sid, p in self.set_to_pack().items():
+        # A PR set stands for one vanilla pack, which may be used at several SNES places; the mod may give those
+        # places different packs. Each place whose pack the set doesn't hold gets a set of its own (place_sets: the
+        # kit's encounter hook fights the place's set). Where the places differ, the shared set holds the pack most
+        # of them use (ties: the lowest pack), only for a game without the kit's hook (a port with no plugin, the
+        # PR's own encounters): its places decide nothing for the others. Before 2026-12-10 that majority was all
+        # every place got: a mod's packs at two places of a shared set lost a 2-2 tie and were fought nowhere.
+        s2p = self.set_to_pack()
+        self.refilled = {}
+        for sid, p in s2p.items():
             mod_packs = Counter(bloc[pl] for pl in places.get(p, []) if pl in bloc and bloc[pl] not in empty)
             if not mod_packs:
                 self.stats["set unused on SNES maps"] += 1
                 continue
-            p2, votes = mod_packs.most_common(1)[0]
-            if votes * 2 < sum(mod_packs.values()):
-                self.stats["no clear mod pack (kept)"] += 1
-                continue
-            new_forms = pack(self.mod, p2)
-            if any(not formation(self.mod, f) for f in new_forms):
-                self.stats["mod pack has an empty formation (kept)"] += 1  # likely "no encounters"; never send an empty battle
-                continue
-            if [x for x in new_forms] == pack(self.van, p) and all(formation(self.mod, f) == formation(self.van, f) for f in new_forms):
+            p2 = min(mod_packs, key=lambda q: (-mod_packs[q], q))
+            if len(mod_packs) > 1:
+                self.stats["places differ (a set per place; the shared set: the most used)"] += 1
+            if self.same_as_vanilla(p, p2):
                 self.stats["unchanged"] += 1
                 continue
-            srow = self.ms[sid]
-            template = self.vmp[int(srow["monster_set1"])] if int(srow["monster_set1"]) in self.vmp.rows else next(iter(self.vmp))
-            for k, f in enumerate(new_forms, 1):
-                srow[f"monster_set{k}"] = str(self.party_for(f, template))
-            self.changed["monster_set"].add(sid)
+            self.fill(sid, self.ms[sid], p2)
+            self.refilled[sid] = p2
             self.stats["sets refilled"] += 1
+        self.place_sets = self.make_place_sets(s2p, vloc, bloc, empty)
         self.party_odds()
         self.log(f"encounters: {dict(self.stats)}")
         return self.changed
@@ -479,6 +622,9 @@ class EncounterPorter:
         odds = R.party_odds(self.mod)
         world = {int(r[c]) for r in P.Table("encount_area") for c in r if c.endswith("_monster_set")}
         maps = {int(r["monster_set_id"]) for r in P.Table("map")}
+        made = getattr(self, "place_sets", None) or {}
+        world |= {s for z in made.get("world", {}).values() for by_set in z.values() for s in by_set.values()}
+        maps |= {s for by_set in made.get("maps", {}).values() for s in by_set.values()}
         for kind, sets in (("world", world), ("map", maps)):
             w = odds[kind]
             if tuple(w) == R.VANILLA_ODDS:

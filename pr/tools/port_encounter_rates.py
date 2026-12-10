@@ -72,6 +72,21 @@ def _map_dir(n):
     return os.path.join(P.VANILLA, f"map_{n}", "Assets", "GameAssets", "Serial", "Res", "Map", f"Map_{n}", f"Map_{n}")
 
 
+def world_cells(world):
+    """(cell index y * 256 + x, PR ground type 1-32, the cell's PR monster set) of world map `world` (1 WoB, 2 WoR)
+    cells with an encounter area (the PR's encount_grid.json, attribute.json and encount_area)."""
+    areas = {int(r["encount_area_grid_number"]): r for r in P.Table("encount_area")}
+    d = _map_dir(PR_WORLDS[world])
+    with open(os.path.join(d, "encount_grid.json"), encoding="utf-8") as fh:
+        cells = json.load(fh)["cells"]
+    with open(os.path.join(d, "attribute.json"), encoding="utf-8") as fh:
+        ground = json.load(fh)["layers"][0]["data"]
+    for i, cell in enumerate(cells):
+        ft, row = ground[i], areas.get(int(cell))
+        if row is not None and 1 <= ft <= 32:
+            yield i, ft, int(row[f"foot{ft:02d}_monster_set"])
+
+
 def foot_groups(van, s2p=None):
     """{world: {PR ground type: SNES terrain group}}, learned from the PR's world maps and vanilla's packs
     (a cell whose set's pack sits in one group of its zone votes 1, in several 1/n each)."""
@@ -129,8 +144,35 @@ def set_codes(van, mod, s2p=None, log=print):
     return out
 
 
-def rules(van, mod, name, log=print, battle_roll=(0, 256)):
-    """The mod's rules for SnesEncounterRules.Parse."""
+def map_codes(van, mod, s2p=None, log=print):
+    """{PR map: the mod's code on the SNES maps it stands for (port_encounters.pr_map_places)} (0, normal, left out;
+    NONE: no battles there in the mod). A PR map standing for SNES maps the mod rates differently is left out
+    (logged): its set's code (set_codes) holds there."""
+    s2p = s2p or PE.EncounterPorter(van, van, {}, lambda *a: None).set_to_pack()
+    out, mixed = {}, []
+    for pr, maps in PE.pr_map_places(van, s2p).items():
+        codes = {map_code(mod, m) if enabled(mod, m) and not unused_pack(mod, mod.data[MAP_PACKS + m]) else NONE for m in maps}
+        if len(codes) > 1:
+            mixed.append(f"{pr} ({maps}: {sorted(codes)})")
+        elif codes != {0}:
+            out[pr] = next(iter(codes))
+    if mixed:
+        log(f"encounter rates: {len(mixed)} PR maps stand for SNES maps the mod rates differently (their set's code): " + "; ".join(mixed))
+    return out
+
+
+def place_sets_data(places):
+    """port_encounters' place sets (EncounterPorter.make_place_sets) as SnesEncounterRules.Parse reads them."""
+    if not places:
+        return None
+    return {"world": {str(w): {str(z): {str(s): t for s, t in sorted(by_set.items())} for z, by_set in sorted(zones.items())}
+                      for w, zones in sorted(places.get("world", {}).items())},
+            "maps": {str(m): {str(s): t for s, t in sorted(by_set.items())} for m, by_set in sorted(places.get("maps", {}).items())}}
+
+
+def rules(van, mod, name, log=print, battle_roll=(0, 256), place_sets=None):
+    """The mod's rules for SnesEncounterRules.Parse. place_sets: port_encounters' (EncounterPorter.make_place_sets),
+    by default the last port's in this process (port_encounters.LAST_PLACE_SETS)."""
     s2p = PE.EncounterPorter(van, van, {}, lambda *a: None).set_to_pack()
     add, rng = battle_roll
     out = {
@@ -141,9 +183,15 @@ def rules(van, mod, name, log=print, battle_roll=(0, 256)):
         "world_zones": {str(w): list(mod.data[a:a + 64]) for w, a in WORLD_ZONES.items()},
         "foot_group": {str(w): {str(f): g for f, g in fg.items()} for w, fg in foot_groups(van, s2p).items()},
         "set_codes": {str(s): c for s, c in set_codes(van, mod, s2p, log).items()},
+        "map_codes": {str(m): c for m, c in map_codes(van, mod, s2p, log).items()},
         "party_odds": party_odds(mod),
     }
+    places = place_sets_data(place_sets if place_sets is not None else PE.LAST_PLACE_SETS)
+    if places:
+        out["place_sets"] = places
     zc = Counter((b >> (2 * (3 - g))) & 3 for w in (1, 2) for b in out["world_zones"][str(w)] for g in range(4))
     log(f"encounter rates ({name}): roll {add}-{add + rng - 1}, world codes {dict(sorted(zc.items()))}, "
-        f"{len(out['set_codes'])} PR sets not normal ({dict(Counter(out['set_codes'].values()))}), party odds {out['party_odds']}")
+        f"{len(out['set_codes'])} PR sets not normal ({dict(Counter(out['set_codes'].values()))}), {len(out['map_codes'])} PR maps not normal, "
+        f"party odds {out['party_odds']}, place sets: {sum(len(b) for z in (places or {}).get('world', {}).values() for b in z.values())} world zones, "
+        f"{len((places or {}).get('maps', {}))} maps")
     return out

@@ -273,7 +273,8 @@ static class Program
     {
         var r = PrKit.Ff6.SnesEncounterRules.Parse(System.Text.Json.JsonDocument.Parse(
             "{\"name\":\"mod\",\"roll\":{\"add\":4,\"range\":233},\"world_zones\":{\"1\":[" + string.Join(",", new int[64].Select((_, i) => i == 1 ? 0x23 : 0xFF)) + "]}," +
-            "\"foot_group\":{\"1\":{\"4\":0,\"9\":1,\"15\":2}},\"set_codes\":{\"144\":-1,\"219\":2}}").RootElement);
+            "\"foot_group\":{\"1\":{\"4\":0,\"9\":1,\"15\":2}},\"set_codes\":{\"144\":-1,\"219\":2},\"map_codes\":{\"318\":1}," +
+            "\"place_sets\":{\"world\":{\"1\":{\"11\":{\"405\":3001}}},\"maps\":{\"318\":{\"138\":3012}}}}").RootElement);
         Eq("mod", r.Name, "name");
         Eq(4, r.Roll(0), "the lowest roll");
         Eq(236, r.Roll(255), "the highest roll");
@@ -290,6 +291,13 @@ static class Program
         Eq(2, r.MapCode(219), "set 219: high");
         Eq(0, r.MapCode(5), "a set not listed: normal");
         Eq(0x180, r.Rate(true, r.WorldCode(1, 1, 9), false, false), "the rate");
+        Eq(1, r.MapCode(318, 138), "PR map 318: its own code");
+        Eq(2, r.MapCode(400, 219), "a PR map not listed: its set's code");
+        Eq(3001, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { World = 1, Zone = 11, Set = 405 }), "WoB zone 11, set 405: its own set");
+        Eq(0, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { World = 1, Zone = 10, CellZone = 10, Set = 405 }), "zone 10, set 405: the cell's");
+        Eq(3001, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { World = 1, Zone = 10, CellZone = 11, Set = 405 }), "loaded in zone 10, a zone-11 cell: zone 11's");
+        Eq(3012, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { MapId = 318, Set = 138 }), "PR map 318: its own set");
+        Eq(0, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { MapId = 320, Set = 138 }), "PR map 320: the cell's");
     }
 
     // MonsterImages (game-free): a synthetic recipe with one new-art image (palette + pixels, a
