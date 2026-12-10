@@ -374,8 +374,7 @@ def port(van, mod, tables, out_dir, log, battle_messages=False):
             if abt.rows.get(aid) != row:
                 abt.rows[aid] = row
                 changed["ability"].add(aid)
-        # past the specials' copies (port_specials.COPY_BASE, the same 7700 on: mod splits shared specials;
-        # 2026-11-19 a throw row overwrote monster 184's special copy 7700; WC makes no copies)
+        # The monster item abilities share this range with the monster special copies.
         port.item_abilities = item_abilities(mod, abt, tables, changed["ability"], taken=set(port_specials.plan(van, mod)[1]))
     shimmed = set()   # monsters whose turns the plugin runs (their PR script is the shim)
     # SNES events the plugin answers with a PR monster mode (or nothing: the PR's battle script plays them)
@@ -611,16 +610,13 @@ def item_abilities(mod, abt, tables, changed, taken=()):
 
     def new_row(base, **cols):
         nonlocal next_id
-        while next_id in taken:   # another part of the port's rows (the specials' copies)
+        # Earlier porters also add rows here, including copies for weapon spell procs.
+        while next_id in taken or next_id in abt.rows:
             next_id += 1
         aid = next_id
         next_id += 1
-        if aid in P.Table("ability").rows:
-            raise ValueError(f"item ability {aid} would overwrite an ability")
-        row = dict(abt[base], id=str(aid), sort_id=str(aid), **cols)
-        if abt.rows.get(aid) != row:
-            abt.rows[aid] = row
-            changed.add(aid)
+        abt.rows[aid] = dict(abt[base], id=str(aid), sort_id=str(aid), **cols)
+        changed.add(aid)
         return aid
     for i in sorted(thrown):
         c = content.rows.get(M.item_content(i))
@@ -890,6 +886,9 @@ def new_fights(van, mod, tables, log):
     # battle routine and escape type (the mod's Stooges, 346 on 461: sc_b_2028's "dream brothers" system call
     # puts them on stage; without it they stood at 0 HP and the battle never left its opening)
     keep = set(profile_setting("snes_ai_new_fights_keep_routine", ()) or ())
+    # columns a fight takes from elsewhere than its template ({formation: {column: value}}): BNW's Sealed Gate Kefka
+    # has vanilla's event battle's look (454) but a boss fight's battle flags, not that event battle's
+    columns = profile_setting("snes_ai_new_fights_columns", {}) or {}
     mp = tables.setdefault("monster_party", P.Table("monster_party"))
     porter = E.EncounterPorter(van, mod, tables, log)
     made = set()
@@ -901,6 +900,10 @@ def new_fights(van, mod, tables, log):
         if f not in keep:
             row["script_name"] = "0"   # the look only: none of the template fight's battle routine
             row["not_escape"] = "2" if any(mod.data[0x0F0000 + 32 * e + 19] & 0x08 for e, _, _ in E.formation(mod, f)) else row["not_escape"]
+        for col, val in columns.get(f, {}).items():
+            if col not in row:
+                raise ValueError(f"new fight {f:#x}: monster_party has no column {col}")
+            row[col] = str(val)
         mp.rows[pid] = row
         made.add(pid)
         log(f"  new fight: formation {f:#x} as party {pid} ({'party ' + str(template) + ', its routine kept' if f in keep else 'look of party ' + str(template)})")

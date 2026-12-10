@@ -39,6 +39,25 @@ namespace PrKit.Ff6
             // fight the kit's enemyhp 1 can't finish (an invincible part, a flee script) still ends (story_bosses.py)
             Harness.Register("endfight", _ => SnesAiHost.KillAllForTest("endfight"), "endfight: every enemy left dies the game's way");
             Harness.Register("giveespers", GiveEspers, "giveespers [all|<content id>..]: magicite into the inventory (memory only)");
+            Harness.Register("ticks", Ticks, "ticks [clear]: the kit's SNES status clock this run: Regen/Sap/Poison ticks per fighter (count, gaps in s)");
+        }
+
+        // the SNES status clock's record (SnesStatusTicks.Log, kept in test runs): per fighter and kind
+        static string Ticks(string[] a)
+        {
+            if (a.Length > 0 && a[0] == "clear") { SnesStatusTicks.Log.Clear(); return "ticks cleared"; }
+            if (!SnesStatusTicks.Active) return "error: the SNES status clock is off for this mod";
+            var lines = new List<string>();
+            foreach (var g in SnesStatusTicks.Log.Where(x => x.Kind == "Regen" || x.Kind == "Sap" || x.Kind == "Poison")
+                                                 .GroupBy(x => (x.Slot, x.Kind)).OrderBy(g => g.Key.Slot))
+            {
+                var ts = g.Select(x => (double)x.Time).ToList();
+                var gaps = ts.Zip(ts.Skip(1), (p, q) => q - p).ToList();
+                string who = g.Key.Slot < SnesStatusClock.PartySlots ? "p" + g.Key.Slot : "e" + (g.Key.Slot - SnesStatusClock.PartySlots);
+                lines.Add(gaps.Count == 0 ? $"{who} {g.Key.Kind} {ts.Count}"
+                    : $"{who} {g.Key.Kind} {ts.Count}: mean {gaps.Average():0.000} s [{gaps.Min():0.000}-{gaps.Max():0.000}]");
+            }
+            return lines.Count == 0 ? "no ticks yet" : string.Join(" | ", lines);
         }
 
         static List<BattleUnitData> Players()

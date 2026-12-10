@@ -205,6 +205,8 @@ class SpellPorter:
 
     def port(self):
         unmatched = []
+        lore_slots = getattr(self.profile, "lore_slots", None)
+        lore_group = self.vab[M.spell(139)]["ability_group_id"] if lore_slots is not None else None
         for b in self.bsp:
             k = M.spell(b.id)
             if k is None or b.id == 255:
@@ -234,6 +236,11 @@ class SpellPorter:
                 # one: the type picks the menu, and the spell's put it in Celes's Magic list at 0 MP with no
                 # description (the user's Deck, 2026-11-28); the look stays the spell's
                 new["type_id"], new["ability_group_id"] = own_type, self.vab[k]["ability_group_id"]
+            if lore_slots is not None:
+                if b.id in lore_slots:
+                    new["type_id"], new["ability_group_id"] = own_type, lore_group
+                elif new["ability_group_id"] == lore_group:
+                    new["ability_group_id"] = "0"
             new["use_value"] = str(b.mp)
             direct_power = tmpl_row["standard_value"] == str(tmpl_spell.power)
             fixed_heal = self.fixed_heal_amount(b)
@@ -319,6 +326,9 @@ class SpellPorter:
         return None if text == own else text
 
     def description(self, slot):
+        override = getattr(self.profile, "spell_description_overrides", {}).get(slot)
+        if override is not None:
+            return override
         if not hasattr(self, "_descs"):
             self._descs = self.profile.descriptions() or {}
             self._esper_descs = self.profile.esper_descriptions() or []
@@ -357,7 +367,10 @@ class SpellPorter:
             icon = m.group(1) if m else ""
         if name:
             self.messages[row["mes_id_name"]] = icon + name
-        if desc and row["mes_id_description"] not in ("None", ""):
+        if desc:
+            if row["mes_id_description"] in ("None", ""):
+                row["mes_id_description"] = f"MSG_PORT_ABILITY_INF_{k}"
+                self.changed["content"].add(int(row["id"]))
             self.messages[row["mes_id_description"]] = " ".join(desc.split("\n"))
 
 

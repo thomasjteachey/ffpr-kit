@@ -103,6 +103,9 @@ namespace PrKit.Ff6
             finally { inChant = false; }
         }
 
+        // true while the status timers run their second time this frame (SnesStatusTicks moves its clock again)
+        public static bool RerunningConditions => inConditions;
+
         public static void Conditions_Postfix(BattleConditionController __instance)
         {
             if (inConditions || __instance == null) return;

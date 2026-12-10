@@ -35,7 +35,7 @@ namespace PrKit
         // Water 02, Ice 03, Thunder 04, Poison 05, Ground 06, Wind 07, holy 08; "<key>_gray" 09-16, the unlit ones)
         static readonly string[] ListKeys = { null, "Flame", "Ice", "Thunder", "Ground", "Water", "Poison", "holy", "Wind" };
 
-        sealed class Icon { public int Index; public int Id; public Image Image; }
+        sealed class Icon { public int Index; public int Id; public int Room = Fillers; public Image Image; }
         sealed class Entry
         {
             public Text Text;
@@ -91,6 +91,7 @@ namespace PrKit
                 }
                 var sb = new StringBuilder(value.Length + 8);
                 var icons = new List<Icon>();
+                int room = FillersFor(__instance);
                 string source = value;
                 int i = 0;
                 while (i < value.Length)
@@ -100,8 +101,8 @@ namespace PrKit
                     if (at < 0 || end < 0) { sb.Append(value, i, value.Length - i); break; }
                     sb.Append(value, i, at - i);
                     string name = value.Substring(at + Open.Length, end - at - Open.Length);
-                    icons.Add(new Icon { Index = sb.Length, Id = Ids.TryGetValue(name, out int id) ? id : 0 });
-                    sb.Append(Filler, Fillers);
+                    icons.Add(new Icon { Index = sb.Length, Id = Ids.TryGetValue(name, out int id) ? id : 0, Room = room });
+                    sb.Append(Filler, room);
                     i = end + 1;
                 }
                 value = sb.ToString();
@@ -114,6 +115,53 @@ namespace PrKit
                 Tagged++;
             }
             catch (Exception ex) { Kit.Warn($"[text icons] set_text: {ex.Message}"); }
+        }
+
+        // How many fillers make about a line's height of room in this Text's font: two in FF6's menu font, more where
+        // the space is narrow (Extra Options' SNES menu fonts: a 3-pixel space on an 8-pixel em, where two spaces left
+        // the Holy icon over "HP" and "dmg" in Cure's battle help, Deck shot 2026-12-04).
+        static readonly HashSet<string> loggedFonts = new HashSet<string>();
+
+        // Icons are sized on the letters, not the line: a pixel face's line can be twice its letters' height
+        // (Extra Options' Famicom font: Bolt's icon three letters tall, Deck shot 2026-12-04).
+        const float Visible = 1.3f;   // the icon's drawn part against a capital letter's height
+
+        // height of a capital M's glyph in these settings (no best fit: the size given), 0 if it can't be measured
+        static float CapHeight(TextGenerationSettings s, GameObject context)
+        {
+            s.resizeTextForBestFit = false;
+            s.horizontalOverflow = HorizontalWrapMode.Overflow;
+            s.verticalOverflow = VerticalWrapMode.Overflow;
+            var gen = new TextGenerator();
+            if (!gen.PopulateWithErrors("M", s, context)) return 0;
+            var verts = gen.GetVerticesArray();
+            if (verts == null || verts.Length < 4) return 0;
+            float lo = float.MaxValue, hi = float.MinValue;
+            foreach (var v in verts) { lo = Math.Min(lo, v.position.y); hi = Math.Max(hi, v.position.y); }
+            return hi > lo ? hi - lo : 0;
+        }
+
+        static int FillersFor(Text text)
+        {
+            try
+            {
+                var s = text.GetGenerationSettings(Vector2.zero);
+                s.horizontalOverflow = HorizontalWrapMode.Overflow;
+                s.verticalOverflow = VerticalWrapMode.Overflow;
+                s.resizeTextForBestFit = false;
+                var gen = new TextGenerator();
+                float space = (gen.GetPreferredWidth("M" + new string(Filler, 8) + "M", s) - gen.GetPreferredWidth("MM", s)) / 8f;
+                float line = gen.GetPreferredHeight("M", s);
+                float cap = CapHeight(s, text.gameObject);
+                // the icon is drawn about Visible x the capital height; its room about as wide (two in FF6's font, as before)
+                float want = cap > 0 ? cap * Visible : line;
+                int n = space <= 0.01f || want <= 0.01f ? Fillers : Mathf.Clamp(Mathf.CeilToInt(want / space - 0.15f), Fillers, 6);
+                string font = text.font != null ? text.font.name : "?";
+                if (loggedFonts.Add($"{font}:{text.fontSize}"))
+                    Kit.Info($"[text icons] font '{font}' size {text.fontSize}: space {space:0.0}, line {line:0.0}, capital {cap:0.0} -> {n} fillers an icon");
+                return n;
+            }
+            catch (Exception ex) { Kit.Warn($"[text icons] fillers: {ex.Message}"); return Fillers; }
         }
 
         static void Clear(Entry e)
@@ -160,10 +208,14 @@ namespace PrKit
             var lines = gen.GetLinesArray();
             if (chars == null || lines == null || lines.Length == 0) return false;
             float unit = text.pixelsPerUnit > 0 ? 1f / text.pixelsPerUnit : 1f;
+            // the letters' size as drawn (best fit shrinks them below the Text's own size)
+            var capSettings = settings;
+            if (settings.resizeTextForBestFit && gen.fontSizeUsedForBestFit > 0) capSettings.fontSize = gen.fontSizeUsedForBestFit;
+            float cap = CapHeight(capSettings, text.gameObject);
             int drawn = 0;
             foreach (var ic in e.Icons)
             {
-                int last = ic.Index + Fillers;   // the character after the icon's room
+                int last = ic.Index + ic.Room;   // the character after the icon's room
                 if (ic.Index >= chars.Length) continue;
                 var sprite = SpriteFor(ic.Id);
                 if (sprite == null) continue;
@@ -171,9 +223,12 @@ namespace PrKit
                 for (int l = 0; l < lines.Length; l++) if (lines[l].startCharIdx <= ic.Index) li = l;
                 float x0 = chars[ic.Index].cursorPos.x;
                 float x1 = last < chars.Length && chars[last].cursorPos.x > x0 ? chars[last].cursorPos.x
-                           : x0 + chars[ic.Index].charWidth * Fillers;
+                           : x0 + chars[ic.Index].charWidth * ic.Room;
                 float top = lines[li].topY, h = lines[li].height;
-                float side = h * Scale;
+                // about Visible capitals tall, never taller than the line or wider than its room
+                // (the sprite's transparent margin is what Scale makes up for)
+                float side = Math.Min(h, x1 - x0) * Scale;
+                if (cap > 0) side = Math.Min(side, cap * Visible * Scale);
                 if (ic.Image == null)
                 {
                     var go = new GameObject("kit text icon");

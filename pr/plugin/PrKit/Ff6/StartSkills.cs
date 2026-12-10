@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using Last.Data.User;
+using SysCall = Last.Interpreter.Instructions.SystemCall.Current;
 using Last.Management;
 
 namespace PrKit.Ff6
@@ -28,6 +30,112 @@ namespace PrKit.Ff6
         public static Action<string, Exception> Warn = Hooks.WarnOnce;   // a mod's own warning (WC: WcRunner.WarnOnce)
         public static string Last = "";
         static readonly Dictionary<int, HashSet<int>> pending = new Dictionary<int, HashSet<int>>();
+
+        const int Strago = 8;
+        static readonly int[] VanillaStartingLores = { 143, 147, 160 };
+        static Func<IReadOnlyCollection<int>> startingLores;
+
+        static Func<IReadOnlyCollection<int>> learningExclusions;
+
+        public static void ExcludeBattleLearning(Harmony harmony, Func<IReadOnlyCollection<int>> getExclusions)
+        {
+            learningExclusions = getExclusions;
+            Hooks.Patch(harmony, typeof(Last.Systems.StatusUpProvider), "GetLearningAbility", typeof(StartSkills),
+                postfix: nameof(FilterBattleLearning));
+        }
+
+        public static void FilterBattleLearning(Il2CppSystem.Collections.Generic.List<int> __result)
+        {
+            var excluded = learningExclusions?.Invoke();
+            if (__result == null || excluded == null || excluded.Count == 0) return;
+            for (int i = __result.Count - 1; i >= 0; i--)
+                if (excluded.Contains(__result[i])) __result.RemoveAt(i);
+        }
+
+        // The PR grants these slots when Strago is first recruited. Keep the game's first-join check,
+        // and let a port or seed supply the abilities that belong in its own starting set.
+        public static void ApplyStartingLores(Harmony harmony, Func<IReadOnlyCollection<int>> getStartingLores)
+        {
+            startingLores = getStartingLores;
+            Hooks.Patch(harmony, typeof(SysCall), "CorrectLevel", typeof(StartSkills), postfix: nameof(StartingLoresAfterJoin));
+            Harness.Register("startinglores", _ =>
+            {
+                var c = Owned().FirstOrDefault(x => x.characterStatusId == Strago);
+                if (c == null) return "startinglores: Strago unavailable";
+                string KnownCopy(bool list, bool menu) => string.Join(" ", Entries(c, list, menu)
+                    .Where(a => a.SkillLevel >= 100 && a.Ability.Id >= 140 && a.Ability.Id <= 163)
+                    .Select(a => a.Ability.Id).Distinct().OrderBy(id => id));
+                return $"startinglores: list [{KnownCopy(true, false)}]; menu [{KnownCopy(false, true)}]";
+            }, "startinglores: Strago's known Lore slots in the two ability collections");
+        }
+
+        public static void StartingLoresAfterJoin(int characterStatusId, bool isFirstTimeJoin)
+        {
+            if (!isFirstTimeJoin || characterStatusId != Strago) return;
+            try
+            {
+                var wanted = startingLores?.Invoke();
+                if (wanted == null) return;
+                var c = Owned().FirstOrDefault(x => x.characterStatusId == Strago);
+                if (c == null) return;
+                UpdateLores(c, Has(c, Lore) ? wanted : Array.Empty<int>(), VanillaStartingLores);
+            }
+            catch (Exception e) { Warn("StartSkills.StartingLoresAfterJoin", e); }
+        }
+
+        // A save cannot distinguish a starter from the same skill learned in battle. Ports pass only
+        // abilities that could never legitimately be owned to the migration.
+        public static void RepairStartingLores(IReadOnlyCollection<int> wanted, IReadOnlyCollection<int> obsolete)
+        {
+            if (wanted == null || FieldMaps.Controller == null || Harness.InBattle) return;
+            try
+            {
+                var c = Owned().FirstOrDefault(x => x.characterStatusId == Strago);
+                if (c != null && Has(c, Lore)) UpdateLores(c, wanted, obsolete);
+            }
+            catch (Exception e) { Warn("StartSkills.RepairStartingLores", e); }
+        }
+
+        static void UpdateLores(OwnedCharacterData c, IReadOnlyCollection<int> wanted, IReadOnlyCollection<int> remove)
+        {
+            var dropped = Forget(c, id => remove.Contains(id) && !wanted.Contains(id));
+            var learned = wanted.Where(id => !Knows(c, id) && Teach(c, id)).ToList();
+            FileStartingLoresInMenu(c, wanted);
+            if (dropped.Count > 0 || learned.Count > 0)
+                Note($"Strago's starting Lores: removed [{string.Join(" ", dropped)}], taught [{string.Join(" ", learned)}]");
+        }
+
+        // Newly recruited characters can have a dictionary with no Lore command group yet.
+        // Build that group even when the character already knows the starter in the owned list.
+        static void FileStartingLoresInMenu(OwnedCharacterData c, IReadOnlyCollection<int> wanted)
+        {
+            var dict = c.AbilityDictionary;
+            if (dict == null || c.CommandList == null || wanted.Count == 0) return;
+            Last.Data.Master.Command command = null;
+            foreach (var entry in c.CommandList)
+                if (entry?.Id == Lore) { command = entry; break; }
+            if (command == null) return;
+
+            var starters = Entries(c, true, false)
+                .Where(a => wanted.Contains(a.Ability.Id) && a.Ability.AbilityGroupId == command.AbilityGroupId)
+                .ToList();
+            if (starters.Count == 0) return;
+            Il2CppSystem.Collections.Generic.List<OwnedAbility> group = null;
+            foreach (var pair in dict)
+                if (pair.Key?.Id == Lore) { command = pair.Key; group = pair.Value; break; }
+            if (group == null)
+            {
+                group = new Il2CppSystem.Collections.Generic.List<OwnedAbility>();
+                dict[command] = group;
+            }
+            foreach (var starter in starters)
+            {
+                bool filed = false;
+                foreach (var entry in group)
+                    if (entry?.Ability?.Id == starter.Ability.Id) { filed = true; break; }
+                if (!filed) group.Add(starter);
+            }
+        }
 
         // the playable characters (status 1 Terra .. 14 Umaro) the player owns
         public static IEnumerable<OwnedCharacterData> Owned()

@@ -39,11 +39,23 @@ namespace PrKit.Ff6
         public const double FramesPerSecond = 60.0988;
         public const double TickSeconds = 2 / FramesPerSecond;
         public const int Slots = 16, Fighters = 10, PartySlots = 4;
-        // a mod whose SNES ROM changed these sets them before battle (T-Edition: AddHaste 96, StopSteps 9;
-        // its C2/09DA, C2/4668); the defaults are vanilla's (WC, BC)
+        // a mod whose SNES ROM changed these sets them before battle (Use(SnesClockRules.<mod>): each mod's
+        // numbers read from its ROM, below); the defaults are vanilla's (WC, BC)
         public static int AddNormal = 64, AddHaste = 84, AddSlow = 32;
-        public const string StepTable = "R-P-R---";   // C2/5AEA: $5B45 Regen, $5B3B Poison, $5AE8 nothing
-        public static int SleepSteps = 18, StopSteps = 18, ReflectSteps = 26, FreezeSteps = 34;
+        public static string StepTable = "R-P-R---";   // C2/5AEA: $5B45 Regen, $5B3B Poison, $5AE8 nothing
+        public static int SleepSteps = 18, StopSteps = 18, ReflectSteps = 26, FreezeSteps = 34;   // 0: no timer
+        // Condemned's count (C2/09B4): e = (level, if added) + random 0..level-1; Base - e + Floor + 1, or
+        // Floor once e passes Base
+        public static int CondemnedBase = 60, CondemnedFloor = 20;
+        public static bool CondemnedAddsLevel = true;
+
+        public static void Use(SnesClockRules r)
+        {
+            AddNormal = r.AddNormal; AddHaste = r.AddHaste; AddSlow = r.AddSlow;
+            StepTable = r.StepTable;
+            SleepSteps = r.SleepSteps; StopSteps = r.StopSteps; ReflectSteps = r.ReflectSteps; FreezeSteps = r.FreezeSteps;
+            CondemnedBase = r.CondemnedBase; CondemnedFloor = r.CondemnedFloor; CondemnedAddsLevel = r.CondemnedAddsLevel;
+        }
 
         public int Counter, Step;
         public bool RegenFlag, PoisonFlag;
@@ -78,8 +90,8 @@ namespace PrKit.Ff6
         public static int CondemnedCount(int level, Random rng)
         {
             int l = Math.Clamp(level, 0, 255);
-            int ee = l + (l > 0 ? rng.Next(l) : 0);
-            return ee <= 60 ? 81 - ee : 20;
+            int ee = (CondemnedAddsLevel ? l : 0) + (l > 0 ? rng.Next(l) : 0);
+            return ee <= CondemnedBase ? CondemnedBase - ee + CondemnedFloor + 1 : CondemnedFloor;
         }
 
         // A visit (C2/5A97); true when it made a status step.
@@ -170,5 +182,33 @@ namespace PrKit.Ff6
         }
 
         public void Reset() { carry = 0; Tick = 0; }
+    }
+
+    // Each mod's status clock, read from its SNES ROM (2026-12-04, the user: "make sure the tick timings
+    // are in the pr shared kit and fixed across all mods"): the adds (C2/09D3: LDY Slow / Normal / Haste),
+    // the 8-step table (C2/5AEA; T-Edition's moved to C2/5AD2, same pattern), the timers' starts (Sleep
+    // C2/4634, Stop C2/467D, Reflect C2/4687, Freeze C2/4691) and Condemned's count (C2/09B4).
+    //   vanilla, Worlds Collide 1.4.3, Beyond Chaos CE 6.1.3: 32/64/84, R-P-R---, 18/18/26/34, 60+20 + level
+    //   T-Edition 3.0.7 and EX 2.0.6: Haste 96, Stop 9, the rest vanilla's
+    //   Brave New World 3.0: 60/75/90, RPR-RPR- ("double frequency of Regen and Poison"), Sleep 9, Stop 9,
+    //     no Reflect timer (C2/4687 rewritten), Freeze 10, Condemned 30+10 without the level (NOPs at C2/09BB)
+    // Normal speed: a step every 256/add visits of 32 frames: vanilla Regen/Sap 8.52 s and Poison 17.04 s;
+    // BNW Regen/Sap 3.64 s and Poison 7.27 s (Haste x90/75, Slow x60/75).
+    public sealed class SnesClockRules
+    {
+        public int AddNormal = 64, AddHaste = 84, AddSlow = 32;
+        public string StepTable = "R-P-R---";
+        public int SleepSteps = 18, StopSteps = 18, ReflectSteps = 26, FreezeSteps = 34;
+        public int CondemnedBase = 60, CondemnedFloor = 20;
+        public bool CondemnedAddsLevel = true;
+
+        public static SnesClockRules Vanilla => new SnesClockRules();
+        public static SnesClockRules TEdition => new SnesClockRules { AddHaste = 96, StopSteps = 9 };
+        public static SnesClockRules BraveNewWorld => new SnesClockRules
+        {
+            AddNormal = 75, AddHaste = 90, AddSlow = 60, StepTable = "RPR-RPR-",
+            SleepSteps = 9, StopSteps = 9, ReflectSteps = 0, FreezeSteps = 10,
+            CondemnedBase = 30, CondemnedFloor = 10, CondemnedAddsLevel = false,
+        };
     }
 }

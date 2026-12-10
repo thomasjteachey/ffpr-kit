@@ -16,10 +16,15 @@ namespace PrKit.Ff6
     // directions, ActionKey, SwitchLeft, SwitchRight). The PR has no X and Y: which of its inputs stands for
     // each SNES button is learned from the game's own lists for vanilla's eight Blitzes (position by
     // position where a list is as long as the SNES's), so a mod's sequence asks for what the PR asks for the
-    // same buttons. Opt-in: the mod sets Seed and calls Patch once.
+    // same buttons. A sequence equal to a vanilla Blitz's gets the PR's own list for that Blitz. Opt-in: the mod
+    // sets Seed and calls Patch once (BC's `l`; BNW's fixed table since 2026-12-03, BnwPlugin/BlitzInputs.cs).
     public static class SnesBlitzInputs
     {
         public static Func<IReadOnlyDictionary<int, int[]>> Seed = () => null;   // PR ability id -> SNES codes (no $01)
+        // PR ability id -> the PR's inputs as given, confirm press included (ahead of Seed): for a sequence with X or Y,
+        // which the PR has no buttons for and turned into R/L or arrows Blitz by Blitz (its Suplex R L, Mantra down up,
+        // Spiraler up down for X Y); the game's lists: Pummel left right left A ... every one ends on A (ActionKey)
+        public static Func<IReadOnlyDictionary<int, SpecialAbilityCommandId[]>> Native = () => null;
         public static string Tag = "[kit]";
         public static readonly int[] Abilities = { 132, 133, 134, 135, 136, 137, 138, 139 };   // Pummel .. Bum Rush
         public static readonly int[][] VanillaSnes =
@@ -61,10 +66,11 @@ namespace PrKit.Ff6
             {
                 for (int i = 0; i < Abilities.Length; i++)
                 {
+                    // the PR's lists end on the confirm press (ActionKey) the SNES's don't have
                     var list = jobs.GetSpecialAbilityCommandList(Abilities[i]);
-                    if (list == null || list.Count != VanillaSnes[i].Length) continue;
+                    if (list == null || list.Count != VanillaSnes[i].Length + 1 || list[list.Count - 1] != SpecialAbilityCommandId.ActionKey) continue;
                     used++;
-                    for (int k = 0; k < list.Count; k++)
+                    for (int k = 0; k < VanillaSnes[i].Length; k++)
                     {
                         if (!votes.TryGetValue(VanillaSnes[i][k], out var v)) votes[VanillaSnes[i][k]] = v = new Dictionary<SpecialAbilityCommandId, int>();
                         v[list[k]] = v.GetValueOrDefault(list[k]) + 1;
@@ -83,13 +89,38 @@ namespace PrKit.Ff6
             if (asking) return;
             try
             {
+                var list = new Il2CppSystem.Collections.Generic.List<SpecialAbilityCommandId>();
+                var native = Native();
+                if (native != null && native.TryGetValue(abilityId, out var given) && given != null && given.Length > 0)
+                {
+                    foreach (var id in given) list.Add(id);
+                    __result = list;
+                    Served++;
+                    return;
+                }
                 var seed = Seed();
                 if (seed == null || !seed.TryGetValue(abilityId, out var codes) || codes == null || codes.Length == 0) return;
                 if (map == null) Learn(__instance);
-                var list = new Il2CppSystem.Collections.Generic.List<SpecialAbilityCommandId>();
-                foreach (var c in codes)
-                    if (map.TryGetValue(c, out var id)) list.Add(id);
-                if (list.Count == 0) return;
+                // a vanilla Blitz's buttons (BNW moved Suplex's and Air Blade's to other slots): the PR's own list for
+                // that Blitz, exactly as the game asks for it; the Blitz's own slot keeps the game's answer
+                int same = Array.FindIndex(VanillaSnes, v => v.SequenceEqual(codes));
+                if (same >= 0)
+                {
+                    if (Abilities[same] == abilityId) return;
+                    Il2CppSystem.Collections.Generic.List<SpecialAbilityCommandId> own;
+                    asking = true;
+                    try { own = __instance.GetSpecialAbilityCommandList(Abilities[same]); }
+                    finally { asking = false; }
+                    if (own != null)
+                        for (int k = 0; k < own.Count; k++) list.Add(own[k]);
+                }
+                if (list.Count == 0)
+                {
+                    foreach (var c in codes)
+                        if (map.TryGetValue(c, out var id)) list.Add(id);
+                    if (list.Count == 0) return;
+                    list.Add(SpecialAbilityCommandId.ActionKey);   // confirmed, as every PR Blitz is
+                }
                 __result = list;
                 Served++;
             }
@@ -101,6 +132,14 @@ namespace PrKit.Ff6
         {
             var l = jobs?.GetSpecialAbilityCommandList(abilityId);
             return l == null ? "none" : string.Join(" ", Enumerable.Range(0, l.Count).Select(i => l[i].ToString()));
+        }
+
+        // the game's own list, without the mod's
+        public static string DescribeOwn(JobInfomationData jobs, int abilityId)
+        {
+            asking = true;
+            try { return Describe(jobs, abilityId); }
+            finally { asking = false; }
         }
     }
 }

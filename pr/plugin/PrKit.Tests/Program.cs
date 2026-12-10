@@ -273,7 +273,8 @@ static class Program
     {
         var r = PrKit.Ff6.SnesEncounterRules.Parse(System.Text.Json.JsonDocument.Parse(
             "{\"name\":\"mod\",\"roll\":{\"add\":4,\"range\":233},\"world_zones\":{\"1\":[" + string.Join(",", new int[64].Select((_, i) => i == 1 ? 0x23 : 0xFF)) + "]}," +
-            "\"foot_group\":{\"1\":{\"4\":0,\"9\":1,\"15\":2}},\"set_codes\":{\"144\":-1,\"219\":2}}").RootElement);
+            "\"foot_group\":{\"1\":{\"4\":0,\"9\":1,\"15\":2}},\"set_codes\":{\"144\":-1,\"219\":2},\"map_codes\":{\"318\":1}," +
+            "\"place_sets\":{\"world\":{\"1\":{\"11\":{\"405\":3001}}},\"maps\":{\"318\":{\"138\":3012}}}}").RootElement);
         Eq("mod", r.Name, "name");
         Eq(4, r.Roll(0), "the lowest roll");
         Eq(236, r.Roll(255), "the highest roll");
@@ -290,6 +291,13 @@ static class Program
         Eq(2, r.MapCode(219), "set 219: high");
         Eq(0, r.MapCode(5), "a set not listed: normal");
         Eq(0x180, r.Rate(true, r.WorldCode(1, 1, 9), false, false), "the rate");
+        Eq(1, r.MapCode(318, 138), "PR map 318: its own code");
+        Eq(2, r.MapCode(400, 219), "a PR map not listed: its set's code");
+        Eq(3001, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { World = 1, Zone = 11, Set = 405 }), "WoB zone 11, set 405: its own set");
+        Eq(0, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { World = 1, Zone = 10, CellZone = 10, Set = 405 }), "zone 10, set 405: the cell's");
+        Eq(3001, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { World = 1, Zone = 10, CellZone = 11, Set = 405 }), "loaded in zone 10, a zone-11 cell: zone 11's");
+        Eq(3012, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { MapId = 318, Set = 138 }), "PR map 318: its own set");
+        Eq(0, r.PlaceSet(new PrKit.Ff6.SnesEncounterStep { MapId = 320, Set = 138 }), "PR map 320: the cell's");
     }
 
     // MonsterImages (game-free): a synthetic recipe with one new-art image (palette + pixels, a
@@ -578,6 +586,47 @@ static class Program
             Near(4 * 256.0 / 96 * 32 / PrKit.Ff6.SnesStatusClock.FramesPerSecond, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "T-Edition's Haste add");
         }
         finally { PrKit.Ff6.SnesStatusClock.AddHaste = was; }
+        StatusClockMods();
+    }
+
+    // each mod's clock from its ROM (SnesClockRules): BNW's twice-as-often ticks on a faster clock
+    static void StatusClockMods()
+    {
+        double fps = PrKit.Ff6.SnesStatusClock.FramesPerSecond;
+        var ted = PrKit.Ff6.SnesClockRules.TEdition;
+        Eq((96, 9, 18, 64), (ted.AddHaste, ted.StopSteps, ted.SleepSteps, ted.AddNormal), "T-Edition: Haste 96, Stop 9 (C2/09D2, C2/4668)");
+        try
+        {
+            PrKit.Ff6.SnesStatusClock.Use(PrKit.Ff6.SnesClockRules.BraveNewWorld);
+            double step = 256.0 / 75 * 32 / fps;   // 1.82 s on average
+            Near(2 * step, MeanGap(RunClock(400, 0, Po | Re), "Regen"), 0.02, "BNW Regen: 2 steps (3.64 s)");
+            Near(4 * step, MeanGap(RunClock(400, 0, Po | Re), "Poison"), 0.03, "BNW Poison: 4 steps (7.27 s)");
+            Near(2 * step, MeanGap(RunClock(400, 0, Re | Sa), "Sap"), 0.02, "BNW Sap: Regen's flag");
+            Near(2 * 256.0 / 90 * 32 / fps, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "BNW Haste's Regen (add 90)");
+            Near(2 * 256.0 / 60 * 32 / fps, MeanGap(RunClock(400, 0, Sl | Re), "Regen"), 0.02, "BNW Slow's Regen (add 60)");
+            // Poison ticks between Regen's (steps 1 and 5), both keep their pace together
+            var both = RunClock(200, 0, Po | Re);
+            Eq(true, Math.Abs(both.Count(x => x.Kind == "Regen") - 2 * both.Count(x => x.Kind == "Poison")) <= 2, "BNW: two Regens to a Poison");
+            Eq((9, 9, 0, 10), (PrKit.Ff6.SnesStatusClock.SleepSteps, PrKit.Ff6.SnesStatusClock.StopSteps,
+                               PrKit.Ff6.SnesStatusClock.ReflectSteps, PrKit.Ff6.SnesStatusClock.FreezeSteps), "BNW timers");
+            var rng = new Random(3);
+            for (int i = 0; i < 200; i++)
+            {
+                int lv = rng.Next(1, 100), n = PrKit.Ff6.SnesStatusClock.CondemnedCount(lv, rng);
+                if (n < 10 || n > 41 || (lv <= 1 && n != 41)) throw new Exception($"BNW Condemned at level {lv}: {n}");
+            }
+            var r1 = new Random(0);
+            Eq(true, Enumerable.Range(0, 50).Any(_ => PrKit.Ff6.SnesStatusClock.CondemnedCount(99, r1) == 10), "BNW Condemned floor 10 (random past 30)");
+            Eq(41, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, r1), "BNW Condemned at level 1: 41 (no level added)");
+            // a Reflect with no timer never runs out
+            var c = new PrKit.Ff6.SnesStatusClock(0);
+            var r2 = new Random(1);
+            c.Visit(PrKit.Ff6.SnesStatus.None, r2);
+            for (int i = 0; i < 2000; i++) c.Visit(PrKit.Ff6.SnesStatus.Reflect, r2);
+            Eq(PrKit.Ff6.SnesStatus.None, c.Expired, "BNW Reflect: no timer");
+        }
+        finally { PrKit.Ff6.SnesStatusClock.Use(PrKit.Ff6.SnesClockRules.Vanilla); }
+        Eq(81 - 1, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, new Random(0)), "vanilla Condemned at level 1: 81 - 1");
     }
 
     // bc-junction's rules (Beyond Chaos) through the clock's hooks; with none, nothing changes (WC, vanilla)

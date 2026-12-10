@@ -102,6 +102,15 @@ class Rom:
         return [self.data[start + i * size:start + (i + 1) * size] for i in range(count)]
 
 
+STARTING_LORES = 0x26F564
+
+
+def starting_lore_slots(data):
+    """The SNES new-game Lore bitfield (E6/F564), returned as spell slots."""
+    mask = int.from_bytes(data[STARTING_LORES:STARTING_LORES + 3], "little")
+    return [0x8B + i for i in range(24) if mask & (1 << i)]
+
+
 # --- characters -------------------------------------------------------------
 CHAR_INIT = 0x2D7CA0, 22, 64
 CHAR_NAMES = 0x0478C0, 6, 64

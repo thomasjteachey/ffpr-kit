@@ -1,0 +1,10 @@
+# equipment abilities: how the PR fills OwnedCharacterData.EquipmentAbilitys from an item's
+# wear function group (function 62 = AddEquipAbility, 24 = AddAbility, 61 = CommandChange).
+# Serial.FF6.Management.EquipmentAbilityData.AddAbility(ref, item) reads only function slot 1
+# (tools/decomp/relics); BNW's items list two or three per group
+Serial\.FF6\.Management\.EquipmentAbilityData\$\$AddAbility
+Serial\.FF6\.Management\.EquipmentAbilityData\$\$RemoveAbility
+Serial\.FF6\.Management\.EquipmentAbilityData\$\$ChangeCommand$
+Last\.Data\.User\.OwnedCharacterData\$\$FromJSON
+Last\.Data\.User\.OwnedCharacterData\$\$ToJSON$
+Last\.Data\.User\.OwnedCharacterData\$\$\.ctor

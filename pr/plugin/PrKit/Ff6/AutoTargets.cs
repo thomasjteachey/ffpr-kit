@@ -50,7 +50,7 @@ namespace PrKit.Ff6
                 if (__result == null || __result.AttackUnitData?.TryCast<BattlePlayerData>() == null) return;
                 if (forceAt >= 0 && Force(__result, forceAt, false)) forceAt = -1;
                 if (Guard && IsAutoFight(__result)) Check(__result, false, "", true);
-                else if (Guard && EnemyType(__result))
+                else if (Guard && EnemyType(__result) && !Uncontrolled(__result.AttackUnitData))
                     Check(__result, __result.CurrentTargetType is BattleActData.TargetType.AllEnemy or BattleActData.TargetType.AllEnemyBySide, "");
             }
             catch (Exception e) { Hooks.WarnOnce("autotargets", e); }
@@ -87,7 +87,7 @@ namespace PrKit.Ff6
         // character in this battle, a monster for one of this fight's monsters. An old party member that turns up
         // after the act was made, in a party act the player aimed only at monsters (2026-12-10 Deck: a two-strike
         // Fight's second strike went at a party member of an earlier battle), goes to a monster instead: the player
-        // never picked an ally. A Fight the player aimed at an ally, a confused attacker, and a monster's act keep
+        // never picked an ally. A Fight the player aimed at an ally, a Zombie, Muddled or Charmed attacker, and a monster's act keep
         // the same character.
         public static bool StaleGuard = true;
         static int staleCount;
@@ -129,7 +129,7 @@ namespace PrKit.Ff6
             var notes = new List<string>();
             var attacker = act.AttackUnitData;
             picked.TryGetValue(act.Pointer, out string aim);
-            bool atMonsters = aim == "monsters" && attacker?.TryCast<BattlePlayerData>() != null && !attacker.IsConfusion(false);
+            bool atMonsters = aim == "monsters" && attacker?.TryCast<BattlePlayerData>() != null && !Uncontrolled(attacker);
             for (int i = 0; i < targets.Length; i++)
             {
                 var u = targets[i];
@@ -176,7 +176,26 @@ namespace PrKit.Ff6
         static bool IsAutoFight(BattleActData act) =>
             act != null && act.IsAutoBattleAct && act.Command?.Id == 1 &&
             act.abilityList is { Count: 1 } abilities && abilities[0]?.Id == 1 &&
-            act.AttackUnitData?.TryCast<BattlePlayerData>() != null;
+            act.AttackUnitData?.TryCast<BattlePlayerData>() != null && !Uncontrolled(act.AttackUnitData);
+
+        // A party member under Zombie, Muddle or Charm acts on its own and may aim at its own side (a Zombie
+        // fights the party, as on the SNES), with auto-battle on or off: its acts are never re-aimed.
+        static readonly Last.Defaine.ConditionType[] UncontrolledStatuses =
+            { Last.Defaine.ConditionType.Zombie, Last.Defaine.ConditionType.Confusion, Last.Defaine.ConditionType.Temptation };
+
+        static bool Uncontrolled(BattleUnitData u)
+        {
+            try
+            {
+                if (u == null) return false;
+                if (u.IsConfusion(false)) return true;
+                var list = u.BattleUnitDataInfo?.GetConfirmedConditionType();
+                if (list == null) return false;
+                foreach (var t in UncontrolledStatuses) if (list.Contains(t)) return true;
+                return false;
+            }
+            catch (Exception) { return false; }
+        }
 
         static bool EnemyType(BattleActData act)
         {

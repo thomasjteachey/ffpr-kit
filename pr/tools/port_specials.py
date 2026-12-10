@@ -18,7 +18,10 @@ bit; c2.asm:2256 SpecialAttStam):
   0x30/0x31  drain HP / MP          -> function 13 (+77 for MP), as the PR's drains
   0x32-0x3F  remove Reflect         -> left as the PR has it
 Damage = functions 2 (physical) + 23 (special attack), system 3. Monsters whose byte mod
-kept keep the PR's version. Names follow the profile's text policy (game keys only).
+kept keep the PR's version. Names follow the profile's text policy. Abilities with different
+SNES names can get separate text keys even when the PR shares one key between them.
+Rebuilt specials also get separate abilities when their SNES names differ, even if their
+effects are identical.
 """
 from collections import Counter
 
@@ -28,6 +31,7 @@ import prdata as P
 
 SPECIAL_NAMES = 0x0FD0D0, 10, 384  # CF/D0D0
 COPY_BASE = 7700   # copies of a shared special for monsters mod gave a different one
+NAME_COPY_BASE = 7900   # keep name splits clear of existing specials and monster item abilities
 DAMAGE = {(2, 0, 0, 0), (23, 0, 0, 0)}
 DRAIN_HP = {(13, 1, 100, 1)}
 DRAIN_MP = {(13, 2, 100, 1), (77, 2, 0, 0)}  # the PR's own MP-drain special
@@ -83,8 +87,9 @@ def pr_specials():
 def plan(van, mod):
     """{SNES monster e: PR ability carrying its mod special}, plus what to write:
     (owner, {ability: (template ability, mod byte, [monsters])}). An ability shared by monsters
-    mod treats alike is rebuilt in place; otherwise each mod byte that changed gets its own copy
-    (COPY_BASE + n, in a fixed order) and the shared one stays the PR's."""
+    the mod treats alike is rebuilt in place; otherwise each mod byte that changed gets its own copy
+    (COPY_BASE + n, in a fixed order) and the shared one stays the PR's. When a rebuilt ability
+    has multiple SNES names, each name after the first gets a further copy of the same effect."""
     key = (id(van), id(mod))
     if key in _PLANS:
         return _PLANS[key]
@@ -115,6 +120,23 @@ def plan(van, mod):
             n += 1
             writes[cid] = (a, byte, who)
             for e in who:
+                owner[e] = cid
+
+    names = [S.decode_name(raw).strip() for raw in mod.table(*SPECIAL_NAMES)]
+    next_name_copy = NAME_COPY_BASE
+    for aid, (template, byte, who) in sorted(writes.items()):
+        by_name = {}
+        for e in who:
+            by_name.setdefault(names[e], []).append(e)
+        if len(by_name) < 2 or "" in by_name:
+            continue
+        first, *others = by_name.values()
+        writes[aid] = (template, byte, first)
+        for group in others:
+            cid = next_name_copy
+            next_name_copy += 1
+            writes[cid] = (template, byte, group)
+            for e in group:
                 owner[e] = cid
     _PLANS[key] = (owner, writes)
     return owner, writes
@@ -203,12 +225,11 @@ def port(van, mod, tables, messages, log, profile=None):
     ab = tables.setdefault("ability", P.Table("ability"))
     content = tables.setdefault("content", P.Table("content"))
     groups = FunctionGroups(tables)
-    name_key = {int(r["type_value"]): r["mes_id_name"] for r in content if r["type_id"] == "4"}
+    ability_content = {int(r["type_value"]): r for r in content if r["type_id"] == "4"}
     game_text = P.messages()
     ve, be = S.enemies(van), S.enemies(mod)
-    specials = pr_specials()
     owner, writes = plan(van, mod)
-    changed, mults, new_content = set(), {}, set()
+    changed, mults, changed_content = set(), {}, set()
     for aid, (template, byte, who) in sorted(writes.items()):
         funcs, system, unblockable, mult = build(byte)
         if aid != template and aid in ab.rows:
@@ -227,37 +248,54 @@ def port(van, mod, tables, messages, log, profile=None):
         if row != ab.rows.get(aid):
             ab.rows[aid] = row
             changed.add(aid)
-        if aid != template and aid not in name_key:
-            # a copy shows the shared special's name (its content row's text key)
-            src = next(r for r in content if r["type_id"] == "4" and r["type_value"] == str(template))
+        if aid != template and aid not in ability_content:
+            src = ability_content[template]
             cid = max(content.rows) + 1
-            content.rows[cid] = dict(src, id=str(cid), type_value=str(aid))
-            name_key[aid] = src["mes_id_name"]
-            new_content.add(cid)
+            copy = dict(src, id=str(cid), type_value=str(aid))
+            content.rows[cid] = ability_content[aid] = copy
+            changed_content.add(cid)
     LAST.clear()
     LAST.update(multipliers=mults)
-    # names (only keys the game has text for): a special renamed when every monster sharing it
-    # has the same mod name (copies keep the shared name: their text key is the shared one)
     rename_all = getattr(profile, "rename_all", False)
     vn = [S.decode_name(x).strip() for x in van.table(*SPECIAL_NAMES)]
     bn = [S.decode_name(x).strip() for x in mod.table(*SPECIAL_NAMES)]
     sharers = {}
-    for e, a in specials.items():
+    for e, a in owner.items():
         sharers.setdefault(a, []).append(e)
-    named = 0
-    for a, es in sorted(sharers.items()):
-        names = {bn[e] for e in es}
-        key = name_key.get(a)
-        if len(names) != 1 or not key or key not in game_text:
+    names_by_key = {}
+    for aid, row in ability_content.items():
+        key = row["mes_id_name"]
+        if key not in game_text:
             continue
-        b = names.pop()
-        if b and (rename_all or any(vn[e] != b for e in es)):
-            messages[key] = b
+        es = sharers.get(aid, ())
+        names = {bn[e] for e in es}
+        name = None
+        if len(names) == 1 and (rename_all or any(vn[e] != bn[e] for e in es)):
+            name = names.pop() or None
+        names_by_key.setdefault(key, []).append((aid, row, name))
+
+    named = 0
+    for key, entries in names_by_key.items():
+        if not any(name for _, _, name in entries):
+            continue
+        base_name = messages.get(key, game_text[key])
+        names = {name or base_name for _, _, name in entries}
+        if len(names) == 1:
+            messages[key] = names.pop()
             named += 1
+            continue
+        # Keep the shared key for its original text and give renamed abilities their own keys.
+        for aid, row, name in entries:
+            if name and name != base_name:
+                new_key = f"MSG_PORT_MONSTER_ATK_{aid}"
+                row["mes_id_name"] = new_key
+                messages[new_key] = name
+                changed_content.add(int(row["id"]))
+                named += 1
     copies = sum(1 for aid, (t, _, _) in writes.items() if aid != t)
-    log(f"monster special attacks: {len(specials)} monsters' specials found in the PR's data ({len(sharers)} abilities); "
+    log(f"monster special attacks: {len(owner)} monsters assigned specials ({len(sharers)} abilities); "
         f"{len(writes) - copies} rebuilt from the mod's byte in place, {copies} copies for monsters a shared special no "
         f"longer fits ({', '.join(f'{aid}: {sorted(w)}' for aid, (t, _, w) in sorted(writes.items()) if aid != t)}), "
         f"{len(mults)} with a damage multiplier (plugin), {len(groups.changed)} new function groups, {named} names; "
-        f"no special in the PR's data: {sorted(set(range(384)) - set(specials))}")
-    return {"ability": changed, "function_group": groups.changed, "content": new_content}
+        f"no special in the PR's data: {sorted(set(range(384)) - set(owner))}")
+    return {"ability": changed, "function_group": groups.changed, "content": changed_content}

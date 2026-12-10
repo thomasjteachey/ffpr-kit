@@ -145,7 +145,8 @@ namespace PrKit.Ff6
             {
                 if (!Active) return;
                 int f = Time.frameCount;
-                if (f == lastFrame) return;
+                // once a frame, plus Quickfill's second run of the status timers (a second frame's worth)
+                if (f == lastFrame && !SnesQuickfill.RerunningConditions) return;
                 lastFrame = f;
                 // another mod holding the battle's time this frame (Battle Options' Pause skips this
                 // update; its prefix runs first and writes the frame here): the clock waits too
