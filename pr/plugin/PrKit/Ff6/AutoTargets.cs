@@ -62,6 +62,7 @@ namespace PrKit.Ff6
             {
                 if (StaleGuard) RepairStale(__0, " before action creation");
                 if (Guard && IsAutoFight(__0)) Check(__0, false, " before action creation", true);
+                Remember(__0);
             }
             catch (Exception e) { Hooks.WarnOnce("autotargets-create-function", e); }
         }
@@ -83,9 +84,38 @@ namespace PrKit.Ff6
         // for a combo): the game hits it and then animates against a sprite that no longer exists. A thrown weapon
         // then threw every frame (2026-12-07 Deck: Celes's Boomerang hit "Gau" for 75 and froze; headless
         // a QA batch reproduces it with a kept unit). A party member is swapped for the same
-        // character in this battle, a monster for one of this fight's monsters.
+        // character in this battle, a monster for one of this fight's monsters. An old party member that turns up
+        // after the act was made, in a party act the player aimed only at monsters (2026-12-10 Deck: a two-strike
+        // Fight's second strike went at a party member of an earlier battle), goes to a monster instead: the player
+        // never picked an ally. A Fight the player aimed at an ally, a confused attacker, and a monster's act keep
+        // the same character.
         public static bool StaleGuard = true;
         static int staleCount;
+
+        // What each party act was aimed at when its action was made: "monsters", "party" or "both". Keyed by the
+        // act's address; each creation overwrites, so a reused address never keeps an older act's answer.
+        static readonly Dictionary<IntPtr, string> picked = new Dictionary<IntPtr, string>();
+
+        static void Remember(BattleActData act)
+        {
+            if (act == null || act.AttackUnitData?.TryCast<BattlePlayerData>() == null) return;
+            var targets = act.TargetUnitDatas;
+            var battle = BattlePlugManager.Instance();
+            var party = battle?.GetPlayerUnits();
+            var foes = battle?.GetEnemyUnits();
+            if (picked.Count > 256) picked.Clear();
+            if (targets == null || targets.Length == 0 || party == null || foes == null) { picked.Remove(act.Pointer); return; }
+            bool anyFoe = false, anyAlly = false;
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var u = targets[i];
+                if (u == null) continue;
+                if (Contains(foes, u)) anyFoe = true;
+                else if (Contains(party, u)) anyAlly = true;
+            }
+            if (anyFoe || anyAlly) picked[act.Pointer] = anyFoe && anyAlly ? "both" : anyFoe ? "monsters" : "party";
+            else picked.Remove(act.Pointer);
+        }
 
         static void RepairStale(BattleActData act, string phase)
         {
@@ -97,13 +127,16 @@ namespace PrKit.Ff6
             if (party == null || foes == null) return;
             Il2CppReferenceArray<BattleUnitData> arr = null;
             var notes = new List<string>();
+            var attacker = act.AttackUnitData;
+            picked.TryGetValue(act.Pointer, out string aim);
+            bool atMonsters = aim == "monsters" && attacker?.TryCast<BattlePlayerData>() != null && !attacker.IsConfusion(false);
             for (int i = 0; i < targets.Length; i++)
             {
                 var u = targets[i];
                 if (u == null || Contains(party, u) || Contains(foes, u)) continue;
                 BattleUnitData now = null;
                 var pd = u.TryCast<BattlePlayerData>();
-                if (pd != null)
+                if (pd != null && !atMonsters)
                 {
                     int id = pd.ownedCharacterData?.Id ?? -1;
                     for (int j = 0; now == null && j < party.Length; j++)
@@ -129,7 +162,8 @@ namespace PrKit.Ff6
             act.SetBeforeTargetUnitDatas(arr);
             staleCount++;
             last = $"{Name(act.AttackUnitData)}'s act (command {act.Command?.Id ?? -1}, auto {act.IsAutoBattleAct}, copied " +
-                   $"{act.isCopiedAct}, combo {act.continuousCount}) aimed at a unit of an earlier battle: {string.Join(", ", notes)}{phase}";
+                   $"{act.isCopiedAct}, combo {act.continuousCount}) aimed at a unit of an earlier battle: {string.Join(", ", notes)}{phase} " +
+                   $"(made aimed at {aim ?? "nothing recorded"}, target type {(int)act.CurrentTargetType})";
             Kit.Info($"{tag} targets: {last}");
         }
 
