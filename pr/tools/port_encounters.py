@@ -73,6 +73,39 @@ def first_party_id(f):
 CELL_XY = {1: (10, 6), 2: (10, 9), 3: (10, 12), 4: (7.5, 6), 5: (7.5, 9), 6: (7.5, 12),
            7: (5, 6), 8: (5, 9), 9: (5, 12)}
 
+# Where the PR stands a monster: it draws the picture by its bottom-centre (pr_art.pivot) at its cell's point
+# moved by the party's monsterN_x/y_position. Fitted on the vanilla parties against their SNES formations
+# (1143 monsters; feet = the bottom-centre of the SNES sprite's opaque box, in SNES pixels): the cells'
+# points (rms 10 px across, 14 px up and down: the PR's hand-tuning) and SNES pixels per offset unit (a
+# positive y_position moves a monster up). CELL_XY's top-left distances pick the cell (port_ai.party_slots
+# and other slot maps match SNES slots to cells by them); these offsets then put the feet where the SNES has
+# them (a tall monster at the top of a formation stood on the top cell's point with no offset, floating above
+# the ground: the user's Deck screenshot, 2026-12-09).
+CELL_FEET = {1: (111.9, 77.2), 2: (107.5, 113.9), 3: (101.6, 140.4), 4: (80.3, 75.6), 5: (75.1, 115.7),
+             6: (69.8, 144.2), 7: (53.6, 75.5), 8: (46.8, 114.6), 9: (42.5, 140.7)}
+OFFSET_PX = (0.755, -0.823)
+
+
+def monster_sprites(rom):
+    """A snes_sprites-like reader of rom's monster pictures (a profile's own, ff6snes.extended "sprites",
+    else the mod's battle code's layout); None where it can't be read."""
+    reader = S.extended(rom, "sprites")
+    if reader:
+        return reader
+    try:
+        import snes_sprites as SS
+        from_code = getattr(SS, "layout_from_code", None)
+        return SS.Sprites(rom, from_code(rom.data)) if from_code else SS.Sprites(rom)
+    except Exception:
+        return None
+
+
+def feet_offsets(cell, feet):
+    """(x_position, y_position) standing a monster's feet (SNES pixels) on the PR's `cell`."""
+    (ax, ay), (sx, sy) = CELL_FEET[cell], OFFSET_PX
+    return round((feet[0] - ax) / sx), round((feet[1] - ay) / sy)
+
+
 # Pincer sides. A party's monsterN_group says which side of the party a monster stands on in a pincer
 # (1 the usual side, 2 the other): every vanilla pincer party of 2+ monsters has some in group 2, and they
 # are the SNES formation's left half (x < 8 of its 16 tiles: 205 of 231 vanilla pincer parties match it
@@ -299,6 +332,19 @@ class EncounterPorter:
         return out
 
     # --- new parties for mod formations -----------------------------------------------
+    def feet(self, e, x, y):
+        """SNES pixel where mod monster e drawn from tile (x, y) stands: the bottom-centre of its picture's
+        opaque box; None where the picture can't be read."""
+        if not hasattr(self, "_boxes"):
+            self._boxes, self._sprites = {}, monster_sprites(self.mod)
+        if e not in self._boxes:
+            try:
+                self._boxes[e] = self._sprites.sprite(e).bbox() if self._sprites else None
+            except Exception:
+                self._boxes[e] = None
+        b = self._boxes[e]
+        return (8 * x + (b[0] + b[2]) / 2, 8 * y + b[3]) if b else None
+
     def party_for(self, f, template_row):
         """The party fighting formation f with the template's look (the set's background and
         music): one per formation and look."""
@@ -334,7 +380,7 @@ class EncounterPorter:
             for k in range(1, 10):
                 for col in ("", "_x_position", "_y_position", "_group"):
                     row[f"monster{k}{col}"] = layout[f"monster{k}{col}"]
-        else:  # place each enemy in the free grid cell nearest its SNES position
+        else:  # place each enemy in the free grid cell nearest its SNES position, its feet where the SNES's are
             free = set(CELL_XY)
             for e, x, y in sorted(enemies, key=lambda t: (-t[1], t[2])):
                 if not free:
@@ -343,6 +389,10 @@ class EncounterPorter:
                 free.discard(cell)
                 row[f"monster{cell}"] = str(M.monster(e))
                 row[f"monster{cell}_group"] = "2" if x < PINCER_SPLIT_X else "1"   # pincer side
+                feet = self.feet(e, x, y)
+                if feet:
+                    ox, oy = feet_offsets(cell, feet)
+                    row[f"monster{cell}_x_position"], row[f"monster{cell}_y_position"] = str(ox), str(oy)
         if layout and one_sided(row):   # a copied layout keeps the PR's pincer sides where it has them
             set_pincer_groups(row, [(self.mod, f)])
         row["get_value"] = str(formation_ap(self.mod, f))
