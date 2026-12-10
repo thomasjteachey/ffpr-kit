@@ -1349,6 +1349,12 @@ def _main(profile):
     write_messages(messages, extra={"story_mes_en": story, "story_cha_en": {k: "" for k in list(battle) + list(gil_gift)}})
     with open(os.path.join(OUT, "port_report.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(report) + "\n")
+    # the made parties' monsters' SNES feet (add-ons drawing SNES battle backgrounds read them)
+    party_feet = {pid: s for pid, s in port_encounters.PARTY_FEET.items()
+                  if s and pid in tables["monster_party"].rows
+                  and all(tables["monster_party"].rows[pid][f"monster{k}"] == str(m) for k, m, _, _ in s)}
+    if party_feet:
+        port_encounters.write_party_feet(os.path.join(OUT, port_encounters.PARTY_FEET_FILE), party_feet)
 
 
 if __name__ == "__main__":

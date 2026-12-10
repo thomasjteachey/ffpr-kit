@@ -23,6 +23,7 @@ table: T-Edition's 576-767, ff6snes.extended) have parties of their own at 30000
 2000 + f and 4000 + 600 k + f).
 """
 import json
+import math
 import os
 from collections import Counter, defaultdict
 
@@ -109,6 +110,49 @@ def feet_offsets(cell, feet):
     """(x_position, y_position) standing a monster's feet (SNES pixels) on the PR's `cell`."""
     (ax, ay), (sx, sy) = CELL_FEET[cell], OFFSET_PX
     return round((feet[0] - ax) / sx), round((feet[1] - ay) / sy)
+
+def pr_feet(row, k):
+    """Where the PR's party `row` stands slot k's feet, in SNES pixels (CELL_FEET's fit)."""
+    (ax, ay), (sx, sy) = CELL_FEET[k], OFFSET_PX
+    return ax + sx * int(row[f"monster{k}_x_position"]), ay + sy * int(row[f"monster{k}_y_position"])
+
+
+def snes_slots(row, enemies, feet):
+    """[[slot, PR monster, x, y]]: each filled slot of PR party `row` on the SNES formation member it stands
+    for (same monster, nearest to where the PR stands it), x/y that member's feet on the SNES screen
+    (feet(e, x, y): SNES pixels from the screen's top-left). Slots with no such member are left out."""
+    members = [(M.monster(e), feet(e, x, y)) for e, x, y in enemies]
+    slots = [(k, int(row[f"monster{k}"])) for k in range(1, 10) if row.get(f"monster{k}", "0") not in ("0", "")]
+    pairs = sorted((math.dist(pr_feet(row, k), ft), k, i) for k, m in slots
+                   for i, (mm, ft) in enumerate(members) if mm == m and ft)
+    taken, used, out = set(), set(), []
+    for _, k, i in pairs:
+        if k in taken or i in used:
+            continue
+        taken.add(k)
+        used.add(i)
+        fx, fy = members[i][1]
+        out.append([k, int(row[f"monster{k}"]), round(fx, 1), round(fy, 1)])
+    return sorted(out)
+
+
+# Each party's monsters' feet where the SNES draws them: an add-on drawing the SNES battle backgrounds stands
+# each monster there instead of the PR's layout, which is made for the PR's own backgrounds.
+# party_row fills PARTY_FEET for every party a mod's porter makes; write_party_feet saves it beside the mod's
+# data as PARTY_FEET_FILE.
+PARTY_FEET = {}
+PARTY_FEET_FILE = "snes_party_feet.json"
+PARTY_FEET_DOC = ("Each monster party's monsters' feet on the SNES screen, for add-ons drawing the SNES battle "
+                  "backgrounds: parties[id] = [[slot 1-9, monster id, x, y]], x/y in SNES pixels from the "
+                  "screen's top-left (256x224; a monster's feet = the bottom-centre of its picture's opaque box). "
+                  "Parties not listed keep the game's layout.")
+
+
+def write_party_feet(path, parties):
+    """Saves {party id: snes_slots} as a party-feet file (compact JSON, ids in order)."""
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"_doc": PARTY_FEET_DOC, "parties": {str(k): parties[k] for k in sorted(parties)}},
+                  f, separators=(",", ":"))
 
 
 # Each vanilla SNES monster's opaque box (x0, y0, x1, y1, exclusive, in its sprite's tile grid; coordinates
@@ -474,6 +518,7 @@ class EncounterPorter:
         if layout and one_sided(row):   # a copied layout keeps the PR's pincer sides where it has them
             set_pincer_groups(row, [(self.mod, f)])
         row["get_value"] = str(formation_ap(self.mod, f))
+        PARTY_FEET[pid] = snes_slots(row, enemies, self.feet)
         return row
 
     def same_as_vanilla(self, p, q):
