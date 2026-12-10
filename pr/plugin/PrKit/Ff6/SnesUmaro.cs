@@ -49,7 +49,18 @@ namespace PrKit.Ff6
         public static readonly int[] VanillaColumns = { 1, 201, 199, 200 };
         public const int TossAbility = 200;
 
-        static SnesUmaroMod mod;
+        // every mod that applied its rules; the latest whose On() holds decides (a mod that offers another
+        // mod's rules per game applies both, that one last)
+        static readonly List<SnesUmaroMod> mods = new List<SnesUmaroMod>();
+        static bool rowsPatched, mogPatched;
+        static SnesUmaroMod mod
+        {
+            get
+            {
+                for (int i = mods.Count - 1; i >= 0; i--) if (mods[i].On()) return mods[i];
+                return null;
+            }
+        }
         static readonly Random Rng = new Random();
         static int pendingRoll = -1;
         static int mogStatusId = 11;   // Mog's character status id (the self-test points it at another member)
@@ -78,17 +89,19 @@ namespace PrKit.Ff6
 
         public static void Apply(Harmony h, SnesUmaroMod m)
         {
-            mod = m;
             if (m == null) return;
-            if (m.Rows != null && m.Rows.Length == 4)
+            mods.Add(m);
+            if (m.Rows != null && m.Rows.Length == 4 && !rowsPatched)
             {
+                rowsPatched = true;
                 Hooks.Patch(h, typeof(ActSelectUmalo), "SetActDataUmalo", typeof(SnesUmaro),
                     prefix: nameof(Pick_Prefix), postfix: nameof(Pick_Postfix));
                 Hooks.Patch(h, typeof(global::CommonUtility), "GetRand", typeof(SnesUmaro),
                     prefix: nameof(GetRand_Prefix), args: new[] { typeof(int) });
             }
-            if (m.MogToss)
+            if (m.MogToss && !mogPatched)
             {
+                mogPatched = true;
                 Hooks.Patch(h, typeof(BattleFunction2), "HitCalc", typeof(SnesUmaro),
                     prefix: nameof(TossHit_Prefix), postfix: nameof(TossHit_Postfix));
                 Hooks.Patch(h, typeof(ThrowAtActFunction), "SelectThrowingTarget", typeof(SnesUmaro),

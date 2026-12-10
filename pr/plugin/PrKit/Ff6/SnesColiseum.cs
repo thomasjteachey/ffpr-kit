@@ -34,6 +34,8 @@ namespace PrKit.Ff6
     {
         static SnesColiseumMod mod;
         [ThreadStatic] static int retainedWager;
+        static Func<bool> manualControl;
+        static Func<int, int?> prizeForWager;
         public static int MatchParty;          // the last match's party ("Win A Coliseum Match")
         public static string Last = "";        // tests: the game's own answer and the mod's
         public static string LastDrop = "";
@@ -115,6 +117,50 @@ namespace PrKit.Ff6
             retainedWager = 0;
             Kit.Info($"[coliseum] kept wager {contentId} on a loss");
             return false;
+        }
+
+        // The FF6 player controller asks the passive provider for its default selector after
+        // checking forced conditions and the Auto setting. Use the normal player selector for
+        // a Coliseum fighter while keeping the arena state available to the native result code.
+        public static void ApplyManualControl(Harmony h, Func<bool> enabled)
+        {
+            manualControl = enabled;
+            Hooks.Patch(h, typeof(Serial.FF6.Management.PassiveContentProvider), "GetActSelectByPassive",
+                typeof(SnesColiseum), postfix: nameof(SelectPlayerCommands));
+            RegisterHarness();
+        }
+
+        // The menu previews the table's reward. The win uses the opponent's drop list, which
+        // has to carry the wager's prize when a mod changes the match.
+        public static void ApplyPrize(Harmony h, Func<int, int?> prize)
+        {
+            prizeForWager = prize;
+            Hooks.Patch(h, typeof(BattleItemDropPlug), "LotGilIndividualDropItem", typeof(SnesColiseum),
+                postfix: nameof(SetPrizeDrop));
+        }
+
+        public static void SetPrizeDrop(BattleItemDropPlug __instance)
+        {
+            try
+            {
+                var battle = BattlePlugManager.Instance();
+                if (battle == null || !battle.IsColosseumBattle()) return;
+                int? content = prizeForWager?.Invoke(battle.ColosseumBetItemId);
+                if (!content.HasValue) return;
+
+                var prize = content.Value > 0 ? new DropItemData(content.Value, 1) : null;
+                var drops = __instance.dropItemList ??= new Il2CppSystem.Collections.Generic.List<DropItemData>();
+                drops.Clear();
+                if (prize != null) drops.Add(prize);
+            }
+            catch (Exception e) { Hooks.WarnOnce("coliseum-prize-drop", e); }
+        }
+
+        public static void SelectPlayerCommands(ref ActSelect __result)
+        {
+            if (manualControl?.Invoke() != true || __result?.TryCast<ActSelectColosseum>() == null) return;
+            __result = new ActSelectPlayer();
+            Hooks.NoteOnce("manual-coliseum", () => "Coliseum control: native command selection enabled");
         }
 
         public static void RegisterHarness() =>

@@ -16,9 +16,13 @@ namespace PrKit.Ff6
         static readonly Dictionary<int, (int Hp, int Mp)> bonuses = new Dictionary<int, (int, int)>();
         static Func<bool> enabled = () => true;
 
+        static bool patched;
+
         public static void Apply(Harmony h, Func<bool> on = null)
         {
-            enabled = on ?? (() => true);
+            enabled = on ?? (() => true);   // a second call: its switch (the hook is in once)
+            if (patched) return;
+            patched = true;
             Hooks.Patch(h, typeof(Serial.FF6.Management.PassiveAbilityData), "GetValue",
                 typeof(SnesEquipmentMax), postfix: nameof(GetValue_Postfix));
         }
