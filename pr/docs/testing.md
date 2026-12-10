@@ -118,8 +118,12 @@ Fixes for the ways sessions lost hours on 2026-12-10. Generic behaviour lives in
   regexes only see the log from the request's start, so check such a line in the run's `.log`, not in `pass`.
 - **A shared test copy keeps only the last install.** The laptop's and the Deck's test copies are one per
   machine; another session's batch installs its own build there. A batch with `--no-install` runs whatever was
-  installed last, which may not be yours: install in the same batch (or in a driver that holds the machine's lock,
-  `MachineLock`, while it installs and then calls `remote_batch.main()` in the same process: the lock is re-entrant).
+  installed last, which may not be yours: install in the same batch, or in a gate script that calls
+  `remote_batch.install_files(...)` and then runs `remote_batch.py --no-install` (in the same process or as a child).
+  `install_files` takes the machine's lock itself (waiting for it like the runner) and holds it until its process
+  ends; the lock's token goes to child processes in `FF6PR_TEST_LOCK_<MACHINE>`, so the runner it starts shares the
+  lock instead of waiting on it. Before this, gate scripts installed outside the lock and killed other sessions'
+  runs mid-launch ("harness never listened (GONE)", "game closed the connection"; 3 sessions, 03:18-03:34 12-10).
 - **`battle <party>` without a battle script.** The kit's `battle` used to fail when no `sc_b_` script ran in
   5 s. A mod whose monsters act through its own AI can run a battle with none (BNW party 7404 under Extra Options'
   harness: Play, every monster up, the party taking hits). Now it fails only when the game judges the battle over
