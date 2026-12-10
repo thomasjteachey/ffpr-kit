@@ -4,6 +4,17 @@ using System.Text.Json;
 
 namespace PrKit.Ff6
 {
+    // Where a step goes, as a mod's rate table sees it
+    public struct SnesEncounterStep
+    {
+        public int MapId;   // the PR map (UserDataManager.CurrentMapId)
+        public int World;   // 1 World of Balance, 2 World of Ruin (the map's EncountAreaGridId); 0 another map
+        public int Zone;    // world maps: the 32x32-tile zone (y / 32 x 8 + x / 32) where the world map was last loaded
+        public int CellZone;  // world maps: the zone of the cell the party steps on
+        public int Set;     // the cell's PR monster set (0: none)
+        public int Foot;    // the cell's PR ground (foot_information type; 0: unknown)
+    }
+
     // FF6's random battles as the SNES counts them (field/battle.asm CheckBattleWorld / CheckBattleSub),
     // without the game: SnesEncounters.cs is the hook that runs them on the PR's steps. One danger
     // counter ($1F6E, kept in the save) gains a rate on every step where battles can happen (at most
@@ -33,6 +44,12 @@ namespace PrKit.Ff6
         public byte[][] WorldZones;                 // [world 1 WoB / 2 WoR][zone 0-63]: the zone's 4 group codes
         public Dictionary<int, int>[] FootGroup;    // [world][PR ground type (foot_information)] -> terrain group 0-3
         public Dictionary<int, int> SetCode;        // other maps: PR monster set -> code (NoBattles: none)
+        public Dictionary<int, int> MapCodes;       // other maps: PR map -> code, before SetCode (the SNES maps it stands for)
+        // a place's own monster set, where the PR set a cell has doesn't hold the mod's pack there (a PR set stands
+        // for one vanilla pack, which the mod may change at some of its places): world (1-2, zone, cell's set) and
+        // other maps (PR map, its set) -> the set to fight
+        public Dictionary<(int, int, int), int> WorldPlaceSet;
+        public Dictionary<(int, int), int> MapPlaceSet;
         public string Name = "vanilla";
 
         public static SnesEncounterRules Vanilla => new SnesEncounterRules();
@@ -70,6 +87,24 @@ namespace PrKit.Ff6
         // another map's code from its PR monster set (no table: -2)
         public int MapCode(int set) => SetCode == null ? -2 : SetCode.TryGetValue(set, out int c) ? c : 0;
 
+        // another map's code: the PR map's own (the SNES maps it stands for), else its set's
+        public int MapCode(int map, int set) => MapCodes != null && MapCodes.TryGetValue(map, out int c) ? c : MapCode(set);
+
+        // the monster set a battle at this place fights: the place's own set, else 0 (the cell's)
+        public int PlaceSet(in SnesEncounterStep s)
+        {
+            if (s.Set <= 0) return 0;
+            if (s.World > 0)
+            {
+                // the zone the SNES counts (where the world map was loaded), else the cell's own: the porter lists
+                // a zone's sets only for the zone's own cells
+                if (WorldPlaceSet == null) return 0;
+                if (WorldPlaceSet.TryGetValue((s.World, s.Zone, s.Set), out int w)) return w;
+                return WorldPlaceSet.TryGetValue((s.World, s.CellZone, s.Set), out w) ? w : 0;
+            }
+            return MapPlaceSet != null && MapPlaceSet.TryGetValue((s.MapId, s.Set), out int m) ? m : 0;
+        }
+
         // The chance a step ends in a battle at this danger, and the mean steps from 0 to a battle at a
         // rate (offline checks: tests, the log)
         public double BattleChance(int danger)
@@ -95,7 +130,8 @@ namespace PrKit.Ff6
         }
 
         // the mod's data ({"name", "world_rates", "map_rates", "roll": {"add", "range"}, "world_zones":
-        // {"1": [64], "2": [64]}, "foot_group": {"1": {"foot": group}}, "set_codes": {"set": code}})
+        // {"1": [64], "2": [64]}, "foot_group": {"1": {"foot": group}}, "set_codes": {"set": code}, "map_codes":
+        // {"PR map": code}, "place_sets": {"world": {"1": {"zone": {"set": set}}}, "maps": {"PR map": {"set": set}}}})
         public static SnesEncounterRules Parse(JsonElement e)
         {
             var r = new SnesEncounterRules();
@@ -125,6 +161,26 @@ namespace PrKit.Ff6
                         r.FootGroup[w] = IntMap(p.Value);
             }
             if (e.TryGetProperty("set_codes", out var sc) && sc.ValueKind == JsonValueKind.Object) r.SetCode = IntMap(sc);
+            if (e.TryGetProperty("map_codes", out var mc) && mc.ValueKind == JsonValueKind.Object) r.MapCodes = IntMap(mc);
+            if (e.TryGetProperty("place_sets", out var ps) && ps.ValueKind == JsonValueKind.Object)
+            {
+                if (ps.TryGetProperty("world", out var pw) && pw.ValueKind == JsonValueKind.Object)
+                {
+                    r.WorldPlaceSet = new Dictionary<(int, int, int), int>();
+                    foreach (var w in pw.EnumerateObject())
+                        if (int.TryParse(w.Name, out int world))
+                            foreach (var z in w.Value.EnumerateObject())
+                                if (int.TryParse(z.Name, out int zone))
+                                    foreach (var (set, to) in IntMap(z.Value)) r.WorldPlaceSet[(world, zone, set)] = to;
+                }
+                if (ps.TryGetProperty("maps", out var pm) && pm.ValueKind == JsonValueKind.Object)
+                {
+                    r.MapPlaceSet = new Dictionary<(int, int), int>();
+                    foreach (var m in pm.EnumerateObject())
+                        if (int.TryParse(m.Name, out int map))
+                            foreach (var (set, to) in IntMap(m.Value)) r.MapPlaceSet[(map, set)] = to;
+                }
+            }
             return r;
         }
 

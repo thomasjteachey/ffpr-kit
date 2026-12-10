@@ -9,16 +9,6 @@ using Last.Map;
 
 namespace PrKit.Ff6
 {
-    // Where a step goes, as a mod's rate table sees it
-    public struct SnesEncounterStep
-    {
-        public int MapId;   // the PR map (UserDataManager.CurrentMapId)
-        public int World;   // 1 World of Balance, 2 World of Ruin (the map's EncountAreaGridId); 0 another map
-        public int Zone;    // world maps: the 32x32-tile zone (y / 32 x 8 + x / 32) where the world map was last loaded
-        public int Set;     // the cell's PR monster set (0: none)
-        public int Foot;    // the cell's PR ground (foot_information type; 0: unknown)
-    }
-
     // What a mod tells the encounter hook: its rules (rate tables, roll), each place's rate code, its
     // encounter relics, its log tag.
     public abstract class SnesEncounterMod
@@ -30,7 +20,7 @@ namespace PrKit.Ff6
         public virtual int RateCode(in SnesEncounterStep step)
         {
             var r = Rules;
-            int c = step.World > 0 ? r.WorldCode(step.World, step.Zone, step.Foot) : r.MapCode(step.Set);
+            int c = step.World > 0 ? r.WorldCode(step.World, step.Zone, step.Foot) : r.MapCode(step.MapId, step.Set);
             return c == -2 ? 0 : c;
         }
         // the party's encounter relics: null = the game's own (the PR's Charm Bangle counts a step at its
@@ -82,6 +72,9 @@ namespace PrKit.Ff6
         // the PR's own random battles stop a -nographics game there too); counted in SetUp
         public static bool CancelForTest;
         public static int SetUp;
+        public static SnesEncounterStep LastStep;   // the last step RateHere rated
+        static int planPlace;                       // the place's own monster set for this step's battle (0: the cell's)
+        static string placeNote = "";
 
         static SnesEncounterRules R => Mod?.Rules ?? SnesEncounterRules.Vanilla;
         static string Tag => Mod?.Tag ?? "kit";
@@ -108,6 +101,12 @@ namespace PrKit.Ff6
             var fraction = AccessTools.Method(typeof(EncounterLot), "RandomFraction");
             if (fraction == null) throw new MissingMethodException("EncounterLot.RandomFraction");
             h.Patch(fraction, postfix: new HarmonyMethod(typeof(SnesEncounters), nameof(RandomFraction_Postfix)));
+            // the place's own set (SnesEncounterRules.PlaceSet): EncountTable.GetEncountData(slot) hands the game
+            // the cell set's party for the drawn slot (1-4, monster_set1-4; decompiled tools/decomp/preencount);
+            // on a battle step of a place with its own set, that set's party in the same slot instead
+            var data = AccessTools.Method(typeof(EncountTable), "GetEncountData");
+            if (data == null) throw new MissingMethodException("EncountTable.GetEncountData");
+            h.Patch(data, postfix: new HarmonyMethod(typeof(SnesEncounters), nameof(EncountData_Postfix)));
             var shuffle = AccessTools.Method(typeof(EncounterLot), "Shuffle");
             if (shuffle == null) throw new MissingMethodException("EncounterLot.Shuffle");
             h.Patch(shuffle, prefix: new HarmonyMethod(typeof(SnesEncounters), nameof(Shuffle_Prefix)),
@@ -203,12 +202,29 @@ namespace PrKit.Ff6
                 planRate = RateHere(fc, mapId, __0, half ?? lastBangle, out planWhere, out planGround, Mod.NoEncounters());
                 planRoll = Roll();
                 battle = Advance(before, planRate, planRoll, out next) && !Paused;
+                planPlace = battle ? R.PlaceSet(LastStep) : 0;
+                placeNote = "";
                 if (battle) lot.SetRestoreData(0, 1);
                 else lot.SetRestoreData(before, Unreachable);
                 planned = true;
             }
             catch (Exception e) { Mod.Warn("encounters-pre", e); }
             finally { Mod.PerfLap(t0); }
+        }
+
+        public static void EncountData_Postfix(int __0, ref MonsterParty __result)
+        {
+            if (!planned || !battle || planPlace <= 0) return;
+            try
+            {
+                var set = MasterManager.Instance?.GetData<MonsterSet>(planPlace);
+                int id = set == null ? 0 : __0 switch { 1 => set.MonsterSet1, 2 => set.MonsterSet2, 3 => set.MonsterSet3, 4 => set.MonsterSet4, _ => 0 };
+                var party = id > 0 ? MasterManager.Instance.GetData<MonsterParty>(id) : null;
+                if (party == null) return;
+                __result = party;
+                placeNote = $", place set {planPlace} party {id}";
+            }
+            catch (Exception e) { Mod.Warn("encounters-place", e); }
         }
 
         public static void RandomFraction_Postfix(EncountTable __0, ref int __result)
@@ -265,7 +281,7 @@ namespace PrKit.Ff6
                 randomBattle = encounter;
                 zoneStale = true;   // the SNES reloads the world map after a battle
                 Battles++;
-                Last += encounter ? " -> battle" : " -> no party here";
+                Last += encounter ? " -> battle" + placeNote : " -> no party here";
                 Kit.Info($"[{Tag}] encounters: {Last} (step {Steps})");
                 if (encounter && CancelForTest)
                 {
@@ -297,20 +313,23 @@ namespace PrKit.Ff6
             string relics = (bangle ? " bangle" : "") + (moogle ? " moogle" : "");
             if (g == 1 || g == 2)
             {
+                var c = fc.ConvertWorldPositionToCellPosition(entity.transform.position);
+                int x = Math.Clamp(UnityEngine.Mathf.RoundToInt(c.x), 0, 255), y = Math.Clamp(UnityEngine.Mathf.RoundToInt(c.y), 0, 255);
+                step.CellZone = y / 32 * 8 + x / 32;
                 if (zoneStale || zoneMap != mapId || zone < 0)
                 {
-                    var c = fc.ConvertWorldPositionToCellPosition(entity.transform.position);
-                    int x = Math.Clamp(UnityEngine.Mathf.RoundToInt(c.x), 0, 255), y = Math.Clamp(UnityEngine.Mathf.RoundToInt(c.y), 0, 255);
-                    zone = y / 32 * 8 + x / 32;
+                    zone = step.CellZone;
                     zoneMap = mapId;
                     zoneStale = false;
                 }
                 step.World = g;
                 step.Zone = zone;
+                LastStep = step;
                 int wc = Mod?.RateCode(step) ?? 0;
                 where = $"map {mapId} zone {zone} set {step.Set} ground {step.Foot} code {wc}{relics}";
                 return R.Rate(true, wc, bangle, moogle);
             }
+            LastStep = step;
             int code = Mod?.RateCode(step) ?? 0;
             where = $"map {mapId} set {step.Set} code {code}{relics}";
             return R.Rate(false, code, bangle, moogle);
