@@ -117,6 +117,10 @@ namespace PrKit.Ff6
         {
             battleSerial++;
             battleParty = __0;
+            // plans and kept targets are keyed by unit and act addresses, which a new battle's units and acts
+            // reuse: none of the last battle's may reach this one (SnesAiTargets.cs)
+            planned.Clear();
+            ClearKept();
         }
 
         // Native party changes clear the live roster before populating its replacement.
