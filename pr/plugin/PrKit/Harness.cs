@@ -163,6 +163,7 @@ namespace PrKit
             HookBattleLog(h);
             SkipLogosInTestRun(h);
             HookSystemCalls(h);
+            HookWorldMapTexture(h);
             thread = new Thread(Listen) { IsBackground = true, Name = "prkit-harness" };
             thread.Start();
             Kit.Info($"[harness] listening on 127.0.0.1:{Port}; {n} input checks hooked");
@@ -849,6 +850,45 @@ namespace PrKit
         // ("Invalid System Call": a fight started bare that its story setup should have prepared, two mods' Vargas
         // via `battle 436`, 2026-11-21) is named by the last line before it. A prefix only: the game's call runs as ever.
         static readonly HashSet<string> sysCallsSeen = new HashSet<string>();
+
+        // A windowless game never hands the world map mesh its map texture (BirdViewMesh.mapRenderTexture stays null),
+        // and BirdViewController.ChangeAllTextureFilterMode throws on that. The game calls it from
+        // FrontRenderTarget.SetMainRenderTex (through PostProcessLite.SetFakeCRT) whenever the screen changes target, so
+        // in a windowless run the throw cut short the switch to a battle: the battle played with the field cameras on
+        // and the battle camera off, and every picture of it was black (FF V, 2026-12-10). Boarding a chocobo throws
+        // the same way. Test runs only: the world map's pre-render camera target stands in, as a window's run gets one.
+        static bool worldMapTextureNoted;
+
+        static void HookWorldMapTexture(Harmony h)
+        {
+            try
+            {
+                var m = AccessTools.Method(typeof(Last.Map.BirdViewController), "ChangeAllTextureFilterMode");
+                if (m != null) Hooks.Patch(h, m, typeof(Harness), prefix: nameof(WorldMapTexture_Prefix));
+            }
+            catch (Exception e) { Kit.Warn($"[harness] world map texture guard not hooked: {e.Message}"); }
+        }
+
+        public static void WorldMapTexture_Prefix(Last.Map.BirdViewController __instance)
+        {
+            try
+            {
+                var mesh = __instance?.birdView?.birdViewMeshCmp;
+                if (mesh == null || mesh.mapRenderTexture != null) return;
+                foreach (var cam in Resources.FindObjectsOfTypeAll<Camera>())
+                    if (cam != null && cam.name == "CameraBirdViewRT" && cam.targetTexture != null)
+                    {
+                        mesh.mapRenderTexture = cam.targetTexture;
+                        if (!worldMapTextureNoted)
+                        {
+                            worldMapTextureNoted = true;
+                            Kit.Info($"[harness] world map mesh had no map texture (a windowless run): {cam.targetTexture.name} stands in");
+                        }
+                        return;
+                    }
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-world-map-texture", e); }
+        }
 
         static void HookSystemCalls(Harmony h)
         {
