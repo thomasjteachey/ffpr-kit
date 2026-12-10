@@ -631,19 +631,28 @@ class LearningPorter:
             levels = self.mod.b(off, 8)
             for n, rid in enumerate(sorted(rows[("1", job)])):
                 self.set_row(rid, value1=levels[n], content_id=self.content_for_spell(first + n))
-        # WC's -sel / -bel (SwdTechs / Blitzes everyone learns): whoever WC gives the command learns
-        # them at the same levels too (their own job's rows; WC_FLAGS from tools/wc_seed.py)
-        flags = os.environ.get("WC_FLAGS", "").split()
-        for flag, snes_cmd, job in (("-sel", 7, 3), ("-bel", 10, 6)):
-            if flag not in flags:
-                continue
-            for ch in S.characters(self.mod)[:14]:
-                if snes_cmd not in ch.commands or ch.id + 1 == job:
-                    continue
-                for rid in sorted(rows[("1", job)]):
-                    new = self.new_row(rid)
-                    self.set_row(new, job_id=ch.id + 1)
-                self.log(f"  {flag}: character {ch.id} learns job {job}'s techniques by level")
+        # A randomized seed that moves commands (WC_FLAGS from tools/wc_seed.py) learns them the way its ROM does:
+        # the learners are the characters the seed gives the command (SwdTech 7 / Blitz 10), each at its own level
+        # on joining and after battles; with -sel / -bel (everyone learns) every character is a learner. So each
+        # learner gets the job's rows, and the vanilla job keeps them only while it is a learner (a holder away from
+        # Cyan knew nothing until Cyan joined and levelled: Bushido stayed unusable). The PR's party-wide sharing
+        # (plugin StartSkills.Sync) hands what any character knows to the command's holders.
+        if "WC_FLAGS" in os.environ:
+            flags = os.environ.get("WC_FLAGS", "").split()
+            chars = S.characters(self.mod)[:14]
+            for flag, snes_cmd, job in (("-sel", 7, 3), ("-bel", 10, 6)):
+                learners = [ch.id + 1 for ch in chars if flag in flags or snes_cmd in ch.commands]
+                base = sorted(rows[("1", job)])
+                for learner in learners:
+                    if learner == job:
+                        continue
+                    for rid in base:
+                        new = self.new_row(rid)
+                        self.set_row(new, job_id=learner)
+                if job not in learners:
+                    for rid in base:
+                        self.neutralize(rid)
+                self.log(f"  {flag[1:]} learners (jobs): {learners}{'' if job in learners else f'; job {job} learns none'}")
         # Equipment that teaches a spell while worn (type 4: value1 = item content, value2 = rate,
         # content = the spell; SNES item byte 3 = rate, byte 4 = spell): the mod's (WC drops some:
         # -pd's Life spells), rows that lost theirs never teach (rate 0)
