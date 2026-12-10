@@ -80,13 +80,6 @@ namespace PrKit.Ff6
             return r;
         }
 
-        public SnesAiRules WithAttackTargets(int[] targets)
-        {
-            var r = (SnesAiRules)MemberwiseClone();
-            r.AttackTargets = targets;
-            return r;
-        }
-
         public SnesAiRules WithCommandTable(int[] first, int[] cmd)
         {
             var r = (SnesAiRules)MemberwiseClone();
