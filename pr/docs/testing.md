@@ -94,7 +94,11 @@ Fixes for the ways sessions lost hours on 2026-12-10. Generic behaviour lives in
 - **Run option `"boot"`** picks what the `boot` step does: `"newgame"` (default: New Game, warp to map 112, free field),
   `"save"` (the newest party save at the title), `"wc"` (Worlds Collide on the kit harness: the title settles,
   New Game, its own start on map 119; no `tofield`/warps into the vanilla opening). `boot` then `battle <party>` is
-  the "on the field, ready for a battle" fixture for each mod.
+  the "on the field, ready for a battle" fixture for each mod. `"wc"` needs a WC seed already active in the
+  installed copy (the PC's install has one): WC's kit harness can't make one, and without it New Game plays the
+  vanilla opening ("[wc] New Game without a seed" in the log) and the boot fails at its map 119 wait after 180 s
+  (the Deck's fresh copy, 2026-12-10, `harness-reliability-demo-wc`). Whether a seed a `wctest` run made stays
+  active for the next launch is unchecked.
 - **`resolution <w> <h>`** (kit harness, headless runs only): the game's screen size, e.g. `resolution 1280 800`
   for the Steam Deck. Launch arguments don't hold (the game sets its window from its own config as it starts),
   so the harness sets the asked size again whenever the game's differs. Extra Options' `bo resolution` did the
@@ -104,8 +108,18 @@ Fixes for the ways sessions lost hours on 2026-12-10. Generic behaviour lives in
   command process-wide, the listening harness answers a name it doesn't know with another plugin's command
   (its own win), and `help` lists the others. A plugin with no request of its own joins the run (saves blocked,
   its test-only commands registered: `[test] joined the test run` in the log), through the AppDomain or, if it
-  loads first, a fresh `BepInEx/*.request` with `harness=1` (headless launches only). So under BNW's harness
-  `bo ...` answers, and under Extra Options' harness BNW's `aikeep`/`endfight` do, once both plugins carry the kit.
+  loads first, a fresh `BepInEx/*.request` with `harness=1` (headless launches only). Plugins on the kit's
+  `FeatureHost` join by themselves; a plugin without it calls `TestRun.JoinIfRunning(harmony)` at load and
+  registers its harness commands when `TestRun.Running`. Checked on the Deck (2026-12-10, `harness-reliability-demo`):
+  under BNW's harness Extra Options joined (`[test] joined the test run` in the log) and `bo where` answered, `help`
+  listed `bo`. The other way round BNW didn't join: BNW's plugin has no FeatureHost and registers its commands
+  (`aikeep`, `endfight` ...) only in its own probe run, so BNW needs those two lines before its commands answer
+  under another plugin's harness. A load-time log line comes before any request begins: a request's `pass`
+  regexes only see the log from the request's start, so check such a line in the run's `.log`, not in `pass`.
+- **A shared test copy keeps only the last install.** The laptop's and the Deck's test copies are one per
+  machine; another session's batch installs its own build there. A batch with `--no-install` runs whatever was
+  installed last, which may not be yours: install in the same batch (or in a driver that holds the machine's lock,
+  `MachineLock`, while it installs and then calls `remote_batch.main()` in the same process: the lock is re-entrant).
 - **`battle <party>` without a battle script.** The kit's `battle` used to fail when no `sc_b_` script ran in
   5 s. A mod whose monsters act through its own AI can run a battle with none (BNW party 7404 under Extra Options'
   harness: Play, every monster up, the party taking hits). Now it fails only when the game judges the battle over
@@ -117,8 +131,11 @@ Fixes for the ways sessions lost hours on 2026-12-10. Generic behaviour lives in
   - a lock per machine (`~/.ff6pr-test-locks/<machine>.lock`, for every runner on this PC) is held for a batch's
     install and runs; a lock whose process is gone doesn't count;
   - `--wait MIN` (default 60) waits that long for the lock and, before each launch, for a busy machine: the user
-    playing (FF VI outside the test copy, or any game under `steamapps\common`, e.g. Final Fantasy Tactics on the
-    laptop), a test game, under 2 GB free, the Deck on battery. `--no-wait` fails at once (exit 5 for the lock);
+    playing (FF VI outside the test copy, or any game under `steamapps\common`), a test game, under 2 GB free, the
+    Deck on battery. `--no-wait` fails at once (exit 5 for the lock). Another project's test game is not the user:
+    the laptop's `FFT_enhanced` comes and goes with the FFT project's own tests (ivalice-remixed `tools/laptop.py`),
+    and while that project's laptop lock names a session holding its game (`MACHINES["laptop"]["other_tests"]`),
+    only free memory gates a launch beside it. The check every 10 s during a run follows the same rule;
   - a test game older than `--stale MIN` (default 40) while this batch holds the lock is a leftover: stopped;
   - `remote_batch.py --status --machine laptop` prints the holder, the user's games, test games and free memory.
   Don't write your own "wait for the laptop" loops: run `remote_batch.py` with `--wait`.
