@@ -21,6 +21,8 @@ table: T-Edition's 576-767, ff6snes.extended) have parties of their own at 30000
 4000 + 600 k + f would meet formation f - 600's; under 600 nothing changes (WcPlugin's WcVeldt reads
 2000 + f and 4000 + 600 k + f).
 """
+import json
+import os
 from collections import Counter, defaultdict
 
 import ff6snes as S
@@ -104,6 +106,39 @@ def feet_offsets(cell, feet):
     """(x_position, y_position) standing a monster's feet (SNES pixels) on the PR's `cell`."""
     (ax, ay), (sx, sy) = CELL_FEET[cell], OFFSET_PX
     return round((feet[0] - ax) / sx), round((feet[1] - ay) / sy)
+
+
+# Each vanilla SNES monster's opaque box (x0, y0, x1, y1, exclusive, in its sprite's tile grid; coordinates
+# only): what feet() stands a monster on when the mod's image has no monster pictures (a ROM-free generator's
+# input carries no graphics). The PR then draws its own picture of that monster, or a mod's new one pivoted
+# to this box (pr_art.pivot), so the vanilla box is where its feet are.
+VANILLA_BOXES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data",
+                             "snes_monster_boxes.json")
+_vanilla_boxes = None
+
+
+def vanilla_box(e):
+    """Vanilla SNES monster e's opaque box from VANILLA_BOXES, or None."""
+    global _vanilla_boxes
+    if _vanilla_boxes is None:
+        try:
+            with open(VANILLA_BOXES, encoding="utf-8") as f:
+                _vanilla_boxes = {int(k): tuple(v) for k, v in json.load(f)["boxes"].items()}
+        except (OSError, ValueError, KeyError):
+            _vanilla_boxes = {}
+    return _vanilla_boxes.get(e)
+
+
+def write_vanilla_boxes(rom_path):
+    """(dev PC, with the vanilla ROM) remakes VANILLA_BOXES."""
+    import snes_sprites as SS
+    sp = SS.Sprites(S.Rom(rom_path))
+    boxes = {str(i): list(b) for i in range(SS.N) for b in [sp.sprite(i).bbox()] if b}
+    with open(VANILLA_BOXES, "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"_doc": "FF6 SNES monsters 0-383: the opaque box (x0, y0, x1, y1, exclusive) of each sprite in its "
+                           "tile grid, coordinates only (tools/port_encounters.py write_vanilla_boxes).",
+                   "boxes": boxes}, f, separators=(",", ":"))
+    return len(boxes)
 
 
 # Pincer sides. A party's monsterN_group says which side of the party a monster stands on in a pincer
@@ -334,7 +369,7 @@ class EncounterPorter:
     # --- new parties for mod formations -----------------------------------------------
     def feet(self, e, x, y):
         """SNES pixel where mod monster e drawn from tile (x, y) stands: the bottom-centre of its picture's
-        opaque box; None where the picture can't be read."""
+        opaque box (the vanilla monster's box where the mod's image has no picture of it); None if neither."""
         if not hasattr(self, "_boxes"):
             self._boxes, self._sprites = {}, monster_sprites(self.mod)
         if e not in self._boxes:
@@ -342,6 +377,8 @@ class EncounterPorter:
                 self._boxes[e] = self._sprites.sprite(e).bbox() if self._sprites else None
             except Exception:
                 self._boxes[e] = None
+            if not self._boxes[e]:
+                self._boxes[e] = vanilla_box(e)
         b = self._boxes[e]
         return (8 * x + (b[0] + b[2]) / 2, 8 * y + b[3]) if b else None
 
