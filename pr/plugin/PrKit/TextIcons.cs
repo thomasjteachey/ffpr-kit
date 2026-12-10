@@ -261,6 +261,8 @@ namespace PrKit
             if (sprites.TryGetValue(id, out var s) && s != null) return s;
             if (Time.realtimeSinceStartup < nextSpriteTry) return null;
             nextSpriteTry = Time.realtimeSinceStartup + 5f;
+#if FF6_BUILD
+            // FF IV's and FF V's UIResourceLoader has no AttributeIconSpriteList: there the tag's space stays blank
             try
             {
                 var loader = Last.UI.UIResourceLoader.Instance();
@@ -274,6 +276,7 @@ namespace PrKit
                                 sprites[n] = list[kv.Value];
             }
             catch (Exception ex) { Kit.Warn($"[text icons] sprites: {ex.Message}"); }
+#endif
             return sprites.TryGetValue(id, out s) ? s : null;
         }
 
@@ -287,8 +290,10 @@ namespace PrKit
                     var loader = Last.UI.UIResourceLoader.Instance();
                     if (loader?.AttributeIconList != null)
                         foreach (var kv in loader.AttributeIconList) sb.Append($" list[{kv.Key}]={kv.Value}");
+#if FF6_BUILD
                     if (loader?.AttributeIconSpriteList != null)
                         foreach (var kv in loader.AttributeIconSpriteList) sb.Append($" sprite[{kv.Key}]={kv.Value?.name}");
+#endif
                     foreach (var sp in Resources.FindObjectsOfTypeAll<Sprite>())
                         if (sp != null && sp.name != null && sp.name.Contains("AttributeIcon")) sb.Append($" loaded={sp.name}");
                 }
