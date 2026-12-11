@@ -27,11 +27,13 @@ namespace PrKit.Ff6
         public Func<int, int[]> Match = _ => null;
         // The PR pays a monster's drop instead of consulting the displayed reward table.
         public bool OverridePrizeDrop;
+        public bool KeepWagerOnLoss;
     }
 
     public static class SnesColiseum
     {
         static SnesColiseumMod mod;
+        [ThreadStatic] static int retainedWager;
         static Func<bool> manualControl;
         static Func<int, int?> prizeForWager;
         public static int MatchParty;          // the last match's party ("Win A Coliseum Match")
@@ -60,9 +62,14 @@ namespace PrKit.Ff6
                 hooks.Add(t, name, postfix: post);
             if (m.OverridePrizeDrop)
                 hooks.Add(typeof(BattleItemDropPlug), "LotGilIndividualDropItem", postfix: nameof(Drop_Postfix));
+            if (m.KeepWagerOnLoss)
+            {
+                hooks.Add(typeof(BattleController), "ResultStateMove", prefix: nameof(BeginResult), finalizer: nameof(EndResult));
+                hooks.Add(typeof(OwnedItemClient), "RemoveOwnedItem", prefix: nameof(RemoveWager), args: new[] { typeof(int), typeof(int) });
+            }
             var report = hooks.Apply();
             Hooked = report.Installed;
-            Kit.Info($"[{m.Name}] coliseum: {report.Installed} of {(m.OverridePrizeDrop ? 4 : 3)} hooks installed");
+            Kit.Info($"[{m.Name}] coliseum: {report.Installed} of {(3 + (m.OverridePrizeDrop ? 1 : 0) + (m.KeepWagerOnLoss ? 2 : 0))} hooks installed");
         }
 
         // A changed wager pays the mod's listed reward, rather than the monster's ordinary drop.
@@ -90,6 +97,26 @@ namespace PrKit.Ff6
                 Kit.Info($"[{mod.Name}] coliseum {LastDrop}");
             }
             catch (Exception e) { Hooks.WarnOnce("coliseum-drop", e); }
+        }
+
+        // ResultStateMove bills the wager on both outcomes. Preserve the wager ID for other
+        // Coliseum result behavior, and skip only the inventory debit in the loss transition.
+        static void BeginResult(out int __state)
+        {
+            __state = retainedWager;
+            var battle = BattlePlugManager.Instance();
+            retainedWager = mod?.On() == true && battle?.BattleEndJugment?.GetEndJugment() == BattleEndJugment.ResultType.Lose && battle.IsColosseumBattle()
+                ? battle.ColosseumBetItemId : 0;
+        }
+
+        static void EndResult(int __state) => retainedWager = __state;
+
+        static bool RemoveWager(int contentId, int count)
+        {
+            if (retainedWager <= 0 || retainedWager != contentId || count != 1) return true;
+            retainedWager = 0;
+            Kit.Info($"[coliseum] kept wager {contentId} on a loss");
+            return false;
         }
 
         // The FF6 player controller asks the passive provider for its default selector after
