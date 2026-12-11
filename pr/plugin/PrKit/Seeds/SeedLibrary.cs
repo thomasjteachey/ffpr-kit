@@ -23,7 +23,9 @@ namespace PrKit.Seeds
     // seed is undone), its changed files (chest maps, AI scripts, whole data files) copied into the
     // mod's Magicite folder over the baseline ones (tools/seed_live.py; Magicite reads them each time
     // the game loads one). Each save remembers the seed it was played with: loading it brings that
-    // seed back. State: seeds/state.json {active, activeFiles, slots: {slot: id}}.
+    // seed back. State: seeds/state.json {active, activeFiles, slots: {slot: id}}. With SavesPerSeed
+    // each seed has a save list of its own instead (ModSaves lists), and the slot map only sorts the
+    // one-list saves into them once.
     // Taken from a mod's own seed library (2026-11-05..19), in the kit since 2026-11-20; the mod keeps what is
     // its own (its seed's contents, what a New Game gets, its own rules on saving) as callbacks.
     public sealed class SeedLibrary
@@ -44,6 +46,11 @@ namespace PrKit.Seeds
         public Func<SeedInfo, string> Describe = s => s == null ? "none" : string.IsNullOrEmpty(s.Hash) ? s.SeedText : $"{s.SeedText} ({s.Hash})";
         public Func<string, bool> EvictAlso = _ => false;          // more cached assets (by name) to drop when files change
         public int Keep = 30;
+        // Each seed its own save list (ModSaves lists: "<mod>/<seed id>/", "<mod>/Base/" with no seed):
+        // the game shows only the current seed's saves, each seed has its own autosave and quick save,
+        // deleting a seed deletes its saves. Set before Init. Off: one list, each save remembers its seed.
+        public bool SavesPerSeed;
+        public readonly SeedRuns Runs = new SeedRuns();
 
         public SeedInfo Active;
         string[] activeFiles = Array.Empty<string>();
@@ -79,6 +86,15 @@ namespace PrKit.Seeds
                 }
             }
             catch (Exception e) { Kit.Warn($"{Tag} {StatePath}: {e.Message}"); }
+            Runs.Testing = TestRunning;
+            if (SavesPerSeed)
+            {
+                ModSaves.ListFolder = () => ModOn() && Active != null ? Active.Id : ModSaves.DefaultList;
+                // the flat saves' seeds, recorded by the one-list version ("": saved with no seed)
+                ModSaves.LegacyFolder = slot => slots.TryGetValue(slot, out var sid) && !string.IsNullOrEmpty(sid) ? sid : null;
+                Runs.PathFor = () => ModSaves.ModFolder() is string m ? Path.Combine(m, "runs.json") : null;
+            }
+            else Runs.PathFor = () => Path.Combine(Root(), "runs.json");
             // counting, not All(): that parses every seed's json, seconds with a few large seeds, and
             // startup needs only the active seed (the screen loads the list when it's opened)
             Kit.Info($"{Tag} {Count()} seeds; active: {(Active == null ? "none (vanilla data)" : Describe(Active))}");
@@ -195,6 +211,7 @@ namespace PrKit.Seeds
                 Save();
                 LastApply = $"{(s == null ? "vanilla" : Describe(s))}: {data}; {files.Count} files, {evicted} cached assets dropped";
                 Kit.Info($"{Tag} applied " + LastApply);
+                if (SavesPerSeed) ModSaves.SwitchList();   // the game's Load/Continue show this seed's saves
                 AfterApply?.Invoke(s);
                 return null;
             }
@@ -279,20 +296,41 @@ namespace PrKit.Seeds
         public void Prune()
         {
             var keep = new HashSet<string>(slots.Values) { Active?.Id ?? "" };
-            foreach (var s in All().Skip(Keep).Where(s => !keep.Contains(s.Id)))
+            // per-seed lists: a seed with saves stays (the one-list map above no longer grows)
+            foreach (var s in All().Skip(Keep).Where(s => !keep.Contains(s.Id) && !(SavesPerSeed && ModSaves.CountSaves(s.Id) > 0)))
             {
                 try { Directory.Delete(s.Dir, true); Kit.Info($"{Tag} removed old seed {s.Id}"); }
                 catch (Exception e) { Kit.Warn($"{Tag} {s.Dir}: {e.Message}"); }
             }
         }
 
-        // The player's Delete in the seed list: the seed's folder goes. Not the current seed, and not
-        // one a save still uses (that save would load without its seed's data). Returns why not, or
-        // null once it's gone.
+        // a seed's saves (per-seed lists; else the saves recorded for it)
+        public int SaveCount(SeedInfo s)
+        {
+            if (s == null) return 0;
+            if (SavesPerSeed) return ModSaves.CountSaves(s.Id);
+            return slots.Count(kv => kv.Value == s.Id && SaveExists(kv.Key));
+        }
+
+        // The player's Delete in the seed list: the seed's folder goes. Not the current seed. With
+        // per-seed lists its saves go with it (its run record stays: SeedRuns); with one list, not
+        // while a save still uses it (that save would load without its seed's data). Returns why
+        // not, or null once it's gone.
         public string Delete(SeedInfo s)
         {
             if (s == null || !Directory.Exists(s.Dir)) return "that seed is already gone";
             if (s.Id == Active?.Id) return "it's the current seed: play another seed (or none) first";
+            if (SavesPerSeed)
+            {
+                int n = ModSaves.CountSaves(s.Id);
+                var lerr = ModSaves.DeleteList(s.Id);
+                if (lerr != null) return "its saves couldn't be deleted: " + lerr;
+                try { Directory.Delete(s.Dir, true); }
+                catch (Exception e) { return e.Message; }
+                Relist();
+                Kit.Info($"{Tag} deleted seed {s.Id} and its {n} saves");
+                return null;
+            }
             var saves = slots.Where(kv => kv.Value == s.Id && SaveExists(kv.Key)).Select(kv => kv.Key).OrderBy(k => k).ToList();
             if (saves.Count > 0)
                 return $"{string.Join(", ", saves.Select(SlotName))} {(saves.Count == 1 ? "uses" : "use")} it: " +
@@ -447,6 +485,7 @@ namespace PrKit.Seeds
             var lib = current;
             if (lib == null) return;
             if (Testing && !lib.AllowsSave(slotId)) return;
+            if (lib.SavesPerSeed) return;   // the save is in its seed's own list
             try
             {
                 // "" = saved in this mod with no seed: loading it goes back to the game's own data
@@ -463,6 +502,7 @@ namespace PrKit.Seeds
             var lib = current;
             if (lib == null) return;
             lib.OnLoading?.Invoke();
+            if (lib.SavesPerSeed) return;   // the game lists only the current seed's saves: nothing to bring back
             try
             {
                 if (!lib.ModOn() || saveData == null) return;
@@ -478,7 +518,7 @@ namespace PrKit.Seeds
                 }
                 if (id == null || id == lib.Active?.Id) return;
                 var s = lib.Load(id);
-                if (s == null) { Kit.Warn($"{lib.Tag} slot {slot}'s seed {id} is gone; keeping {lib.Active?.Id ?? "vanilla"}"); return; }
+                if (s == null) { Kit.Warn($"{lib.Tag} slot {slot}'s seed {id} is gone; keeping {lib.Active?.Id ?? "vanilla"}"); return; }   // one list only: per-seed lists never show a deleted seed's saves
                 var err = lib.Apply(s);
                 if (err != null) Kit.Warn($"{lib.Tag} couldn't bring back seed {id}: {err}");
             }

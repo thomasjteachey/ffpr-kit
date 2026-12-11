@@ -19,8 +19,24 @@ namespace PrKit
     // moved or deleted: the game's own files stay as they are); from then on each list is its own.
     //
     //   ModSaves.Apply(harmony, "MyMod");   in the plugin's Load
+    //
+    // Lists in folders (a seed mod's saves per seed, 2026-12-11): with ListFolder set, the
+    // slots, autosave, quick save and system_slot (which slots exist) live in "<Tag>/<list>/" under the
+    // save folder, by the game's own hashed names; the game shows only the current list. Steam Cloud
+    // doesn't reach these (the user chose per-seed lists over cloud sync for them). The bestiary stays
+    // one per mod. The first start with lists sorts the flat "<Tag>_slotN" saves into their lists
+    // (LegacyFolder; nothing is deleted). SwitchList() after the list changes re-reads the game's slots.
     public static class ModSaves
     {
+        public const string DefaultList = "Base";
+        // the list the game shows now (null: one flat list, the default); a folder name
+        public static Func<string> ListFolder;
+        // migration from flat names: the list a flat slot belongs to (null: the default list)
+        public static Func<int, string> LegacyFolder;
+        static readonly HashSet<string> ListNames = new HashSet<string> { "system_slot.sav" };
+        static string listOverride;                 // a list's system_slot being written while another is current
+        static readonly HashSet<string> ensured = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         public static string Tag { get; private set; }
         public static string LastNote = "";
         // the mod's headless test runs (they read saves, never write: no first-start copy either)
@@ -53,7 +69,7 @@ namespace PrKit
 
         static ModSaves()
         {
-            for (int i = 1; i <= 22; i++) Names.Add($"slot{i}.sav");
+            for (int i = 1; i <= 22; i++) { Names.Add($"slot{i}.sav"); ListNames.Add($"slot{i}.sav"); }
         }
 
         public static bool Apply(Harmony h, string tag)
@@ -222,16 +238,160 @@ namespace PrKit
             }
         }
 
-        public static void ConvertSha256_Prefix(ref string targetName)
+        public static bool ConvertSha256_Prefix(ref string targetName, ref string __result)
         {
             try
             {
-                if (Tag == null || targetName == null || !Names.Contains(targetName)) return;
+                if (Tag == null || targetName == null || !Names.Contains(targetName)) return true;
                 if (!migrated) Migrate();
-                if (!mineExist && Testing) return;   // a test run before the mod's first real start: the shared list, read only
+                if (!mineExist && Testing) return true;   // a test run before the mod's first real start: the shared list, read only
+                var list = CurrentList();
+                if (list != null && ListNames.Contains(targetName))
+                {
+                    var dir = ListDir(list);
+                    // a test run reads a list only once a real start has made it (else the flat names)
+                    if (dir != null && (!Testing || Directory.Exists(dir)))
+                    {
+                        if (!Testing) EnsureList(list);
+                        __result = $"{Tag}/{list}/{FileName(targetName)}";
+                        return false;
+                    }
+                }
                 targetName = $"{Tag}_{targetName}";
             }
             catch (Exception e) { Hooks.WarnOnce("saves-name", e); }
+            return true;
+        }
+
+        // --- lists in folders ------------------------------------------------------------
+
+        public static bool Lists => ListFolder != null;
+
+        static string CurrentList()
+        {
+            if (listOverride != null) return listOverride;
+            if (ListFolder == null) return null;
+            string f = null;
+            try { f = ListFolder(); } catch (Exception e) { Hooks.WarnOnce("saves-list", e); }
+            return ValidList(f) ? f : DefaultList;
+        }
+
+        static bool ValidList(string f) => !string.IsNullOrEmpty(f) && f.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && f != "." && f != "..";
+
+        static string SaveDir()
+        {
+            try { return Last.Management.SaveSlotManager.Instance()?.GetSavePath(); } catch (Exception) { return null; }
+        }
+
+        // the mod's folder beside the game's saves ("<save folder>/<Tag>"), null before the game knows it
+        public static string ModFolder()
+        {
+            var d = SaveDir();
+            return string.IsNullOrEmpty(d) || Tag == null ? null : Path.Combine(d, Tag);
+        }
+
+        public static string ListDir(string list)
+        {
+            var m = ModFolder();
+            return m == null || !ValidList(list) ? null : Path.Combine(m, list);
+        }
+
+        // how many saves (slots, autosave, quick save) a list holds
+        public static int CountSaves(string list)
+        {
+            var dir = ListDir(list);
+            if (dir == null || !Directory.Exists(dir)) return 0;
+            int n = 0;
+            for (int i = 1; i <= 22; i++) if (File.Exists(Path.Combine(dir, FileName($"slot{i}.sav")))) n++;
+            return n;
+        }
+
+        // a list's folder goes (its seed was deleted); never the current one, never in a test run
+        public static string DeleteList(string list)
+        {
+            if (Testing) return null;
+            if (list == CurrentList()) return "it's the list the game shows now";
+            var dir = ListDir(list);
+            if (dir == null || !Directory.Exists(dir)) return null;
+            try { Directory.Delete(dir, true); ensured.Remove(list); Kit.Info($"[saves] deleted the save list {list}"); return null; }
+            catch (Exception e) { return e.Message; }
+        }
+
+        // The list changed (a seed was applied): the game reads its slots again, as at startup
+        // (SaveSlotManager.CreateSlotListUniTask clears the list, reads the autosave, the quick save,
+        // slots 1-20 and system_slot: tools/decomp/seed_saves)
+        public static void SwitchList()
+        {
+            if (!Lists || Tag == null) return;
+            var mgr = Last.Management.SaveSlotManager.Instance();
+            if (mgr == null) return;
+            var list = CurrentList();
+            try
+            {
+                if (!Testing) EnsureList(list);
+                mgr.CreateSlotListUniTask();
+                Kit.Info($"[saves] save list {list}: {CountSaves(list)} saves");
+            }
+            catch (Exception e) { Kit.Warn($"[saves] switching to the save list {list}: {e.Message}"); }
+        }
+
+        // A list's folder exists, and its system_slot says which of its slots hold a save: a migrated
+        // list's slots came without one (the game lists only the slots system_slot names)
+        static void EnsureList(string list)
+        {
+            if (ensured.Contains(list)) return;
+            var dir = ListDir(list);
+            if (dir == null) return;
+            ensured.Add(list);
+            Directory.CreateDirectory(dir);
+            if (File.Exists(Path.Combine(dir, FileName("system_slot.sav")))) return;
+            if (CountSaves(list) == 0) return;   // no saves: no system_slot is what the game expects
+            WriteSystemSlot(list, dir);
+        }
+
+        // the game's own SaveSlot writes ExistenceSaveSlots as system_slot into the list being written
+        static void WriteSystemSlot(string list, string dir)
+        {
+            var mgr = Last.Management.SaveSlotManager.Instance();
+            var have = mgr?.ExistenceSaveSlots;
+            if (have == null) return;
+            var old = new Dictionary<int, bool>();
+            foreach (var kv in have) old[kv.Key] = kv.Value;
+            var prev = listOverride;
+            try
+            {
+                listOverride = list;
+                for (int i = 1; i <= 22; i++) have[i] = File.Exists(Path.Combine(dir, FileName($"slot{i}.sav")));
+                mgr.SaveSlot();
+                Kit.Info($"[saves] save list {list}: system_slot written ({CountSaves(list)} saves)");
+            }
+            finally
+            {
+                listOverride = prev;
+                foreach (var kv in old) have[kv.Key] = kv.Value;
+            }
+        }
+
+        // the first start with lists: each flat-named save into its list's folder (copied: the flat files stay)
+        static void MigrateToLists(string dir)
+        {
+            var mod = Path.Combine(dir, Tag);
+            if (Directory.Exists(mod)) return;
+            Directory.CreateDirectory(Path.Combine(mod, DefaultList));
+            int copied = 0;
+            var lists = new HashSet<string>();
+            for (int i = 1; i <= 22; i++)
+            {
+                var from = Path.Combine(dir, FileName($"{Tag}_slot{i}.sav"));
+                if (!File.Exists(from)) continue;
+                string list = null;
+                try { list = LegacyFolder?.Invoke(i); } catch (Exception e) { Hooks.WarnOnce("saves-legacy", e); }
+                if (!ValidList(list)) list = DefaultList;
+                var to = Path.Combine(mod, list, FileName($"slot{i}.sav"));
+                Directory.CreateDirectory(Path.GetDirectoryName(to));
+                if (!File.Exists(to)) { File.Copy(from, to); copied++; lists.Add(list); }
+            }
+            Kit.Info($"[saves] {Tag}'s saves now in a list per seed under {mod}: {copied} saves copied into {lists.Count} lists ({string.Join(", ", lists)}); the flat files stay as they were");
         }
 
         static bool mineExist;
@@ -244,8 +404,13 @@ namespace PrKit
             try { dir = Last.Management.SaveSlotManager.Instance()?.GetSavePath(); } catch (Exception) { }
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) { migrated = false; return; }   // not yet known: next time
             Kit.Info($"[saves] save folder {dir}");
-            mineExist = File.Exists(Path.Combine(dir, FileName($"{Tag}_system_slot.sav")));
-            if (mineExist) { LastNote = "own saves found"; return; }
+            mineExist = File.Exists(Path.Combine(dir, FileName($"{Tag}_system_slot.sav"))) || Lists && Directory.Exists(Path.Combine(dir, Tag));
+            if (mineExist)
+            {
+                LastNote = "own saves found";
+                if (Lists && !Testing) MigrateToLists(dir);
+                return;
+            }
             if (Testing) { LastNote = "test run: the shared saves, not copied"; Kit.Info($"[saves] {LastNote}"); return; }
             int copied = 0;
             foreach (var name in Names)
@@ -259,6 +424,7 @@ namespace PrKit
             mineExist = true;
             LastNote = $"first start: the shared save list copied as {Tag}'s own ({copied} files; the game's own files untouched)";
             Kit.Info($"[saves] {LastNote}");
+            if (Lists) MigrateToLists(dir);   // ... into the default list (no seed recorded for the game's own saves)
         }
     }
 }
