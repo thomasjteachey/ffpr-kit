@@ -168,16 +168,44 @@ namespace PrKit.Seeds
                          && File.Exists(Path.Combine(d, JsonName)));
         }
 
-        // newest first
+        // newest first. A seed screen lists these every frame, and a seed's json is large (all its
+        // checks), so each json is parsed once and again only when the file changes, and the folder
+        // is listed at most once a second (Delete and Prune list it again at once).
+        readonly object allGate = new object();
+        readonly Dictionary<string, (DateTime Time, SeedInfo Seed)> parsed = new Dictionary<string, (DateTime, SeedInfo)>();
+        List<SeedInfo> listed;
+        long listedAt;
+
         public List<SeedInfo> All()
         {
-            var root = Root();
-            if (!Directory.Exists(root)) return new List<SeedInfo>();
-            return Directory.GetDirectories(root)
-                .Where(d => !d.EndsWith(".work"))
-                .Select(d => Load(Path.GetFileName(d))).Where(s => s != null)
-                .OrderByDescending(s => s.Id, StringComparer.Ordinal).ToList();
+            lock (allGate)
+            {
+                long now = Environment.TickCount64;
+                if (listed != null && now - listedAt < 1000) return new List<SeedInfo>(listed);
+                var root = Root();
+                var found = new List<SeedInfo>();
+                var seen = new HashSet<string>();
+                if (Directory.Exists(root))
+                    foreach (var d in Directory.GetDirectories(root))
+                    {
+                        if (d.EndsWith(".work")) continue;
+                        var id = Path.GetFileName(d);
+                        var json = Path.Combine(d, JsonName);
+                        if (!File.Exists(json)) continue;
+                        var time = File.GetLastWriteTimeUtc(json);
+                        seen.Add(id);
+                        if (!parsed.TryGetValue(id, out var p) || p.Time != time)
+                            parsed[id] = p = (time, Load(id));
+                        if (p.Seed != null) found.Add(p.Seed);
+                    }
+                foreach (var gone in parsed.Keys.Where(k => !seen.Contains(k)).ToList()) parsed.Remove(gone);
+                listed = found.OrderByDescending(s => s.Id, StringComparer.Ordinal).ToList();
+                listedAt = now;
+                return new List<SeedInfo>(listed);
+            }
         }
+
+        void Relist() { lock (allGate) listed = null; }
 
         public static string NewId(string seed)
         {
@@ -302,6 +330,7 @@ namespace PrKit.Seeds
                 try { Directory.Delete(s.Dir, true); Kit.Info($"{Tag} removed old seed {s.Id}"); }
                 catch (Exception e) { Kit.Warn($"{Tag} {s.Dir}: {e.Message}"); }
             }
+            Relist();
         }
 
         // a seed's saves (per-seed lists; else the saves recorded for it)
@@ -336,7 +365,8 @@ namespace PrKit.Seeds
                 return $"{string.Join(", ", saves.Select(SlotName))} {(saves.Count == 1 ? "uses" : "use")} it: " +
                        "save over that with another seed first";
             try { Directory.Delete(s.Dir, true); }
-            catch (Exception e) { return e.Message; }
+            catch (Exception e) { Relist(); return e.Message; }
+            Relist();
             Kit.Info($"{Tag} deleted seed {s.Id}");
             return null;
         }
