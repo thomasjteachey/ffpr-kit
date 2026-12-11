@@ -94,6 +94,9 @@ namespace PrKit.Ff6
             public readonly Queue<(int prId, int cell, bool untargetable)> Creating = new Queue<(int, int, bool)>();
             public int InFlightCell;
             public bool InFlightUntargetable;
+            // the last shown monster leaving while its replacements are still being made: out of sight and
+            // untargetable now, out of the battle once the first of them is on the field
+            public readonly List<(int uid, bool dies)> GoneOnArrival = new List<(int, bool)>();
             public double InFlightSince;
             // what last hit each monster slot (its counter script reads it)
             public readonly int[] Retal = Enumerable.Repeat(-1, 6).ToArray();
@@ -110,6 +113,7 @@ namespace PrKit.Ff6
             public readonly HashSet<int> Dying = new HashSet<int>();   // their script let them die
             public readonly HashSet<int> PendingKill = new HashSet<int>();   // FB 0B 07 this pass: dies next frame
             public bool EndBattleRequested;    // FB 02/09: finish after the current AI pass
+            public double EndBattleAt;         // when it was asked for (its battle lines still showing hold it)
             public readonly HashSet<int> EraseOnDeath = new HashSet<int>();   // its death's final attack: the erase-all
             // "everyone dies like a boss": if the fight still has monsters standing at this Clock (the PR
             // raised no final attack for the erase-all), each dies the game's own way (0: none due)

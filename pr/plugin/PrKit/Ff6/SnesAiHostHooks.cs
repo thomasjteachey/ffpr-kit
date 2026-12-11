@@ -435,6 +435,7 @@ namespace PrKit.Ff6
             if (entries.RemoveAll(x => x.Op == SnesAiOp.Misc) > 0)
             {
                 f.EndBattleRequested = true;
+                f.EndBattleAt = f.Clock;
                 entries.Clear();
                 q.Clear();
             }
@@ -725,7 +726,9 @@ namespace PrKit.Ff6
             var dd = D;
             bool prRoutine = dd == null || dd.EventModes.ContainsKey(snesId) || dd.PrEnds.Contains(snesId) ||
                              dd.PrEntrances.Contains(snesId) || dd.ZeroWait.Contains(snesId);
-            if (q.Count == 0 && lines.Count > 0 && !atZero && !prRoutine) q.Add((Nothing, null));
+            // A 0-HP counter that brings monsters in (the SNES's hand-off to a next phase) keeps its lines too.
+            bool bringsIn = entries.Any(x => x.Op == SnesAiOp.EntryExit && (x.B2 == 0 || x.B2 == 2));
+            if (q.Count == 0 && lines.Count > 0 && (!atZero || bringsIn) && !prRoutine) q.Add((Nothing, null));
             if (q.Count == 0) return false;
             var first = new List<(int, Il2CppReferenceArray<BattleUnitData>)> { q[0] };
             Rewrite(bc, MarkCounter, first, lines, false);
@@ -1012,6 +1015,8 @@ namespace PrKit.Ff6
             if (bm == null) return;
             if (f.EndBattleRequested)
             {
+                // the turn's battle lines first (a boss's parting words ride on its idle act), for 20 s at most
+                if (LinesShown < LinesQueued && f.Clock - f.EndBattleAt < 20) return;
                 // FB 02/09 end the encounter. Passing this through an animated F5 final attack can
                 // strand the battle if the native counter module never schedules that final attack.
                 f.EndBattleRequested = false;

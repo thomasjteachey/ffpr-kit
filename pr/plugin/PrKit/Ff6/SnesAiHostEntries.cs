@@ -216,7 +216,13 @@ namespace PrKit.Ff6
                     {
                         if (mode != 3 && mode != 4) { f.HiddenByScript.Remove(s); f.Dormant.Remove(s); }
                         if (!alive || f.Hidden.Contains(s)) continue;
-                        ec.AddConditionEnemy(unit.UniqueId, presenterRetreat ? NotTargetingCondition : GoneCondition);
+                        // The game ends the battle as soon as its last enemy is out, before any replacement this
+                        // pass asked for exists: the leaving one is only hidden until one arrives (within a second).
+                        // Not made untargetable: its own act this pass (its lines) aims at itself, and the game's
+                        // act set-up throws on an untargetable self-target.
+                        if (!presenterRetreat && (f.Creating.Count > 0 || f.InFlightCell != 0) && !OthersShown(f, unit))
+                            f.GoneOnArrival.Add((unit.UniqueId, mode == 1 || mode == 5));
+                        else ec.AddConditionEnemy(unit.UniqueId, presenterRetreat ? NotTargetingCondition : GoneCondition);
                         if (presenterRetreat) FadePresenterHead(ec, unit.UniqueId, false);
                         else SetVisible(unit.UniqueId, false);
                         f.Hidden.Add(s);
@@ -234,6 +240,21 @@ namespace PrKit.Ff6
                 LastEntry = $"monster {snesId} slot {self}: {a} -> {string.Join(" ", did)}";
                 if (Verbose) Log(" entry/exit: " + LastEntry);
             }
+        }
+
+        // another enemy alive and shown besides `unit`
+        static bool OthersShown(Fight f, BattleEnemyData unit)
+        {
+            var bm = BattlePlugManager.Instance();
+            if (bm == null) return true;
+            foreach (var e in bm.GetEnemyUnits())
+            {
+                var ed = e?.TryCast<BattleEnemyData>();
+                if (ed == null || ed.UniqueId == unit.UniqueId || IsDead(f, ed)) continue;
+                if (f.Slot.TryGetValue(ed.UniqueId, out int s) && f.Hidden.Contains(s)) continue;
+                return true;
+            }
+            return false;
         }
 
         // kept out by one of the PR's own ways (a PR party's member it hides itself: Chadarnook's other form under
@@ -343,6 +364,25 @@ namespace PrKit.Ff6
                 if (arrived != null && f.InFlightUntargetable)
                     ec.AddConditionEnemy(arrived.UniqueId, NotTargetingCondition);
                 f.InFlightCell = 0;
+                foreach (var (uid, dies) in f.GoneOnArrival)
+                {
+                    // F5's kill: the game's own death (no death script: it left by its script), so the party's
+                    // targets lose it too; an escaped unit held at 1 HP stays among them
+                    BattleEnemyData left = null;
+                    foreach (var e in bm.GetEnemyUnits())
+                    {
+                        var ed = e?.TryCast<BattleEnemyData>();
+                        if (ed != null && ed.UniqueId == uid) left = ed;
+                    }
+                    if (dies && left != null && !IsDead(left))
+                    {
+                        f.Erased.Add(uid);
+                        Kill(f, left, "left at a hand-off, its replacement here");
+                    }
+                    else ec.AddConditionEnemy(uid, GoneCondition);
+                }
+                if (Verbose && f.GoneOnArrival.Count > 0) Log($" entry/exit: unique {string.Join(", ", f.GoneOnArrival.ConvertAll(x => x.uid))} out (a replacement arrived)");
+                f.GoneOnArrival.Clear();
                 if (f.Creating.Count == 0 && f.HoldEnd) { bm.BattleEndJugment?.SetEnabled(true); f.HoldEnd = false; }
             }
             if (f.Creating.Count == 0) return;
