@@ -17,7 +17,8 @@ namespace PrKit
     //    like a SNES randomizer's reduced-flash options, which turn background flashes off and boss death's into a monster flash.
     //  * the critical-hit flash: ActFunctionBase.Flash (async void, nothing waits on it) fades the whole screen
     //    to BattleExtraDesc.critical_effect_info's colour and back.
-    //  * event scripts: External.Fader.Flash (iValues RGBA 0-255, rValues[0] seconds) flashes the screen.
+    //  * event scripts: External.Fader.Flash (iValues RGBA 0-255, rValues[0] seconds) flashes the screen
+    //    (through PrKit.EventFlashes, which sets the opacity the instruction reads and restores it).
     //  * screen fills in the effect prefabs (found 2026-12-09 with a mod's flashes_scan test + pr/tools/flash_scan.py:
     //    the Pixel Remaster's white-outs, Ultima's "Screen", Force Field's "screen_white", 92% white pictures):
     //    a particle layer textured with a plain fill (EF_Square*) whose particles, once it has some, are at least
@@ -64,8 +65,7 @@ namespace PrKit
             if (Hooks.Patch(h, typeof(global::Last.Battle.Effect.EffectReactionNegativePositive), "UpdateReaction", typeof(FlashLimiter), prefix: nameof(NegaPosi_Prefix))) n++;
             if (Hooks.Patch(h, typeof(global::Last.Battle.Effect.EffectReactionMultiplicationColor), "UpdateReaction", typeof(FlashLimiter), prefix: nameof(Multiply_Prefix))) n++;
             if (Hooks.Patch(h, typeof(global::Last.Battle.ActFunctionBase), "Flash", typeof(FlashLimiter), prefix: nameof(Critical_Prefix))) n++;
-            if (Hooks.Patch(h, typeof(global::Last.Interpreter.Instructions.External.Fader), "Flash", typeof(FlashLimiter),
-                            prefix: nameof(Event_Prefix), postfix: nameof(Event_Postfix))) n++;
+            if (EventFlashes.Apply(h, EventOpacity)) n++;   // the event flash's opacity, timing kept (PrKit/EventFlashes.cs)
             if (Hooks.Patch(h, typeof(global::Last.Battle.Effect.EffectController), "Update", typeof(FlashLimiter), postfix: nameof(Effect_Postfix))) n++;
             Hooked = n;
             Kit.Info($"{Tag} flash limiter: {n} of {HookCount} hooks");
@@ -154,31 +154,19 @@ namespace PrKit
             return false;
         }
 
-        public static void Event_Prefix(global::Last.Interpreter.MainCore mc, out int __state)
+        // EventFlashes' choice for a script's screen flash (RGBA 0-255): 0 = no light, null = as it is
+        public static int? EventOpacity(int red, int green, int blue, int opacity)
         {
-            __state = -1;
-            try
-            {
-                var level = Now();
-                var iv = mc?.op?.iValues;
-                if (iv == null || iv.Length < 4 || iv[3] == 0) return;
-                EventSeen++;
-                bool bright = iv[0] >= 200 && iv[1] >= 200 && iv[2] >= 200 && iv[3] >= 150;
-                bool remove = level == Level.Most || (level == Level.Worst && bright);
-                string what = $"event screen flash RGBA {iv[0]} {iv[1]} {iv[2]} {iv[3]}: {(remove ? "light removed" : "kept")} at {level}";
-                Hooks.NoteOnce("flash.event" + remove, () => $"{Tag} flash limiter: {what}");
-                if (!remove) return;
-                EventRemoved++;
-                __state = iv[3];
-                iv[3] = 0;
-            }
-            catch (Exception e) { Hooks.WarnOnce("flash.event", e); }
-        }
-
-        public static void Event_Postfix(global::Last.Interpreter.MainCore mc, int __state)
-        {
-            if (__state < 0) return;
-            try { mc.op.iValues[3] = __state; } catch (Exception e) { Hooks.WarnOnce("flash.event-restore", e); }
+            if (opacity == 0) return null;
+            var level = Now();
+            EventSeen++;
+            bool bright = red >= 200 && green >= 200 && blue >= 200 && opacity >= 150;
+            bool remove = level == Level.Most || (level == Level.Worst && bright);
+            string what = $"event screen flash RGBA {red} {green} {blue} {opacity}: {(remove ? "light removed" : "kept")} at {level}";
+            Hooks.NoteOnce("flash.event" + remove, () => $"{Tag} flash limiter: {what}");
+            if (!remove) return null;
+            EventRemoved++;
+            return 0;
         }
 
         // ---- screen fills and light bursts in the effect prefabs ----
