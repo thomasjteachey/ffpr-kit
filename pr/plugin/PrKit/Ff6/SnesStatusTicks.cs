@@ -58,6 +58,15 @@ namespace PrKit.Ff6
         static readonly Action<int> visit = Visit;
         static int lastFrame = -1;
         public static int Ticks, Steps, Removed;
+        // test only (the harness's ticks): the game's Regen/Sap/Poison updates seen per unit this battle
+        public static readonly Dictionary<(IntPtr Unit, string Kind), int> Updates = new Dictionary<(IntPtr, string), int>();
+        static void Seen(BattleUnitData u, string kind)
+        {
+            if (u == null || !Testing()) return;
+            var k = (u.Pointer, kind);
+            Updates[k] = Updates.TryGetValue(k, out int n) ? n + 1 : 1;
+        }
+        public static BattleUnitData Slot(int i) => i >= 0 && i < slots.Length ? slots[i] : null;
         // the headless check's record (WcTest status_ticks / status_timers): battle time, slot, what
         public static readonly List<(float Time, int Slot, string Kind)> Log = new List<(float, int, string)>();
         public static float BattleTime;
@@ -135,6 +144,7 @@ namespace PrKit.Ff6
             Array.Clear(slots, 0, slots.Length);
             inAir.Clear();
             doomSeen.Clear();
+            Updates.Clear();
             BattleTime = 0;
         }
 
@@ -279,6 +289,7 @@ namespace PrKit.Ff6
             try
             {
                 if (!Active || __instance == null) return;
+                Seen(__instance.BattleUnitData, "Regen");
                 var c = Find(__instance.BattleUnitData);
                 if (c != null) __instance.progressTime = c.DueRegen ? Fire : 0f;
             }
@@ -305,6 +316,7 @@ namespace PrKit.Ff6
             try
             {
                 if (!Active || __instance == null) return;
+                Seen(__instance.BattleUnitData, "Sap");
                 var c = Find(__instance.BattleUnitData);
                 if (c != null) __instance.progressCount = c.DueSap ? Fire : 0f;
             }

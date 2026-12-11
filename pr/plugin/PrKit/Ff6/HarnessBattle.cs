@@ -57,7 +57,21 @@ namespace PrKit.Ff6
                 lines.Add(gaps.Count == 0 ? $"{who} {g.Key.Kind} {ts.Count}"
                     : $"{who} {g.Key.Kind} {ts.Count}: mean {gaps.Average():0.000} s [{gaps.Min():0.000}-{gaps.Max():0.000}]");
             }
-            return lines.Count == 0 ? "no ticks yet" : string.Join(" | ", lines);
+            // each fighter's clock (R/S/P = a Regen/Sap/Poison tick waiting for the game's update) and how many
+            // updates of the game's Regen/Sap functions ran for it (none: the status has no running function)
+            var clocks = new List<string>();
+            for (int i = 0; i < SnesStatusClock.Fighters; i++)
+            {
+                var u = SnesStatusTicks.Slot(i);
+                var c = SnesStatusTicks.Find(u);
+                if (u == null || c == null) continue;
+                string who = i < SnesStatusClock.PartySlots ? "p" + i : "e" + (i - SnesStatusClock.PartySlots);
+                SnesStatusTicks.Updates.TryGetValue((u.Pointer, "Regen"), out int ru);
+                SnesStatusTicks.Updates.TryGetValue((u.Pointer, "Sap"), out int su);
+                clocks.Add($"{who} {SnesStatusTicks.Read(u)} due {(c.DueRegen ? "R" : "")}{(c.DueSap ? "S" : "")}{(c.DuePoison ? "P" : "")} updates R{ru} S{su}");
+            }
+            string clock = $"clock: battle time {SnesStatusTicks.BattleTime:0.0} s, steps {SnesStatusTicks.Steps}; " + string.Join("; ", clocks);
+            return (lines.Count == 0 ? "no ticks yet" : string.Join(" | ", lines)) + " || " + clock;
         }
 
         static List<BattleUnitData> Players()
@@ -122,6 +136,8 @@ namespace PrKit.Ff6
             var u = a.Length > 1 ? Unit(a[0]) : null;
             if (u == null || !int.TryParse(a[1], out int hp)) return "error: unithp <unit> <hp> [mp]";
             var p = u.BattleUnitDataInfo.Parameter;
+            // past a fighter's max (a test monster kept alive): the max goes up with it
+            if (hp > p.ConfirmedMaxHp()) p.BaseMaxHp = Math.Max(p.BaseMaxHp, hp);
             p.CurrentHP = hp;
             if (a.Length > 2 && int.TryParse(a[2], out int mp)) p.CurrentMP = mp;
             return Describe(a[0], u);
