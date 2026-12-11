@@ -1,0 +1,3 @@
+# every PR system call (Current) and its name table, for classifying battle-script calls (port_ai)
+Last\.Interpreter\.Instructions\.SystemCall\.Current\$\$
+Last\.Interpreter\.Instructions\.SystemCall\$\$

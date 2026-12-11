@@ -715,7 +715,7 @@ namespace PrKit.Ff6
                           (f.RetalFlags[slot] != 0 ? $", flags {f.RetalFlags[slot]:x2}" : "") + (atZero ? ", at 0 HP" : "") + $"): {string.Join("; ", acts)} => {Show(q)}";
             if (Verbose) Log(" counter: " + LastCounter);
             if (atZero && q.Count > 0 && q[0].ability == EraseAll) return EraseAfterLines(f, bc, MarkCounter, me, lines);
-            // a counter with only a battle line (the mod's Soul Train hit by Suplex: "ACHIEVEMENT UNLOCKED / SUPLEXED A
+            // a counter with only a battle line (a mod's Soul Train hit by Suplex: "ACHIEVEMENT UNLOCKED / SUPLEXED A
             // TRAIN", F3 0E): the line rides on the PR's idle act, as an idle turn's does (it was dropped). Not in a
             // fight whose PR battle routine plays scenes (an event mode, its own end or entrances, a 0-HP wait: Ultros
             // at the Lete River, Vargas, Chadarnook): its routine holds the message window there

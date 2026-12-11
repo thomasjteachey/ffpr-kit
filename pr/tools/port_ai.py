@@ -31,10 +31,23 @@ GENERIC_SYSCALLS = {"WaitBattleEndEnemyDisappear", "血塗られた盾", "PauseE
                     "HideBattleUI", "ShowBattleUI", "プレイヤーサイドZ値変更", "プレイヤーサイドZ値戻す"}
 # Battle event scripts read by hand (pr/vanilla/battle_script): they don't depend on the
 # AI of the bosses in them (Veldt: Gau joining; Cultists' Tower: statuses at the start).
-# Nelapa's script is safe after wc_events.nelapa_battle removes the PR-only
-# doom/laugh setup in WC mode.  Its WC/SNES AI owns that one-time opening
-# action; the remaining PR script only services the escape countdown.
+# Nelapa's script is safe once its PR-only opening act is gone (drop_vanilla_ai_remnants): its SNES AI
+# owns that act; the rest of the PR script only services the escape countdown.
 SAFE_SCRIPTS = {"sc_b_0239", "sc_b_2019", "sc_b_2024"}
+# The PR's copies of its monsters' vanilla AI in their battle scripts (lines, forced acts), by SNES
+# origin: tools/pr_battle_origins.py. drop_vanilla_ai_remnants removes them from fights the plugin
+# runs on the mod's own scripts.
+ORIGINS = os.path.join(P.ROOT, "data", "pr_battle_origins_ff6.json")
+REMNANT = "vanilla AI the mod's SNES script replaces (port_ai.drop_vanilla_ai_remnants)"
+# acts whose controller waits for them: a Nop alone stalls the fight, so they're reported, not dropped
+# (a mod rewrites the controller itself)
+STALLING_ACTS = {"BattleActFury"}
+# a scene of the vanilla AI (a labelled block whose lines all go): what it shows and does goes too; its
+# control flow and the system calls that pair up around it (GENERIC_SYSCALLS: escape and UI holds, layer
+# order) stay, so whatever the caller paused is resumed
+SCENE_OPS = {"Msg", "MsgClose", "PlayBattleEffect", "SyncBattleEffect", "BattleAction", "BattleAnim", "Wait",
+             "PlaySE", "StopSE", "PlayBGM", "StopBGM", "SyncBGM", "FadeOut", "BattleAddEnemy", "BattleAddFellow",
+             "BattleCondition", "BattleSleepEnemy", "SysCall"}
 # Event scripts whose routine decides who is on screen: Chadarnook's switch, Hidon's
 # ghosts, Inferno's parts, Air Force's bays, No.128's arms, tentacles, Dream Stooges,
 # Ultros moving (Esper Cave), Soul Saver.
@@ -243,6 +256,147 @@ def snes_ai_unsupported(main, counter, events_ok=(), formation_ok=False):
                 if not (section == "counter" and mode in (1, 4) and mask in (0x00, 0xFF)):
                     return f"{section}: enemies mode {mode} mask {mask:02x}"
     return None
+
+
+def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters):
+    """In fights whose monsters all run the mod's SNES scripts in the plugin, the PR battle script's copy
+    of their vanilla AI (ORIGINS) becomes Nops in the port's copy of the script (the copy an earlier
+    step wrote, else vanilla's): a forced act and an AI message line always (the mod's script makes its
+    own acts and shows its own lines); a battle event's line when a fight monster's vanilla AI calls
+    that event and none of the mod's scripts for them does. Lines of no known origin stay. The copies
+    are listed in battle_script/keys/vanilla_ai_remnants.json. Returns log lines."""
+    import port_chests
+    import pr_script as Sc
+    if not os.path.exists(ORIGINS):
+        return [f"vanilla AI remnants: no {os.path.basename(ORIGINS)} (tools/pr_battle_origins.py): left in"]
+    origins = json.load(open(ORIGINS, encoding="utf-8"))
+    plugin_monsters = set(plugin_monsters)
+    akeys, keys, out = port_chests.asset_keys(), {}, []
+    for name, s in sorted(origins.items()):
+        mons = s["monsters"]
+        if not mons or not all(m in plugin_monsters for m in mons):
+            continue
+        called = set()
+        for m in mons:
+            main, counter = A.script(mod_rom, m)
+            called.update(a[0] for op, a in main + counter if op == "event")
+        vanilla_called = {e for es in s["events"].values() for e in es}
+        lines, acts, stalls, unknown = set(), set(), [], 0
+        for o in s["ops"]:
+            if "act" in o:
+                (stalls.append(o["call"]) if o["act"] in STALLING_ACTS else acts.add(o["call"]))
+            elif o["origin"] is None:
+                unknown += 1
+            elif o["origin"][0] == "message":
+                lines.add(o["key"])
+            elif set(o["origin"][1]) & vanilla_called and not set(o["origin"][1]) & called:
+                lines.add(o["key"])
+        if stalls:
+            out.append(f"vanilla AI remnant left in {name}: {', '.join(stalls)} (its controller waits for the act)")
+        if not lines and not acts:
+            continue
+        f = os.path.join(BATTLE_SCRIPTS, name + ".json")
+        mine = os.path.join(out_dir, os.path.relpath(f, P.VANILLA))
+        sc = Sc.load_path(mine if os.path.exists(mine) else f)
+        ms, n = sc["Mnemonics"], 0
+
+        def nop(i):
+            x = Sc.op("Nop", label=ms[i]["label"], kind=ms[i].get("type", 1))
+            x["comment"] = REMNANT
+            ms[i] = x
+
+        def sv0(m):
+            return (m["operands"].get("sValues") or [""])[0]
+        # the scenes: labelled blocks with lines, all of them going
+        starts = [i for i, m in enumerate(ms) if m["label"]] + [len(ms)]
+        scenes = []
+        for a, b in zip(starts, starts[1:]):
+            said = {sv0(m) for m in ms[a:b] if m["mnemonic"] == "Msg" and sv0(m).startswith("E")}
+            if said and said <= lines:
+                scenes.append((a, b))
+        kept_calls = GENERIC_SYSCALLS | set(stalls)   # a stalling act stays even inside a dropped scene
+        for a, b in scenes:
+            for i in range(a + 1, b):
+                m = ms[i]
+                if m["mnemonic"] in SCENE_OPS and not (m["mnemonic"] == "SysCall" and sv0(m) in kept_calls):
+                    nop(i)
+                    n += 1
+        for i, m in enumerate(ms):
+            if m["mnemonic"] == "Msg" and sv0(m) in lines or m["mnemonic"] == "SysCall" and sv0(m) in acts:
+                nop(i)
+                n += 1
+        # every line of the script gone and its per-turn dispatcher (EventMain) only there to start those
+        # scenes (each of its jumps out lands on a dropped scene): it returns at once, so what decided to
+        # start them (e.g. a check that forces a replay and clears queued acts) goes too. A dispatcher that
+        # runs a routine of its own and starts no scene (an entrance check) stays.
+        said_all = {o["key"] for o in s["ops"] if "key" in o}
+        main = [i for i, m in enumerate(ms) if m["label"] == "EventMain"]
+
+        def jumps_out(at):
+            end = next((i for i in range(at, len(ms)) if ms[i]["mnemonic"] == "Return"), len(ms))
+            out_ = set()
+            for m in ms[at:end]:
+                iv = list(m["operands"].get("iValues") or []) + [0, 0, 0]
+                t = iv[2] if m["mnemonic"] == "Branch" else iv[0] if m["mnemonic"] in ("Jump", "Call") else None
+                if t is not None and not at <= t <= end:
+                    out_.add(t)
+            return out_
+        dropped = {a for a, _ in scenes}
+
+        def only_starts_scenes(at, seen):
+            """Every jump out of the block at `at` lands on a dropped scene, or on a block without lines
+            of its own that itself only starts dropped scenes (a forced replay of one)."""
+            seen.add(at)
+            out_ = jumps_out(at)
+            return bool(out_) and all(t in dropped or t not in seen and only_starts_scenes(t, seen) for t in out_)
+        if said_all and said_all <= lines and main and ms[main[0]]["mnemonic"] != "Return" and \
+                only_starts_scenes(main[0], set()):
+            ret = Sc.op("Return", label=ms[main[0]]["label"], kind=ms[main[0]].get("type", 1))
+            ret["comment"] = REMNANT
+            ms[main[0]] = ret   # the label's own Nop: every jump to it now returns (no index moves)
+            n += 1
+        if n == 0 and not any(m.get("comment") == REMNANT for m in ms):
+            continue   # an earlier step already removed them (its own keys list the script)
+        Sc.save_path(sc, out_dir, f)
+        rel = os.path.relpath(f, P.VANILLA).replace("\\", "/")
+        group, value = rel.split("/", 1)
+        value = os.path.splitext(value)[0]
+        k = akeys.get((group, value))
+        assert k, f"{rel}: no asset key"
+        keys.setdefault(group, {})[k] = value
+        out.append(f"vanilla AI remnants dropped from {name} (SNES {', '.join(map(str, mons))}): {len(lines)} lines, "
+                   f"{len(scenes)} scenes, acts {sorted(acts) or 'none'}" +
+                   (f"; {unknown} lines of unknown origin kept" if unknown else ""))
+    for group, kv in keys.items():
+        kdir = os.path.join(out_dir, group, "keys")
+        os.makedirs(kdir, exist_ok=True)
+        with open(os.path.join(kdir, "vanilla_ai_remnants.json"), "w", encoding="utf-8") as fh:
+            json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
+    return out
+
+
+def own_low_hp(van, bnw, mo, plugin_monsters, bosses):
+    """The porter keeps the PR's HP for a mod's 1-HP monster (port.py: a placeholder's death ends or
+    breaks the PR's fight, e.g. the PR AI's erase-all final attack). That reason goes away where the
+    plugin runs the monster's own SNES script (its death, invincibility and counters are the script's)
+    and none of its fights has a PR battle routine that tracks monsters (a risky script other than
+    SAFE_SCRIPTS: entrances, form switches, HP checks). Those get the mod's HP back, e.g. a story
+    monster whose 1 HP is how its fight ends. Returns the SNES ids changed."""
+    import ff6snes as S
+    out = []
+    plugin_monsters = set(plugin_monsters)
+    for ev, eb in zip(S.enemies(van), S.enemies(bnw)):
+        if ev.id not in plugin_monsters or not (1 == eb.hp < ev.hp) or S.blank_enemy(bnw, ev.id):
+            continue
+        scripts = bosses.party_scripts.get(ev.id + 1, set())
+        if any(s in bosses.risky and s not in SAFE_SCRIPTS or s in ENTRANCE_SCRIPTS or s in INTRO_SCRIPTS
+               for s in scripts):
+            continue
+        row = mo[ev.id + 1]
+        if str(row["hp"]) != str(eb.hp):
+            row["hp"] = str(eb.hp)
+            out.append(ev.id)
+    return out
 
 
 def shim_script(battle):
@@ -582,6 +736,12 @@ def port(van, mod, tables, out_dir, log, battle_messages=False):
         changed.setdefault("monster_party", set()).update(
             port_encounters.port_encounter_types(van, mod, tables["monster_party"], sa["formations"], log))
     sa["plugin"] = sorted(e for e in shimmed if e in compiled)
+    for line in drop_vanilla_ai_remnants(out_dir, mod, sa["plugin"]):
+        log("  " + line)
+    own_hp = own_low_hp(van, mod, mo, sa["plugin"], bosses)
+    changed["monster"].update(e + 1 for e in own_hp)
+    if own_hp:
+        log(f"  1-HP monsters on their SNES scripts keep the mod's HP: SNES {', '.join(map(str, own_hp))}")
     if pr_entrances:
         sa["pr_entrances"] = sorted(e for e in pr_entrances if e in shimmed)
     sa.update(getattr(port, "item_abilities", {}))
@@ -863,6 +1023,35 @@ def snes_ai_data(van, mod, ab, vmo, scripts, mp=None, resolver=None, battle_line
         out["command_table"] = table
     if SNES_AI_BOSS_DEATH:
         out["boss_death"] = [e for e, x in enumerate(S.enemies(mod)[:384]) if len(x.raw) > 0x12 and x.raw[0x12] & 0x40]
+        waits = sorted(set(out.get("zero_hp_wait", [])) | set(zero_hp_waits(mod, out["boss_death"])))
+        if waits:
+            out["zero_hp_wait"] = waits
+    return out
+
+
+ZERO_WAIT_HITS = {1, 2, 3}                         # FC 01/02/03: hit by a command, a spell, an item
+ZERO_WAIT_ENDS = {"enemies", "event", "formation"}  # F5, F7, F2: what ends or changes the fight
+
+
+def zero_hp_waits(rom, monsters):
+    """The monsters (of those HP loss doesn't kill) that wait at 0 HP for a particular hit: their counter
+    never tests their own HP (FC 06 on self), and only a block conditioned on what hit them (FC 01/02/03)
+    ends or changes the fight. The host runs their counter on every hit at 0 HP and never kills them on
+    a timer, as the SNES does (a boss that only one command, spell or item can finish)."""
+    out = []
+    for e in monsters:
+        counter = A.script(rom, e)[1]
+        if any(n == "if" and a[:2] == (6, 0x36) for n, a in counter):
+            continue      # its own HP decides, at its first pass at 0
+        guard = set()
+        for n, a in counter:
+            if n == "if":
+                guard.add(a[0])
+            elif n in ("endif", "end"):
+                guard = set()
+            elif n in ZERO_WAIT_ENDS and guard & ZERO_WAIT_HITS:
+                out.append(e)
+                break
     return out
 
 
