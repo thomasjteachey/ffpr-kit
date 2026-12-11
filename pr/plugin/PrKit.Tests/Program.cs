@@ -87,7 +87,13 @@ static class Program
     static void Test(string name, Action body)
     {
         try { body(); passes++; Console.WriteLine($"PASS  {name}"); }
-        catch (Exception e) { failures++; Console.WriteLine($"FAIL  {name}: {e.Message}"); }
+        catch (Exception e)
+        {
+            failures++;
+            Console.WriteLine($"FAIL  {name}: {e.Message}");
+            for (var inner = e.InnerException; inner != null; inner = inner.InnerException)
+                Console.WriteLine($"      because {inner.GetType().Name}: {inner.Message}");
+        }
     }
 
     // PrKit/Ff6/BattlePhaseRules.cs: how targets, cover and Black Belt policies pick one answer
