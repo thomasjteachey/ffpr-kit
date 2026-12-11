@@ -45,13 +45,21 @@ namespace PrKit.Ff6
 
         public static void Patch(Harmony h) => Patch(h, true);
 
+        // whether the chant hook acts (a mod that switches to rules with a wait table of their own per game)
+        public static Func<bool> ChantsOn = () => true;
+        static bool fillPatched, chantsPatched;
+
         // chants: the commands' waits and Jump's air time too (vanilla's table, SnesAtbRules.CommandWait); false
-        // for a mod with a wait table of its own (it takes the fill rates only)
+        // for a mod with a wait table of its own (it takes the fill rates only). A second call adds only what
+        // isn't in (the fill rates once, the chants once).
         public static void Patch(Harmony h, bool chants)
         {
             var m = AccessTools.Method(typeof(BattleProgressATBFF6), "ATBCalc");
             if (m == null) throw new MissingMethodException("BattleProgressATBFF6.ATBCalc");
-            h.Patch(m, postfix: new HarmonyMethod(typeof(SnesAtb), nameof(ATBCalc_Postfix)));
+            if (!fillPatched) h.Patch(m, postfix: new HarmonyMethod(typeof(SnesAtb), nameof(ATBCalc_Postfix)));
+            fillPatched = true;
+            if (chantsPatched) return;
+            chantsPatched = chants;
             if (!chants)
             {
                 Kit.Info(Tag + " ATB: the SNES's fill rates hooked (the game's chants left alone)");
@@ -109,7 +117,7 @@ namespace PrKit.Ff6
         {
             try
             {
-                if (!On() || battleActData == null) return;
+                if (!On() || !ChantsOn() || battleActData == null) return;
                 var abilities = battleActData.abilityList;
                 var ab = abilities != null && abilities.Count > 0 ? abilities[0] : null;
                 var u = battleActData.AttackUnitData;

@@ -65,8 +65,12 @@ namespace PrKit.Ff6
 
         public static bool Active => On();
 
+        static bool patched;
+
         public static void Patch(Harmony h)
         {
+            if (patched) return;   // a second mod's call: the hooks are in
+            patched = true;
             Hook(h, typeof(Last.Battle.BattleConditionController), "Update", nameof(Controller_Prefix), null);
             Hook(h, typeof(RegenerationConditionFunction), "Update", nameof(Regen_Prefix), nameof(Regen_Postfix));
             Hook(h, typeof(SlipConditionFunction), "Update", nameof(Sap_Prefix), nameof(Sap_Postfix));
