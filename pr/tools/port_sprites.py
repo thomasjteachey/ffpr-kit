@@ -25,9 +25,9 @@ Two modes:
     new       the mod's own art (profile.sprite_new_art {monster: stand-in}): the mod's SNES sprite,
               shipped as palette + pixels (the mod's art, from the mod's patch), in the stand-in's group
               (its shadow); the rest are listed in the log
-  profile.sprite_final_tiers: the final battle's tower picture (MN_FF6_147_C00, where the PR paints
-  the statue tiers' parts) with the mod's changed pixels and part sprites over the PR's own
-  (tools/final_tiers.py; an "overlay" entry)
+  profile.sprite_final_tiers: the final battle's tower (the battle background BG_FF6_50, where the PR
+  draws the statue tiers) with the mod's changed pixels and part sprites over the PR's own
+  (tools/final_tiers.py; an "overlay" entry with "background": true)
   New images get monster_asset rows of their own (IMAGE_ASSET_BASE + monster) in the group of
   their source art, key <GROUP>_B<monster>, and port.images holds their recipe for the plugin
   (mod_data.json "monster_images"): CustomPlugin builds the PNGs from the player's own game at first
@@ -358,20 +358,29 @@ def scaled(w, h, rgba, x0, y0, k, size=THUMB):
 
 
 def final_tiers_image(profile, log):
-    """The final battle's tower picture (MN_FF6_147_C00) with the mod's changes painted over the PR's
-    own (tools/final_tiers.py: SNES captures of both ROMs' tiers, cached), or None without them."""
+    """The final battle's tower with the mod's changes painted over the PR's own (tools/final_tiers.py: SNES
+    captures of both ROMs' tiers, cached), or None without them. Made against the tower picture MN_FF6_147_C00 and
+    placed into the battle background the PR really draws it in (BG_FF6_50, in its colour grade): a "background"
+    image, which the plugin shows in place of that background's sprite (PrKit/BattleBackdrop.cs)."""
     try:
         import final_tiers as FT
         tex = pr_textures("mn_ff6_147").get("MN_FF6_147_C00")
-        if tex is None:
+        back = pr_textures(FT.BG_GROUP).get(FT.BG_KEY)
+        if tex is None or back is None:
             return None
-        w, h, rgba = tex
+        _, _, rgba = tex
+        w, h, brgba = back
+        if (w, h) != (FT.BG_W, FT.BG_H):
+            raise ValueError(f"{FT.BG_KEY} is {w}x{h}, not {FT.BG_W}x{FT.BG_H}")
         bg, parts, _ = FT.layers(P.VANILLA_ROM, profile.rom, rgba, log=log,
                                  pieces=getattr(profile, "final_tier_pieces", None))
+        grade = FT.grade_map(rgba, brgba)
+        bg = FT.to_background(bg, grade)
+        parts = [(m, FT.to_background(lay, grade)) for m, lay in parts]
     except Exception as e:      # no SNES core on this PC, ...: the PR's own tower stays
         log(f"sprites: final battle tower not made ({e})")
         return None
-    out = bytearray(rgba)
+    out = bytearray(brgba)
     for layer in [bg] + [lay for _, lay in parts]:
         for k in range(0, len(out), 4):
             if layer[k + 3]:
@@ -380,8 +389,8 @@ def final_tiers_image(profile, log):
     def z(b):
         return base64.b64encode(zlib.compress(b, 9)).decode("ascii")
     # each part a layer of its own: the plugin erases it from the picture when that monster (PR id = SNES + 1) dies
-    return {"name": "final battle tower", "key": "MN_FF6_147_C00", "group": "mn_ff6_147", "w": w, "h": h,
-            "from": "MN_FF6_147_C00", "from_sha1": sha1(rgba), "overlay": z(bg),
+    return {"name": "final battle tower", "key": FT.BG_KEY, "group": FT.BG_GROUP, "w": w, "h": h, "background": True,
+            "from": FT.BG_KEY, "from_sha1": sha1(brgba), "overlay": z(bg),
             "parts": [{"monster": m + 1, "overlay": z(lay)} for m, lay in parts], "sha1": sha1(bytes(out))}
 
 
