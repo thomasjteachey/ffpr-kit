@@ -186,15 +186,17 @@ namespace PrKit.Ff6
             finally { if (t0 != 0) PerfLap(12, "status-ticks", t0); }
         }
 
+        // the fighter's statuses as the game counts them: its current ones and its worn ones (equipment's
+        // Auto-Regen and the like sit in the equipment list, not CurrentConditionList: read from there alone,
+        // a Life Bell's Regen never got a tick, its function held at 0 here; the user's Deck, 2026-12-11)
         public static SnesStatus Read(BattleUnitData u)
         {
             var s = SnesStatus.None;
-            var list = u?.BattleUnitDataInfo?.Parameter?.CurrentConditionList;
+            var list = u?.BattleUnitDataInfo?.GetConfirmedConditionType();
             if (list == null) return s;
-            foreach (var c in list)
+            foreach (var t in list)
             {
-                if (c == null) continue;
-                switch (c.ConditionType)
+                switch ((int)t)
                 {
                     case 10: s |= SnesStatus.Poison; break;
                     case 15: s |= SnesStatus.Haste; break;           // Heist
