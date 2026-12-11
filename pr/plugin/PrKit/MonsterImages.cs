@@ -23,9 +23,9 @@ namespace PrKit
     // (Assets/GameAssets/Serial/Res/Battle/Monster/<GROUP>/<KEY>; thumbnails under
     // Res/UI/Common/Library/Thumbnail/<GROUP>/Thumbnail). Run it before Magicite scans its folder
     // (a plugin's Load); a marker with the recipe's id makes later starts skip it.
-    // Game-free (System only): the mod's Rules.Tests runs it on this PC's game, PrKit.Tests on synthetic
+    // Game-free (System only): a mod's Rules.Tests runs it on this PC's game, PrKit.Tests on synthetic
     // recipes; tools/pr_images.py and tools/sprite_sheet.build are its Python twins.
-    // First used by the mod (CustomPlugin/CustomMonsterImages.cs, recipe in mod_data.json
+    // First used by a mod (recipe in its data file
     // "monster_images").
     public sealed class MonsterImage
     {
@@ -148,7 +148,7 @@ namespace PrKit
         public static readonly string BundleDir = Path.Combine("FINAL FANTASY VI_Data", "StreamingAssets", "aa", "StandaloneWindows64");
 
         // The marker: the recipe id, then the group folders it made (removed when the recipe changes).
-        public static bool UpToDate(string modDir, MonsterImageRecipe r)
+        public static bool UpToDate(string modDir, MonsterImageRecipe r, string switchDir = null)
         {
             try
             {
@@ -156,9 +156,53 @@ namespace PrKit
                 if (!File.Exists(p)) return false;
                 var lines = File.ReadAllLines(p);
                 if (lines.Length == 0 || lines[0].Trim() != r.Id) return false;
-                return r.Images.All(i => File.Exists(PngPath(modDir, i)) && (i.Thumb == null || File.Exists(ThumbPngPath(modDir, i.Thumb))));
+                if (switchDir != null && r.Images.Where(ReplacesGame).Any(i => !File.Exists(SwitchPath(switchDir, true, i)) || !File.Exists(SwitchPath(switchDir, false, i))))
+                    return false;
+                return r.Images.All(i => File.Exists(PngPath(modDir, i)) &&
+                                         (i.Thumb == null || (switchDir != null && ReplacesGame(i)) || File.Exists(ThumbPngPath(modDir, i.Thumb))));
             }
             catch { return false; }
+        }
+
+        // --- a host that turns the images on and off per game -----------------------------------------------
+        // A seed mod that offers another mod's rules as an option (seeds made with or without them) keeps the images
+        // in its own Magicite folder. An image under a key of its own is harmless there (only the mod's monster_asset
+        // rows name it), but one that replaces a picture of the game's (its key is its source's: a final battle tower
+        // painted over) would change every game. With a switchDir, Ensure writes such an image twice under it (on/:
+        // the mod's, off/: the game's own picture, unchanged), the Magicite folder starts with the game's, and Switch
+        // copies one or the other in (Magicite reads the file each time the game loads it: the host also drops the
+        // game's cached copy). A replacing image's bestiary thumbnail is left out (the game's own stays).
+        public static bool ReplacesGame(MonsterImage i) =>
+            i.From != null && string.Equals(i.Key, i.From, StringComparison.OrdinalIgnoreCase);
+
+        public static string SwitchPath(string switchDir, bool on, MonsterImage i) =>
+            Path.Combine(switchDir, on ? "on" : "off", i.Group, i.Key + ".png");
+
+        // The replacing images' files in the Magicite folder made the mod's (on) or the game's own (off); returns the
+        // keys whose file changed (the host drops the game's cached copies of those).
+        public static List<string> Switch(string modDir, string switchDir, MonsterImageRecipe r, bool on)
+        {
+            var changed = new List<string>();
+            if (r == null || switchDir == null) return changed;
+            foreach (var img in r.Images.Where(ReplacesGame))
+            {
+                var src = SwitchPath(switchDir, on, img);
+                var dst = PngPath(modDir, img);
+                if (!File.Exists(src)) continue;
+                if (File.Exists(dst) && File.ReadAllBytes(src).AsSpan().SequenceEqual(File.ReadAllBytes(dst))) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                File.Copy(src, dst, true);
+                changed.Add(img.Key);
+            }
+            return changed;
+        }
+
+        static void WriteSprite(string png, int w, int h, byte[] rgba)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(png));
+            File.WriteAllBytes(png, Png(w, h, rgba));
+            File.WriteAllText(Path.ChangeExtension(png, ".spriteData"),
+                $"Rect = [0,0,{w},{h}]\nPivot = [0.5,0]\nPixelsPerUnit = 1\nBorder = [0,0,0,0]\nWrapMode = Clamp\nFilterMode = Point\n");
         }
 
         public static string PngPath(string modDir, MonsterImage i) =>
@@ -167,13 +211,17 @@ namespace PrKit
         public static string ThumbPngPath(string modDir, MonsterThumb t) =>
             Path.Combine(modDir, t.Group, ThumbPath, t.Group.ToUpperInvariant(), "Thumbnail.png");
 
-        // Makes every image (when the marker isn't this recipe's); returns a one-line summary.
-        public static string Ensure(string gameRoot, string modDir, MonsterImageRecipe r, Action<string> warn, bool force = false)
+        // Makes every image (when the marker isn't this recipe's); returns a one-line summary. switchDir: a host's
+        // folder for the images that replace the game's own pictures (Switch), which start as the game's.
+        public static string Ensure(string gameRoot, string modDir, MonsterImageRecipe r, Action<string> warn, bool force = false,
+                                    string switchDir = null)
         {
             if (r == null || r.Images.Count == 0) return "monster images: none in this data";
-            if (!force && UpToDate(modDir, r)) return $"monster images: {r.Images.Count} up to date";
+            if (!force && UpToDate(modDir, r, switchDir)) return $"monster images: {r.Images.Count} up to date";
             var sw = System.Diagnostics.Stopwatch.StartNew();
             RemoveOld(modDir);
+            if (switchDir != null)
+                try { if (Directory.Exists(switchDir)) Directory.Delete(switchDir, true); } catch { }
             var textures = new Dictionary<string, Dictionary<string, BundleTexture>>(StringComparer.OrdinalIgnoreCase);
             int made = 0, thumbs = 0, mismatched = 0;
             // group -> (key, address) that the group's keys/Export.json lists
@@ -206,10 +254,18 @@ namespace PrKit
                 if (rgba == null) continue;
                 Check(rgba, img.Sha1, $"{img.Key} ({img.Name})");
                 var png = PngPath(modDir, img);
-                Directory.CreateDirectory(Path.GetDirectoryName(png));
-                File.WriteAllBytes(png, Png(img.W, img.H, rgba));
-                File.WriteAllText(Path.ChangeExtension(png, ".spriteData"),
-                    $"Rect = [0,0,{img.W},{img.H}]\nPivot = [0.5,0]\nPixelsPerUnit = 1\nBorder = [0,0,0,0]\nWrapMode = Clamp\nFilterMode = Point\n");
+                if (switchDir != null && ReplacesGame(img))
+                {
+                    // the game's own picture, as the bundle has it (Build read it into the cache)
+                    var game = GroupTextures(gameRoot, img.Group, textures, warn)[img.From].Rgba;
+                    WriteSprite(SwitchPath(switchDir, true, img), img.W, img.H, rgba);
+                    WriteSprite(SwitchPath(switchDir, false, img), img.W, img.H, game);
+                    WriteSprite(png, img.W, img.H, game);
+                    List(img.Group, img.Key, $"{MonsterPath}/{img.Group.ToUpperInvariant()}/{img.Key}");
+                    made++;
+                    continue;
+                }
+                WriteSprite(png, img.W, img.H, rgba);
                 List(img.Group, img.Key, $"{MonsterPath}/{img.Group.ToUpperInvariant()}/{img.Key}");
                 made++;
                 if (img.Thumb == null) continue;
