@@ -647,6 +647,51 @@ class FlagAlloc:
         write_json(self.path, {f"{k:03X}": list(v) for k, v in sorted(self.table.items())}, indent=0)
 
 
+def story_flag(bit, alloc_path):
+    """A story bit's PR flag (category, index): vanilla's tie (maps()["flags"]), else the mod's own from its
+    FlagAlloc file (a path relative to prdata.ROOT, or absolute), saved there. Every step that sets, clears or
+    reads a mod's bit outside the event port asks here, so they agree on its flag."""
+    flag = maps()["flags"].get(bit)
+    if flag:
+        return tuple(flag)
+    assert alloc_path, f"story bit {bit:03X}: no PR flag of vanilla's and no FlagAlloc file for the mod's own"
+    import prdata as P
+    alloc = FlagAlloc(alloc_path if os.path.isabs(alloc_path) else os.path.join(P.ROOT, alloc_path))
+    flag = alloc.get(bit)
+    alloc.save()
+    return tuple(flag)
+
+
+def added_bits(mod_rom, van_rom, call_site):
+    """The story bits a mod's inserted event subroutine sets or clears beyond what it displaced: the mod's
+    call at `call_site` (an event address, offset from CA/0000) runs to its return; the vanilla ops in the
+    bytes the call overwrote are the displaced ones it repeats. -> [(bit, set?)] for bits below 0x300 (NPC bits
+    are a room's own, the port's rooms decide them)."""
+    import copy
+    import snes_events as E
+    raw = mod_rom.ev(call_site, 4)
+    assert raw[0] == 0xB2, f"{call_site:05X}: not a call (B2) in the mod's events"
+    target, size = raw[1] | raw[2] << 8 | raw[3] << 16, 4
+    # the mod's subroutine may sit past the event code the decoder knows (a mod's own bank): a copy that
+    # takes that bank as code
+    rom = copy.copy(mod_rom)
+    rom.tables = copy.copy(mod_rom.tables)
+    rom.tables.code_ranges = list(mod_rom.tables.code_ranges) + [(target & ~0xFFFF, (target & ~0xFFFF) + 0x10000)]
+    displaced, at = set(), call_site
+    while at < call_site + size:
+        ins = E.decode(van_rom, at)
+        if ins is None:
+            break
+        if ins.name in ("bit_set", "bit_clear"):
+            displaced.add(tuple(ins.args["bit"]))
+        at += ins.size
+    out = []
+    for ins in E.script(rom, target):
+        if ins.name in ("bit_set", "bit_clear") and ins.args["bit"][0] < 0x300 and tuple(ins.args["bit"]) not in displaced:
+            out.append(tuple(ins.args["bit"]))
+    return out
+
+
 # --- translation -----------------------------------------------------------------------------------
 def op(mnemonic, i=(), s=(), r=(), label="", kind=1, comment=""):
     o = S.op(mnemonic, i=i, s=s, r=r, label=label, kind=kind)

@@ -781,7 +781,7 @@ namespace PrKit.Ff6
                           (f.RetalItm[slot] != 0xFF ? $", item {f.RetalItm[slot]:x2}" : "") +
                           (f.RetalFlags[slot] != 0 ? $", flags {f.RetalFlags[slot]:x2}" : "") + (atZero ? ", at 0 HP" : "") + $"): {string.Join("; ", acts)} => {Show(q)}";
             if (Verbose) Log(" counter: " + LastCounter);
-            if (atZero && q.Count > 0 && q[0].ability == EraseAll) { EraseThroughDeath(f, me); return false; }
+            if (atZero && q.Count > 0 && q[0].ability == EraseAll) return EraseAfterLines(f, bc, MarkCounter, me, lines);
             // a counter with only a battle line (a mod's Soul Train hit by Suplex: "ACHIEVEMENT UNLOCKED / SUPLEXED A
             // TRAIN", F3 0E): the line rides on the PR's idle act, as an idle turn's does (it was dropped). Not in a
             // fight whose PR battle routine plays scenes (an event mode, its own end or entrances, a 0-HP wait: Ultros
@@ -848,7 +848,7 @@ namespace PrKit.Ff6
                 LastFinal = $"monster {snesId} slot {slot}: everyone dies like a boss (its script at 0 HP) => {EraseAll}";
                 if (Verbose) Log(" death: " + LastFinal);
                 var erase = new List<(int, Il2CppReferenceArray<BattleUnitData>)> { (EraseAll, null) };
-                Rewrite(bc, MarkFinal, erase, new List<string>(), false);
+                Rewrite(bc, MarkFinal, erase, f.EraseLines.Remove(uid, out var said) ? said : new List<string>(), false);
                 Plan(me, erase);
                 return true;
             }
@@ -866,7 +866,7 @@ namespace PrKit.Ff6
             var entries = new List<SnesAiAction>();
             var q = Plan(f, m, snesId, slot, acts, units, lines, entries);
             // "everyone leaves/dies like a boss" (F5 xx 01/05 FF): the PR's erase-all, which ends the fight
-            if (held && EraseAllIn(entries)) { EraseThroughDeath(f, me); return false; }
+            if (held && EraseAllIn(entries)) return EraseAfterLines(f, bc, MarkFinal, me, lines);
             if (EraseAllIn(entries)) q.Insert(0, (EraseAll, null));
             else if (held)
             {
@@ -991,19 +991,37 @@ namespace PrKit.Ff6
             if (Verbose) Log(" counter: " + LastCounter);
             // its acts aren't queued (an act queued outside an AI pass never finishes: 2026-11-19); everyone
             // dying like a boss goes through its death (the erase-all as its final attack)
-            if (q.Count > 0 && q[0].ability == EraseAll) EraseThroughDeath(f, ed, dropActs);
+            if (q.Count > 0 && q[0].ability == EraseAll) EraseThroughDeath(f, ed, dropActs, lines);
         }
 
         // A held boss's "everyone dies like a boss": the PR's erase-all, queued as a counter by a living
         // monster, stages and never finishes (in game 2026-11-19, the Guardian's sixth death); as a final
         // attack it works (a mod's compiled bosses, a mod's deaths). So the boss dies the game's way next frame
         // and its final-attack pass queues the erase-all.
-        static void EraseThroughDeath(Fight f, BattleEnemyData ed, bool dropActs = true)
+        // lines: what its script showed with the erase-all (a boss's last words at 0 HP), shown with the death's
+        // final attack
+        static void EraseThroughDeath(Fight f, BattleEnemyData ed, bool dropActs = true, List<string> lines = null)
         {
             if (ed == null) return;
+            if (lines != null && lines.Count > 0) f.EraseLines[ed.UniqueId] = new List<string>(lines);
             f.EraseOnDeath.Add(ed.UniqueId);
             f.PendingKill.Add(ed.UniqueId);
             if (dropActs) DropWaitingActs(ed);
+        }
+
+        // A boss held at 0 HP whose script ends in everyone dying like a boss, with lines before it (a mod's last
+        // boss of a dungeon hit by the one command that beats it: its parting words, then the fight ends). Its own
+        // final attack came already, when it was first held at 0 HP, so its death raises none to carry them: they
+        // ride on this pass's idle act, and its death waits until they've shown (20 s at most).
+        static bool EraseAfterLines(Fight f, BattleAICore bc, int marker, BattleEnemyData me, List<string> lines)
+        {
+            EraseThroughDeath(f, me);
+            if (me == null || lines.Count == 0) return false;
+            f.LinesBeforeDeath[me.UniqueId] = f.Clock + 20;
+            var idle = new List<(int, Il2CppReferenceArray<BattleUnitData>)> { (Nothing, null) };
+            Rewrite(bc, marker, idle, lines, false);
+            Plan(me, idle);
+            return true;
         }
 
         // dies next frame (its script said so, or the game's death is under way): no turn of its own any more
@@ -1131,6 +1149,11 @@ namespace PrKit.Ff6
             {
                 var ed = e?.TryCast<BattleEnemyData>();
                 if (ed == null) continue;
+                if (f.PendingKill.Contains(ed.UniqueId) && f.LinesBeforeDeath.TryGetValue(ed.UniqueId, out double until))
+                {
+                    if (LinesShown < LinesQueued && f.Clock < until) continue;   // its last words first
+                    f.LinesBeforeDeath.Remove(ed.UniqueId);
+                }
                 if (f.PendingKill.Remove(ed.UniqueId))
                 {
                     bool erase = f.EraseOnDeath.Contains(ed.UniqueId);

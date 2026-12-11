@@ -16,6 +16,9 @@ import port_specials
 import prdata as P
 
 EFFECT_BYTES = (5, 9, 10, 11, 12, 13)  # field effects + battle effect flags
+RELIC_READ = 0x036176   # C3/6176: LDA $11D6, the menu's read of a character's relic effects for its command swaps
+FN_COMMAND_CHANGE = 61  # PR wear function: command value1 -> value2 (vanilla's Thief Glove, Gem Box ...)
+flag_commands = []      # the last port's EffectPorter.flag_commands (a mod's plugin data)
 
 
 def effect_mask(raw):
@@ -303,6 +306,56 @@ class EffectPorter:
             for col in TRUSTED_COLS:
                 total[col] += vt[col] == have[col]
         self.log(f"  weapon rules rebuild vanilla: " + ", ".join(f"{c} {total[c]}/{len(self.weapon_pairs)}" for c in TRUSTED_COLS))
+
+    def flag_relics(self):
+        """The relic effects the mod forces on while an event bit is set: [(event bit, mask of item byte 10)].
+        The SNES menu reads a character's relic effects for its command swaps at C3/6176 (LDA $11D6; item byte
+        10's bits); a mod can JSR from there to code that sets an effect bit while an event bit is set
+        (LDA $1Exx; BIT #m; BEQ +5; LDA #r; TSB $11D6, any number of them, then the displaced LDA $11D6; RTS).
+        Anything else there is reported, not guessed."""
+        v, d, at = self.van.data, self.bnw.data, RELIC_READ
+        if d[at:at + 3] == v[at:at + 3]:
+            return []
+        if d[at] != 0x20 or v[at:at + 3] != bytes([0xAD, 0xD6, 0x11]):
+            self.unknown[f"relic effect read C3/{at & 0xFFFF:04X} changed"] += 1
+            return []
+        k, out = (at & 0xFF0000) | d[at + 1] | d[at + 2] << 8, []
+        for _ in range(32):
+            if d[k] == 0xAD and d[k + 2] == 0x1E and d[k + 1] >= 0x80 and d[k + 3] == 0x89 and \
+                    d[k + 5:k + 7] == bytes([0xF0, 0x05]) and d[k + 7] == 0xA9 and d[k + 9:k + 12] == bytes([0x0C, 0xD6, 0x11]):
+                m = d[k + 4]
+                if m == 0 or m & (m - 1):
+                    break
+                out.append(((d[k + 1] - 0x80) * 8 + m.bit_length() - 1, d[k + 8]))
+                k += 12
+            elif d[k:k + 4] == bytes([0xAD, 0xD6, 0x11, 0x60]):
+                return out
+            else:
+                break
+        self.unknown[f"relic effect read C3/{at & 0xFFFF:04X} -> {k:06X}: not an event-bit relic effect"] += 1
+        return []
+
+    def flag_commands(self, flag_of):
+        """The command swaps of flag_relics() for the plugin (PrKit.Ff6.FlagCommands): [{category, index, from,
+        to, snes_bit}], the event bit on its PR flag (flag_of(bit) -> (category, index)). Other effects a flag
+        forces are reported (need plugin)."""
+        out = []
+        for bit, mask in self.flag_relics():
+            raw = bytearray(32)
+            raw[10] = mask
+            funcs = self.relic_funcs(raw, count=True)
+            if not funcs:
+                continue
+            cat, idx = flag_of(bit)
+            for fn, a, b, _ in sorted(funcs):
+                if fn == FN_COMMAND_CHANGE:
+                    out.append({"category": cat, "index": idx, "from": a, "to": b, "snes_bit": bit})
+                else:
+                    self.unknown[f"relic effect {fn} forced by event bit {bit:03X}"] += 1
+        if out:
+            self.log("  command swaps while a story flag is set: " +
+                     ", ".join(f"bit {s['snes_bit']:03X} ({s['category']} {s['index']}): {s['from']} -> {s['to']}" for s in out))
+        return out
 
     def port(self):
         self.armor()

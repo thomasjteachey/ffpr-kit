@@ -369,6 +369,18 @@ roof (BNW off) share PR sets with other floors; 6 maps BNW gave random battles h
 
 ## Equipment effects, procs, Rages (tools/port_effects.py, port_procs.py)
 
+Command swaps that follow a story flag (2026-12-11, `EffectPorter.flag_commands`, plugin `PrKit.Ff6.FlagCommands`).
+The SNES menu reads a character's relic effects for its command swaps at C3/6176 (`LDA $11D6`, item byte 10); a
+mod may JSR from there to code that forces an effect bit while an event bit is set (BNW: bit 0E4, set for the
+escape from the Floating Continent, makes everyone's Runic Shock; cleared at the World of Ruin's start).
+`flag_relics` reads that code (`LDA $1Exx; BIT #m; BEQ +5; LDA #r; TSB $11D6` ..., anything else is reported),
+`relic_funcs` translates the effect bit as for items (wear function 61, command value1 -> value2), and the event
+bit gets its PR flag from `event_translate.story_flag` (vanilla's tie, else the mod's FlagAlloc file). The plugin
+calls the game's own `EquipmentAbilityData.ChangeCommand` while the flag is set (after `UpdateEquipParameter` and
+on the field), and swaps back once it's clear unless gear or the character's own commands give the swap. The
+bits a mod's inserted event subroutine adds to a vanilla scene: `event_translate.added_bits` (BNW's scene
+additions use it: port_bnw_rewards' "bits").
+
 Source of truth for the bits: a research pass over BNW's asm (bnw 3.0/asm overrides
 asm/banks where they differ; e.g. RandomCast is item.asm:310). Item bytes 5/9/10/11/12/13
 -> battle RAM $11DF/$11D5-$11D9, $3C58/$3C59 = bytes 12/13, $3CBC = byte 27.
@@ -812,6 +824,33 @@ scripts were read by hand and sorted:
   variables (`SetEnemyCurrentVariableArray`) and battle-script flags (`DataStorage`), and
   some force acts (`InstanseActAbility`), so the remaining bosses need, per boss, the
   variables its routine writes kept out of (or read by) the compiled BNW AI.
+
+Vanilla AI left in the PR's battle scripts (2026-12-11, `port_ai.drop_vanilla_ai_remnants`,
+`tools/pr_battle_origins.py` -> `data/pr_battle_origins_ff6.json`). The PR moved part of some
+monsters' SNES AI into their fights' battle scripts: lines the AI shows (F3 messages, F7 event
+dialogues) and acts it makes (system calls such as NerapaDoomAttack, the opening Doom of SNES monster
+280, which casts PR ability 140 by id, i.e. whatever the mod put in that slot). When every monster of
+such a script runs on the mod's own SNES script in the plugin, the vanilla copy plays beside the
+mod's: a mod's Aqualung at Lv 99 on turn one, vanilla intro lines the mod rewrote or removed.
+The data file records, per battle script, each line's SNES origin (an F7 event via dialog_map +
+snes_battle_events, or monster message n of monster m matched through the Japanese against the JP
+ROM's table at CF/E000; ids only, no text, so a player-side port reads it without a ROM) and each
+forced act. The porter then Nops: forced acts (except `STALLING_ACTS`, BattleActFury, whose controller
+waits on the act: reported), message-origin lines, event-origin lines of events the vanilla AI calls
+and the mod's doesn't, and whole scenes (labelled blocks whose lines are all dropped: their effects,
+waits, sounds, adds). A script left with nothing gets a labelled Return at EventMain (no index
+shift). Lines of unknown origin stay (counted in the log). Output: the changed scripts plus
+`battle_script/keys/vanilla_ai_remnants.json`.
+`port_ai.own_low_hp`: a 1-HP placeholder (the PR's HP where the mod has 1) only stays where the PR's
+AI or an HP-tracking routine needs it; a monster on its own SNES script in a fight with no risky,
+entrance or intro routine gets the mod's 1 HP back.
+`port_ai.zero_hp_waits` (2026-12-11; was a hand list per mod, `snes_ai_zero_hp_wait`, still merged in):
+of the monsters HP loss doesn't kill (`boss_death`), those whose counter never tests their own HP
+(FC 06 on self) and only ends or changes the fight (F5, F7, F2) in a block conditioned on what hit
+them (FC 01/02/03) wait at 0 HP for that hit: the host runs their counter on every hit and never kills
+them on its one-minute timer (a boss only Pummel, Sketch or Shock finishes). The kit host shows such a
+held boss's last words before its erase-all on the PR's idle act, and its death waits for them (20 s
+at most): its own final attack was spent when it was first held at 0 HP, so its death raises none.
 
 Testing: plugin F9 (with [Testing] TestKit) starts the next BNW-AI boss fight from
 the field via `FieldMap.fieldController.ExcuteEncount(party, bg)`; F10 in battle
