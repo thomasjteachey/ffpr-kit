@@ -71,8 +71,17 @@ LINK_CHECKS = [
 ]
 
 
-def status_links(rom):
-    """The linked-status checks in a ROM's C2 bank: [(condition ids, condition ids they also block)]."""
+GAME_LINKS = LINK_CHECKS[0][1] + LINK_CHECKS[1][1]   # the game's own checks (C2/26A8, C2/26BB)
+
+
+def status_links(rom, van=None):
+    """The linked-status checks in a ROM's C2 bank: [(condition ids, condition ids they also block)].
+    van: the vanilla side the mod was made from. When it holds none of the checks, there's no battle
+    code to read (a ROM-free generator ships the data tables only, and the mod's own code patches
+    there don't include these), so the game's own links stand; a mod that changed them says so in
+    its profile (profile.status_links)."""
+    if van is not None and not any(code in van.data[0x020000:0x030000] for code, _ in LINK_CHECKS):
+        return list(GAME_LINKS)
     bank = rom.data[0x020000:0x030000]
     return [link for code, links in LINK_CHECKS if code in bank for link in links]
 
@@ -92,13 +101,15 @@ def linked_blocks(blocked, worn, links):
         out = more
 
 
-def apply_links(rom, tables, log):
+def apply_links(rom, tables, log, links=None, van=None):
     """The mod ROM's status links (status_links) on every armor row (its worn statuses and protections)
     and every monster's immunities (its starting statuses count as worn). Run after the porters that set
     wear groups (port_item_effects). A wearer keeps a worn status its other gear blocks only with the
-    kit's EquipmentConditionPriority (the PR drops it at battle entry; the SNES never checks it)."""
-    links = status_links(rom)
-    log(f"status links in the ROM: {[(t, a) for t, a in links]}")
+    kit's EquipmentConditionPriority (the PR drops it at battle entry; the SNES never checks it).
+    links: the profile's own (profile.status_links), for a ROM-free base whose mod changed them."""
+    if links is None:
+        links = status_links(rom, van)
+    log(f"status links: {[(t, a) for t, a in links]}")
     if not links:
         return {}
     cg = G.GroupTable("condition_group", "condition_id", ["type_id"],

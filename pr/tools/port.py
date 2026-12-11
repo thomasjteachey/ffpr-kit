@@ -1448,7 +1448,7 @@ def _main(profile):
     for name, ids in list(port_item_effects(van, bnw, tables, sp).items()) + list(sp.changed.items()):
         changed.setdefault(name, set()).update(ids)
     # the ROM's linked statuses (Regen/Sap, Haste/Slow) on the final wear groups and protections
-    for name, ids in port_resist.apply_links(bnw, tables, log).items():
+    for name, ids in port_resist.apply_links(bnw, tables, log, getattr(profile, "status_links", None), van).items():
         changed.setdefault(name, set()).update(ids)
     # the monsters' item abilities from those final item rows (a mod's Slim Jim was Smoke Bomb's: Dadaluma ran away)
     for name, ids in port_ai.refresh_item_abilities(tables, log).items():
