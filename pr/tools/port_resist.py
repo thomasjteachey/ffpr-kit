@@ -80,12 +80,16 @@ def status_links(rom):
 def linked_blocks(blocked, worn, links):
     """The condition ids a fighter blocks once the links apply to its blocks and worn statuses. A worn
     status itself is never added (the wearer keeps it: the SNES sets permanent statuses directly)."""
-    have = set(blocked) | set(worn)
     out = set(blocked)
-    for trigger, also in links:
-        if have & set(trigger):
-            out |= set(also) - set(worn)
-    return out
+    while True:   # to a fixed point: a worn Sap blocks Regen, and that Regen block the other Sap ids
+        have = out | set(worn)
+        more = set(out)
+        for trigger, also in links:
+            if have & set(trigger):
+                more |= set(also) - set(worn)
+        if more == out:
+            return out
+        out = more
 
 
 def apply_links(rom, tables, log):
