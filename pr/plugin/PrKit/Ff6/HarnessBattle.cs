@@ -23,6 +23,7 @@ namespace PrKit.Ff6
     //   endfight                       every enemy dies the game's way (the kit's AI host: SnesAiHost.KillAllForTest)
     //   giveespers [all|<content id>..]   magicite into the inventory (memory only; content type 9), e.g. to see
     //                                  a mod's Magicite list in a test
+    //   equip <party 0-3|cN> <content id> [equip slot 1-6]   wear an item (given first if needed; memory only)
     // Units: p<n> = the n-th party member (GetPlayerUnits order, dead ones included), e<n> = the n-th monster.
     public static class HarnessBattle
     {
@@ -44,6 +45,7 @@ namespace PrKit.Ff6
             HarnessSwdTech.Register();   // swdtech <1-8>: a Bushido technique's charge against the mod's SNES
             Harness.Register("endfight", _ => SnesAiHost.KillAllForTest("endfight"), "endfight: every enemy left dies the game's way");
             Harness.Register("giveespers", GiveEspers, "giveespers [all|<content id>..]: magicite into the inventory (memory only)");
+            Harness.Register("equip", Equip, "equip <party 0-3|cN> <content id> [equip slot 1-6, default 5 (relic 1)]: give the item if needed and equip it (memory only)");
             Harness.Register("ticks", Ticks, "ticks [clear]: the kit's SNES status clock this run: Regen/Sap/Poison ticks per fighter (count, gaps in s)");
         }
 
@@ -186,6 +188,40 @@ namespace PrKit.Ff6
                 n++;
             }
             return $"giveespers: {n} added, {udm.OwnedMagicStoneList.Count} owned";
+        }
+
+        // equip <party index 0-3 | cN (character status id N)> <content id> [equip slot 1-6]: a test wears an item (a
+        // relic's worn statuses, say) without the menus. Gives it first if the inventory has none. The equip menu's own
+        // path (SetEquip), then UpdateEquipParameter, which rebuilds the parameter's Equip* lists (a plain EquipmentData
+        // write leaves them empty). Memory only, like every test change.
+        static string Equip(string[] a)
+        {
+            if (a.Length < 2 || !int.TryParse(a[1], out int content)) return "error: equip <party 0-3|cN> <content id> [equip slot 1-6]";
+            int es = a.Length > 2 && int.TryParse(a[2], out int e) && e >= 1 && e <= 6 ? e : 5;
+            var udm = UserDataManager.Instance();
+            if (udm?.OwnedCharacterList == null) return "error: load a save first";
+            int charId = -1;
+            if (a[0].StartsWith("c") && int.TryParse(a[0].Substring(1), out int status))
+            {
+                foreach (var o in udm.OwnedCharacterList) if (o != null && o.characterStatusId == status) { charId = o.Id; break; }
+            }
+            else if (int.TryParse(a[0], out int idx))
+            {
+                var party = udm.GetPartyMemberData();
+                if (party != null && idx >= 0 && idx < party.Count && party[idx] != null) charId = party[idx].Id;
+            }
+            Last.Data.User.OwnedCharacterData m = null;
+            foreach (var o in udm.OwnedCharacterList) if (o != null && o.Id == charId) { m = o; break; }
+            if (m == null) return $"error: no character {a[0]}";
+            var item = udm.SearchOwnedItem(content);
+            if (item == null) { new OwnedItemClient().AddOwnedItem(content, 1); item = udm.SearchOwnedItem(content); }
+            if (item == null) return $"error: content {content} not in the inventory after giving it";
+            var key = (EquipSlotType)es;
+            new OwnedCharacterClient().SetEquip(m.Id, key, item, false, false);
+            m.UpdateEquipParameter();
+            var eq = m.EquipmentData;
+            bool worn = eq != null && eq.ContainsKey(key) && eq[key] != null && eq[key].ContentId == content;
+            return $"equip: {m.Name} (status {m.characterStatusId}) {(worn ? "wears" : "did NOT get")} content {content} in equip slot {es}";
         }
 
         static string BattleItem(string[] args)
