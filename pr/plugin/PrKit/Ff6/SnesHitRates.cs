@@ -18,13 +18,24 @@ namespace PrKit.Ff6
         public static readonly ConditionType[] NotOnSnes = { ConditionType.Temptation };
         static bool done;
 
+        static Il2CppStructArray<ConditionType> gamePlus, gameMinus;   // the game's own lists, before any mod's change
+
         // a log line once the arrays are changed; null when already done
         public static string Fix(string tag, ICollection<ConditionType> dropPlus, ICollection<ConditionType> dropMinus)
         {
             if (done) return null;
+            return Set(tag, dropPlus, dropMinus);
+        }
+
+        // the game's own lists without these statuses, whatever an earlier call set (a mod that switches between
+        // two mods' rules per game); a log line
+        public static string Set(string tag, ICollection<ConditionType> dropPlus, ICollection<ConditionType> dropMinus)
+        {
             done = true;
-            var plus = CalcExecuteFF6.HitRatePlusConditions;
-            var minus = CalcExecuteFF6.HitRateMinusConditions;
+            gamePlus ??= CalcExecuteFF6.HitRatePlusConditions;
+            gameMinus ??= CalcExecuteFF6.HitRateMinusConditions;
+            var plus = gamePlus;
+            var minus = gameMinus;
             if (plus == null || minus == null) return $"[hit] {tag}: the game's hit-rate status lists weren't found: left as they are";
             string wasPlus = Names(plus), wasMinus = Names(minus);
             CalcExecuteFF6.HitRatePlusConditions = Without(plus, dropPlus);

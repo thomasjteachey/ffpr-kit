@@ -65,9 +65,13 @@ namespace PrKit.Ff6
 
         static System.Reflection.MethodInfo getAse, updateConditionHp;
 
+        static bool hooksIn;
+
         public static void Patch(Harmony h, SnesAiMod mod)
         {
-            Mod = mod;
+            if (mod != null) Mods.Add(mod);
+            if (hooksIn) return;   // a second mod: the hooks are in (Mod picks the one that runs)
+            hooksIn = true;
             var t = typeof(Last.Interpreter.Instructions.BattleAI);
             foreach (var (name, pre) in new[] { ("LoopAct", nameof(LoopAct_Prefix)), ("CounterAct", nameof(CounterAct_Prefix)), ("FinalAttackAct", nameof(FinalAttackAct_Prefix)) })
             {

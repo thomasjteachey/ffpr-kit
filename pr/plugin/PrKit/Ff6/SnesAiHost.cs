@@ -43,7 +43,17 @@ namespace PrKit.Ff6
     public static partial class SnesAiHost
     {
         const double SnesFps = 60.0988, TickSeconds = 16 / SnesFps;
-        internal static SnesAiMod Mod;
+        // every mod that called Patch; the latest that is Active runs (a mod that offers another mod's rules
+        // per game registers both, that one last), else the first
+        internal static readonly List<SnesAiMod> Mods = new List<SnesAiMod>();
+        internal static SnesAiMod Mod
+        {
+            get
+            {
+                for (int i = Mods.Count - 1; i >= 0; i--) if (Mods[i].Active) return Mods[i];
+                return Mods.Count > 0 ? Mods[0] : null;
+            }
+        }
 
         // SNES status bit (status 1-4, 0-31) -> PR ConditionType (-1: none; NearFatal is HP-based)
         static readonly int[] StatusCondition =
