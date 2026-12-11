@@ -17,11 +17,14 @@ namespace PrKit.Ff6
     // A mod can opt into worn conditions taking priority over immunity. On battle entry, the game
     // removes immune conditions from the worn list itself. Mod-supplied rules mask only the
     // matching immunities during that calculation, before the game can remove the conditions.
+    // allWorn masks every immunity there: every worn condition stays, as on the SNES, where a fighter's
+    // permanent (worn) statuses are taken out of its blockable ones before any check (FF6 C2/2675), so
+    // gear that blocks Regen leaves another piece's Auto-Regen on.
     public static class EquipmentConditionPriority
     {
         static Func<bool> enabled;
         static IReadOnlyList<EquipmentConditionRule> battleEntryRules = Array.Empty<EquipmentConditionRule>();
-        static bool battleEntryPatched;
+        static bool battleEntryPatched, allWornKept;
         static readonly object equipmentResolution = new object();
         [ThreadStatic] static bool inside;
 
@@ -32,15 +35,16 @@ namespace PrKit.Ff6
         }
 
         public static void Apply(Harmony harmony, Func<bool> enabledForMod,
-            IReadOnlyList<EquipmentConditionRule> rules = null)
+            IReadOnlyList<EquipmentConditionRule> rules = null, bool allWorn = false)
         {
             bool first = enabled == null;
             enabled = enabledForMod ?? (() => true);
             battleEntryRules = rules ?? Array.Empty<EquipmentConditionRule>();
+            allWornKept = allWorn;
             if (first)
                 Hooks.Patch(harmony, typeof(PlayerCharacterParameter), "ConfirmedResistanceCondtionList",
                     typeof(EquipmentConditionPriority), postfix: nameof(Resistances_Postfix));
-            if (battleEntryRules.Count > 0 && !battleEntryPatched)
+            if ((battleEntryRules.Count > 0 || allWornKept) && !battleEntryPatched)
                 battleEntryPatched = Hooks.Patch(harmony, typeof(PlayerCharacterParameter), "GetEquipmentConfirmedConditionList",
                     typeof(EquipmentConditionPriority), prefix: nameof(WornConditions_Prefix), finalizer: nameof(WornConditions_Finalizer));
         }
@@ -49,7 +53,7 @@ namespace PrKit.Ff6
         {
             __state = null;
             if (!Hooks.IsA<PlayerCharacterParameter>(__instance) || enabled?.Invoke() != true ||
-                battleEntryRules.Count == 0 || BattlePlugManager.Instance()?.IsBattle() != true) return;
+                (battleEntryRules.Count == 0 && !allWornKept) || BattlePlugManager.Instance()?.IsBattle() != true) return;
             try
             {
                 var equipment = __instance.parent?.EquipmentData;
@@ -64,7 +68,7 @@ namespace PrKit.Ff6
                     if (rule.RequiredContentIds.Length == 0 || !worn.IsSupersetOf(rule.RequiredContentIds)) continue;
                     allowed.UnionWith(rule.ConditionIds);
                 }
-                if (allowed.Count == 0) return;
+                if (allowed.Count == 0 && !allWornKept) return;
 
                 var state = new BattleEntryState();
                 // Matching queries must not race a temporary swap, even when the map is already masked
@@ -75,14 +79,16 @@ namespace PrKit.Ff6
                 if (resistance == null || resistance.Count == 0) return;
 
                 var masked = new ResistanceMap();
-                foreach (var pair in resistance)
-                    if (!allowed.Contains(pair.Key)) masked.Add(pair.Key, pair.Value);
+                if (!allWornKept)
+                    foreach (var pair in resistance)
+                        if (!allowed.Contains(pair.Key)) masked.Add(pair.Key, pair.Value);
                 if (masked.Count == resistance.Count) return;
                 state.Original = resistance;
                 state.Masked = masked;
                 __instance.EquipResistanceCondtionList = masked;
-                Hooks.NoteOnce("equipment-conditions-entry", () =>
-                    $"equipment conditions protected at battle entry [{string.Join(",", allowed)}]");
+                Hooks.NoteOnce("equipment-conditions-entry", () => allWornKept
+                    ? "equipment conditions protected at battle entry [all worn]"
+                    : $"equipment conditions protected at battle entry [{string.Join(",", allowed)}]");
             }
             catch (Exception e) { Hooks.WarnOnce("equipment-conditions-entry", e); }
         }
