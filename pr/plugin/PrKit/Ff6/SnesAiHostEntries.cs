@@ -209,8 +209,8 @@ namespace PrKit.Ff6
                             f.HiddenTurnAt[s] = f.Clock + HiddenTurnSeconds;
                             did.Add($"{s}:dormant");
                         }
-                        else did.Add(Bring(f, ec, bm, s, unit));
-                        if (f.HoldEnd && f.Creating.Count == 0) { bm.BattleEndJugment?.SetEnabled(true); f.HoldEnd = false; }
+                        else did.Add(Bring(f, ec, bm, s, unit, (a.UntargetableEntrySlots & (1 << s)) != 0));
+                        if (f.HoldEnd && f.Creating.Count == 0 && f.InFlightCell == 0) { bm.BattleEndJugment?.SetEnabled(true); f.HoldEnd = false; }
                     }
                     else
                     {
@@ -296,7 +296,7 @@ namespace PrKit.Ff6
 
         // a member brought in the PR's way: into its cell, a dead one's data there cleared first (AddEnemy's
         // CreateEnemy does the same); the new unit joins the fight as that slot when it appears
-        static string Bring(Fight f, EventCommand ec, BattlePlugManager bm, int s, BattleEnemyData dead)
+        static string Bring(Fight f, EventCommand ec, BattlePlugManager bm, int s, BattleEnemyData dead, bool untargetable)
         {
             var m = f.Members != null && s < f.Members.Length ? f.Members[s] : null;
             int cell = m != null ? m[1] : dead?.UniqueId ?? 0;
@@ -306,7 +306,9 @@ namespace PrKit.Ff6
             f.SnesId.Remove(cell);
             if (f.CellSlots != null && cell < f.CellSlots.Length) f.CellSlots[cell] = s;
             int prId = PrMonsterOf(id);
-            f.Creating.Enqueue((prId, cell));
+            f.Creating.Enqueue((prId, cell, untargetable));
+            // The old unit can leave this pass, before the game's asynchronous replacement exists.
+            Hold(f, bm, 15);
             f.Hidden.Remove(s);
             return $"{s}:in({prId}@{cell})";
         }
@@ -331,22 +333,25 @@ namespace PrKit.Ff6
             if (ec == null) return;
             if (f.InFlightCell > 0)
             {
-                bool here = false;
+                BattleEnemyData arrived = null;
                 foreach (var e in bm.GetEnemyUnits())
                 {
                     var ed = e?.TryCast<BattleEnemyData>();
-                    if (ed != null && ed.UniqueId == f.InFlightCell && !IsDead(ed)) here = true;
+                    if (ed != null && ed.UniqueId == f.InFlightCell && !IsDead(ed)) arrived = ed;
                 }
-                if (!here && f.Clock - f.InFlightSince < 3) return;
+                if (arrived == null && f.Clock - f.InFlightSince < 3) return;
+                if (arrived != null && f.InFlightUntargetable)
+                    ec.AddConditionEnemy(arrived.UniqueId, NotTargetingCondition);
                 f.InFlightCell = 0;
                 if (f.Creating.Count == 0 && f.HoldEnd) { bm.BattleEndJugment?.SetEnabled(true); f.HoldEnd = false; }
             }
             if (f.Creating.Count == 0) return;
-            var (prId, cell) = f.Creating.Dequeue();
+            var (prId, cell, untargetable) = f.Creating.Dequeue();
             try { bm.BattleStatusControl?.BattleStatusControlInfo?.RemoveEnemyData(cell); }   // a dead one there (AddEnemy does it)
             catch (Exception e) { Hooks.WarnOnce("enemy-ai-remove", e); }
             ec.InBattleEnemy(prId, cell);
             f.InFlightCell = cell;
+            f.InFlightUntargetable = untargetable;
             f.InFlightSince = f.Clock;
         }
 
