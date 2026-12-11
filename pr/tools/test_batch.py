@@ -100,14 +100,17 @@ SHELF = os.path.join(BEP, "mod-shelf")
 MAGICITE_CFG = os.path.join(BEP, "config", "silvris.magicite.cfg")
 
 
-def _saves_dir():
-    """the game's save folder (Documents/My Games/FINAL FANTASY VI PR/Steam/<the Steam account's id>): FF6PR_SAVES, else
-    the account folder there (the newest, if several), else the Steam folder itself. No user name or account id in
-    the code: the kit is public (repo_publish refuses local user folders)."""
-    if os.environ.get("FF6PR_SAVES"):
-        return os.environ["FF6PR_SAVES"]
+def _saves_dir(game="ff6"):
+    """a game's save folder (Documents/My Games/<its folder: FINAL FANTASY VI PR, ...>/Steam/<the Steam account's id>):
+    FF6PR_SAVES (FF VI) or PRKIT_<ID>_SAVES, else the account folder there (the newest, if several), else the Steam
+    folder itself. No user name or account id in the code: the kit is public (repo_publish refuses local user folders)."""
+    env = os.environ.get("FF6PR_SAVES") if game == "ff6" else None
+    env = env or os.environ.get(f"PRKIT_{game.upper()}_SAVES")
+    if env:
+        return env
+    folder = "FINAL FANTASY VI PR" if game == "ff6" else _games().BY_ID[game].installdir
     steam = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), "Documents", "My Games",
-                         "FINAL FANTASY VI PR", "Steam")
+                         folder, "Steam")
     try:
         ids = [d for d in os.listdir(steam) if d.isdigit() and os.path.isdir(os.path.join(steam, d))]
     except OSError:
@@ -115,7 +118,42 @@ def _saves_dir():
     return max((os.path.join(steam, d) for d in ids), key=os.path.getmtime) if ids else steam
 
 
+def _games():
+    from prkit import games   # (the installs on this PC: Steam's library list, PRKIT_<ID>_DIR)
+    return games
+
+
 SAVES = _saves_dir()
+
+# The game the running run launches: FF VI, or a "kit" run's own "game" (ff4, ff5, ...). launch() sets it (and
+# RUN_LOG) for the run's length; its process, BepInEx folder (log, locks), Magicite folder and save folder follow.
+RUN_GAME = "ff6"
+
+
+def run_game(run):
+    """a run's game id: a "kit" run's "game" (ff6 if none), every other kind's FF VI. KeyError: no such game"""
+    return _games().resolve_id(run.get("game", "ff6")) if run.get("kind") == "kit" else "ff6"
+
+
+def game_dir(game=None):
+    """a game's install folder (FF VI: GAME). FileNotFoundError: not installed here"""
+    game = game or RUN_GAME
+    return GAME if game == "ff6" else os.path.dirname(_games().get(game).bepinex)
+
+
+def game_bepinex(game=None):
+    return os.path.join(game_dir(game), "BepInEx")
+
+
+def game_exe(game):
+    """a game's process image name (FINAL FANTASY VI.exe, ...)"""
+    return "FINAL FANTASY VI.exe" if game == "ff6" else _games().get(game).process + ".exe"
+
+
+def pr_exes():
+    """every Pixel Remaster's process image name: any of them running blocks a launch (the user plays it, or
+    another run's game holds the harness port)"""
+    return [game_exe(s.id) for s in _games().SPECS]
 PY = os.path.join(PR, ".venv", "Scripts", "python.exe")
 if not os.path.exists(PY) and os.environ.get("TEST_BATCH_PY"):
     PY = os.environ["TEST_BATCH_PY"]     # a worktree batch's runner without a .venv in the worktree: the main folder's
@@ -157,12 +195,17 @@ def tasks(image):
     return [l for l in out.splitlines() if image.lower() in l.lower()]
 
 
-def game_pids():
-    pids = []
-    for row in csv.reader(tasks("FINAL FANTASY VI.exe")):
-        if len(row) > 1 and row[1].strip().isdigit():
-            pids.append(int(row[1]))
-    return pids
+def game_processes(game=None):
+    """[(image name, pid)] of a game's processes (game: ff4, ff5, ...), or of every Pixel Remaster's when None"""
+    names = {game_exe(game).lower()} if game else {n.lower() for n in pr_exes()}
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    return [(row[0], int(row[1])) for row in csv.reader(out.splitlines())
+            if len(row) > 1 and row[0].lower() in names and row[1].strip().isdigit()]
+
+
+def game_pids(game=None):
+    """pids of a game's processes, or of every Pixel Remaster's (a warm game of any of them is one of these)"""
+    return [pid for _, pid in game_processes(game)]
 
 
 def pid_alive(pid):
@@ -228,8 +271,9 @@ def kill_pid(pid):
 def blocked():
     if tasks("Wow.exe"):
         return "Wow.exe is running (the user plays): wait"
-    if tasks("FINAL FANTASY VI.exe"):
-        return "FINAL FANTASY VI.exe is running"
+    running = game_processes()
+    if running:
+        return f"{running[0][0]} is running"
     return None
 
 
@@ -329,26 +373,38 @@ def same_file(a, b):
     return os.path.exists(a) and os.path.exists(b) and os.path.getsize(a) == os.path.getsize(b) and md5(a) == md5(b)
 
 
-def save_digest():
+def save_digest(game=None):
+    """{file: (size, mtime, md5)} of a game's save folder (the running run's game's by default): test runs never save"""
+    saves = SAVES if (game or RUN_GAME) == "ff6" else _saves_dir(game or RUN_GAME)
     d = {}
-    for root, _, files in os.walk(SAVES):
+    for root, _, files in os.walk(saves):
         for n in files:
             p = os.path.join(root, n)
             st = os.stat(p)
-            d[os.path.relpath(p, SAVES)] = (st.st_size, st.st_mtime_ns, md5(p))
+            d[os.path.relpath(p, saves)] = (st.st_size, st.st_mtime_ns, md5(p))
     return d
+
+
+def game_log(run):
+    """the BepInEx log of the game a run launches: a "kit" run's own game's (its "game": ff4, ff5, ...; the install
+    tools/prkit/games.py finds), every other run's FF VI's (LOG). KeyError/FileNotFoundError: no such game here."""
+    game = run_game(run)
+    return LOG if game == "ff6" else os.path.join(game_bepinex(game), "LogOutput.log")
+
+
+RUN_LOG = LOG   # the log the running run's checks read (launch() points it at game_log(run), then back at LOG)
 
 
 def log_size():
     try:
-        return os.path.getsize(LOG)
+        return os.path.getsize(RUN_LOG)
     except OSError:
         return 0
 
 
 def read_log(start=0):
     try:
-        with open(LOG, encoding="utf-8", errors="replace", newline="") as f:
+        with open(RUN_LOG, encoding="utf-8", errors="replace", newline="") as f:
             f.seek(start)
             return f.read()
     except OSError:
@@ -358,7 +414,7 @@ def read_log(start=0):
 def read_log_lines(pos):
     """(complete new lines of the BepInEx log from byte pos, the position after them)"""
     try:
-        with open(LOG, "rb") as f:
+        with open(RUN_LOG, "rb") as f:
             f.seek(pos)
             data = f.read()
     except OSError:
@@ -463,8 +519,8 @@ def wait_quiet(folder, quiet=20, max_wait=300, must=()):
         time.sleep(5)
 
 
-def ff6_crash_handler():
-    """a UnityCrashHandler64.exe of FF6's own folder (other Unity games and harnesses run their own: a JRPG Rogue
+def crash_handler(game="ff6"):
+    """a UnityCrashHandler64.exe of the game's own folder (other Unity games and harnesses run their own: a JRPG Rogue
     harness's held every FF6 batch for 300 s, 2026-12-03); any one counts when its path can't be read"""
     if not tasks("UnityCrashHandler64.exe"):
         return False
@@ -474,13 +530,13 @@ def ff6_crash_handler():
     paths = [l.strip() for l in out.splitlines() if l.strip()]
     if not paths:
         return True
-    return any(os.path.normcase(p).startswith(os.path.normcase(GAME)) for p in paths)
+    return any(os.path.normcase(p).startswith(os.path.normcase(game_dir(game))) for p in paths)
 
 
-def probe_lock_held():
+def probe_lock_held(game="ff6"):
     """BepInEx/probe_run.lock is there and its pid is alive (a dead run's lock, left behind, holds nothing: 12-10
     an install waited 300 s on one from 00:17 whose holder was long gone)"""
-    lock = os.path.join(BEP, "probe_run.lock")
+    lock = os.path.join(game_bepinex(game), "probe_run.lock")
     if not os.path.exists(lock):
         return False
     try:
@@ -491,13 +547,13 @@ def probe_lock_held():
     return bool(other) and pid_alive(other)
 
 
-def game_gone(quiet=10, max_wait=300):
-    """None once no FINAL FANTASY VI.exe, no UnityCrashHandler64.exe and no BepInEx/probe_run.lock for `quiet` s
+def game_gone(quiet=10, max_wait=300, game="ff6"):
+    """None once no game process (FINAL FANTASY VI.exe), no crash handler of its own and no BepInEx/probe_run.lock for `quiet` s
     straight (a closing game, its crash handler or the launcher's cleanup still held Magicite/<Mod> when
     another batch's install moved it, 17:04, 2026-11-20), else why not"""
     t0, since = time.time(), None
     while time.time() - t0 < max_wait:
-        busy = tasks("FINAL FANTASY VI.exe") or ff6_crash_handler() or probe_lock_held()
+        busy = game_pids(game) or crash_handler(game) or probe_lock_held(game)
         if busy:
             since = None
         else:
@@ -1722,6 +1778,23 @@ def evaluate(req, text, step_fail):
 
 
 def launch(run, stamp, opts=None):
+    """one run on its own game (run_game: a "kit" run's "game", else FF VI): its pass/fail matches and its report's
+    log come from that game's BepInEx log, the lock check from its BepInEx folder, the "saves unchanged" check from
+    its save folder, the Magicite check from its Magicite folder"""
+    global RUN_LOG, RUN_GAME
+    try:
+        game = run_game(run)
+        log = game_log(run)
+    except (KeyError, OSError) as e:
+        return {"run": run["name"], "skipped": f"no game {run.get('game')!r} here: {e}"}
+    RUN_GAME, RUN_LOG = game, log
+    try:
+        return launch_run(run, stamp, opts)
+    finally:
+        RUN_GAME, RUN_LOG = "ff6", LOG
+
+
+def launch_run(run, stamp, opts=None):
     reuse = None
     w = warm_load()
     if w:
@@ -1739,7 +1812,7 @@ def launch(run, stamp, opts=None):
         OUR_GAMES.add(reuse["pid"])   # this batch uses it now: a crash stops it too
     if not reuse:
         for name in ("probe_run.lock", "prkit_run.lock"):
-            lock = os.path.join(BEP, name)
+            lock = os.path.join(game_bepinex(), name)
             if os.path.exists(lock):
                 try:
                     with open(lock, encoding="ascii", errors="replace") as f:
@@ -1759,7 +1832,7 @@ def launch(run, stamp, opts=None):
             return {"run": run["name"], "skipped": f"setup failed ({' '.join(cmd)}): {o.strip()[-300:]}"}
     try:
         if not reuse:
-            conflicts = magicite_conflicts()
+            conflicts = magicite_conflicts(MAGICITE_DIR if RUN_GAME == "ff6" else _games().get(RUN_GAME).magicite_dir)
             if conflicts:
                 return {"run": run["name"], "skipped": "pre-flight: two installed Magicite folders ship the same files (the game "
                         f"reads one): {'; '.join(conflicts[:3])}" + (f" (+{len(conflicts) - 3})" if len(conflicts) > 3 else "")}
@@ -1884,7 +1957,7 @@ def harness_requests(run, t, transcript, out_path, reuse, opts):
             close_part(log_from)
             break
         if cold:
-            pids = game_pids()
+            pids = game_pids(RUN_GAME)
             w["pid"] = pids[0] if len(pids) == 1 else None
             if w["pid"]:
                 OUR_GAMES.add(w["pid"])
@@ -2371,11 +2444,11 @@ def preflight_blocked(batch, secs_saved):
     return s
 
 
-def magicite_conflicts():
+def magicite_conflicts(magicite_dir=MAGICITE_DIR):
     """asset files two installed Magicite folders both ship (the game reads one): checked before each launch"""
     try:
-        folders = [os.path.join(MAGICITE_DIR, d) for d in sorted(os.listdir(MAGICITE_DIR))
-                   if os.path.isdir(os.path.join(MAGICITE_DIR, d))]
+        folders = [os.path.join(magicite_dir, d) for d in sorted(os.listdir(magicite_dir))
+                   if os.path.isdir(os.path.join(magicite_dir, d))]
     except OSError:
         return []
     if len(folders) < 2:

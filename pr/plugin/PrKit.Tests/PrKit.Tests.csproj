@@ -11,34 +11,31 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+    <DefineConstants>$(DefineConstants);FF6_BUILD</DefineConstants>
   </PropertyGroup>
   <Import Project="..\PrKit\Games.props" Condition="Exists('..\PrKit\Games.props')" />
   <PropertyGroup>
     <GameDir Condition="'$(GameDir)' == ''">$(PrGameDir_ff6)</GameDir>
   </PropertyGroup>
   <ItemGroup>
+    <!-- compiled as the FF6 build the plugins make (PrKit.props with PrGame ff6): the kit's game-free folders
+         and its FF6 part, since Features.cs and Harness.cs use them. The tests run only the game-free rules
+         among them: the SNES encounter rules, battle opening, Suplex, ATB and status clock, SwdTech,
+         calculator and target-phase policies. -->
     <Compile Include="..\PrKit\*.cs" />
-    <!-- the FF6 part that needs no game: the SNES encounter rules (rate tables, rolls, mean steps) -->
-    <Compile Include="..\PrKit\Ff6\SnesEncounterRules.cs" />
-    <Compile Include="..\PrKit\Ff6\SnesBattleOpeningRules.cs" />
-    <!-- and which monsters Suplex misses (the SNES's monster flag; SnesSuplex.cs applies it in battle) -->
-    <Compile Include="..\PrKit\Ff6\SnesSuplexRules.cs" />
-    <!-- the SNES's battle timing: the ATB's and wait timer's math, the status clock (SnesAtb / SnesStatusTicks are the game's side) -->
-    <Compile Include="..\PrKit\Ff6\SnesAtbRules.cs" />
-    <Compile Include="..\PrKit\Ff6\SnesSwdTechRules.cs" />
-    <Compile Include="..\PrKit\Ff6\SnesStatusClock.cs" />
-    <!-- how BattleCalcs composes calculator policies (BattleCalcs.cs is the game's side) -->
-    <Compile Include="..\PrKit\Ff6\BattleCalcRules.cs" />
-    <!-- how the battle target phases pick one policy answer (BattlePhases.cs is the game's side) -->
-    <Compile Include="..\PrKit\Ff6\BattlePhaseRules.cs" />
-    <!-- run here: BepInEx's config/logging and Harmony's types (plain .NET; no patching happens) -->
+    <Compile Include="..\PrKit\Events\*.cs" />
+    <Compile Include="..\PrKit\Ai\*.cs" />
+    <Compile Include="..\PrKit\Engine\*.cs" />
+    <Compile Include="..\PrKit\Ff6\*.cs" />
+    <!-- run here: BepInEx's config/logging and Harmony's types (plain .NET; no patching happens), and
+         Il2CppInterop's, which loading the kit's Hooks class needs (its methods' Il2CppObjectBase constraints) -->
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Core.dll" Private="true" />
     <Reference Include="$(GameDir)\BepInEx\core\0Harmony.dll" Private="true" />
+    <Reference Include="$(GameDir)\BepInEx\core\Il2CppInterop.Runtime.dll" Private="true" />
+    <Reference Include="$(GameDir)\BepInEx\core\Il2CppInterop.Common.dll" Private="true" />
     <!-- compile only: the kit's game-side files (never run by these tests) -->
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll" Private="false" />
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Unity.Common.dll" Private="false" />
-    <Reference Include="$(GameDir)\BepInEx\core\Il2CppInterop.Runtime.dll" Private="false" />
-    <Reference Include="$(GameDir)\BepInEx\core\Il2CppInterop.Common.dll" Private="false" />
     <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false" />
   </ItemGroup>
 </Project>

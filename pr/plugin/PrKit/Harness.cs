@@ -83,14 +83,19 @@ namespace PrKit
         static IntPtr pressKey = IntPtr.Zero;
         static int pressFrom, pressUntil, quietUntil, waitUntil;
 
-        static readonly Dictionary<string, Func<Key>> Keys = new Dictionary<string, Func<Key>>(StringComparer.OrdinalIgnoreCase)
+        // in a class of its own: the game's Key type loads on the first press, not with Harness, so code that only
+        // registers commands (Harness.Register) runs without the game's assemblies (the kit's offline tests)
+        static class KeyNames
         {
-            ["action"] = () => Key.Action, ["cancel"] = () => Key.Cancel, ["menu"] = () => Key.Menu,
-            ["up"] = () => Key.Up, ["down"] = () => Key.Down, ["left"] = () => Key.Left, ["right"] = () => Key.Right,
-            ["pageup"] = () => Key.PageUp, ["pagedown"] = () => Key.PageDown, ["switchleft"] = () => Key.SwitchLeft,
-            ["switchright"] = () => Key.SwitchRight, ["start"] = () => Key.Start, ["select"] = () => Key.Select,
-            ["shortcut"] = () => Key.Shortcut,
-        };
+            internal static readonly Dictionary<string, Func<Key>> All = new Dictionary<string, Func<Key>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["action"] = () => Key.Action, ["cancel"] = () => Key.Cancel, ["menu"] = () => Key.Menu,
+                ["up"] = () => Key.Up, ["down"] = () => Key.Down, ["left"] = () => Key.Left, ["right"] = () => Key.Right,
+                ["pageup"] = () => Key.PageUp, ["pagedown"] = () => Key.PageDown, ["switchleft"] = () => Key.SwitchLeft,
+                ["switchright"] = () => Key.SwitchRight, ["start"] = () => Key.Start, ["select"] = () => Key.Select,
+                ["shortcut"] = () => Key.Shortcut,
+            };
+        }
 
         public static void Register(string name, Func<string[], string> run, string help) =>
             Register(name, (args, tick) => tick == 0 ? run(args) ?? "" : "", help);
@@ -411,7 +416,7 @@ namespace PrKit
 
         static string StartPress(string[] parts, int frame)
         {
-            if (parts.Length < 2 || !Keys.TryGetValue(parts[1], out var key)) return $"error: keys are {string.Join(" ", Keys.Keys)}";
+            if (parts.Length < 2 || !KeyNames.All.TryGetValue(parts[1], out var key)) return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}";
             int hold = parts.Length > 2 && int.TryParse(parts[2], out var hv) ? Math.Max(1, hv) : 3;
             pressKey = key().Pointer;
             pressFrom = frame + 1;
