@@ -57,6 +57,69 @@ def unported_worn(raw):
 
 
 STOP = 26   # the PR's Stop condition (ENEMY_IMMUNE's status-3 bit 4)
+# Status pairs the SNES links at battle start (C2/2675, every fighter): once the fighter's blockable
+# statuses ($331D status 2, $3330 status 3) lose its permanent ones ($3C6C: the worn statuses), vanilla's
+# C2/26A8 blocks Regen and Sap together when either is blocked, and C2/26BB Haste and Slow. So a worn
+# Regen blocks Sap (a mod's "Auto-Regen (Blocks Sap)"), a Sap protection blocks Regen, a worn Haste blocks
+# Slow. A mod may change a check (one makes only a blocked Haste block Slow) or drop it (another NOPs the
+# Regen/Sap one), so each is found by its code in the mod's ROM: (code, [(when blocked, also blocked)]).
+SAP, REGEN, HASTE, SLOW = (16, 90), (20,), (21,), (25,)
+LINK_CHECKS = [
+    (bytes.fromhex("890002F005894000D00329BFFD"), [(REGEN, SAP), (SAP, REGEN)]),  # BIT #$0200 .. AND #$FDBF
+    (bytes.fromhex("8904F0048908D00229F3"), [(SLOW, HASTE), (HASTE, SLOW)]),      # BIT #$04 .. AND #$F3
+    (bytes.fromhex("8904F0068908D00229F3"), [(HASTE, SLOW)]),                     # a blocked Slow skips it all
+]
+
+
+def status_links(rom):
+    """The linked-status checks in a ROM's C2 bank: [(condition ids, condition ids they also block)]."""
+    bank = rom.data[0x020000:0x030000]
+    return [link for code, links in LINK_CHECKS if code in bank for link in links]
+
+
+def linked_blocks(blocked, worn, links):
+    """The condition ids a fighter blocks once the links apply to its blocks and worn statuses. A worn
+    status itself is never added (the wearer keeps it: the SNES sets permanent statuses directly)."""
+    out = set(blocked)
+    while True:   # to a fixed point: a worn Sap blocks Regen, and that Regen block the other Sap ids
+        have = out | set(worn)
+        more = set(out)
+        for trigger, also in links:
+            if have & set(trigger):
+                more |= set(also) - set(worn)
+        if more == out:
+            return out
+        out = more
+
+
+def apply_links(rom, tables, log):
+    """The mod ROM's status links (status_links) on every armor row (its worn statuses and protections)
+    and every monster's immunities (its starting statuses count as worn). Run after the porters that set
+    wear groups (port_item_effects). A wearer keeps a worn status its other gear blocks only with the
+    kit's EquipmentConditionPriority (the PR drops it at battle entry; the SNES never checks it)."""
+    links = status_links(rom)
+    log(f"status links in the ROM: {[(t, a) for t, a in links]}")
+    if not links:
+        return {}
+    cg = G.GroupTable("condition_group", "condition_id", ["type_id"],
+                      tables.setdefault("condition_group", P.Table("condition_group")))
+    changed = {"armor": set(), "monster": set()}
+    for table, worn_col in (("armor", "wear_condition_group_id"), ("monster", "initial_condition")):
+        if table not in tables:
+            continue
+        for rid, row in tables[table].rows.items():
+            have = cg.members(int(row["resistance_condition"] or 0))
+            blocked = {c for c, _ in have}
+            worn = {c for c, _ in cg.members(int(row[worn_col] or 0))}
+            want = linked_blocks(blocked, worn, links)
+            if want == blocked:
+                continue
+            row["resistance_condition"] = str(cg.find_or_create(have | {(c, "1") for c in want - blocked}))
+            changed[table].add(rid)
+    changed["condition_group"] = cg.new_rows
+    log(f"  status links: armor {len(changed['armor'])}, monsters {len(changed['monster'])} rows")
+    return changed
+
 
 
 class ResistPorter:
