@@ -1331,6 +1331,9 @@ def _main(profile):
     # porter's ids move (the mod's Red Bull and Slim Jim, 2026-11-25)
     for name, ids in list(port_item_effects(van, mod, tables, sp).items()) + list(sp.changed.items()):
         changed.setdefault(name, set()).update(ids)
+    # the ROM's linked statuses (Regen/Sap, Haste/Slow) on the final wear groups and protections
+    for name, ids in port_resist.apply_links(mod, tables, log).items():
+        changed.setdefault(name, set()).update(ids)
     # the monsters' item abilities from those final item rows (the mod's Slim Jim was Smoke Bomb's: Dadaluma ran away)
     for name, ids in port_ai.refresh_item_abilities(tables, log).items():
         changed.setdefault(name, set()).update(ids)
