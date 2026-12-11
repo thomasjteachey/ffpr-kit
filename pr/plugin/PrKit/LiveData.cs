@@ -25,6 +25,16 @@ namespace PrKit
         static readonly Dictionary<string, Dictionary<int, string>> appliedRows = new Dictionary<string, Dictionary<int, string>>();
         static readonly Dictionary<string, string> appliedText = new Dictionary<string, string>();
 
+        // Lookups the game builds once from a table's rows and keeps (it holds the row objects it saw
+        // first, and a table set here gets new ones): dropped after rows of their table are set, so the
+        // game builds them again from the new rows. GameConstantIntUtility's key -> row dictionary is
+        // where every cap comes from (MAX_ATTACK, MAX_LV, MAX_STRNGTH...): without this a table set in
+        // game kept the caps of the tables the game started with.
+        public static readonly Dictionary<string, System.Action> Caches = new Dictionary<string, System.Action>
+        {
+            ["game_constant_int"] = () => Last.Systems.GameConstantIntUtility.gameConstantIntsDic = null,
+        };
+
         public struct Result
         {
             public int Tables, Rows, Skipped, Failed, Messages;
@@ -59,6 +69,7 @@ namespace PrKit
                         var create = type.GetMethod("CreateMaster", new[] { typeof(string) });
                         var cast = template.GetType().GetMethod("TryCast").MakeGenericMethod(type);
                         var lines = File.ReadAllLines(csv);
+                        int before = r.Rows;
                         for (int i = 1; i < lines.Length; i++)
                         {
                             var line = lines[i];
@@ -72,6 +83,11 @@ namespace PrKit
                             r.Rows++;
                         }
                         r.Tables++;
+                        if (r.Rows > before && Caches.TryGetValue(table, out var drop))
+                        {
+                            drop();
+                            Kit.Info($"[live] {table}: the game's lookup of it rebuilt ({r.Rows - before} rows)");
+                        }
                     }
                     catch (Exception e)
                     {
