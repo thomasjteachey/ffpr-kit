@@ -27,6 +27,7 @@ namespace PrKit.Ff6
         public int Attack;     // attack index (spell/skill id) or item id
         public int Targets;    // FF6 target mask (bits 0-3 characters, 8-13 monsters); 0 = the attack's default
         public int B1, B2, B3; // the command's data bytes as written in the script
+        public int UntargetableEntrySlots;  // FB 07 targeting a slot brought in earlier in the same pass
         public override string ToString() => Op switch
         {
             SnesAiOp.Attack => $"attack {Attack:x2} (cmd {Command:x2}) -> {Targets:x4}",

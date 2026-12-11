@@ -81,8 +81,9 @@ namespace PrKit.Ff6
             public readonly List<(BattleEnemyData unit, int slot, int snesId, List<SnesAiAction> entries, double by)> Deferred =
                 new List<(BattleEnemyData, int, int, List<SnesAiAction>, double)>();
             // members coming in, one at a time (InBattleEnemy keeps one pending load: a second call drops the first)
-            public readonly Queue<(int prId, int cell)> Creating = new Queue<(int, int)>();
+            public readonly Queue<(int prId, int cell, bool untargetable)> Creating = new Queue<(int, int, bool)>();
             public int InFlightCell;
+            public bool InFlightUntargetable;
             public double InFlightSince;
             // what last hit each monster slot (its counter script reads it)
             public readonly int[] Retal = Enumerable.Repeat(-1, 6).ToArray();
@@ -439,6 +440,22 @@ namespace PrKit.Ff6
                 case 0x06 when status:
                 case 0x07 when status:
                     {
+                        // An explicit slot restored earlier this pass may not have a PR entity yet.
+                        int entrySlot = a.B2 - 0x30;
+                        if ((uint)entrySlot < 6 && units[4 + entrySlot] == null)
+                        {
+                            int bit = 1 << entrySlot;
+                            int index = entries.FindLastIndex(entry =>
+                                entry.Op == SnesAiOp.EntryExit && (entry.B2 == 0 || entry.B2 == 2) && (entry.B3 & bit) != 0);
+                            if (index >= 0)
+                            {
+                                var entry = entries[index];
+                                if (a.B1 == 0x07) entry.UntargetableEntrySlots |= bit;
+                                else entry.UntargetableEntrySlots &= ~bit;
+                                entries[index] = entry;
+                                return;
+                            }
+                        }
                         int mask = SnesAi.Target(new View(f, units), 4 + slot, a.B2, false, D?.Rules);
                         var did = new List<string>();
                         for (int u = 4; u < 10; u++)
