@@ -41,6 +41,9 @@ namespace PrKit
         public int[] Palette;                  // new art: 0xRRGGBB per palette slot
         public MonsterThumb Thumb;             // its bestiary thumbnail, if any
         public List<MonsterPart> Parts;        // an overlay's monster layers (drawn over it; a plugin can erase one)
+        // a battle background picture (group bg_*): no Magicite file (a battle prefab holds its sprite directly); the
+        // mod's plugin builds it (Build) when that background shows and puts it on screen with PrKit's BattleBackdrop
+        public bool Background;
     }
 
     // One monster's own pixels in an overlay image (zlib RGBA, the image's size): e.g. FF6's final battle
@@ -87,6 +90,7 @@ namespace PrKit
                     W = e.GetProperty("w").GetInt32(),
                     H = e.GetProperty("h").GetInt32(),
                     Sha1 = e.TryGetProperty("sha1", out var s) ? s.GetString() ?? "" : "",
+                    Background = e.TryGetProperty("background", out var bk) && bk.ValueKind == JsonValueKind.True,
                 };
                 if (e.TryGetProperty("from", out var f))
                 {
@@ -158,7 +162,7 @@ namespace PrKit
                 if (lines.Length == 0 || lines[0].Trim() != r.Id) return false;
                 if (switchDir != null && r.Images.Where(ReplacesGame).Any(i => !File.Exists(SwitchPath(switchDir, true, i)) || !File.Exists(SwitchPath(switchDir, false, i))))
                     return false;
-                return r.Images.All(i => File.Exists(PngPath(modDir, i)) &&
+                return r.Images.All(i => i.Background || File.Exists(PngPath(modDir, i)) &&
                                          (i.Thumb == null || (switchDir != null && ReplacesGame(i)) || File.Exists(ThumbPngPath(modDir, i.Thumb))));
             }
             catch { return false; }
@@ -173,7 +177,7 @@ namespace PrKit
         // copies one or the other in (Magicite reads the file each time the game loads it: the host also drops the
         // game's cached copy). A replacing image's bestiary thumbnail is left out (the game's own stays).
         public static bool ReplacesGame(MonsterImage i) =>
-            i.From != null && string.Equals(i.Key, i.From, StringComparison.OrdinalIgnoreCase);
+            !i.Background && i.From != null && string.Equals(i.Key, i.From, StringComparison.OrdinalIgnoreCase);
 
         public static string SwitchPath(string switchDir, bool on, MonsterImage i) =>
             Path.Combine(switchDir, on ? "on" : "off", i.Group, i.Key + ".png");
@@ -223,7 +227,7 @@ namespace PrKit
             if (switchDir != null)
                 try { if (Directory.Exists(switchDir)) Directory.Delete(switchDir, true); } catch { }
             var textures = new Dictionary<string, Dictionary<string, BundleTexture>>(StringComparer.OrdinalIgnoreCase);
-            int made = 0, thumbs = 0, mismatched = 0;
+            int made = 0, thumbs = 0, mismatched = 0, backgrounds = 0;
             // group -> (key, address) that the group's keys/Export.json lists
             var groups = new SortedDictionary<string, List<(string Key, string Address)>>(StringComparer.OrdinalIgnoreCase);
             void List(string group, string key, string address)
@@ -241,6 +245,7 @@ namespace PrKit
             }
             foreach (var img in r.Images)
             {
+                if (img.Background) { backgrounds++; continue; }   // built when its battle shows (BattleBackdrop)
                 byte[] rgba;
                 try
                 {
@@ -297,7 +302,7 @@ namespace PrKit
                 File.WriteAllText(Path.Combine(keys, "Export.json"), sb.ToString());
             }
             File.WriteAllLines(Path.Combine(modDir, Marker), new[] { r.Id }.Concat(groups.Keys));
-            return $"monster images: made {made} of {r.Images.Count} (+{thumbs} bestiary thumbnails) from this game in {sw.ElapsedMilliseconds} ms" +
+            return $"monster images: made {made} of {r.Images.Count - backgrounds} (+{thumbs} bestiary thumbnails) from this game in {sw.ElapsedMilliseconds} ms" +
                    (mismatched > 0 ? $" ({mismatched} differ from the mod's)" : "");
         }
 
@@ -324,7 +329,8 @@ namespace PrKit
             var dir = Path.Combine(gameRoot, BundleDir);
             if (bundleDir != dir)       // the folder, listed once (each listing is slow under Wine)
             {
-                bundleList = Directory.Exists(dir) ? Directory.GetFiles(dir, "m*_assets_all_*.bundle") : Array.Empty<string>();
+                bundleList = Directory.Exists(dir) ? Directory.GetFiles(dir, "m*_assets_all_*.bundle").Concat(Directory.GetFiles(dir, "bg_*_assets_all_*.bundle")).ToArray()
+                                                  : Array.Empty<string>();
                 bundleDir = dir;
             }
             var file = bundleList.FirstOrDefault(f => Path.GetFileName(f).StartsWith(group + "_assets_all_", StringComparison.OrdinalIgnoreCase));
