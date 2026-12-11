@@ -26,7 +26,9 @@ A batch (JSON):
 
 kinds: probe (probe_headless.ps1 -Extra; "until" optional), harness (probe_headless.ps1 -Extra harness=1, the mod's;
 the requests' steps in order), wctest (probe_headless.ps1 -WcTest), live (-Live <dir>), kit (kit.py run
-<game> --harness: the randomizer mod and other kit plugins; steps). "graphics": a graphics device (still no window).
+<game> --harness: the randomizer mod and other kit plugins; steps). A kit run on its "game" (ff4, ff5, ...) reads that
+game's BepInEx log and locks and checks its save folder; any Pixel Remaster running blocks a launch.
+"graphics": a graphics device (still no window).
 "lean": less memory (kit.py run --lean / probe_headless.ps1 -Lean; docs/testing.md "Memory").
 Steps are game_harness.py commands, plus "until <regex> [timeout s] [check <cmd>|logfile] [repeat <cmd>]": send
 "state" (or <cmd>; or read the BepInEx log) until a reply matches (pressing <repeat> between checks), and the
