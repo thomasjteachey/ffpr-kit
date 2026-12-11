@@ -49,13 +49,36 @@ namespace PrKit
 
         public static int MapId => UserDataManager.Instance()?.CurrentMapId ?? -1;
 
+        // The main game scene (it holds the event procedure). Kept once found: a search of every object
+        // takes tens of milliseconds on a handheld, which shows as a hitch when a step starts a script.
+        // Found in the scene manager's main scene list first; the search is only the fallback.
+        static MainGame game;
+        public static MainGame Game
+        {
+            get
+            {
+                if (game != null) return game;   // Unity's ==: false once the scene is destroyed
+                game = null;
+                try
+                {
+                    var list = SceneManager.Instance?.currentSceneList;
+                    if (list != null)
+                        for (int i = 0; i < list.Count && game == null; i++)
+                            game = list[i]?.SceneComponent?.TryCast<MainGame>();
+                }
+                catch (Exception) { }
+                if (game == null) game = Object.FindObjectOfType<MainGame>();
+                return game;
+            }
+        }
+
         // Starts one of the current map's scripts as a talk event does. With the battle events' callbacks
         // (a no-op set) the interpreter clears its busy state when the script ends, so the game's own scripts
         // that follow aren't refused ("Interpreter is busy"). cancelReserved: drop a script reserved for the
         // next map first (the harness does; the game's own flow keeps it). Returns null or why it didn't start.
         public static string Start(string name, bool cancelReserved = false)
         {
-            var ep = Object.FindObjectOfType<MainGame>()?.eventProcedure;
+            var ep = Game?.eventProcedure;
             if (ep == null) return "no event procedure (not on the field?)";
             var integ = Integrator.Instance;
             if (cancelReserved && integ != null && existsReserveScript?.Invoke(integ) == true) integ.CancelReservedScript();
