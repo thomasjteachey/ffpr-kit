@@ -430,7 +430,8 @@ def port_enemies(van, bnw, tables):
         row = mo[ev.id + 1]
         # a 0/1 HP placeholder (a mod's protected parts and event monsters: the Whelk's and the
         # Chesticle's shells, the Guardian...): the PR's fights for them end or misbehave when it
-        # dies (the Whelk's shell ends the battle: FinalAttackAct 735), so it keeps its HP
+        # dies (the Whelk's shell ends the battle: FinalAttackAct 735), so it keeps its HP; one the
+        # plugin runs on its own SNES script gets the mod's HP back (port_ai.own_low_hp)
         hp = eb.hp
         if hp <= 1 < ev.hp:
             hp = ev.hp
@@ -1229,8 +1230,14 @@ def _main(profile):
     for name, ids in port_merchants.port(van, bnw, tables, OUT, log, profile).items():
         changed.setdefault(name, set()).update(ids)
     import port_effects
-    for name, ids in port_effects.EffectPorter(van, bnw, tables, log, profile).port().items():
+    effects = port_effects.EffectPorter(van, bnw, tables, log, profile)
+    for name, ids in effects.port().items():
         changed.setdefault(name, set()).update(ids)
+    # command swaps the mod forces while a story bit is set (its relic-effect hook), on the bit's PR flag: the
+    # plugin's PrKit.Ff6.FlagCommands (a mod's plugin data)
+    import event_translate
+    alloc = getattr(profile, "snes_event_alloc", None)
+    port_effects.flag_commands = effects.flag_commands(lambda bit: event_translate.story_flag(bit, alloc))
     for name, ids in port_effects.port_rages(van, bnw, tables, log, profile.rage_odds).items():
         changed.setdefault(name, set()).update(ids)
     tuning = getattr(profile, "condition_tuning", None) or {}

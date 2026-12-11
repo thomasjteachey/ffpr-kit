@@ -134,6 +134,9 @@ def main():
     # SNES character sprites -> PR frames (tools/snes_charsprites.py): poses, frames, slots, groups and palette-slot
     # indices only; the colours are made from the player's own game at run time (no colour or pixel values)
     entries.append((os.path.join(R.PR, "data", "ff6_charsprites.json"), "pr/data/ff6_charsprites.json"))
+    # the SNES origin of each line and forced act of the PR's battle scripts (tools/pr_battle_origins.py;
+    # port_ai.drop_vanilla_ai_remnants): script ops, line keys, SNES event/message/monster ids; no text
+    entries.append((os.path.join(R.PR, "data", "pr_battle_origins_ff6.json"), "pr/data/pr_battle_origins_ff6.json"))
     texts = {"README.md": README, "AGENTS.md": AGENTS, ".gitignore": R.GITIGNORE_COMMON, "pr/requirements.txt": R.REQUIREMENTS,
              "pr/modkit.json": R.manifest(keep=())}
     print("kit publish:", R.write(out, entries, texts, mit_license=True), "->", out)
