@@ -914,6 +914,47 @@ def vmp_table():
     return P.Table("monster_party")
 
 
+def stale_formations(rom, mp, formations, resolver=None):
+    """Re-point, in place, each party whose formation (vanilla's number, from idmap) doesn't hold its monsters in
+    the mod's ROM: a mod that renumbered its formations fights the party under another number, and the slots,
+    shown-at-start mask and FC 1B checks must come from that one (a mod's box Whelk is its formation 372, while
+    its 433, vanilla's number for that fight, is another fight: no slots were made, the shell's "hide slot 2"
+    hid the shell itself). The new formation: the one formation, among those whose battles use the party
+    (resolver), that holds its monsters; else the one formation holding exactly its monsters (the same kinds,
+    if no count matches). Unresolved
+    parties keep theirs. -> {party: new formation}."""
+    import port_events as EV
+    from collections import defaultdict
+    ids_of = {}
+
+    def ids(f):
+        if f not in ids_of:
+            ids_of[f] = [e for e, _ in EV.slots(rom, f)]   # (slots drops the empty 0x1FF; 0xFF is monster 255)
+        return ids_of[f]
+    used = defaultdict(set)
+    if resolver:
+        for f in range(576):
+            for p in resolver(f):
+                used[p].add(f)
+    fixed = {}
+    for p, f in formations.items():
+        row = mp.rows.get(p)
+        if row is None or not 0 <= f < 576:
+            continue
+        mem = [int(row[f"monster{k}"]) - 1 for k in range(1, 10) if row.get(f"monster{k}", "0") not in ("0", "")]
+        if not mem or set(mem) <= set(ids(f)):
+            continue
+        fits = [g for g in sorted(used.get(p, ())) if set(mem) <= set(ids(g))]
+        if len(fits) != 1:
+            fits = [g for g in range(576) if sorted(ids(g)) == sorted(mem)]
+        if len(fits) != 1:   # the same kinds in other numbers (the PR's party lists fewer or more copies)
+            fits = [g for g in range(576) if set(ids(g)) == set(mem)]
+        if len(fits) == 1:
+            fixed[p] = fits[0]
+    formations.update(fixed)
+    return fixed
+
+
 def party_slots(rom, mp, formations, members=None):
     """{PR party: [-1, SNES slot of cell 1, ..., of cell 9]} (-1: no SNES member there): each member of
     the party's SNES formation to the cell holding the same monster nearest its SNES position
@@ -1067,6 +1108,7 @@ def snes_ai_data(van, bnw, ab, vmo, scripts, mp=None, resolver=None, battle_line
         # the story's fights: the formation the mod's own event calls there (its scripts check it: FC 1B,
         # and its slots are what they aim at and bring in: the mod renumbered its boss formations)
         out["formations"].update(event_formations(van, bnw, mp or P.Table("monster_party")))
+    stale_formations(bnw, mp or P.Table("monster_party"), out["formations"], resolver)
     out["formations"].update(profile_setting("snes_ai_formations", {}))
     modes = {e: {ev: m for ev, m in evs.items() if m} for e, evs in profile_setting("snes_ai_events", {}).items()}
     if any(modes.values()):
