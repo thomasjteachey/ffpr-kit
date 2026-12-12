@@ -764,6 +764,11 @@ namespace PrKit.Ff6
             int uid = me.UniqueId, slot = f.Slot.TryGetValue(uid, out int s) ? s : 0, snesId = f.SnesId.TryGetValue(uid, out int sid) ? sid : -1;
             if (!f.Monsters.TryGetValue(uid, out var m)) return false;
             if (f.Hidden.Contains(slot)) return false;   // out of the battle (an attack already on its way hit it)
+            if (f.ErasingAll)
+            {
+                if (Verbose) Log($" counter: monster {snesId} slot {slot}: everyone is dying like a boss: no counter");
+                return false;
+            }
             int who = ReadRetaliation(f, slot, units, me, c, c.GetAttackUnitData() ?? c.GetRecevieUser());
             // Run the forced death counter once per drop to 0 HP. Scripted finishes that wait at 0 HP
             // still need counters from subsequent hits (Vargas only finishes when Sabin lands Pummel).
@@ -856,6 +861,7 @@ namespace PrKit.Ff6
                 Plan(me, erase);
                 return true;
             }
+            if (f.ErasingAll) return false;   // dies with everyone else: no death script of its own
             bool held = f.AtZero.ContainsKey(uid);
             if (held)
             {
@@ -931,6 +937,7 @@ namespace PrKit.Ff6
             Join(f, ed);
             int uid = ed.UniqueId;
             if (f.Dying.Contains(uid) || !f.SnesId.TryGetValue(uid, out int slotId) || slotId != id || !f.Monsters.ContainsKey(uid)) return false;
+            if (f.ErasingAll && !f.AtZero.ContainsKey(uid)) return false;   // everyone is dying like a boss: it just dies
             p.CurrentHP = 1;
             // A script that hid its unit (F5) owns when it returns, including any timer while hidden.
             if (f.Slot.TryGetValue(uid, out int hs) && f.HiddenByScript.Contains(hs)) return true;
@@ -1011,6 +1018,24 @@ namespace PrKit.Ff6
             f.EraseOnDeath.Add(ed.UniqueId);
             f.PendingKill.Add(ed.UniqueId);
             if (dropActs) DropWaitingActs(ed);
+            // the SNES kills every monster in this one action: the others' waiting turns go now, and nothing of
+            // theirs runs until they die with it (ErasingAll: idle turns, no counters, no death scripts)
+            if (!f.ErasingAll)
+            {
+                f.ErasingAll = true;
+                try
+                {
+                    var bm = BattlePlugManager.Instance();
+                    if (bm != null)
+                    foreach (var e in bm.GetEnemyUnits())
+                    {
+                        var other = e?.TryCast<BattleEnemyData>();
+                        if (other != null && other.UniqueId != ed.UniqueId && !IsDead(f, other)) DropWaitingActs(other);
+                    }
+                }
+                catch (Exception e) { Hooks.WarnOnce("enemy-ai-erase-drop", e); }
+                if (Verbose) Log($": unique {ed.UniqueId}: everyone dies like a boss: the other monsters stand still");
+            }
         }
 
         // A boss held at 0 HP whose script ends in everyone dying like a boss, with lines before it (a mod's last
@@ -1029,7 +1054,7 @@ namespace PrKit.Ff6
         }
 
         // dies next frame (its script said so, or the game's death is under way): no turn of its own any more
-        static bool Doomed(Fight f, int uid) => f.PendingKill.Contains(uid) || f.EraseOnDeath.Contains(uid) || f.Dying.Contains(uid);
+        static bool Doomed(Fight f, int uid) => f.ErasingAll || f.PendingKill.Contains(uid) || f.EraseOnDeath.Contains(uid) || f.Dying.Contains(uid);
 
         // A mod boss just held at 0 HP, or one its script just doomed, loses the turn it already had waiting, as the
         // game's own death would drop it (BattleUtility.RemoveActReady: the waiting stack, its chant, its gauge; the

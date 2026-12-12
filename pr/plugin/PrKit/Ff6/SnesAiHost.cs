@@ -132,6 +132,11 @@ namespace PrKit.Ff6
             // "everyone dies like a boss": if the fight still has monsters standing at this Clock (the PR
             // raised no final attack for the erase-all), each dies the game's own way (0: none due)
             public double EraseAllAt;
+            // a held boss's script decided "everyone dies like a boss" (its death and the erase-all still to come):
+            // the SNES kills every monster in that one action, so from here no monster takes a turn, counters or
+            // runs a death script of its own (a two-part boss whose second part, hit in that gap, countered and
+            // brought the dead part back)
+            public bool ErasingAll;
             public readonly HashSet<int> Erased = new HashSet<int>();   // killed by that: no death script of their own
             public readonly HashSet<int> ZeroCountered = new HashSet<int>(), ZeroForced = new HashSet<int>();   // at 0 HP: its death script ran / its counter pass was asked for
             // FB 01 (invincible: the SNES's $3A3C zeroes the damage it takes) by unit pointer, with the HP to
