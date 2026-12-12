@@ -29,6 +29,7 @@ namespace PrKit.Ff6
         }
         public static int Entries;             // for self-tests and the log
         public static string LastEntry = "";
+        static int hiddenTurnLines;   // player-log lines for fights with a hidden member (a session's first 60)
         static int startHidesFor = -1;
 
         static BattleEnemyData UnitAt(Fight f, int slot)
@@ -222,7 +223,13 @@ namespace PrKit.Ff6
                         // act set-up throws on an untargetable self-target.
                         if (!presenterRetreat && (f.Creating.Count > 0 || f.InFlightCell != 0) && !OthersShown(f, unit))
                             f.GoneOnArrival.Add((unit.UniqueId, mode == 1 || mode == 5));
-                        else ec.AddConditionEnemy(unit.UniqueId, presenterRetreat ? NotTargetingCondition : GoneCondition);
+                        else
+                        {
+                            ec.AddConditionEnemy(unit.UniqueId, presenterRetreat ? NotTargetingCondition : GoneCondition);
+                            // Escape stops its turns but leaves it among the party's targets: a monster another one
+                            // hid was still picked and hit while out of sight
+                            if (!presenterRetreat && s != self) ec.AddConditionEnemy(unit.UniqueId, NotTargetingCondition);
+                        }
                         if (presenterRetreat) FadePresenterHead(ec, unit.UniqueId, false);
                         else SetVisible(unit.UniqueId, false);
                         f.Hidden.Add(s);
@@ -239,6 +246,7 @@ namespace PrKit.Ff6
                 Entries++;
                 LastEntry = $"monster {snesId} slot {self}: {a} -> {string.Join(" ", did)}";
                 if (Verbose) Log(" entry/exit: " + LastEntry);
+                else if (hiddenTurnLines < 60) { hiddenTurnLines++; Log(" entry/exit: " + LastEntry); }   // players' logs too
             }
         }
 
@@ -379,7 +387,11 @@ namespace PrKit.Ff6
                         f.Erased.Add(uid);
                         Kill(f, left, "left at a hand-off, its replacement here");
                     }
-                    else ec.AddConditionEnemy(uid, GoneCondition);
+                    else
+                    {
+                        ec.AddConditionEnemy(uid, GoneCondition);
+                        ec.AddConditionEnemy(uid, NotTargetingCondition);   // out of the party's targets too
+                    }
                 }
                 if (Verbose && f.GoneOnArrival.Count > 0) Log($" entry/exit: unique {string.Join(", ", f.GoneOnArrival.ConvertAll(x => x.uid))} out (a replacement arrived)");
                 f.GoneOnArrival.Clear();
@@ -446,6 +458,7 @@ namespace PrKit.Ff6
                 var unit = UnitAt(f, s);
                 if (unit == null) continue;
                 bm.EventCommand.AddConditionEnemy(unit.UniqueId, GoneCondition);
+                bm.EventCommand.AddConditionEnemy(unit.UniqueId, NotTargetingCondition);   // out of the party's targets too
                 SetVisible(unit.UniqueId, false);
                 if (Verbose) Log($": slot {s} (monster {m[0]}, cell {m[1]}) hidden from the start");
             }
