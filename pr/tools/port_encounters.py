@@ -205,7 +205,8 @@ def set_pincer_groups(row, candidates):
     """Sets row's monsterN_group for a pincer from the first SNES formation of `candidates` [(rom, f)] whose
     members are the party's monsters: per PR monster, as many group-2 slots as the formation has members of it
     left of PINCER_SPLIT_X, given to that monster's slots furthest back (cells 7-9, then smaller x_position).
-    No formation matching (a vanilla party a mod's formation no longer fits): the back half of the layout."""
+    No formation matching (a vanilla party a mod's formation no longer fits), or one with no member left of
+    PINCER_SPLIT_X (it would leave the pincer one-sided): the back half of the layout."""
     slots = defaultdict(list)
     for k in range(1, 10):
         m = int(row.get(f"monster{k}", "0") or 0)
@@ -216,6 +217,8 @@ def set_pincer_groups(row, candidates):
         enemies = formation(rom, f) if f is not None else []
         if Counter(M.monster(e) for e, _, _ in enemies) == members:
             left = Counter(M.monster(e) for e, x, _ in enemies if x < PINCER_SPLIT_X)
+            if not left and len(enemies) > 1:
+                continue
             for m, ks in slots.items():
                 for i, k in enumerate(_back_first(row, ks)):
                     row[f"monster{k}_group"] = "2" if i < left[m] else "1"
@@ -456,6 +459,31 @@ def port_encounter_types(van, mod, mp, formations, log=print):
     return ch
 
 
+_BOSSES = []
+
+
+def take_formation_types(row, mod, f):
+    """A party the porter makes for mod formation f opens with f's encounter types (battle_pattern1-4; 5-6 stay
+    the template's): the template party it was copied from (a set's first party, an event's) stood for another
+    formation, and its types let fights open as side or pincer attacks the SNES never gives them. As in
+    port_encounter_types, a boss or scripted fight keeps the template's types where f's would add some, and a
+    pincer gets monsters on both sides (set_pincer_groups). Returns the mask the row opens with."""
+    bm = encounter_mask(mod, f)
+    if bm is None:
+        return pattern_mask(row)
+    if not _BOSSES:
+        _BOSSES.append({int(r["id"]) for r in P.Table("monster") if r.get("boss", "0") not in ("0", "")})
+    plain = (row.get("script_name", "0") in GENERIC_BATTLE_SCRIPTS and
+             not any(int(row.get(f"monster{k}", "0") or 0) in _BOSSES[0] for k in range(1, 10)))
+    if not plain and added_types(pattern_mask(row), bm):
+        return pattern_mask(row)
+    for k in range(4):
+        row[f"battle_pattern{k + 1}"] = "1" if bm >> k & 1 else "0"
+    if bm & 4 and one_sided(row):
+        set_pincer_groups(row, [(mod, f)])
+    return bm
+
+
 class EncounterPorter:
     def __init__(self, van, bnw, tables, log):
         self.van, self.bnw, self.log = van, bnw, log
@@ -621,6 +649,7 @@ class EncounterPorter:
                     row[f"monster{cell}_x_position"], row[f"monster{cell}_y_position"] = str(ox), str(oy)
         if layout and one_sided(row):   # a copied layout keeps the PR's pincer sides where it has them
             set_pincer_groups(row, [(self.bnw, f)])
+        take_formation_types(row, self.bnw, f)   # the formation's own types, not the template's
         row["get_value"] = str(formation_ap(self.bnw, f))
         PARTY_FEET[pid] = snes_slots(row, enemies, self.feet)
         return row
