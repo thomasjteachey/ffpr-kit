@@ -211,7 +211,8 @@ class SpellPorter:
             k = M.spell(b.id)
             if k is None or b.id == 255:
                 continue
-            if k not in self.ab.rows:
+            added = k not in self.ab.rows
+            if added:
                 self.add_missing(k)  # the PR dropped this slot (e.g. 164/170); mod reuses it
             v = self.vsp[b.id]
             name = b.name or v.name
@@ -273,6 +274,8 @@ class SpellPorter:
                 renamed = self.profile.rename_all or self.display_name(b.id, name) != self.vanilla_display_name(b.id, v.name)
             else:
                 renamed = self.profile.rename_all or (b.name or v.name) != v.name
+            # a slot the PR dropped has no text of its own: add_missing named a key, so it always gets one
+            renamed = renamed or added
             shown = self.display_name(b.id, name) if renamed else None
             if shown and not self.profile.rename_all:
                 shown = self.in_pr_words(b.id, k, shown)
