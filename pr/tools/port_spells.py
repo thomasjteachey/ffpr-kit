@@ -28,6 +28,10 @@ DESPERATION_TYPES = {"620", "621"}  # ability.type_id: desperation attacks (228-
 HEAL_FLAG = 0x01  # flags3 bit: the spell heals (Cure, Cura...)
 HEAL_FUNC = (1, 2, 2, 0)  # the PR's recovery by Magic (every vanilla Cure-type ability's function 1)
 FIXED_HP_HEAL_FUNC = (1, 1, 2, 0)  # recover the ability's standard_value HP
+GROUND_EFFECT = 0x25  # spell special effect: Quake's (C2/432B), floating targets are taken off the target list
+# the last port's abilities that miss a floating target (a mod's plugin data, PrKit.Ff6.FloatMiss): "on" the mod's
+# abilities with effect $25, "off" vanilla's that lost it (the PR keeps a fixed list of vanilla's ability ids)
+float_miss = {"on": [], "off": []}
 
 # A mod name -> vanilla SNES name of the spell whose PR look to borrow.
 ALIASES = {
@@ -321,7 +325,15 @@ class SpellPorter:
         self.log(f"ability: {len(self.changed['ability'])} changed; new function groups "
                  f"{len(self.changed['function_group'])}, new status groups rows {len(self.changed['condition_group'])}")
         self.log(f"  spells using their own slot's look (no name match): {', '.join(unmatched)}")
+        self.float_miss()
         return self.changed
+
+    def float_miss(self):
+        def ground(spells):
+            return {M.spell(s.id) for s in spells if s.effect == GROUND_EFFECT and s.id != 255 and M.spell(s.id) is not None}
+        mod, van = ground(self.bsp), ground(self.vsp)
+        float_miss["on"], float_miss["off"] = sorted(mod), sorted(van - mod)
+        self.log(f"miss a floating target (effect $25): abilities {float_miss['on']}, no longer {float_miss['off']}")
 
     def add_missing(self, k):
         """New ability row + content row + text keys for a PR id that doesn't exist."""

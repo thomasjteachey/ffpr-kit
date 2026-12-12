@@ -35,7 +35,8 @@ namespace PrKit.Snes
                 args: new[] { typeof(int), typeof(float) });
             Hooks.Patch(harmony, type, nameof(AudioManager.SetVolume), patch, postfix: nameof(SetVolume),
                 args: new[] { typeof(AudioManager.SeadCategory), typeof(float), typeof(float) });
-            Hooks.Patch(harmony, type, nameof(AudioManager.SetMuteSe), patch, postfix: nameof(SetMuted));
+            // (by name: not every PR's AudioManager has it, and the kit compiles for each)
+            Hooks.Patch(harmony, type, "SetMuteSe", patch, postfix: nameof(SetMuted));
         }
 
         public static bool Play(int __0, float __1)

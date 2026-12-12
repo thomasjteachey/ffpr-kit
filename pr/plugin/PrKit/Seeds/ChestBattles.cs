@@ -77,7 +77,7 @@ namespace PrKit.Seeds
             try
             {
                 var b = global::Last.Battle.BattlePlugManager.Instance();
-                bool busy = Integrator.Instance?.IsMainCoreAlive() ?? false;
+                bool busy = global::PrKit.MapScripts.MainCoreAlive(Integrator.Instance);   // (a game without the check: false)
                 if ((b != null && b.IsBattle()) || busy || ExtraBusy?.Invoke() == true ||
                     global::PrKit.FieldMaps.Current == null || t - queuedAt < 1.5f)
                     return;
