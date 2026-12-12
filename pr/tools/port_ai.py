@@ -923,13 +923,14 @@ def stale_formations(rom, mp, formations, resolver=None):
     (resolver), that holds its monsters; else the one formation holding exactly its monsters (the same kinds,
     if no count matches). Unresolved
     parties keep theirs. -> {party: new formation}."""
-    import port_events as EV
+    import port_encounters as E
     from collections import defaultdict
     ids_of = {}
 
     def ids(f):
         if f not in ids_of:
-            ids_of[f] = [e for e, _ in EV.slots(rom, f)]   # (slots drops the empty 0x1FF; 0xFF is monster 255)
+            r = E.formation_raw(rom, f)
+            ids_of[f] = [e for e in (r[2 + s] | ((r[14] >> s & 1) << 8) for s in range(6)) if e != 0x1FF] if r else []
         return ids_of[f]
     used = defaultdict(set)
     if resolver:
