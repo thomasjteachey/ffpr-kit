@@ -19,6 +19,14 @@ the core's state saved and reloaded so its tile cache sees them).
 Measured (2026-11-20, tools/snes_final_tiers.py captures against the PR's picture): each SNES tier sits
 at x 0 and rows OFF[t] of the PR picture (luma correlation 0.93 / 0.96 / 0.79). Dev PC only (SNES ROMs
 and the windowless SNES); captures cached under build/sprites/tiers_cache by the ROMs' sha1.
+
+What the battle shows (found 2026-12-10): no battle loads MN_FF6_147_C00. The PR's final battle draws the tower
+as part of its battle background, BG_FF6_50 (472x784, bundle bg_ff6_50, the battle prefab's SpriteRenderer): the
+same statue art 1:1 at BG_OFF, with a sky and clouds of its own and a smooth colour grade over the statue (warm at
+the top, darker in the middle; ~10 per channel, std ~7-15 from dithering). So the layers are still made against the
+240x456 picture (its colours are the ones the SNES-to-PR map learns), then placed into the background
+(to_background) with the background's local grade (grade_map) added; the plugin shows the result in place of the
+background's sprite (PrKit/BattleBackdrop.cs).
 """
 import collections
 import hashlib
@@ -35,6 +43,11 @@ OFF = {1: 305, 2: 153, 3: 1}
 ROWS = 150                                   # the battle field above the menu windows
 PARTS = {1: [343, 344, 345], 2: [346, 347, 348, 349], 3: [350, 351]}
 TIER_FB = {1: (471, 0x33), 2: (512, 0x34), 3: (513, 0x35)}
+# the battle background the PR really draws the tower in, and the 240x456 picture's place in it (measured
+# 2026-12-10: luma correlation 0.78 at scale 1, none better at other scales; the statue's pixels agree best here)
+BG_KEY, BG_GROUP, BG_W, BG_H = "BG_FF6_50", "bg_ff6_50", 472, 784
+BG_OFF = (116, 274)
+GRADE_R, GRADE_TOL = 6, 90
 CACHE = os.path.join(os.path.dirname(HERE), "build", "sprites", "tiers_cache")
 
 
@@ -283,6 +296,63 @@ def overlay(van_rom, mod_rom, composite_rgba, log=print, diff_tol=24, pieces=Non
             if layer[k + 3]:
                 out[k:k + 4] = layer[k:k + 4]
     return bytes(out), notes
+
+
+def grade_map(tower_rgba, backdrop_rgba, r=GRADE_R, tol=GRADE_TOL):
+    """The background's colour grade over the 240x456 picture: per pixel (dr, dg, db), the background's colour
+    (at BG_OFF) minus the picture's, averaged over the (2r+1)^2 pixels around it where both show the statue
+    (every channel within tol summed); 0 where none do."""
+    ox, oy = BG_OFF
+    n = W * H
+    d = [[0] * n for _ in range(3)]
+    ok = [0] * n
+    for y in range(H):
+        for x in range(W):
+            i, j = 4 * (y * W + x), 4 * ((y + oy) * BG_W + x + ox)
+            dd = [backdrop_rgba[j + c] - tower_rgba[i + c] for c in range(3)]
+            if abs(dd[0]) + abs(dd[1]) + abs(dd[2]) < tol:
+                ok[y * W + x] = 1
+                for c in range(3):
+                    d[c][y * W + x] = dd[c]
+
+    def integral(a):
+        s = [0] * ((W + 1) * (H + 1))
+        for y in range(H):
+            row = 0
+            for x in range(W):
+                row += a[y * W + x]
+                s[(y + 1) * (W + 1) + x + 1] = s[y * (W + 1) + x + 1] + row
+        return s
+
+    def box(s, x0, y0, x1, y1):
+        return s[y1 * (W + 1) + x1] - s[y0 * (W + 1) + x1] - s[y1 * (W + 1) + x0] + s[y0 * (W + 1) + x0]
+    sums = [integral(a) for a in d]
+    cnt = integral(ok)
+    out = []
+    for y in range(H):
+        y0, y1 = max(0, y - r), min(H, y + r + 1)
+        for x in range(W):
+            x0, x1 = max(0, x - r), min(W, x + r + 1)
+            k = box(cnt, x0, y0, x1, y1)
+            out.append(tuple(round(box(s, x0, y0, x1, y1) / k) for s in sums) if k else (0, 0, 0))
+    return out
+
+
+def to_background(layer, grade):
+    """A 240x456 RGBA layer at its place in the background picture (BG_W x BG_H RGBA, clear elsewhere), each pixel
+    in the background's grade there (grade_map)."""
+    ox, oy = BG_OFF
+    out = bytearray(BG_W * BG_H * 4)
+    for y in range(H):
+        for x in range(W):
+            i = 4 * (y * W + x)
+            if not layer[i + 3]:
+                continue
+            g = grade[y * W + x]
+            j = 4 * ((y + oy) * BG_W + x + ox)
+            out[j:j + 3] = bytes(max(0, min(255, layer[i + c] + g[c])) for c in range(3))
+            out[j + 3] = 255
+    return bytes(out)
 
 
 if __name__ == "__main__":
