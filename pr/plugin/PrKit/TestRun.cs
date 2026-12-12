@@ -166,7 +166,8 @@ namespace PrKit
                     if (TryPatch(h, m, withCallback ? nameof(NoSaveCallback) : nameof(NoSave))) slotHooks++;
                 }
             n = slotHooks;
-            var misc = Hooks.TypeByName("Last.Interpreter.Instructions.External.Misc");
+            // a nested type: its runtime name has "+" (the dotted name finds nothing, and AutoSave went unblocked)
+            var misc = Hooks.TypeByName("Last.Interpreter.Instructions.External+Misc");
             var auto = misc == null ? null : AccessTools.Method(misc, "AutoSave");
             if (auto != null && TryPatch(h, auto, nameof(NoAutoSave))) n++;
             foreach (var name in new[] { "Last.Management.PictureBookSaveManager", "Last.Management.SystemConfigManager" })
