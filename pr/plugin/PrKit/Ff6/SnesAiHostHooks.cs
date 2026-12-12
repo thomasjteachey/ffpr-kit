@@ -566,6 +566,15 @@ namespace PrKit.Ff6
             Turns++;
             LastTurn = $"monster {snesId} slot {slot}: {string.Join("; ", acts)} => {Show(q)}";
             if (Verbose) Log(" turn: " + LastTurn);
+            else if (f.Hidden.Count > 0 && hiddenTurnLines < 60)
+            {
+                // a fight with a member out of sight: its turns logged in players' games too (a session's first 60),
+                // so a member that never comes back can be read from a player's log
+                hiddenTurnLines++;
+                var v = new View(f, Units());
+                Log($" turn (hidden slots {string.Join(",", f.Hidden)}; in battle {v.MonstersInBattleMask():x2}, alive {v.MonstersAliveMask():x2}; " +
+                    $"battle timer {f.BattleTime:0.0} s): " + LastTurn);
+            }
             if (q.Count == 1)
             {
                 // planned too, so the act keeps the script's targets (SnesAiTargets.cs): the mod's Chaser's Hyper Beam
