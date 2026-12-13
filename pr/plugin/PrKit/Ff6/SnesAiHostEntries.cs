@@ -55,10 +55,70 @@ namespace PrKit.Ff6
             {
                 var ent = BattlePlugManager.Instance()?.EventCommand?.GetEnemyEntity(uniqueId);
                 if (ent == null) return;
+                string before = on ? BodyState(ent) : null;
                 foreach (var r in ent.gameObject.GetComponentsInChildren<UnityEngine.Renderer>(true))
                     if (r != null) r.enabled = on;
+                if (!on) return;
+                // its renderers back on can still leave it unseen: the game's own show (the fade a hidden
+                // formation member and an escape leave at zero) and its object active again
+                if (!ent.gameObject.activeSelf) ent.gameObject.SetActive(true);
+                ent.Show(0.2f);
+                Undissolve(ent);
+                if (visibleLines < 20) { visibleLines++; Log($" entry/exit: unique {uniqueId} shown: before [{before}], after [{BodyState(ent)}]"); }
             }
             catch (Exception e) { Hooks.WarnOnce("enemy-ai-visible", e); }
+        }
+
+        static int visibleLines;   // player-log lines for monsters shown again (a session's first 20)
+
+        // the game's escape dissolves a monster away (its sprite material's _Alpha to -0.01) and lifting the
+        // condition doesn't undo it: one the script brings back stayed unseen with its renderers on (a hidden part
+        // of a monster, 2026-12-12). A shown monster's material keeps the dissolve on at _Alpha 1 (its death
+        // fizzle runs through it), so only the alpha goes back
+        static void Undissolve(Last.Battle.BattleSpriteEntity ent)
+        {
+            foreach (var r in ent.gameObject.GetComponentsInChildren<UnityEngine.Renderer>(true))
+            {
+                var m = r != null ? r.sharedMaterial : null;
+                if (m != null && m.HasProperty("_Alpha") && m.GetFloat("_Alpha") < 1f) m.SetFloat("_Alpha", 1f);
+            }
+        }
+
+        internal static string BodyState(Last.Battle.BattleSpriteEntity ent)
+        {
+            try
+            {
+                int n = 0, onCount = 0;
+                var mats = new List<string>();
+                foreach (var r in ent.gameObject.GetComponentsInChildren<UnityEngine.Renderer>(true))
+                {
+                    n++;
+                    if (r != null && r.enabled) onCount++;
+                    var m = r != null ? r.sharedMaterial : null;
+                    if (m == null || !m.HasProperty("_Alpha")) continue;
+                    string tint = m.HasProperty("_TintColor") ? $" tint a {m.GetColor("_TintColor").a:0.##}" : "";
+                    string weight = m.HasProperty("_TintColorWeight") ? $" weight {m.GetFloat("_TintColorWeight"):0.##}" : "";
+                    string dis = m.HasProperty("_IsDissovle") ? $" dissolve {m.GetFloat("_IsDissovle"):0.##}" : "";
+                    mats.Add($"{r.name}: alpha {m.GetFloat("_Alpha"):0.##}{dis}{tint}{weight} [{string.Join(",", m.shaderKeywords)}] at {r.transform.position}");
+                }
+                return $"active {ent.gameObject.activeInHierarchy}, renderers {onCount}/{n}, fade {ent.fadeAlpha} {ent.currentFadeStatus}; {string.Join("; ", mats)}";
+            }
+            catch (Exception e) { return e.GetType().Name; }
+        }
+
+        // test: each enemy's sprite state (bodies)
+        internal static string BodiesForTest()
+        {
+            var bm = BattlePlugManager.Instance();
+            if (bm == null) return "no battle";
+            var parts = new List<string>();
+            foreach (var e in bm.GetEnemyUnits())
+            {
+                if (e == null) continue;
+                var ent = bm.EventCommand?.GetEnemyEntity(e.UniqueId);
+                parts.Add($"enemy {e.UniqueId}: " + (ent == null ? "no entity" : BodyState(ent)));
+            }
+            return string.Join(" | ", parts);
         }
 
         static void FadePresenterHead(EventCommand ec, int uniqueId, bool show)
@@ -88,6 +148,28 @@ namespace PrKit.Ff6
 
         // no monster left shown and alive (and no F5 mode 4 holding the battle open): the SNES ends the
         // battle there; the PR's erase-all does it here
+        // Monsters hidden with their AI core kept are still in the PR's battle: once every shown monster is dead (the
+        // SNES counts a hidden one as out), they take Escape so the PR's win check ends it as it did when they
+        // were hidden with Escape. Not while something is still on its way in or a hold keeps the battle open, nor
+        // while a monster is held at 0 HP (its script decides), and only after a second of it: a hit to 0 HP shows as
+        // dead for a moment before a boss whose script decides its death is held at 1 HP.
+        static void EndWithOnlyHidden(Fight f)
+        {
+            if (f.HiddenKeepingCore.Count == 0 || f.ErasingAll || f.Creating.Count > 0 || f.InFlightCell != 0 ||
+                f.Deferred.Count > 0 || f.AtZero.Count > 0 || f.FollowupParty != 0 || !AllGone(f)) { f.OnlyHiddenSince = -1; return; }
+            if (f.OnlyHiddenSince < 0) { f.OnlyHiddenSince = f.Clock; return; }
+            if (f.Clock - f.OnlyHiddenSince < 1.0) return;
+            var ec = BattlePlugManager.Instance()?.EventCommand;
+            if (ec == null) return;
+            foreach (int uid in f.HiddenKeepingCore)
+            {
+                try { ec.AddConditionEnemy(uid, GoneCondition); }
+                catch (Exception e) { Hooks.WarnOnce("enemy-ai-hidden-end", e); }
+                Log($" entry/exit: unique {uid} out of the battle: only hidden monsters were left");
+            }
+            f.HiddenKeepingCore.Clear();
+        }
+
         static bool AllGone(Fight f)
         {
             if (f.HoldEnd) return false;
@@ -296,6 +378,7 @@ namespace PrKit.Ff6
                         else if (alive)
                         {
                             LiftOut(ec, unit);
+                            f.HiddenKeepingCore.Remove(unit.UniqueId);
                             if (presenterRetreat) FadePresenterHead(ec, unit.UniqueId, true);
                             else SetVisible(unit.UniqueId, true);
                             if (mode == 0) Refill(f, unit);
@@ -341,13 +424,17 @@ namespace PrKit.Ff6
                         // act set-up throws on an untargetable self-target.
                         if (!presenterRetreat && (f.Creating.Count > 0 || f.InFlightCell != 0) && !OthersShown(f, unit))
                             f.GoneOnArrival.Add((unit.UniqueId, mode == 1 || mode == 5));
-                        else
+                        else if (presenterRetreat || s != self)
                         {
-                            ec.AddConditionEnemy(unit.UniqueId, presenterRetreat ? NotTargetingCondition : GoneCondition);
-                            // Escape stops its turns but leaves it among the party's targets: a monster another one
-                            // hid was still picked and hit while out of sight
-                            if (!presenterRetreat && s != self) ec.AddConditionEnemy(unit.UniqueId, NotTargetingCondition);
+                            // a monster another one hides (or a retreat) leaves the party's targets but keeps its PR AI
+                            // core: Escape ends that core, and the one re-entered when it is shown again took no turns
+                            // and never ran its death (2026-12-12: a returned part's death left it drawn while the rest
+                            // dissolved). Its turns out of sight are the host's idle ones; the battle still ends when
+                            // only hidden monsters are left (EndWithOnlyHidden)
+                            ec.AddConditionEnemy(unit.UniqueId, NotTargetingCondition);
+                            if (!presenterRetreat) f.HiddenKeepingCore.Add(unit.UniqueId);
                         }
+                        else ec.AddConditionEnemy(unit.UniqueId, GoneCondition);
                         if (presenterRetreat) FadePresenterHead(ec, unit.UniqueId, false);
                         else SetVisible(unit.UniqueId, false);
                         f.Hidden.Add(s);
