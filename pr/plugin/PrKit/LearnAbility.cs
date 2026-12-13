@@ -87,6 +87,19 @@ namespace PrKit
             return Command + " " + string.Join("; ", done);
         }
 
+        // a party member knows the content (taught here or by the game's own rules): a tracker's "taken"
+        public static bool KnownByAnyone(int content)
+        {
+            try
+            {
+                var list = UserDataManager.Instance()?.OwnedCharacterList;
+                if (list == null) return false;
+                foreach (var c in list.ToArray()) if (c != null && Has(c, content)) return true;
+            }
+            catch (Exception) { }
+            return false;
+        }
+
         static bool Has(OwnedCharacterData c, int content)
         {
             if (taught.TryGetValue(c.characterStatusId, out var s) && s.Contains(content)) return true;
