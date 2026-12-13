@@ -52,6 +52,7 @@ namespace PrKit.Ff6
             var m = AccessTools.Method(typeof(BattleProgressATBFF6), "ATBCalc");
             if (m == null) throw new MissingMethodException("BattleProgressATBFF6.ATBCalc");
             h.Patch(m, postfix: new HarmonyMethod(typeof(SnesAtb), nameof(ATBCalc_Postfix)));
+            AirborneTargets.Apply(h, Tag);   // the SNES's jump: off the field (and out of reach) until it lands
             if (!chants)
             {
                 Kit.Info(Tag + " ATB: the SNES's fill rates hooked (the game's chants left alone)");
@@ -110,6 +111,13 @@ namespace PrKit.Ff6
             try
             {
                 if (!On() || battleActData == null) return;
+                if (SnesAtbRules.IsExtraJump((int)battleActData.UseActAbilityType))   // an extra jump lands at once
+                {
+                    __result = 0f;
+                    ExtraJumps++;
+                    if (ExtraJumps == 1) Kit.Info($"{Tag} ATB: an extra jump lands at once (the SNES's same action)");
+                    return;
+                }
                 var abilities = battleActData.abilityList;
                 var ab = abilities != null && abilities.Count > 0 ? abilities[0] : null;
                 var u = battleActData.AttackUnitData;
@@ -170,7 +178,7 @@ namespace PrKit.Ff6
             }
             catch (Exception e) { Hooks.WarnOnce("atb.jump", e); }
         }
-        public static int JumpChants, CommandChants;
+        public static int JumpChants, CommandChants, ExtraJumps;
         public static bool CommandWaits = true;      // the headless check turns it off to compare
         // test only (WcTest status_timers): battle time, unit, command, the SNES wait given
         public static readonly List<(float Time, IntPtr Unit, int Command, float Wait)> ChantLog = new List<(float, IntPtr, int, float)>();
