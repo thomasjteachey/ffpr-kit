@@ -155,7 +155,8 @@ namespace PrKit
             finally { source = previous; }
         }
 
-        internal static ViewDamageEntity MakeProbePopup(BattleUnitData target, int value, bool recovery) =>
+        // a test's MP damage (or, recovery, MP healing) popup on target, observed as the game's own MP popups are
+        public static ViewDamageEntity MakeProbePopup(BattleUnitData target, int value, bool recovery) =>
             probeFactory?.Invoke(target, value, recovery);
 
         static ViewDamageEntity CreateProbePopup(BattleUnitData target, int value, bool recovery)

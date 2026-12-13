@@ -84,6 +84,11 @@ namespace PrKit.Seeds
         public virtual bool LooksLikeFlags(string text) => text.Contains("-");
         // the generator's extra arguments (e.g. its mode)
         public virtual (string Name, string Value)[] ExtraArgs() => Array.Empty<(string, string)>();
+        // what the player is told once a seed is applied (fresh: just made; else one brought back from the list): a mod
+        // whose seed needs a restart to take hold says so here
+        public virtual string AppliedText(SeedInfo s, bool fresh) => fresh
+            ? $"Seed {Lib.Describe(s)} is ready: start a New Game."
+            : $"Seed {Lib.Describe(s)} is back. Start a New Game or load one of its saves.";
         // rows a mod adds to the first page after Seed (e.g. its mode)
         protected virtual IEnumerable<Row> MoreMainRows() => Enumerable.Empty<Row>();
         // what a seed shows in the lists: its seed text, and beside it (e.g. its hash)
@@ -438,7 +443,7 @@ namespace PrKit.Seeds
                                 return;
                             }
                             var err = Lib.Apply(s);
-                            Say(err == null ? $"Seed {Lib.Describe(s)} is back. Start a New Game or load one of its saves." : "Couldn't apply: " + err, 8);
+                            Say(err == null ? AppliedText(s, false) : "Couldn't apply: " + err, 8);
                         },
                     });
                 }
@@ -476,7 +481,7 @@ namespace PrKit.Seeds
             if (!onTitle) { Say($"Seed {Lib.Describe(s)} is ready; return to the title screen to play it (Earlier seeds).", 12); return; }
             var err = Lib.Apply(s);
             Lib.Prune();
-            Say(err == null ? $"Seed {Lib.Describe(s)} is ready: start a New Game." : "Couldn't apply the seed: " + err, 12);
+            Say(err == null ? AppliedText(s, true) : "Couldn't apply the seed: " + err, 12);
         }
 
         protected List<Row> FlagRows(Section sec)

@@ -306,6 +306,9 @@ namespace PrKit
         public static void Update()
         {
             if (!Active) return;
+#if PRKIT_PORTS
+            Events.SnesEventRunner.Update();
+#endif
             KeepResolution();
             IdleCheck();
             MeasureClock();
@@ -323,7 +326,8 @@ namespace PrKit
                     if (f < quietUntil || f < waitUntil) return;
                     Answer(pending, pending.Line.StartsWith("wait", StringComparison.OrdinalIgnoreCase) ? $"waited (frame {f})" : $"pressed (frame {f})");
                     pending = null;
-                    pressKey = IntPtr.Zero;
+                    // a wait during a `hold` leaves the key down until the hold's own end
+                    if (f >= pressUntil) pressKey = IntPtr.Zero;
                 }
             }
             while (pending == null && calls.TryDequeue(out var c))
@@ -418,6 +422,11 @@ namespace PrKit
             c.Done.Set();
         }
 
+        // a key held from the next frame for that many frames, as the "hold" command does (for a kit command's own
+        // input: HarnessFixture's pace); null, or an error
+        internal static string HoldKey(string key, int frames) =>
+            StartPress(new[] { "hold", key, frames.ToString() }, Time.frameCount);
+
         static string StartPress(string[] parts, int frame)
         {
             if (parts.Length < 2 || !KeyNames.All.TryGetValue(parts[1], out var key)) return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}";
@@ -435,7 +444,8 @@ namespace PrKit
             int n = parts.Length > 1 && int.TryParse(parts[1], out var wv) ? Math.Max(1, wv) : 30;
             waitUntil = frame + n;
             quietUntil = 0;
-            pressKey = IntPtr.Zero;
+            // a `hold` under way stays held through the wait (12-11: a world map walk's frames, shot between waits)
+            if (frame >= pressUntil) pressKey = IntPtr.Zero;
             return null;
         }
 
@@ -502,6 +512,8 @@ namespace PrKit
             Add("load", Load, "load [slot|party] [goto]: the latest save, a slot, or the newest with 3+ in its party (at the title the title's load; goto: the in-game load)");
             AddTick("warp", Warp, "warp <map> [point] [nofade]: to a map's entrance, as ChangeMap does (nofade: EventGotoMap's skipFade), " +
                                   "once the field has settled (no script or map change on its way; 20 s at most)");
+            AddTick("mapload", MapLoad, "mapload [pump] [seconds]: whether the map load (MapLoadProcessor) has finished, and the field's state; " +
+                                        "pump: run its tasks every frame until it finishes and the field leaves ChangeMap (30 s at most)");
             Add("script", RunScript, "script <name>: an event script of the current map");
             Add("speed", a =>
             {
@@ -514,6 +526,13 @@ namespace PrKit
                 "frame cap is off, so the game runs as fast as the CPU allows. No argument: on or off, and the measured clock. " +
                 "Never for timing checks");
             HarnessHookTime.Register();
+#if PRKIT_PORTS
+            HarnessFixture.Register();
+            WeaponProcProbe.Register();
+#endif
+            Add("autobattle", a => a.Length > 0 && a[0] == "off" ? AutoBattleOff() : AutoBattle(), "autobattle [off]: this battle in Active mode on " +
+                "auto battle (a headless battle in Wait mode waits for party menus nobody answers); the monsters keep their HP. off: the " +
+                "party's menus again (the battle mode stays)");
             Add("clock", _ => ClockText(), "clock: frames a second and game seconds per real second, measured over the last 2 s, and the longest frame since the last clock (a hitch)");
             AddTick("battle", (a, t) =>
             {
@@ -542,6 +561,9 @@ namespace PrKit
 #if !FF6_BUILD
             // FF VI's endfight is the AI host's (Ff6/HarnessBattle); elsewhere the game's own KO condition
             Add("endfight", _ => EndFight(), "endfight: every enemy left is knocked out (HP 0 and the KO condition), so the battle ends");
+#endif
+#if PRKIT_PORTS
+            if (!commands.ContainsKey("snesev")) Events.SnesEventRunner.Register();
 #endif
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
             Add("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras " +
@@ -871,6 +893,42 @@ namespace PrKit
                    (note != "" ? note : waited > 0.4f ? $" (after {waited:0.0} s for the field to settle)" : "");
         }
 
+        static float mapLoadAsked;
+
+        // the field's map load: a load that stalls leaves the field in ChangeMap (a probe for the title's load of a save)
+        static string MapLoad(string[] a, int tick)
+        {
+            bool pump = a.Any(x => x.Equals("pump", StringComparison.OrdinalIgnoreCase));
+            float secs = a.Select(x => float.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : -1f)
+                          .FirstOrDefault(v => v > 0);
+            if (secs <= 0) secs = 30f;
+            float now = Time.realtimeSinceStartup;
+            if (tick == 0) mapLoadAsked = now;
+            var mlp = Last.Map.MapLoadProcessor.Instance;
+            bool fin = mlp == null || mlp.IsFinished();
+            var st = FieldState();
+            string tasks = "";
+            try
+            {
+                var tm = mlp?.taskMachine;
+                if (tm != null && !fin)
+                {
+                    var names = new List<string>();
+                    foreach (var t in tm.runningTaskList) names.Add(t == null ? "?" : new Il2CppSystem.Object(t.Pointer).GetIl2CppType().Name);
+                    tasks = $" ({tm.GetRunningTaskCount()} tasks: {string.Join(", ", names)})";
+                }
+            }
+            catch (Exception e) { tasks = $" (tasks: {e.Message})"; }
+            string desc = $"map load {(mlp == null ? "none" : fin ? "finished" : "running")}{tasks}; field state {st}";
+            if (!pump) return desc;
+            if (!fin)
+                try { mlp.Update(); }
+                catch (Exception e) { return $"error: the map load: {e.Message} ({desc})"; }
+            if ((fin && st != SubSceneManagerMainGame.State.ChangeMap) || now - mapLoadAsked > secs)
+                return $"pumped {tick + 1} frames: {desc}";
+            return null;
+        }
+
         // why the field isn't ready for a harness warp (null: it is). A map's own script (sc_map_*) can stay alive the
         // whole time the player walks it (map 112's sc_map_20160: every state for 40 s, a mod's atb-configcheck,
         // 2026-11-21), so a script counts only when it isn't one; the main game's sub-scene state says the rest.
@@ -934,6 +992,43 @@ namespace PrKit
             if (a.Length < 1) return "error: script <name>";
             var why = MapScripts.Start(a[0], cancelReserved: true);
             return why == null ? $"script {a[0]} started" : $"error: {why}";
+        }
+
+        // a battle with a monster party as the battle command starts it (the event VM's battles)
+        public static string StartBattle(int party) => Battle(new[] { party.ToString() });
+
+        // test runs: the battle's monsters at 1 HP, auto battle in Active mode, so a scene's battle ends in a win
+        public static void TestBattleTurn()
+        {
+            if (!InBattle) return;
+            try
+            {
+                foreach (var e in BattlePlugManager.Instance().GetEnemyUnits() ?? new BattleEnemyData[0])
+                {
+                    var p = e?.BattleUnitDataInfo?.Parameter;
+                    if (p != null && p.CurrentHP > 1) p.CurrentHP = 1;
+                }
+                var cfg = UserDataManager.Instance()?.Config;
+                if (cfg != null) cfg.BattleModeIndex = 0;
+                Last.UI.BattleUIManager.Instance?.SetIsAuto(true);
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-testbattle", e); }
+        }
+
+        static string AutoBattle()
+        {
+            if (!InBattle) return "error: not in battle";
+            var cfg = UserDataManager.Instance()?.Config;
+            if (cfg != null) cfg.BattleModeIndex = 0;
+            Last.UI.BattleUIManager.Instance?.SetIsAuto(true);
+            return "auto battle on (Active mode)";
+        }
+
+        static string AutoBattleOff()
+        {
+            if (!InBattle) return "error: not in battle";
+            Last.UI.BattleUIManager.Instance?.SetIsAuto(false);
+            return "auto battle off";
         }
 
         static string Battle(string[] a)

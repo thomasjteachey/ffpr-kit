@@ -72,6 +72,25 @@ namespace PrKit
             }
         }
 
+        // a script reserved for the next map waits while none runs (the field never starts it on this map)
+        public static bool ReservedOnly
+        {
+            get
+            {
+                try { var i = Integrator.Instance; return i != null && !MainCoreAlive(i) && existsReserveScript?.Invoke(i) == true; }
+                catch (Exception) { return false; }
+            }
+        }
+
+        // drops a script reserved for the next map; true if one was
+        public static bool CancelReserved()
+        {
+            var i = Integrator.Instance;
+            if (i == null || existsReserveScript?.Invoke(i) != true) return false;
+            i.CancelReservedScript();
+            return true;
+        }
+
         // Starts one of the current map's scripts as a talk event does. With the battle events' callbacks
         // (a no-op set) the interpreter clears its busy state when the script ends, so the game's own scripts
         // that follow aren't refused ("Interpreter is busy"). cancelReserved: drop a script reserved for the
