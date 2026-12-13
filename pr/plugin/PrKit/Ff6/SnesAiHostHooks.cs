@@ -918,20 +918,27 @@ namespace PrKit.Ff6
         }
 
         // the game's own death for a monster its script killed (FB 0B 07), or one held at 0 HP for too long
-        static void Kill(Fight f, BattleEnemyData ed, string why)
+        // raiseFinal: its final attack raised at 0 HP, before the game's death (the death's act rides on it)
+        static void Kill(Fight f, BattleEnemyData ed, string why, bool raiseFinal = false)
         {
             var p = ed?.BattleUnitDataInfo?.Parameter;
             if (p == null) return;
             f.Dying.Add(ed.UniqueId);
             f.AtZero.Remove(ed.UniqueId);
             p.CurrentHP = 0;
+            bool raised = false;
+            if (raiseFinal)
+            {
+                try { raised = RaiseFinalAttack(ed); }
+                catch (Exception e) { Hooks.WarnOnce("enemy-ai-kill-final", e); }
+            }
             try
             {
                 var ctrl = BattlePlugManager.Instance()?.BattleConditionController;
                 if (ctrl != null && updateConditionHp != null) updateConditionHp.Invoke(ctrl, new object[] { ed });
             }
             catch (Exception e) { Hooks.WarnOnce("enemy-ai-kill", e); }
-            if (Verbose) Log($": unique {ed.UniqueId} dies ({why})");
+            if (Verbose) Log($": unique {ed.UniqueId} dies ({why}){(raiseFinal ? (raised ? ", final attack raised" : ", final attack NOT raised") : "")}");
         }
 
         // a held mod boss's counter section run by the host (no AI pass asked for it): variables, entries
@@ -1107,16 +1114,10 @@ namespace PrKit.Ff6
                 if (f.PendingKill.Remove(ed.UniqueId))
                 {
                     bool erase = f.EraseOnDeath.Contains(ed.UniqueId);
-                    // the erase-all rides on its death's final attack; a hit that took it to 0 HP earlier (the first
-                    // of a two-hit attack) may have used up the game's final-attack pass while it was held, and then
-                    // its death raised none: the rest died plainly and the fight ended without its death animation
-                    // (2026-12-13). Raised again here (no-op when it's still pending).
-                    if (erase)
-                    {
-                        try { RaiseFinalAttack(ed); }
-                        catch (Exception ex) { Hooks.WarnOnce("enemy-ai-erase-final", ex); }
-                    }
-                    Kill(f, ed, erase ? "its script at 0 HP: everyone dies like a boss" : "its script: FB 0B 07");
+                    // the erase-all rides on its death's final attack, which the game raises from a hit's damage: a
+                    // kill with no hit (its counter pass ran its script a second after the hit) raised none, so the rest
+                    // died plainly and the fight ended without its death animation (2026-12-13). Raised at 0 HP here.
+                    Kill(f, ed, erase ? "its script at 0 HP: everyone dies like a boss" : "its script: FB 0B 07", raiseFinal: erase);
                     if (erase) f.EraseAllAt = Math.Max(f.EraseAllAt, f.Clock + 2);   // the erase-all, as its final attack
                     continue;
                 }
