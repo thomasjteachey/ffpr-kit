@@ -23,6 +23,8 @@
     <DefineConstants Condition="'$(PrGame)' == 'ff1'">$(DefineConstants);FF1_BUILD</DefineConstants>
     <DefineConstants Condition="'$(PrGame)' == 'ff2'">$(DefineConstants);FF2_BUILD</DefineConstants>
     <DefineConstants Condition="'$(PrGame)' == 'ff3'">$(DefineConstants);FF3_BUILD</DefineConstants>
+    <!-- the SNES port hosts (event VM, monster AI, battle engine, port rules): the SNES-era games' builds -->
+    <DefineConstants Condition="'$(PrGame)' == 'ff4' or '$(PrGame)' == 'ff5' or '$(PrGame)' == 'ff6'">$(DefineConstants);PRKIT_PORTS</DefineConstants>
     <TargetFramework>net6.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -44,6 +46,16 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(PrKitDir)*.cs" />
+    <!-- the SNES event VM (game-free; its host is Last.* only): the SNES-era games -->
+    <Compile Include="$(PrKitDir)Events\*.cs" Condition="'$(PrGame)' == 'ff4' or '$(PrGame)' == 'ff5' or '$(PrGame)' == 'ff6'" />
+    <!-- the SNES monster AI for ports, PR side (game-free; each game's dialect registers itself): the SNES-era games -->
+    <Compile Include="$(PrKitDir)Ai\*.cs" Condition="'$(PrGame)' == 'ff4' or '$(PrGame)' == 'ff5' or '$(PrGame)' == 'ff6'" />
+    <!-- a port's own SNES battle-engine routines on the kit's 65816 core (game-free; each game binds its hooks): the SNES-era games -->
+    <Compile Include="$(PrKitDir)Engine\*.cs" Condition="'$(PrGame)' == 'ff4' or '$(PrGame)' == 'ff5' or '$(PrGame)' == 'ff6'" />
+    <!-- FF IV-only parts (namespace PrKit.Ff4: FF IV's SNES monster AI dialect) -->
+    <Compile Include="$(PrKitDir)Ff4\*.cs" Condition="'$(PrGame)' == 'ff4'" />
+    <!-- FF V-only parts (namespace PrKit.Ff5: FF V's SNES ATB) -->
+    <Compile Include="$(PrKitDir)Ff5\*.cs" Condition="'$(PrGame)' == 'ff5'" />
     <!-- FF6-only parts (namespace PrKit.Ff6: the SNES monster AI interpreter) -->
     <Compile Include="$(PrKitDir)Ff6\*.cs" Condition="'$(PrGame)' == 'ff6'" />
     <!-- the seed system for randomizer mods (namespace PrKit.Seeds: flag model, options screen,

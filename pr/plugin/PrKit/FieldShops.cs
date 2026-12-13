@@ -1,14 +1,16 @@
+#if FF5_BUILD || FF6_BUILD
 using System;
 using HarmonyLib;
 
-namespace PrKit.Ff6
+namespace PrKit
 {
-    // Shops an event opens: the SNES's shop command (FF6 9B <shop>) as SysCall "KIT:shop <product group>", which the
+    // Shops an event opens: the SNES's shop command (FF V A1, FF VI 9B <shop>) as SysCall "KIT:shop <product group>", which the
     // shared event translator (tools/event_translate.py, Translator.shop_ops) writes for a shop the porter matched to a
     // PR product group. The PR's own scripts open each shop through a named SysCall ("ショップを開く:<place>"), one game
     // method per shop that calls SystemCall.Current.OpenShopCommon(group, isFirstClock); this command calls that opener
     // with the group from the line. It returns 1 while the shop is open (the script engine repeats the call) and 0 once
-    // it is closed. A plugin opts in once: FieldShops.Enable(harmony, () => modActive).
+    // it is closed. A plugin opts in once: FieldShops.Enable(harmony, () => modActive). The engines with that opener
+    // (FF V and FF VI's) build it; FF IV's has none.
     //
     // TestNoShops (harness `kitshops off`): a headless run can't close the PR's shop, so a test that only checks a
     // script's way to its shop logs the group it reached and goes on.
@@ -51,3 +53,4 @@ namespace PrKit.Ff6
         }
     }
 }
+#endif

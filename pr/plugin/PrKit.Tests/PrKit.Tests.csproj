@@ -11,7 +11,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
-    <DefineConstants>$(DefineConstants);FF6_BUILD</DefineConstants>
+    <DefineConstants>$(DefineConstants);FF6_BUILD;PRKIT_PORTS</DefineConstants>
   </PropertyGroup>
   <Import Project="..\PrKit\Games.props" Condition="Exists('..\PrKit\Games.props')" />
   <PropertyGroup>
@@ -27,6 +27,8 @@
     <Compile Include="..\PrKit\Ai\*.cs" />
     <Compile Include="..\PrKit\Engine\*.cs" />
     <Compile Include="..\PrKit\Ff6\*.cs" />
+    <!-- FF V's game-free ATB rules (the rest of PrKit/Ff5 needs FF V's game types) -->
+    <Compile Include="..\PrKit\Ff5\OriginalAtbRules.cs" />
     <!-- run here: BepInEx's config/logging and Harmony's types (plain .NET; no patching happens), and
          Il2CppInterop's, which loading the kit's Hooks class needs (its methods' Il2CppObjectBase constraints) -->
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Core.dll" Private="true" />

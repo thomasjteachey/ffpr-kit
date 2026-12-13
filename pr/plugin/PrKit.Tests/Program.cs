@@ -28,6 +28,7 @@ static class Program
         Test("monster images: recipe, pixels, thumbnail", MonsterImagesRecipe);
         Test("monster images: files, keys, marker", MonsterImagesWrite);
         Test("monster images: slot-form color tables", MonsterImagesSlots);
+        Test("FF V's SNES ATB rules (OriginalAtbRules)", Ff5AtbRules);
         Test("SNES Suplex: the monsters it misses", SuplexRules);
         Test("SNES ATB: fill rates, waits, Jump's air time", AtbRules);
         Test("SNES SwdTech: each mod's gauge + wait against the harness", SwdTechRules);
@@ -744,5 +745,40 @@ static class Program
         calls = 0;
         RunClock(60, 0, Re | St, null, (c, k) => { calls++; return k; });
         Eq(0, calls, "no StepKind while stopped");
+    }
+
+    // FF V's SNES ATB (PrKit/Ff5/OriginalAtbRules.cs): the SNES's wait 120 - Agility + Weight / 8, turned into the PR's
+    // gauge (127 of 255 = full), by hand from the formula
+    static void Ff5AtbRules()
+    {
+        Eq(100, PrKit.Ff5.OriginalAtbRules.Wait(25, 40, 1f, 0), "Agility 25, Weight 40: 120 - 25 + 5");
+        Eq(50, PrKit.Ff5.OriginalAtbRules.Wait(25, 40, 2f, 0), "Haste halves the wait");
+        Eq(200, PrKit.Ff5.OriginalAtbRules.Wait(25, 40, 0.5f, 0), "Slow doubles it");
+        Eq(160, PrKit.Ff5.OriginalAtbRules.Wait(25, 40, 1f, 60), "a back attack's 60 on top");
+        Eq(1, PrKit.Ff5.OriginalAtbRules.Wait(200, 0, 1f, 0), "kept to 1..255");
+        Eq(255, PrKit.Ff5.OriginalAtbRules.Wait(0, 2040, 1f, 90), "kept to 1..255 (top)");
+        Eq(100, PrKit.Ff5.OriginalAtbRules.Wait(25, 40, 0f, 0), "no magnification (0) leaves the wait");
+        Near(28 * 100.0 / 127, PrKit.Ff5.OriginalAtbRules.StartGauge(100, 100f), 1e-4, "wait 100 starts 28 of 127 up");
+        Near(-72 * 100.0 / 127, PrKit.Ff5.OriginalAtbRules.StartGauge(200, 100f), 1e-4, "wait 200 starts below empty");
+        Near(100, PrKit.Ff5.OriginalAtbRules.StartGauge(1, 100f), 1e-4, "wait 1: full");
+        Near(0.01, PrKit.Ff5.OriginalAtbRules.StartGauge(128, 100f), 1e-6, "exactly empty is kept off 0");
+        Eq(60, PrKit.Ff5.OriginalAtbRules.OpeningWait(true, false, false, true, false), "back attack: the party waits 60");
+        Eq(0, PrKit.Ff5.OriginalAtbRules.OpeningWait(true, false, false, false, true), "back attack: the monsters don't");
+        Eq(90, PrKit.Ff5.OriginalAtbRules.OpeningWait(false, true, false, false, true), "the party's preemptive strike: the monsters wait 90");
+        Eq(90, PrKit.Ff5.OriginalAtbRules.OpeningWait(false, false, true, true, false), "the enemies' preemptive strike: the party waits 90");
+        Eq(0, PrKit.Ff5.OriginalAtbRules.OpeningWait(false, false, false, true, false), "a normal opening: none");
+        Near(60 * 100.0 / 127, PrKit.Ff5.OriginalAtbRules.FillPerSecond(60f, 1f), 1e-4, "one fill rate for every unit");
+        Near(5, PrKit.Ff5.OriginalAtbRules.SecondsToTurn(50f, 100f, 10f), 1e-6, "half a gauge at 10 a second");
+        Eq(0f, PrKit.Ff5.OriginalAtbRules.SecondsToTurn(100f, 100f, 10f), "full: no wait");
+        Near(75, PrKit.Ff5.OriginalAtbRules.Rescale(50f, 100f, 2f), 1e-4, "Haste mid-wait: half the rest");
+        Near(0, PrKit.Ff5.OriginalAtbRules.Rescale(50f, 100f, 0.5f), 1e-4, "Slow mid-wait: twice the rest");
+        Near(-100, PrKit.Ff5.OriginalAtbRules.Rescale(-80f, 100f, 0.5f), 1e-4, "kept to -max");
+        Eq(100f, PrKit.Ff5.OriginalAtbRules.Rescale(100f, 100f, 2f), "a full gauge stays full");
+        Eq(1f, PrKit.Ff5.OriginalAtbRules.Delay(2), "the default battle speed's turn pause: 1 s");
+        Eq(4f, PrKit.Ff5.OriginalAtbRules.Delay(0), "slowest: 4 s");
+        Eq(0.25f, PrKit.Ff5.OriginalAtbRules.Delay(9), "past the fastest: 0.25 s");
+        Near(2f / 3f, PrKit.Ff5.OriginalAtbRules.ChantTime[13], 1e-6, "Jump's take-off");
+        Near(0, PrKit.Ff5.OriginalAtbRules.SongExtra(1f, 0.1f, 1f), 1e-9, "no Haste or Slow: no extra song count");
+        Near(0.2, PrKit.Ff5.OriginalAtbRules.SongExtra(1f, 0.1f, 2f), 1e-6, "Haste: an extra 2 x dt");
     }
 }

@@ -79,6 +79,22 @@ namespace PrKit.Ff6
             return null;
         }
 
+        // "KIT:level_avg <PR character id>": an event raises one character to the party's average level (the SNES's 77),
+        // answered while isActive holds (the kit's event VM: while its package is loaded)
+        public const string LevelAverage = "KIT:level_avg";
+        static bool levelCommand;
+
+        public static void EnableLevelAverage(Harmony h, Func<bool> isActive)
+        {
+            if (levelCommand) return;
+            levelCommand = true;
+            SysCalls.Register(h, LevelAverage, (args, mc) =>
+            {
+                if (args.Length == 1 && int.TryParse(args[0], out int who)) Raise(who, Average(who), false);
+                return 0;
+            }, isActive);
+        }
+
         public static int Average(int excludingCharacterId)
         {
             int sum = 0, count = 0;
