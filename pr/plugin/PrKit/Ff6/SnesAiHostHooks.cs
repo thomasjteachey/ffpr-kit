@@ -965,17 +965,21 @@ namespace PrKit.Ff6
             if (Verbose) Log(" counter: " + LastCounter);
             // its acts aren't queued (an act queued outside an AI pass never finishes: 2026-11-19); everyone
             // dying like a boss goes through its death (the erase-all as its final attack)
-            if (q.Count > 0 && q[0].ability == EraseAll) EraseThroughDeath(f, ed, dropActs);
+            if (q.Count > 0 && q[0].ability == EraseAll) EraseThroughDeath(f, ed, dropActs, raiseFinal: true);
         }
 
         // A held boss's "everyone dies like a boss": the PR's erase-all, queued as a counter by a living
         // monster, stages and never finishes (in game 2026-11-19, the Guardian's sixth death); as a final
         // attack it works (the mod's compiled bosses, WC's deaths). So the boss dies the game's way next frame
         // and its final-attack pass queues the erase-all.
-        static void EraseThroughDeath(Fight f, BattleEnemyData ed, bool dropActs = true)
+        // raiseFinal: its kill raises the final attack itself. Only for a death script the host ran (no game pass under
+        // way): raised while the game's counter pass for the killing hit was still choosing, the final attack never
+        // played and that hit's act never finished, so the fight hung (2026-12-13).
+        static void EraseThroughDeath(Fight f, BattleEnemyData ed, bool dropActs = true, bool raiseFinal = false)
         {
             if (ed == null) return;
             f.EraseOnDeath.Add(ed.UniqueId);
+            if (raiseFinal) f.RaiseFinalOnKill.Add(ed.UniqueId);
             f.PendingKill.Add(ed.UniqueId);
             if (dropActs) DropWaitingActs(ed);
             // the SNES kills every monster in this one action: the others' waiting turns go now, and nothing of
@@ -1116,8 +1120,10 @@ namespace PrKit.Ff6
                     bool erase = f.EraseOnDeath.Contains(ed.UniqueId);
                     // the erase-all rides on its death's final attack, which the game raises from a hit's damage: a
                     // kill with no hit (its counter pass ran its script a second after the hit) raised none, so the rest
-                    // died plainly and the fight ended without its death animation (2026-12-13). Raised at 0 HP here.
-                    Kill(f, ed, erase ? "its script at 0 HP: everyone dies like a boss" : "its script: FB 0B 07", raiseFinal: erase);
+                    // died plainly and the fight ended without its death animation (2026-12-13). Raised at 0 HP here,
+                    // when the host ran that script (EraseThroughDeath's raiseFinal).
+                    bool raise = erase && f.RaiseFinalOnKill.Remove(ed.UniqueId);
+                    Kill(f, ed, erase ? "its script at 0 HP: everyone dies like a boss" : "its script: FB 0B 07", raiseFinal: raise);
                     if (erase) f.EraseAllAt = Math.Max(f.EraseAllAt, f.Clock + 2);   // the erase-all, as its final attack
                     continue;
                 }
