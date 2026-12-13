@@ -427,6 +427,65 @@ def key_items(mod, van, cmds=None, slot_rewards=()):
     return {}
 
 
+# FF V's menu item use: the field runs a trigger list for an item used in the menu ($0139: Tent $F0 -> list $11,
+# Cabin $F1 -> $12, the Warp spell $3E -> $19; field-main "check if an item was used in the menu", C0/011F), and the
+# menu's item use starts at C2/BB02 (LDA $7A00,X: the item). A mod that adds a usable item hooks both.
+FIELD_ITEM_EVENT, MENU_ITEM_USE = 0xC0011F, 0xC2BB02
+MENU_ITEM = 0x0139              # the item the menu used (the field's $0139; the menu's dp $39)
+MAP_RAM = 0x0AD5                # a 16-bit read here: low byte = map index high byte, high byte = map index low byte
+
+
+def _long_hook(rom, at):
+    """A JML's target when the mod put one at `at`, else None."""
+    i = D.decode(rom, at)
+    return i.target if i.mn == "JML" and i.mode == D.LONG else None
+
+
+@fact
+def item_events(mod, van):
+    """[{"item", "trigger", "deny_maps", "keep", "hooks"}]: the items a mod made usable in the field menu whose use
+    runs a trigger list, read from its hooks on the game's own item use. The field side (C0/011F hooked): each
+    CMP #item / BEQ to LDX #n (n = the trigger list * 2) that vanilla's chain lacks. The menu side (C2/BB02
+    hooked): the maps where the item is refused (a 16-bit LDA $0AD5 then CMP #map / BEQ), and keep = the item's
+    branch leaves the menu (JML) without the game's own use, which takes the item. Nothing without the hooks."""
+    rom, vrom = _rom(mod), _rom(van)
+    field = _long_hook(rom, FIELD_ITEM_EVENT)
+    if field is None:
+        return []
+    # vanilla's own: LDA $0139; CMP #i; BNE; LDX #n ...
+    own = set()
+    for i in D.linear(vrom, FIELD_ITEM_EVENT, count=16, m8=True, x8=False):
+        if i.mn == "CMP" and i.mode == D.IMM_M:
+            own.add(i.value)
+    found = {}
+    ins = _walk(rom, field, limit=60, m8=True, x8=False, stop_at_return=False)
+    for a, b in zip(ins, ins[1:]):
+        if a.mn == "CMP" and a.mode == D.IMM_M and b.mn == "BEQ" and a.value not in own:
+            t = D.decode(rom, b.target, True, False)
+            if t.mn == "LDX" and t.mode == D.IMM_X:
+                found[a.value] = t.value // 2
+    if not found:
+        return []
+    hooks = [f"{FIELD_ITEM_EVENT:06X}"]
+    deny, keep = [], False
+    menu = _long_hook(rom, MENU_ITEM_USE)
+    if menu is not None:
+        hooks.append(f"{MENU_ITEM_USE:06X}")
+        ins = _walk(rom, menu, limit=400, m8=True, x8=False, stop_at_return=False)
+        reading = False
+        for k, i in enumerate(ins):
+            if i.mn == "LDA" and i.mode == D.ABS:
+                reading = i.value == MAP_RAM and not i.m8
+            elif reading and i.mn == "CMP" and i.mode == D.IMM_M and not i.m8 and k + 1 < len(ins) and ins[k + 1].mn == "BEQ":
+                deny.append((i.value >> 8) | (i.value & 0xFF) << 8)
+            # the item's way out: its own value to the menu's item byte, then straight out of the menu
+            if (i.mn == "LDA" and i.mode == D.IMM_M and i.value in found and k + 2 < len(ins)
+                    and ins[k + 1].mn == "STA" and ins[k + 1].value == (MENU_ITEM & 0xFF) and ins[k + 2].mn == "JML"):
+                keep = True
+    return [{"item": it, "trigger": n, "deny_maps": sorted(set(deny)), "keep": keep, "hooks": hooks}
+            for it, n in sorted(found.items())]
+
+
 def vanilla_sizes():
     """{code: size} of FF V's own commands (a fixed size; variable ones left out)."""
     import ff5_events as EV

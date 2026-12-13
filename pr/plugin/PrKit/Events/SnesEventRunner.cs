@@ -29,6 +29,7 @@ namespace PrKit.Events
             if (UnityEngine.Time.frameCount == updated) return;
             updated = UnityEngine.Time.frameCount;
             SnesEventRouter.Update();
+            ItemEvents.Update();
 #if FF6_BUILD
             PrKit.Ff6.FieldTimers.Update();
 #endif
@@ -105,6 +106,7 @@ namespace PrKit.Events
             if (commands) return;
             commands = true;
             Func<bool> loaded = () => Package != null;
+            ItemEvents.Enable(h, loaded);      // items whose field use runs an event (package "item_events")
 #if FF5_BUILD || FF6_BUILD
             FieldShops.Enable(h, loaded);
 #endif
@@ -316,10 +318,12 @@ namespace PrKit.Events
         {
             Harness.Register("snesev", Command,
                 "snesev load <dialect.json> <package.json> | bits <hex> | answer <n ...> | run <address> [SNES map] | status | trace | " +
-                "route on|off [own <SNES map ...>] | talk <object id>|e<entity id> | objects | routed | here | stop | cores | state | host | positions [on|off]: the kit's SNES event VM (paths from BepInEx/); " +
+                "route on|off [own <SNES map ...>] | talk <object id>|e<entity id> | objects | routed | here | stop | cores | state | host | positions [on|off] | items | useitem [content]: the kit's SNES event VM (paths from BepInEx/); " +
                 "run answers when the event starts, status says done or running (and where a PR script waits); route: the trigger router in the package's owned " +
                 "rooms (own adds rooms); here: which SNES map the room on the field stands for and why; stop: end the VM's event and its PR script; cores: the interpreter's running cores; " +
                 "positions: where the field's actors stand (tilemap cells); on: each waited object queue's end and the event's end go into the trace; " +
+                "items: the package's item events (ItemEvents) and the last use; useitem: what the field item menu does for an item that runs a script (one taken, its script run), " +
+                "default the package's first item event; " +
                 "host: the installed port's package the plugins' host loaded (SnesEventHost; another plugin's kit copy that hosts it answers every snesev command)");
         }
 
@@ -423,6 +427,13 @@ namespace PrKit.Events
                         return Vm == null ? "trace: none" : "trace: " + Vm.Trace;
                     case "host":
                         return "host: " + SnesEventHost.State + (Package != null && SnesEventRouter.On ? "; routing on" : "");
+                    case "items":
+                        return ItemEvents.Describe();
+                    case "useitem":
+                        if (a.Length > 1) return ItemEvents.UseLikeMenu(int.Parse(a[1]));
+                        // no content: the package's first item event
+                        return Package == null || Package.ItemEvents.Count == 0 ? "useitem: the package has no item event"
+                            : ItemEvents.UseLikeMenu(Package.ItemEvents.Keys.Min());
                     case "start":
                         return "start: " + (Package?.Start is { } st ? $"event {st.Event} on SNES map {st.SnesMap}, PR map {st.Map} point {st.Point}; " : "none; ") + PortStart.State;
                     default:
