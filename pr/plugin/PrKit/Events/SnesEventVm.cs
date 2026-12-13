@@ -336,12 +336,7 @@ namespace PrKit.Events
                 foreach (var (bit, set) in conds)
                     if (State.Bit(bit) != set) { ok = false; break; }
                 if (ok && k < en.Compares.Count)
-                    foreach (var c in en.Compares[k])
-                    {
-                        int? v = (Host as ISnesEventQuantities)?.Quantity(this, c.Quantity);
-                        Trace.Add("compare", $"{c} ({(v.HasValue ? v.Value.ToString() : "unread")})");
-                        if (v == null || !c.Holds(v.Value)) { ok = false; break; }
-                    }
+                    ok = Holds(en.Compares[k]);
                 if (!ok) continue;
                 Trace.Add("entry", $"{at:X6} case {k} -> event {ev}");
                 if (ev <= 0) { Stop("no event"); return; }
@@ -351,6 +346,36 @@ namespace PrKit.Events
             }
             Trace.Add("entry", $"{at:X6} no case holds");
             Stop("no event");
+        }
+
+        // a case's state compares: "snes_map" is the VM's own (the SNES map the event runs on), the rest the host's
+        bool Holds(SnesEventPackage.Compare[] cmps)
+        {
+            foreach (var c in cmps)
+            {
+                int? v = c.Quantity == "snes_map" ? SnesMap : (Host as ISnesEventQuantities)?.Quantity(this, c.Quantity);
+                Trace.Add("compare", $"{c} ({(v.HasValue ? v.Value.ToString() : "unread")})");
+                if (v == null || !c.Holds(v.Value)) return false;
+            }
+            return true;
+        }
+
+        // a bit-case command (the package's bit_cases): the entry's first case whose bits and compares hold sets its bits
+        void RunBitCases(int id, SnesEventPackage.Entry en)
+        {
+            for (int k = 0; k < en.Cases.Count; k++)
+            {
+                bool ok = true;
+                foreach (var (bit, set) in en.Cases[k].Conds)
+                    if (State.Bit(bit) != set) { ok = false; break; }
+                if (!ok || (k < en.Compares.Count && !Holds(en.Compares[k]))) continue;
+                Trace.Add("bitcase", $"{id:X6} case {k}");
+                if (k < en.Sets.Count)
+                    foreach (var (bit, on) in en.Sets[k])
+                        if (State.SetBit(bit, on)) Trace.Add("bit", (on ? "+" : "-") + bit.ToString("X3"));
+                return;
+            }
+            Trace.Add("bitcase", $"{id:X6} no case holds");
         }
 
         SnesEventAction[] Actions(int at, int n)
@@ -443,6 +468,12 @@ namespace PrKit.Events
         void Exec(SnesEventInstr ins)
         {
             var d = Dialect;
+            if (Package.BitCases.TryGetValue(ins.Addr, out int bcId) && Package.Entries.TryGetValue(bcId, out var bcEn))
+            {
+                RunBitCases(bcId, bcEn);
+                Next(ins);
+                return;
+            }
             switch (ins.Prim)
             {
                 case "call":

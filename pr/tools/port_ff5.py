@@ -283,11 +283,78 @@ class Port(SnesPort):
 
     def port_shops(self):
         changed = []
+        sells = self.ability_shops()
+        self.shop_redeems = {}
         for k, ((vt, vi), (mt, mi)) in enumerate(zip(self.van.shops(), self.mod.shops())):
             if (vt, vi) != (mt, mi):
+                if sells and (mt & 7) in sells["types"]:
+                    # a shop that sells abilities and jobs: stand-in items the kit trades after the shop closes
+                    got = [self.shop_reward(i, sells) for i in mi]
+                    self.shop_redeems[k] = [g[1] for g in got if g]
+                    changed.append((k, lambda got=got: [g[0] if g else None for g in got], mi))
+                    continue
                 of = self.content_of_spell if (mt & 7) == 0 else self.content_of_item      # a magic shop sells spells
                 changed.append((k, lambda of=of, mi=mi: [of(i) for i in mi], mi))
         self.port_shop_lists(changed)
+        if self.shop_redeems:
+            n = sum(len(v) for v in self.shop_redeems.values())
+            self.report["ability_shops"] = {"shops": len(self.shop_redeems), "rewards": n}
+            self.log(f"ability shops: {len(self.shop_redeems)} shops, {n} abilities and jobs as stand-in items")
+
+    def ability_shops(self):
+        """The mod's shops that sell abilities and jobs (ff5_mod_code.ability_shops), or {}."""
+        if not hasattr(self, "_ability_shops"):
+            import ff5_mod_code as MC
+            self._ability_shops = MC.ability_shops(self.mod.data, self.van.data)
+        return self._ability_shops
+
+    STAND_IN_OF = 1         # the PR item a shop's stand-in copies (a potion's row, its uses taken away)
+
+    def shop_reward(self, sid, sells):
+        """An ability shop's id -> (the stand-in item's content, the kit's KIT:redeem line after the shop) or None:
+        ids below jobs_from are abilities (the menu's ability list), the rest jobs (id - jobs_from). The stand-in is a
+        new PR item with the reward's name and the mod's price, sold once, unusable, unsellable."""
+        cache = self.__dict__.setdefault("_shop_rewards", {})
+        if sid in cache:
+            return cache[sid]
+        jf = sells.get("jobs_from") or 0x100
+        out = None
+        content = self.gd.table("content").rows
+        if sid < jf:
+            c = self.content_of_ability(sid)
+            if c and c in content:
+                name_key, desc_key, line = content[c]["mes_id_name"], content[c]["mes_id_description"], ("learn", c)
+            else:
+                c = None
+        else:
+            job = sid - jf
+            pid = self.idm.job(job)
+            c = pid
+            if pid is not None and job != 21:
+                jname = re.sub(r"<[^>]*>", "", self.gd.messages("system").get(self.gd.table("job").rows[pid]["mes_id_name"], ""))
+                name_key, desc_key = f"MSG_ITEM_NAME_PRKIT_JOB_{job:02d}", f"MSG_ITEM_INF_PRKIT_JOB_{job:02d}"
+                msg = self.mm.text("system_en")
+                msg[name_key] = f"{jname} Crystal"
+                msg[desc_key] = f"Releases the {jname} job."
+                line = ("job", pid)
+            else:
+                c = None
+        if c is not None:
+            price = 0
+            if sells.get("prices") is not None:
+                a = (sells["prices"] & 0x3FFFFF) + 2 * sid
+                price = F5.price(self.mod.data[a] | self.mod.data[a + 1] << 8)
+            items, ct = self.mm.table("item"), self.mm.table("content")
+            iid = items.add({"buy": price, "sell": 0, "sales_not_possible": 1, "menu_function_group_id": 0,
+                             "battle_function_group_id": 0, "drink_flag": 0, "throw_flag": 0}, copy_of=self.STAND_IN_OF)
+            cid = ct.add({"mes_id_name": name_key, "mes_id_battle": "None", "mes_id_description": desc_key, "icon_id": 0,
+                          "type_id": 1, "type_value": iid})
+            out = (cid, script_op("SysCall", s=[f"KIT:redeem {cid} {line[0]} {line[1]}"],
+                                  comment=f"SNES shop reward {sid:#x}"))
+        else:
+            self.skip(f"ability shop id {sid:#x}: no PR ability or job")
+        cache[sid] = out
+        return out
 
     def port_names(self):
         """Item and spell names through content.csv (the PR's message keys)."""
@@ -1031,6 +1098,9 @@ class Port(SnesPort):
                 new = script_op("SysCall", s=[f"KIT:shop {gid}"], comment=f"SNES shop {b[0]}") if gid else None
                 if new is None:
                     missing["shop"] += 1
+                elif getattr(self, "shop_redeems", {}).get(b[0]):
+                    # an ability shop: what was bought becomes its ability or job once the shop closes
+                    return [new] + self.shop_redeems[b[0]]
             elif op in (0xD2, 0xC2):
                 got = EV.vehicle_ops(op, b, script_op)
                 if not got:
@@ -1065,6 +1135,10 @@ class Port(SnesPort):
             self.log("events: the mod changes no event (nothing for the VM)")
             return
         pkg["dialect"] = "event_dialect.json"
+        self.port_bit_commands(pkg, rom)
+        if getattr(self, "shop_redeems", None):
+            # the shops that sell abilities and jobs: their stand-in items (the kit trades them after the shop)
+            pkg["ability_shops"] = {str(k): [o["operands"]["sValues"][0] for o in v] for k, v in sorted(self.shop_redeems.items())}
         if pkg.get("added"):
             self.added_npcs(pkg["added"])
         # items whose field use runs a trigger list (port_item_events): by PR content, the kit's KIT:item_event
@@ -1092,6 +1166,32 @@ class Port(SnesPort):
                                  **pkg["notes"]}
         self.log(f"events: {len(pkg['owned'])} SNES maps on the VM, {trig} routed triggers, {len(pkg['warps'])} warps, "
                  f"{len(pkg['pr_ops'])} commands as PR ops (rewards without one: {dict(missing)}); moved {rom.moved}")
+
+    BIT_CASE_BASE = 0x300000     # the package's bit-case entries (bit_cases)
+
+    def port_bit_commands(self, pkg, rom):
+        """A mod's own commands whose effect is "by these conditions, set or clear these bits" (a known patch's data
+        bit_commands: {code: [{if, set}]}, first holding case wins): each such command in the package gets a bit-case
+        entry the kit's VM runs in its place (event_vm.json bit_cases: command address -> entry)."""
+        rules = {int(c, 16): r for p in self.patches for c, r in p.get("data", {}).get("bit_commands", {}).items()}
+        if not rules:
+            return
+        import ff5_events as EV
+        dl = EV.dialect(rom.ext)
+        code = __import__("base64").b64decode(pkg["code"])
+        ids, out, n = {}, {}, Counter()
+        for pos, op, _size in EV.FE.each_command(code, pkg["events"], dl):
+            if op not in rules:
+                continue
+            if op not in ids:
+                eid = self.BIT_CASE_BASE + len(ids)
+                ids[op] = eid
+                pkg["entries"][str(eid)] = {"cases": [[r["if"], 0] for r in rules[op]], "sets": [r["set"] for r in rules[op]]}
+            out[str(pos)] = ids[op]
+            n[f"{op:02X}"] += 1
+        pkg["bit_cases"] = out
+        self.report.setdefault("events_extra", {})["bit_commands"] = dict(n)
+        self.log(f"bit commands: {dict(n)} as bit-case entries")
 
     # --- dialogue (tools/ff5_line_map.py: the SNES line -> PR story key map, on the shared tools/snes_line_map.py) ---
 
@@ -1176,7 +1276,7 @@ class Port(SnesPort):
         group, path = rel.split("/", 1)
         return group, path
 
-    STAGES = ("port_items", "port_item_events", "port_spells", "port_monsters", "port_formations", "port_shops", "port_key_items",
+    STAGES = ("port_items", "port_item_events", "port_spells", "port_monsters", "port_formations", "port_key_items", "port_shops",
               "port_chests", "port_rewards", "port_reward_lines", "port_weapon_effects", "port_names", "port_dialogue",
               "write_battle_extra")
     WRITE_STAGES = ("port_events",)

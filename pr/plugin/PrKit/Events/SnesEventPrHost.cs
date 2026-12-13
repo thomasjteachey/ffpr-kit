@@ -452,11 +452,20 @@ namespace PrKit.Events
         //   riding              the transportation the player rides (transportation.csv id; 0 on foot or dashing)
         //   vehicle_x:<id>      a transportation's cell on its map (OwnedTransportationList), x or y; null while the
         //   vehicle_y:<id>      player has none of it
+        //   facing              the way the player faces, in the SNES games' order (0 up, 1 right, 2 down, 3 left)
         public int? Quantity(SnesEventVm vm, string name)
         {
             try
             {
                 if (name == "gil") return UserDataManager.Instance()?.OwendGil;
+                if (name == "facing")
+                {
+                    var pl = Object.FindObjectOfType<FieldMap>()?.fieldController?.player;
+                    if (pl == null) return null;
+                    var v = pl.GetNormalizedDirectionVector();
+                    if (Mathf.Abs(v.x) > Mathf.Abs(v.y)) return v.x > 0 ? 1 : 3;
+                    return v.y >= 0 ? 0 : 2;
+                }
                 if (name == "riding")
                 {
                     var fc = Object.FindObjectOfType<FieldMap>()?.fieldController;

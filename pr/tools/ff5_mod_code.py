@@ -486,6 +486,95 @@ def item_events(mod, van):
             for it, n in sorted(found.items())]
 
 
+TRIGGER_CONDS = 0xC0046C       # the field's event-trigger check loads the trigger's condition list range here
+XY_RAM = 0x0AD8                 # a 16-bit read here: low byte = the party's x, high byte = y
+MAP_ID_RAM = 0x0AD6             # a 16-bit read here: the map index
+
+
+@fact
+def cond_overrides(mod, van):
+    """[{"map", "x", "y", "start", "end", "base"}]: spots where a mod's hook on the event-trigger check (C0/046C)
+    swaps the trigger's condition list range for its own: each block reads the map index ($0AD6) and the party's
+    cell ($0AD8: x low, y high), compares each with an immediate, then stores new range offsets (LDA #start, STA $23;
+    LDA #end, STA $26). base = the condition table the offsets count from (the hook's own LDA long,X). Nothing
+    without the hook (vanilla loads the trigger's own range there)."""
+    rom = _rom(mod)
+    if _long_hook(_rom(van), TRIGGER_CONDS) is not None:
+        return []
+    at = _long_hook(rom, TRIGGER_CONDS)
+    if at is None:
+        return []
+    out, base, reg, cur, acc = [], None, None, {}, None
+    for i in _walk(rom, at, limit=600, m8=False, x8=False, stop_at_return=True):
+        if i.mn == "LDA" and i.mode == D.LONGX and base is None:
+            base = i.value
+        elif i.mn == "LDA" and i.mode == D.ABS:
+            reg = i.value
+        elif i.mn == "CMP" and i.mode == D.IMM_M and not i.m8 and reg in (MAP_ID_RAM, XY_RAM):
+            cur[reg] = i.value
+        elif i.mn == "LDA" and i.mode == D.IMM_M:
+            acc = i.value
+        elif i.mn == "STA" and i.mode == D.DP and i.value in (0x23, 0x26) and acc is not None:
+            cur[i.value] = acc
+        elif i.mn in ("JMP", "JML", "BRA", "BRL"):
+            if {MAP_ID_RAM, XY_RAM, 0x23, 0x26} <= set(cur) and base is not None:
+                out.append({"map": cur[MAP_ID_RAM], "x": cur[XY_RAM] & 0xFF, "y": cur[XY_RAM] >> 8,
+                            "start": cur[0x23], "end": cur[0x26], "base": base})
+            cur, reg, acc = {}, None, None
+    return out
+
+
+SHOP_KINDS = 0xC0F1EC           # the shop menu's kind byte per shop type ($80 = sells spells)
+SHOP_LIST, SHOP_AWARD, SHOP_PRICE = 0xC2F12B, 0xC2F012, 0xC2F2BF   # the shop menu's list, award and price reads
+ABILITY_SHOP = 0xC0             # the kind byte of a shop that sells abilities and jobs
+
+
+@fact
+def ability_shops(mod, van):
+    """{"types", "prices", "jobs_from", "hooks"} when a mod's shops sell abilities and jobs (hooks on the shop menu's
+    list, award and price reads): types = the shop types whose kind byte ($C0F1EC + type) the mod set to $C0; prices
+    = the price table its price hook reads for them (LDA long,X after its CMP #$C0C0); jobs_from = the first id that
+    is a job (its award hook's CMP #n / BCS: ids below are abilities, by the menu's ability list; n and on = job
+    id - n). Nothing without the list hook."""
+    rom = _rom(mod)
+    if _long_hook(rom, SHOP_LIST) is None:
+        return {}
+    k = SHOP_KINDS & 0xFFFF
+    types = [t for t in range(8) if mod[k + t] == ABILITY_SHOP and van[k + t] != ABILITY_SHOP]
+    if not types:
+        return {}
+    prices = None
+    at = _long_hook(rom, SHOP_PRICE)
+    if at is not None:
+        ins = _walk(rom, at, limit=40, m8=False, x8=False, stop_at_return=False)
+        for a, b in zip(ins, ins[1:]):
+            if a.mn == "CMP" and a.mode == D.IMM_M and a.value == ABILITY_SHOP * 0x101 and b.mn == "BEQ":
+                for i in _walk(rom, b.target, limit=8, m8=False, x8=False, stop_at_return=False):
+                    if i.mn == "LDA" and i.mode == D.LONGX:
+                        prices = i.value
+                        break
+    jobs_from = None
+    at = _long_hook(rom, SHOP_AWARD)
+    if at is not None:
+        seen = set()
+        todo = [at]
+        while todo and jobs_from is None and len(seen) < 8:
+            a0 = todo.pop(0)
+            if a0 in seen:
+                continue
+            seen.add(a0)
+            ins = _walk(rom, a0, limit=80, m8=True, x8=False, stop_at_return=False)
+            for a, b in zip(ins, ins[1:]):
+                if a.mn == "CMP" and a.mode == D.IMM_M and b.mn == "BCS":
+                    jobs_from = a.value & 0xFF
+                    break
+                t = _jump_target(a)
+                if t is not None and _inc_size(t) is None:
+                    todo.append(t)
+    hooks = [f"{h:06X}" for h in (SHOP_LIST, SHOP_AWARD, SHOP_PRICE) if _long_hook(rom, h) is not None]
+    return {"types": types, "prices": prices, "jobs_from": jobs_from, "hooks": hooks}
+
+
 def vanilla_sizes():
     """{code: size} of FF V's own commands (a fixed size; variable ones left out)."""
     import ff5_events as EV
