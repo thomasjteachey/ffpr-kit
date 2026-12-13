@@ -1,0 +1,467 @@
+"""What an FF V mod's own code does, read from its bytes: no source needed (kit tool for FF V ports).
+
+A mod that adds event commands or a reward system leaves its facts in the ROM: the event command table points
+a code at the mod's handler, and the handler's instructions say what kind of command it is. This reads them
+with the kit's 65816 decoder (snes_disasm), so a hack without source, or another FF V hack built the same way,
+ports like one with source (whose asm is only a cross-check in tests/test_ff5.py).
+
+  * own_commands(mod, van): {code: {"kind", "size", "handler", ...}} for each command whose handler the mod
+    changed. Kinds by shape:
+      - "reward": reads its operand ($DF), doubles it (ASL, TAX) and loads a 2-byte (type, id) pair from one
+        table (two LDA long,X a byte apart), then compares the type (CMP #t / BEQ): a reward slot command.
+        Extra: "table" (the slots' first address), "type_ram" (where it keeps the type), "branches" ({type:
+        the routine its branch calls (JSL)}).
+      - "reward_line": rewrites itself as the dialogue command (LDA #$C8, STA $DE) and picks the line from the
+        type a reward command kept: the reward's "obtained" line.
+      - "vehicle_if": rewrites itself as the vehicle command (D2) after its own test (a D2 with a condition).
+      - "destination": stores its operand in RAM ("ram"), then steps the event pointer by 2.
+      - "size<n>": any other handler that ends by stepping the event pointer by n (IncEventPtrN).
+  * reward_slots(mod, van, cmds): the reward table's slots the mod's events use, each with the vanilla reward
+    the mod's command took the place of (the same event's vanilla reward commands, in order; a run of one reward
+    as one with its count).
+  * key_items(mod, van, cmd): the key item reward's dispatcher (a CMP #id / BNE / JSL routine chain), each
+    routine's RAM writes and the key item's own bit, and the names (reward_names).
+  * reward_names(mod, van): {type: (address, record size)} from the mod's hook on the game's name lookup (a
+    type compare that adds an offset to the item name table's index).
+
+    .venv/Scripts/python tools/ff5_mod_code.py <mod.sfc|patch> [--base base.sfc]   # prints what it read
+"""
+import argparse
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import snes_disasm as D  # noqa: E402
+from snes_basedata import fact  # noqa: E402
+
+# FF V's field code (bank $C0): the event command table ($70-$7F, then $A0-$FF), IncEventPtrN (C0/A628 + 8 (N - 1)),
+# the event's direct-page bytes (the command at $DE, its operands from $DF, the event pointer at $D6)
+DISPATCH_TBL = 0xC0A508
+CODES = list(range(0x70, 0x80)) + list(range(0xA0, 0x100))
+INC_PTR = 0xC0A628
+EV_CMD, EV_ARG, EV_PTR = 0xDE, 0xDF, 0xD6
+DIALOGUE, VEHICLE = 0xC8, 0xD2
+WORLD = 0x0A2D            # the world the party is on (0-2)
+NAME_INDEX = 0x0F         # the name lookup's index (dp $0F, added to the table's base)
+
+
+def _rom(data):
+    return D.Rom(bytes(data), "hirom" if len(data) <= 0x400000 else "exhirom")
+
+
+def _walk(rom, addr, limit=200, m8=True, x8=False, stop_at_return=True, stop_at_inc=False):
+    """Straight-line decoding from addr (widths followed; not stopping at jumps, which a handler's branches sit
+    between), up to a return or limit instructions; stops before bytes that don't decode. stop_at_inc: also after a
+    jump into IncEventPtrN (an event command handler's end)."""
+    out = []
+    for _ in range(limit):
+        try:
+            i = D.decode(rom, addr, m8, x8)
+        except (ValueError, IndexError):
+            break
+        out.append(i)
+        m8, x8 = D.apply_flags(i, m8, x8)
+        if stop_at_return and i.mn in ("RTL", "RTS", "RTI"):
+            break
+        if stop_at_inc and _inc_size(_jump_target(i)):
+            break
+        addr = i.next
+    return out
+
+
+def _handler(mod, code):
+    k = CODES.index(code)
+    return 0xC00000 | mod[(DISPATCH_TBL & 0xFFFF) + 2 * k] | mod[(DISPATCH_TBL & 0xFFFF) + 2 * k + 1] << 8
+
+
+def _inc_size(target):
+    """IncEventPtrN's N for a jump target in bank $C0, or None."""
+    if target is not None and INC_PTR <= target < INC_PTR + 56 and (target - INC_PTR) % 8 == 0:
+        return (target - INC_PTR) // 8 + 1
+    return None
+
+
+def _jump_target(i):
+    """A JMP/JML's 24-bit target (a JMP stays in its bank), or None."""
+    if i.mn == "JML" and i.mode == D.LONG:
+        return i.target
+    if i.mn == "JMP" and i.mode == D.ABS:
+        return (i.addr & 0xFF0000) | i.value
+    return None
+
+
+def _follow(rom, insns, limit=4):
+    """The handler's own code: a first JMP/JML is followed (a hook into free space)."""
+    for _ in range(limit):
+        if insns and insns[0].mn in ("JMP", "JML") and insns[0].target is not None and _inc_size(insns[0].target) is None:
+            insns = _walk(rom, insns[0].target, stop_at_return=False, stop_at_inc=True, limit=300)
+        else:
+            break
+    return insns
+
+
+def _reward_shape(ins):
+    """{"table", "type_ram", "types": {t: branch target}} when the code reads a (type, id) pair by operand, else None."""
+    for k, i in enumerate(ins):
+        if not (i.mn == "LDA" and i.mode == D.DP and i.value == EV_ARG):
+            continue
+        rest = ins[k + 1:k + 12]
+        if not any(j.mn == "ASL" for j in rest) or not any(j.mn == "TAX" for j in rest):
+            continue
+        loads = [j for j in ins[k + 1:k + 24] if j.mn == "LDA" and j.mode == D.LONGX]
+        if len(loads) < 2 or abs(loads[0].value - loads[1].value) != 1:
+            continue
+        table = min(loads[0].value, loads[1].value)
+        typ = next(j for j in loads[:2] if j.value == table)
+        after = ins[ins.index(typ) + 1:]
+        store = next((j for j in after[:3] if j.mn == "STA" and j.mode in (D.DP, D.ABS, D.LONG)), None)
+        types = {}
+        for a, b in zip(after, after[1:]):
+            if a.mn in ("JMP", "JML", "BRA", "RTL", "RTS"):
+                break
+            if a.mn == "CMP" and a.mode == D.IMM_M and b.mn == "BEQ":
+                types[a.value] = b.target
+        if types:
+            return {"table": table, "type_ram": store.value if store else None, "types": types}
+    return None
+
+
+def _first_call(rom, at, limit=8):
+    """The first JSL a branch's code makes (its routine), or None."""
+    for i in _walk(rom, at, limit=limit, stop_at_return=False):
+        if i.mn == "JSL":
+            return i.target
+        if i.mn in ("JMP", "JML", "RTL", "RTS"):
+            return None
+    return None
+
+
+def _alias(ins):
+    """(command it rewrites itself as, how many bytes it steps the pointer back) for LDA #c / STA $DE, else None."""
+    back = sum(1 for i in ins if i.mn == "DEC" and i.mode == D.DP and i.value == EV_PTR)
+    for a, b in zip(ins, ins[1:]):
+        if a.mn == "LDA" and a.mode == D.IMM_M and b.mn == "STA" and b.mode == D.DP and b.value == EV_CMD:
+            return a.value, back
+    return None
+
+
+def _skip_size(ins):
+    """n of `LDA $D6; (CLC); ADC #n; STA $D6` (a handler that steps over its own n bytes), or None."""
+    for k, i in enumerate(ins):
+        if i.mn == "ADC" and i.mode == D.IMM_M and k and any(
+                j.mn == "LDA" and j.mode == D.DP and j.value == EV_PTR for j in ins[max(0, k - 3):k]):
+            return i.value
+    return None
+
+
+@fact
+def own_commands(mod, van, sizes=None):
+    """{code: {"kind", "size", "handler", ...}} for the commands whose handler the mod changed (see the module doc).
+    sizes: {code: size} of the vanilla commands (an alias steps back from its target's size)."""
+    rom = _rom(mod)
+    out = {}
+    reward = None
+    for code in CODES:
+        h = _handler(mod, code)
+        if h == _handler(van, code):
+            continue
+        ins = _follow(rom, _walk(rom, h, stop_at_return=False, stop_at_inc=True, limit=300))
+        d = {"handler": h}
+        first = ins[:3]
+        if (len(first) == 3 and first[0].mn == "LDA" and first[0].mode == D.DP and first[0].value == EV_ARG
+                and first[1].mn == "STA" and _inc_size(_jump_target(first[2])) == 2):
+            d.update(kind="destination", size=2, ram=first[1].value)
+            out[code] = d
+            continue
+        shape = _reward_shape(ins)
+        if shape:
+            d.update(kind="reward", size=2, table=shape["table"], type_ram=shape["type_ram"],
+                     branches={t: _first_call(rom, at) for t, at in shape["types"].items()})
+            reward = d
+            out[code] = d
+            continue
+        out[code] = d
+        al = _alias(ins[:40])
+        if al:
+            d["alias"], back = al
+            target = (sizes or {}).get(al[0])
+            d["size"] = _skip_size(ins) or (target - back if target else None)
+            d["reads"] = sorted({i.value for i in ins[:40] if i.mn == "LDA" and i.mode == D.DP and i.value != EV_PTR})
+            continue
+        n = _inc_size(_jump_target(ins[-1])) if ins else None
+        if n:
+            d["size"] = n
+    # aliases: the dialogue command picked by the reward's kept type is the reward's line; the vehicle command
+    # behind a test is a conditional vehicle
+    for code, d in out.items():
+        if "alias" not in d or d.get("kind"):
+            continue
+        if d["alias"] == DIALOGUE and reward and reward.get("type_ram") in d["reads"]:
+            d["kind"] = "reward_line"
+            d["size"] = d["size"] or 1
+        elif d["alias"] == VEHICLE:
+            d["kind"] = "vehicle_if"
+    for d in out.values():
+        if not d.get("kind") and d.get("size"):
+            d["kind"] = f"size{d['size']}"
+    return out
+
+
+def reward_command(cmds):
+    """(code, its facts) of the mod's reward slot command, or (None, None)."""
+    return next(((c, d) for c, d in cmds.items() if d.get("kind") == "reward"), (None, None))
+
+
+# --- reward slots -----------------------------------------------------------------------------------------------------
+
+# vanilla FF V's reward commands: AA item, AC spell, AF gil, C6 job (its operand a bit of the job field)
+VANILLA_REWARDS = {0xAA: "item", 0xAC: "spell", 0xAF: "gil", 0xC6: "job"}
+
+
+def vanilla_rewards(vrom, e):
+    """[(kind, id, count)] of a vanilla event's reward commands in order, a run of the same reward as one (five AA E0
+    in a row, or an AA inside a CE loop: count 5 / the loop's)."""
+    import ff5_events as EV
+    _, vb = vrom.event_body(e)
+    loops, out = [], []
+    for p, op, n in EV.walk(vb, 0, vrom.dl):
+        if op == 0xCE and p + 2 < len(vb):
+            loops.append((p + 3, p + 3 + vb[p + 2], vb[p + 1]))
+        if op not in VANILLA_REWARDS or p + 1 >= len(vb):
+            continue
+        r = (VANILLA_REWARDS[op], EV.job_of_bit(vb[p + 1]) if op == 0xC6 else vb[p + 1])
+        times = 1
+        for a, b, t in loops:
+            if a <= p < b:
+                times *= t
+        if out and out[-1][:2] == r and out[-1][3] == p:
+            out[-1] = (r[0], r[1], out[-1][2] + times, p + n)
+        else:
+            out.append((r[0], r[1], times, p + n))
+    return [x[:3] for x in out]
+
+
+def reward_slots(mod, van, cmds=None, rom=None, vrom=None):
+    """[{"n", "address", "events", "original"}] for each slot number a reward command in the mod's events reads
+    (n: its operand; address: table + 2n). original: the vanilla reward command the mod's took the place of (the
+    vanilla event's reward commands in the same order: {"kind", "id"}), None where the vanilla event has none
+    there (the mod's own reward). Slots whose events share a vanilla event are a place's companions ("events")."""
+    import ff5_events as EV
+    cmds = cmds if cmds is not None else own_commands(mod, van, sizes=vanilla_sizes())
+    code, d = reward_command(cmds)
+    if code is None:
+        return []
+    rom = rom or EV.Rom(mod, van)
+    vrom = vrom or EV.Rom(van)
+    slots = {}
+    for e in range(len(rom.events)):
+        _, body = rom.event_body(e)
+        mine = [body[p + 1] for p, op, n in EV.walk(body, 0, rom.dl) if op == code and n >= 2 and p + 1 < len(body)]
+        if not mine:
+            continue
+        theirs = vanilla_rewards(vrom, e) if e < len(vrom.events) else []
+        for k, n in enumerate(mine):
+            s = slots.setdefault(n, {"n": n, "address": d["table"] + 2 * n, "events": [], "original": None})
+            s["events"].append(e)
+            if k < len(theirs) and s["original"] is None:
+                kind, v, count = theirs[k]
+                s["original"] = {"kind": kind, "id": v, **({"count": count} if count > 1 else {})}
+    return [slots[n] for n in sorted(slots)]
+
+
+# --- key items --------------------------------------------------------------------------------------------------------
+
+def _setter(rom, at):
+    """("set" | "clear", base) for a routine `ORA base,X / STA base,X / RTL` (or AND: clears), else None."""
+    ins = _walk(rom, at, limit=4)
+    if len(ins) >= 3 and ins[0].mode == D.ABSX and ins[1].mn == "STA" and ins[1].mode == D.ABSX and ins[2].mn == "RTL" \
+            and ins[0].value == ins[1].value and ins[0].mn in ("ORA", "AND"):
+        return ("set" if ins[0].mn == "ORA" else "clear"), ins[0].value
+    return None
+
+
+def _effects(rom, at):
+    """A key item routine's RAM writes: {"ram": [[op, address, mask]], "world_writes": [...]} (straight code, a world
+    test's branch around its writes)."""
+    out = {"ram": []}
+    a = x = None
+    world, pending, until = None, False, None
+    for i in _walk(rom, at, limit=120):
+        if until is not None and i.addr >= until:
+            world, until = None, None
+        if i.mn == "RTL":
+            break
+        if i.mn == "LDA" and i.mode == D.IMM_M:
+            a = i.value
+        elif i.mn == "LDX" and i.mode == D.IMM_X:
+            x = i.value
+        elif i.mn == "LDA" and i.mode in (D.ABS, D.LONG) and i.value & 0xFFFF == WORLD:
+            pending = True
+        elif i.mn == "CMP" and i.mode == D.IMM_M and pending:
+            world, pending = {"world": i.value, "writes": []}, False
+            out.setdefault("world_writes", []).append(world)
+        elif i.mn in ("BNE", "BEQ") and world is not None:
+            until = i.target
+        elif i.mn == "STA" and i.mode in (D.ABS, D.LONG) and world is not None:
+            world["writes"].append([i.value & 0xFFFF, a])
+        elif i.mn == "JSL":
+            s = _setter(rom, i.target)
+            if s and x is not None and a is not None:
+                out["ram"].append([s[0], s[1] + x, a if s[0] == "set" else 0xFF & ~a])
+        elif i.mn in ("TRB", "TSB") and i.mode == D.ABS and a is not None:
+            out["ram"].append(["clear" if i.mn == "TRB" else "set", i.value, a])
+    return out
+
+
+def key_item_dispatch(mod, routine):
+    """({key item id: routine}, (flags base, mask table)) from a dispatcher `CMP #id / BNE / JSL routine` ... ending
+    with the key item's own bit (`LDA base,Y / ORA masks,X / STA base,Y`)."""
+    rom = _rom(mod)
+    ins = _walk(rom, routine, limit=600, stop_at_return=False)
+    out, cmp, bit = {}, None, None
+    for k, i in enumerate(ins):
+        if i.mn == "CMP" and i.mode == D.IMM_M:
+            cmp = i.value
+        elif i.mn == "JSL" and cmp is not None:
+            out.setdefault(cmp, i.target)
+            cmp = None
+        elif i.mn == "LDA" and i.mode == D.ABSY and k + 2 < len(ins) and ins[k + 1].mn == "ORA" \
+                and ins[k + 1].mode == D.LONGX and ins[k + 2].mn == "STA" and ins[k + 2].value == i.value:
+            bit = (i.value, ins[k + 1].value)
+            break
+        elif i.mn in ("RTL", "JML") and out:
+            break
+    return out, bit
+
+
+def reward_names(mod, van):
+    """{reward type: (name table address, record size)} from the mod's hook on the game's item name lookup (where the
+    game reads a 24-byte name by index: `LDA names,X`): a JML the vanilla code lacks into code that compares the
+    reward type and adds an offset (LDA #offset / ADC $0F) to the index."""
+    import ff5snes as F5
+    g = F5.Game(van)
+    base, end = g.span("item_name_long")
+    size = 24
+    want = bytes([0xBF, base & 0xFF, base >> 8 & 0xFF, 0xC0 | base >> 16])
+    rom = _rom(mod)
+    out = {}
+    at = van.find(want, 0, 0x10000)
+    while at >= 0:
+        for k in range(at - 16, at):
+            if mod[k] == 0x5C and van[k] != 0x5C:
+                hook = int.from_bytes(mod[k + 1:k + 4], "little")
+                ins = _walk(rom, hook, limit=80, m8=False, stop_at_return=False)
+                by = {i.addr: n for n, i in enumerate(ins)}
+                for a, b in zip(ins, ins[1:]):
+                    if a.mn == "CMP" and a.mode == D.IMM_M and a.m8 and b.mn == "BEQ" and b.target in by:
+                        for j in ins[by[b.target]:by[b.target] + 8]:
+                            if j.mn == "LDA" and j.mode == D.IMM_M and not j.m8:
+                                out[a.value] = ((0xC00000 | base) + j.value, size)
+                                break
+                break
+        if out:
+            break
+        at = van.find(want, at + 1, 0x10000)
+    return out
+
+
+def decode_name(mod, van, addr, size=24):
+    import ff5snes as F5
+    ct = F5.Game(van).rl.char_table("text_en")
+    raw = mod[addr & 0x3FFFFF:(addr & 0x3FFFFF) + size]
+    s = []
+    for b in raw:
+        if b == 0xFF:
+            if s and s[-1] != " ":
+                s.append(" ")
+            continue
+        c = ct.get(bytes([b]))
+        s.append(c if isinstance(c, str) else " " if b == 0x96 else "?")
+    return "".join(s).strip()
+
+
+def key_item_type(mod, van, cmds=None):
+    """The reward type key_items reads (the first branch that calls a key item dispatcher), or None."""
+    cmds = cmds if cmds is not None else own_commands(mod, van, sizes=vanilla_sizes())
+    _, d = reward_command(cmds)
+    for t, routine in (d or {}).get("branches", {}).items():
+        if routine is None:
+            continue
+        disp, bit = key_item_dispatch(mod, routine)
+        if disp and bit:
+            return t
+    return None
+
+
+def key_items(mod, van, cmds=None, slot_rewards=()):
+    """{key item id: {"name", "bit": [address, mask], "ram": [...], "world_writes"?}}: the reward type whose branch
+    calls a dispatcher (CMP #id / BNE / JSL routine, then the key item's own bit) is the key item type; its ids are
+    the dispatcher's and those the slots give (slot_rewards: [(type, id)])."""
+    cmds = cmds if cmds is not None else own_commands(mod, van, sizes=vanilla_sizes())
+    _, d = reward_command(cmds)
+    if not d:
+        return {}
+    rom = _rom(mod)
+    names = reward_names(mod, van)
+    out = {}
+    for t, routine in d["branches"].items():
+        if routine is None:
+            continue
+        disp, bit = key_item_dispatch(mod, routine)
+        if not disp or not bit:
+            continue
+        masks = [mod[(bit[1] & 0x3FFFFF) + k] for k in range(8)]
+        ids = sorted(set(disp) | {v for k, v in slot_rewards if k == t})
+        for k in ids:
+            e = {"bit": [bit[0] + (k >> 3), masks[k & 7]]}
+            if t in names:
+                e["name"] = decode_name(mod, van, names[t][0] + names[t][1] * k, names[t][1])
+            if k in disp:
+                e.update(_effects(rom, disp[k]))
+            else:
+                e["ram"] = []
+            out[k] = e
+        return out
+    return {}
+
+
+def vanilla_sizes():
+    """{code: size} of FF V's own commands (a fixed size; variable ones left out)."""
+    import ff5_events as EV
+    return {c: r[3] for c, r in EV.OPS.items() if isinstance(r[3], int)}
+
+
+def read(mod, van):
+    """Everything above: {"commands", "reward", "slots", "key_items", "names"}."""
+    cmds = own_commands(mod, van, sizes=vanilla_sizes())
+    code, d = reward_command(cmds)
+    slots = reward_slots(mod, van, cmds) if code is not None else []
+    ids = []
+    for s in slots:
+        a = s["address"] & 0x3FFFFF
+        ids.append((mod[a], mod[a + 1]))
+    return {"commands": cmds, "reward": code, "slots": slots, "slot_rewards": ids,
+            "names": reward_names(mod, van)}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("mod")
+    ap.add_argument("--base", help="the base ROM an .asm/.ips patch applies to")
+    a = ap.parse_args(argv)
+    import ff5snes as F5
+    import snes_patch as SP
+    van = open(F5.vanilla_rom_path(), "rb").read()
+    mod = SP.load(a.mod, van, base=a.base) if a.base or not a.mod.endswith((".sfc", ".smc")) else open(a.mod, "rb").read()
+    r = read(mod, van)
+    for c, d in sorted(r["commands"].items()):
+        print(f"{c:02X}: {d.get('kind')} size {d.get('size')} handler {d['handler']:06X}"
+              + (f" table {d['table']:06X}" if "table" in d else ""))
+    print(f"reward slots: {len(r['slots'])}")
+    print(json.dumps(key_items(mod, van, r["commands"], r["slot_rewards"]))[:2000])
+
+
+if __name__ == "__main__":
+    main()

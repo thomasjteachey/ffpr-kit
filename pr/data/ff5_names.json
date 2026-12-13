@@ -1,0 +1,98 @@
+{
+  "_doc": "FF V (RPGe) words and weapon effects in the Pixel Remaster's terms (tools/port_ff5.py: legible weapons, port_weapon_effects). words: whole-word swaps in a mod's names; nouns: weapon nouns; creatures: creature-type bit (attack types 0x72/0x73 param1) -> [name word, description phrase, PR species id or 0: the PR has no such species], checked against vanilla (Dragoon Spear 0x10 = dragons, Man Eater 0x80 = humans) and the PR monster table; proc_types: attack types whose param2 is a proc % and param3 the spell; progs: attack type -> the PR's attack routine (weapon_prog_list); proc_copy: the columns a proc copy of a spell changes (vanilla 674-684 against their spells).",
+  "words": {
+    "Zomb": "Undead",
+    "Desrt": "Desert",
+    "Drgn": "Dragon",
+    "Avis": "Aevis",
+    "Elements": "Elemental",
+    "BuildUp": "Focus",
+    "Mantra": "Chakra",
+    "Escape": "Flee",
+    "DrgnSwd": "Lance",
+    "X-Fight": "Rapid Fire",
+    "Terrain": "Gaia",
+    "GilToss": "Gil Toss",
+    "Klr": "Killer"
+  },
+  "nouns": {
+    "Knightsword": "Knight Sword",
+    "KSword": "Knight Sword",
+    "Knif": "Knife",
+    "Swrd": "Sword",
+    "Sper": "Spear"
+  },
+  "creatures": {
+    "1": [
+      "Undead",
+      "the undead",
+      6
+    ],
+    "2": [
+      "Toad",
+      "toads",
+      0
+    ],
+    "4": [
+      "Beast",
+      "magic beasts",
+      2
+    ],
+    "8": [
+      "Aevis",
+      "aevises",
+      3
+    ],
+    "16": [
+      "Dragon",
+      "dragons",
+      5
+    ],
+    "32": [
+      "Heavy",
+      "heavy monsters",
+      0
+    ],
+    "64": [
+      "Desert",
+      "desert monsters",
+      4
+    ],
+    "128": [
+      "Human",
+      "humans",
+      1
+    ]
+  },
+  "proc_types": [
+    49,
+    50,
+    51,
+    52,
+    55,
+    56,
+    58,
+    59,
+    100,
+    127
+  ],
+  "progs": {
+    "49": "SWORD",
+    "50": "DAGGER",
+    "51": "LANCE",
+    "52": "AXE",
+    "55": "BLADE",
+    "56": "WHIP",
+    "58": "FRAIL",
+    "59": "ROD",
+    "100": "UNFAIR_KNIFE",
+    "114": "SP_BOW",
+    "115": "SP_LANCE"
+  },
+  "proc_copy": {
+    "ability_group_id": 0,
+    "use_value": 0,
+    "buy": 0,
+    "sell": 0
+  }
+}

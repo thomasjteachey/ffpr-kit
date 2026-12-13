@@ -272,6 +272,25 @@ for _s in range(6):
     OBJ_ACTIONS[0xC0 + _s] = (f"speed{_s}", 0)
 DIRS = ("up", "right", "down", "left")
 DIAG = ("up_right", "down_right", "down_left", "up_left")
+# a diagonal's byte -> where it ends (x right, y down), measured on the SNES (tools/event_vm_compare.py's harness): A0-A3 one
+# cell each way, A4-AB one cell one way and two the other; AC-BF aren't diagonals the field engine knows
+DIAG_STEPS = {0xA0: (1, -1), 0xA1: (1, 1), 0xA2: (-1, 1), 0xA3: (-1, -1), 0xA4: (1, -2), 0xA5: (2, -1),
+              0xA6: (2, 1), 0xA7: (1, 2), 0xA8: (-1, 2), 0xA9: (-2, 1), 0xAA: (-2, -1), 0xAB: (-1, -2)}
+
+
+def diag_moves(dx, dy):
+    """A diagonal as straight steps that keep close to it: [(direction, cells)] (the longer way first, then turns)."""
+    out, last = [], None
+    while dx or dy:
+        if abs(dy) > abs(dx) or (abs(dy) == abs(dx) and last == "x"):
+            d, dy, last = ("down" if dy > 0 else "up"), dy - (1 if dy > 0 else -1), "y"
+        else:
+            d, dx, last = ("right" if dx > 0 else "left"), dx - (1 if dx > 0 else -1), "x"
+        if out and out[-1][0] == d:
+            out[-1] = (d, out[-1][1] + 1)
+        else:
+            out.append((d, 1))
+    return out
 
 
 def obj_actions(raw):

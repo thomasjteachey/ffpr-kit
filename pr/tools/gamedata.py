@@ -57,13 +57,24 @@ MAGICITE_CFG = os.path.join("BepInEx", "config", "silvris.magicite.cfg")
 
 class Spec:
     """A mod's game data: `folder` (its Magicite folder and BepInEx data folder name), `left_out` (the
-    plugin-folder paths the zip leaves out, made here), `script` (its <mod>_gamedata.py name), `title`."""
+    plugin-folder paths the zip leaves out, made here), `script` (its <mod>_gamedata.py name), `title`, `game`
+    (the kit's game id: whose extract the files come from)."""
 
     def __init__(self, folder, left_out=("generator/vanilla", "generator/cache", "baseline/files", "baseline/vanilla_data"),
-                 script=None, title=None):
+                 script=None, title=None, game="ff6"):
         self.folder, self.left_out = folder, list(left_out)
         self.script = script or f"{folder.lower()}_gamedata.py"
         self.title = title or folder
+        self.game = game
+
+
+def _vanilla(spec):
+    """the project's extract of the spec's game"""
+    if spec.game == "ff6":
+        import prdata as P
+        return P.VANILLA
+    from prkit import games
+    return games.get(spec.game).vanilla
 
 
 def _sha1(data):
@@ -151,8 +162,7 @@ def _walk(root, only=None):
 def make_recipe(spec, gen, plugin, magicite):
     """From the build's made files and pr/vanilla: gen/gamedata_recipe.json, gen/gamedata/ (ours) and
     gen/gamedata.json (the game files setup reads). Every entry is checked by making it."""
-    import prdata as P
-    van = P.VANILLA
+    van = _vanilla(spec)
     t0 = time.time()
 
     def game(rel):
@@ -355,11 +365,16 @@ def setup(spec, gen, plugin, game=None, magicite=None):
         shutil.rmtree(os.path.join(roots["baseline"], d), ignore_errors=True)
     shutil.rmtree(roots["cache"], ignore_errors=True)
     sys.path.insert(0, HERE)
-    import prdata
-    prdata.VANILLA = van
-    import vcache
-    vcache._stamp = None
-    stamp = vcache.stamp()      # the cache was made from the same files: this folder's stamp on it
+    stamp = None
+    if spec.game == "ff6":
+        import prdata
+        prdata.VANILLA = van
+        import vcache
+        vcache._stamp = None
+        stamp = vcache.stamp()      # the cache was made from the same files: this folder's stamp on it
+    else:
+        from prkit import games
+        games.set_vanilla(spec.game, van)
     made, bad = {}, []
     for key, entry in recipe.items():
         target, rel = key.split("|", 1)
@@ -474,6 +489,6 @@ def main(spec, here, write_baseline_data=None, default_build=None):
         sys.path.insert(0, here)
         from prkit import games
         work = os.path.join(os.path.dirname(build), spec.folder + "-setup-test")
-        return 0 if selftest(spec, build, a.game or games.get("ff6").install, work) else 1
+        return 0 if selftest(spec, build, a.game or games.get(spec.game).install, work) else 1
     setup(spec, gen, plugin, a.game, a.magicite)
     return 0
