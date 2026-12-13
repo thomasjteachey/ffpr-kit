@@ -83,6 +83,14 @@ namespace PrKit.Ff6
         public const int HasteType = 15, SlowType = 16, BerserkType = 410, ConfusionType = 12, DanceType = 619;
         public const int LandingAbility = 16, UpAtOnceAbility = 15, DanceCommand = 22, MimicCommand = 25;
 
+        // An extra jump (the Dragon Horn): the PR queues each one as an act of its own on the landing's ability
+        // (JumpEffectActFunction.SetContiniusJumpData: BattleActData.UseActAbilityType 15 ContinuousJump, 16
+        // ContinuousJumpEnd for the last; the first landing is 0), so the landing's chant sent the jumper up for a
+        // whole second air time, where a monster's counter to the first hit found it. On the SNES the extra hits
+        // come in the same action as the first: an extra jump lands at once.
+        public const int ContinuousJumpAct = 15, ContinuousJumpEndAct = 16;
+        public static bool IsExtraJump(int actAbilityType) => actAbilityType == ContinuousJumpAct || actAbilityType == ContinuousJumpEndAct;
+
         public enum Chant
         {
             Game,      // the game's own chant stays (a monster's, a manipulated act's)
