@@ -156,11 +156,14 @@ namespace PrKit
         public static void Share(string name, Func<string[], string> run) =>
             Publish(name, (args, tick) => tick == 0 ? run(args) ?? "" : "", name + ": another plugin's command");
 
+        static Harmony harmony;   // the plugin's, for hooks a command installs on first use
+
         public static void Start(Harmony h, int port = DefaultPort)
         {
             if (Active) return;
             Active = true;
             Port = port;
+            harmony = h;
             TestRun.Publish(TestRun.Settings);   // other plugins' kit copies join the run (TestRun.JoinIfRunning)
             RegisterBuiltIns();
             int n = HookInput(h);
@@ -306,6 +309,7 @@ namespace PrKit
             KeepResolution();
             IdleCheck();
             MeasureClock();
+            KeepAliveTick();
             int f = Time.frameCount;
             if (pending != null)
             {
@@ -511,10 +515,34 @@ namespace PrKit
                 "Never for timing checks");
             HarnessHookTime.Register();
             Add("clock", _ => ClockText(), "clock: frames a second and game seconds per real second, measured over the last 2 s, and the longest frame since the last clock (a hitch)");
-            AddTick("battle", BattleTick, "battle <party>: a real battle with any monster party, as EncountBoss; answers once the " +
+            AddTick("battle", (a, t) =>
+            {
+                var r = BattleTick(a, t);
+#if FF6_BUILD
+                if (r != null && openingAsked != null)
+                {
+                    // answered: say which opening the battle got; a forced opening no battle took is dropped
+                    if (!r.StartsWith("error", StringComparison.Ordinal))
+                    {
+                        string got = BattlePlugManager.Instance()?.BattlePopPlug?.fixedPreeMptiveState.ToString() ?? "?";
+                        r += $"; opening {got} (asked {openingAsked}, by {Ff6.BattleOpening.TypeDecidedBy})";
+                    }
+                    forcedOpening = int.MinValue;
+                    openingAsked = null;
+                }
+#endif
+                return r;
+            }, "battle <party> [normal|preemptive|back|side|ambush]: a real battle with any monster " +
+                "party, as EncountBoss (FF VI: the opening forced, not rolled); answers once the " +
                 "battle's own script (sc_b_...) runs, or an error if none does (the game would call that battle won at once)");
             Add("encount", Encount, "encount <party>: a random-encounter style battle");
             Add("log", _ => TakeLog(), "log: battle actions since the last log");
+            Add("keepalive", KeepAlive, "keepalive [on|off]: every living party member's HP and MP held at full in every battle " +
+                "(any game; a sweep's fight ends by its finish step, not by a wipe); no args: the setting");
+#if !FF6_BUILD
+            // FF VI's endfight is the AI host's (Ff6/HarnessBattle); elsewhere the game's own KO condition
+            Add("endfight", _ => EndFight(), "endfight: every enemy left is knocked out (HP 0 and the KO condition), so the battle ends");
+#endif
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
             Add("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras " +
                 "('layers': each off-screen layer too) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
@@ -917,6 +945,17 @@ namespace PrKit
             // a map's own script (sc_map_*) can live as long as the map (map 112's sc_map_20160): not an event in the way
             if (MapScripts.MainCoreAlive(integ) && !(integ.scriptName ?? "").StartsWith("sc_map_", StringComparison.Ordinal))
                 return $"error: a script runs ({integ.scriptName})";
+            string opening = "";
+            if (a.Length > 1)
+            {
+#if FF6_BUILD
+                var why = ForceOpening(a[1]);
+                if (why.StartsWith("error", StringComparison.Ordinal)) return why;
+                opening = ", " + why;
+#else
+                return "error: a forced opening is FF VI only";
+#endif
+            }
             var mc = new Last.Interpreter.MainCore();
             var op = new Last.Interpreter.Instructions.Format.Operands();
             op.iValues = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int>(8);
@@ -927,8 +966,48 @@ namespace PrKit
             var mn = new Last.Interpreter.Instructions.Format.Mnemonic { mnemonic = "EncountBoss", operands = op };
             mc.currentInstruction = mn;
             Last.Interpreter.Instructions.External.Misc.EncountBoss(mc);
-            return $"battle {pid} started";
+            return $"battle {pid} started{opening}";
         }
+
+#if FF6_BUILD
+        // battle <party> <opening>: the encounter type of the next battle, forced instead of rolled, so a test's start is
+        // the same every run (a rolled preemptive strike or back attack changes the opening a case waits through, and
+        // which side acts first). Taken once, by the next battle's roll, at the highest priority; a formation's own
+        // forced side attack (battle flag 27) still applies afterwards.
+        static int forcedOpening = int.MinValue;
+        static bool openingHooked;
+        static string openingAsked;
+
+        static string ForceOpening(string name)
+        {
+            var names = Enum.GetNames(typeof(BattlePopPlug.PreeMptiveState)).Where(n => n != "Non").ToArray();
+            string want = name.ToLowerInvariant() switch
+            {
+                "back" => "BackAttack",
+                "side" => "SideAttack",
+                "preemptive" or "first" => "PreeMptive",
+                "enemyfirst" or "ambush" => "EnemyPreeMptive",
+                _ => name,
+            };
+            var hit = names.FirstOrDefault(n => n.Equals(want, StringComparison.OrdinalIgnoreCase));
+            if (hit == null)
+                return $"error: no opening {name} (normal, preemptive, back, side, ambush, or one of {string.Join(" ", names)})";
+            if (!openingHooked)
+                openingHooked = Ff6.BattleOpening.RegisterType(harmony, "harness opening", _ => TakeOpening(), int.MaxValue);
+            if (!openingHooked) return "error: the battle opening hook isn't installed";
+            forcedOpening = (int)Enum.Parse(typeof(BattlePopPlug.PreeMptiveState), hit);
+            openingAsked = hit;
+            return $"opening {hit}";
+        }
+
+        static BattlePopPlug.PreeMptiveState? TakeOpening()
+        {
+            if (forcedOpening == int.MinValue) return null;
+            var s = (BattlePopPlug.PreeMptiveState)forcedOpening;
+            forcedOpening = int.MinValue;
+            return s;
+        }
+#endif
 
         // battle, polled: started as above, then the reply waits for the battle's own script. A battle whose script never
         // ran is judged won at once by the game (BattleEndJugment: a win whenever no battle script runs), with nothing
@@ -1513,6 +1592,52 @@ namespace PrKit
             return done.Count == 0 ? "no enemy changed" : "enemy HP: " + string.Join(", ", done);
         }
 
+        // keepalive: a test's party doesn't wipe (a strong monster party against a test save's party: a sweep's Lose
+        // flakes); checked every 15 frames, living members only (a KO stays a KO)
+        static bool keepAlive;
+
+        static string KeepAlive(string[] a)
+        {
+            if (a.Length > 0) keepAlive = a[0].Equals("on", StringComparison.OrdinalIgnoreCase);
+            return $"keepalive {(keepAlive ? "on" : "off")}";
+        }
+
+        static void KeepAliveTick()
+        {
+            if (!keepAlive || Time.frameCount % 15 != 0 || !InBattle) return;
+            try
+            {
+                foreach (var u in BattlePlugManager.Instance().GetPlayerUnits() ?? new BattlePlayerData[0])
+                {
+                    var p = u?.BattleUnitDataInfo?.Parameter;
+                    if (p == null || p.CurrentHP <= 0) continue;
+                    p.CurrentHP = p.ConfirmedMaxHp();
+                    p.CurrentMP = p.ConfirmedMaxMp();
+                }
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-keepalive", e); }
+        }
+#if !FF6_BUILD
+
+        static string EndFight()
+        {
+            if (!InBattle) return "error: not in battle";
+            var battle = BattlePlugManager.Instance();
+            var cc = battle.BattleConditionController;
+            if (cc == null) return "error: no condition controller";
+            var done = new List<string>();
+            foreach (var e in battle.GetEnemyUnits() ?? new BattleEnemyData[0])
+            {
+                var p = e?.BattleUnitDataInfo?.Parameter;
+                if (p == null || p.CurrentHP <= 0) continue;
+                p.CurrentHP = 0;
+                cc.InterruptAddCondition(e, Last.Defaine.ConditionType.UnableFight);
+                done.Add($"{Who(e)} (unique {e.UniqueId})");
+            }
+            return done.Count == 0 ? "no enemy left" : "knocked out: " + string.Join(", ", done);
+        }
+#endif
+
         static string State()
         {
             var sb = new StringBuilder();
@@ -1549,7 +1674,15 @@ namespace PrKit
                 catch (Exception) { }
             }
             var script = Last.Interpreter.Integrator.Instance;
-            if (MapScripts.MainCoreAlive(script)) sb.Append($"; script {script.scriptName}");
+            if (MapScripts.MainCoreAlive(script))
+            {
+                // a map's own script can run as long as the map with the player in control (map 112's sc_map_20160,
+                // map 119's sc_map_20170): "map script", so a wait for a free field (`(?!.*; script )`) isn't held by it
+                string name = script.scriptName ?? "";
+                bool mapLong = name.StartsWith("sc_map_", StringComparison.Ordinal) && Scene() == "field" &&
+                               FieldState() == SubSceneManagerMainGame.State.Player;
+                sb.Append(mapLong ? $"; map script {name}" : $"; script {name}");
+            }
             sb.Append($"; messages {(SkipMessages ? "skipped" : "shown")}");
             // the main game's sub-scene (Player: the player has the field); after "messages" so older patterns still match
             if (Scene() == "field") { var fs = FieldState(); if (fs != null) sb.Append($"; field state {fs}"); }
