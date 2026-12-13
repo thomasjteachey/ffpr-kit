@@ -156,11 +156,14 @@ namespace PrKit
         public static void Share(string name, Func<string[], string> run) =>
             Publish(name, (args, tick) => tick == 0 ? run(args) ?? "" : "", name + ": another plugin's command");
 
+        static Harmony harmony;   // the plugin's, for hooks a command installs on first use
+
         public static void Start(Harmony h, int port = DefaultPort)
         {
             if (Active) return;
             Active = true;
             Port = port;
+            harmony = h;
             TestRun.Publish(TestRun.Settings);   // other plugins' kit copies join the run (TestRun.JoinIfRunning)
             RegisterBuiltIns();
             int n = HookInput(h);
@@ -511,7 +514,25 @@ namespace PrKit
                 "Never for timing checks");
             HarnessHookTime.Register();
             Add("clock", _ => ClockText(), "clock: frames a second and game seconds per real second, measured over the last 2 s, and the longest frame since the last clock (a hitch)");
-            AddTick("battle", BattleTick, "battle <party>: a real battle with any monster party, as EncountBoss; answers once the " +
+            AddTick("battle", (a, t) =>
+            {
+                var r = BattleTick(a, t);
+#if FF6_BUILD
+                if (r != null && openingAsked != null)
+                {
+                    // answered: say which opening the battle got; a forced opening no battle took is dropped
+                    if (!r.StartsWith("error", StringComparison.Ordinal))
+                    {
+                        string got = BattlePlugManager.Instance()?.BattlePopPlug?.fixedPreeMptiveState.ToString() ?? "?";
+                        r += $"; opening {got} (asked {openingAsked}, by {Ff6.BattleOpening.TypeDecidedBy})";
+                    }
+                    forcedOpening = int.MinValue;
+                    openingAsked = null;
+                }
+#endif
+                return r;
+            }, "battle <party> [normal|preemptive|back|side|ambush]: a real battle with any monster " +
+                "party, as EncountBoss (FF VI: the opening forced, not rolled); answers once the " +
                 "battle's own script (sc_b_...) runs, or an error if none does (the game would call that battle won at once)");
             Add("encount", Encount, "encount <party>: a random-encounter style battle");
             Add("log", _ => TakeLog(), "log: battle actions since the last log");
@@ -917,6 +938,17 @@ namespace PrKit
             // a map's own script (sc_map_*) can live as long as the map (map 112's sc_map_20160): not an event in the way
             if (MapScripts.MainCoreAlive(integ) && !(integ.scriptName ?? "").StartsWith("sc_map_", StringComparison.Ordinal))
                 return $"error: a script runs ({integ.scriptName})";
+            string opening = "";
+            if (a.Length > 1)
+            {
+#if FF6_BUILD
+                var why = ForceOpening(a[1]);
+                if (why.StartsWith("error", StringComparison.Ordinal)) return why;
+                opening = ", " + why;
+#else
+                return "error: a forced opening is FF VI only";
+#endif
+            }
             var mc = new Last.Interpreter.MainCore();
             var op = new Last.Interpreter.Instructions.Format.Operands();
             op.iValues = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int>(8);
@@ -927,8 +959,48 @@ namespace PrKit
             var mn = new Last.Interpreter.Instructions.Format.Mnemonic { mnemonic = "EncountBoss", operands = op };
             mc.currentInstruction = mn;
             Last.Interpreter.Instructions.External.Misc.EncountBoss(mc);
-            return $"battle {pid} started";
+            return $"battle {pid} started{opening}";
         }
+
+#if FF6_BUILD
+        // battle <party> <opening>: the encounter type of the next battle, forced instead of rolled, so a test's start is
+        // the same every run (a rolled preemptive strike or back attack changes the opening a case waits through, and
+        // which side acts first). Taken once, by the next battle's roll, at the highest priority; a formation's own
+        // forced side attack (battle flag 27) still applies afterwards.
+        static int forcedOpening = int.MinValue;
+        static bool openingHooked;
+        static string openingAsked;
+
+        static string ForceOpening(string name)
+        {
+            var names = Enum.GetNames(typeof(BattlePopPlug.PreeMptiveState)).Where(n => n != "Non").ToArray();
+            string want = name.ToLowerInvariant() switch
+            {
+                "back" => "BackAttack",
+                "side" => "SideAttack",
+                "preemptive" or "first" => "PreeMptive",
+                "enemyfirst" or "ambush" => "EnemyPreeMptive",
+                _ => name,
+            };
+            var hit = names.FirstOrDefault(n => n.Equals(want, StringComparison.OrdinalIgnoreCase));
+            if (hit == null)
+                return $"error: no opening {name} (normal, preemptive, back, side, ambush, or one of {string.Join(" ", names)})";
+            if (!openingHooked)
+                openingHooked = Ff6.BattleOpening.RegisterType(harmony, "harness opening", _ => TakeOpening(), int.MaxValue);
+            if (!openingHooked) return "error: the battle opening hook isn't installed";
+            forcedOpening = (int)Enum.Parse(typeof(BattlePopPlug.PreeMptiveState), hit);
+            openingAsked = hit;
+            return $"opening {hit}";
+        }
+
+        static BattlePopPlug.PreeMptiveState? TakeOpening()
+        {
+            if (forcedOpening == int.MinValue) return null;
+            var s = (BattlePopPlug.PreeMptiveState)forcedOpening;
+            forcedOpening = int.MinValue;
+            return s;
+        }
+#endif
 
         // battle, polled: started as above, then the reply waits for the battle's own script. A battle whose script never
         // ran is judged won at once by the game (BattleEndJugment: a win whenever no battle script runs), with nothing
