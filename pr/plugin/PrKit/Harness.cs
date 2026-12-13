@@ -309,6 +309,7 @@ namespace PrKit
             KeepResolution();
             IdleCheck();
             MeasureClock();
+            KeepAliveTick();
             int f = Time.frameCount;
             if (pending != null)
             {
@@ -536,6 +537,12 @@ namespace PrKit
                 "battle's own script (sc_b_...) runs, or an error if none does (the game would call that battle won at once)");
             Add("encount", Encount, "encount <party>: a random-encounter style battle");
             Add("log", _ => TakeLog(), "log: battle actions since the last log");
+            Add("keepalive", KeepAlive, "keepalive [on|off]: every living party member's HP and MP held at full in every battle " +
+                "(any game; a sweep's fight ends by its finish step, not by a wipe); no args: the setting");
+#if !FF6_BUILD
+            // FF VI's endfight is the AI host's (Ff6/HarnessBattle); elsewhere the game's own KO condition
+            Add("endfight", _ => EndFight(), "endfight: every enemy left is knocked out (HP 0 and the KO condition), so the battle ends");
+#endif
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
             Add("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras " +
                 "('layers': each off-screen layer too) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
@@ -1585,6 +1592,52 @@ namespace PrKit
             return done.Count == 0 ? "no enemy changed" : "enemy HP: " + string.Join(", ", done);
         }
 
+        // keepalive: a test's party doesn't wipe (a strong monster party against a test save's party: a sweep's Lose
+        // flakes); checked every 15 frames, living members only (a KO stays a KO)
+        static bool keepAlive;
+
+        static string KeepAlive(string[] a)
+        {
+            if (a.Length > 0) keepAlive = a[0].Equals("on", StringComparison.OrdinalIgnoreCase);
+            return $"keepalive {(keepAlive ? "on" : "off")}";
+        }
+
+        static void KeepAliveTick()
+        {
+            if (!keepAlive || Time.frameCount % 15 != 0 || !InBattle) return;
+            try
+            {
+                foreach (var u in BattlePlugManager.Instance().GetPlayerUnits() ?? new BattlePlayerData[0])
+                {
+                    var p = u?.BattleUnitDataInfo?.Parameter;
+                    if (p == null || p.CurrentHP <= 0) continue;
+                    p.CurrentHP = p.ConfirmedMaxHp();
+                    p.CurrentMP = p.ConfirmedMaxMp();
+                }
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-keepalive", e); }
+        }
+#if !FF6_BUILD
+
+        static string EndFight()
+        {
+            if (!InBattle) return "error: not in battle";
+            var battle = BattlePlugManager.Instance();
+            var cc = battle.BattleConditionController;
+            if (cc == null) return "error: no condition controller";
+            var done = new List<string>();
+            foreach (var e in battle.GetEnemyUnits() ?? new BattleEnemyData[0])
+            {
+                var p = e?.BattleUnitDataInfo?.Parameter;
+                if (p == null || p.CurrentHP <= 0) continue;
+                p.CurrentHP = 0;
+                cc.InterruptAddCondition(e, Last.Defaine.ConditionType.UnableFight);
+                done.Add($"{Who(e)} (unique {e.UniqueId})");
+            }
+            return done.Count == 0 ? "no enemy left" : "knocked out: " + string.Join(", ", done);
+        }
+#endif
+
         static string State()
         {
             var sb = new StringBuilder();
@@ -1621,7 +1674,15 @@ namespace PrKit
                 catch (Exception) { }
             }
             var script = Last.Interpreter.Integrator.Instance;
-            if (MapScripts.MainCoreAlive(script)) sb.Append($"; script {script.scriptName}");
+            if (MapScripts.MainCoreAlive(script))
+            {
+                // a map's own script can run as long as the map with the player in control (map 112's sc_map_20160,
+                // map 119's sc_map_20170): "map script", so a wait for a free field (`(?!.*; script )`) isn't held by it
+                string name = script.scriptName ?? "";
+                bool mapLong = name.StartsWith("sc_map_", StringComparison.Ordinal) && Scene() == "field" &&
+                               FieldState() == SubSceneManagerMainGame.State.Player;
+                sb.Append(mapLong ? $"; map script {name}" : $"; script {name}");
+            }
             sb.Append($"; messages {(SkipMessages ? "skipped" : "shown")}");
             // the main game's sub-scene (Player: the player has the field); after "messages" so older patterns still match
             if (Scene() == "field") { var fs = FieldState(); if (fs != null) sb.Append($"; field state {fs}"); }
