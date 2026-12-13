@@ -69,9 +69,23 @@ namespace PrKit.Ff6
             s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? Convert.ToInt32(s.Substring(2), 16)
             : int.TryParse(s, out int v) ? v : Convert.ToInt32(s, 16);
 
+        // a timer's script "<kind>:<arg>" starts through Starters[kind] (e.g. an event VM's own event address) instead of
+        // as a script of the current map; the starter returns null when it started, else why not
+        public static readonly System.Collections.Generic.Dictionary<string, Func<string, string>> Starters =
+            new System.Collections.Generic.Dictionary<string, Func<string, string>>(StringComparer.Ordinal);
+        static int updatedFrame = -1;
+
+        static string StartScript(string s)
+        {
+            int c = s.IndexOf(':');
+            return c > 0 && Starters.TryGetValue(s.Substring(0, c), out var run) ? run(s.Substring(c + 1)) : MapScripts.Start(s);
+        }
+
+        // once a frame (several callers may pump it)
         public static void Update()
         {
-            if (!active()) return;
+            if (!active() || Time.frameCount == updatedFrame) return;
+            updatedFrame = Time.frameCount;
             for (int n = 0; n < Count; n++)
             {
                 if (left[n] > 0)
@@ -86,7 +100,7 @@ namespace PrKit.Ff6
                 if (field?.eventProcedure == null || field.eventProcedure.runAction != null ||
                     field.CurrentState<FieldState>() != FieldState.Player) continue;
                 due[n] = false;
-                var why = MapScripts.Start(script[n]);
+                var why = StartScript(script[n]);
                 int k = n;
                 if (why == null) Kit.Info($"{Tag} timer {k} ran out: {script[k]} started");
                 else Kit.Warn($"{Tag} timer {k} ran out: {why}");
