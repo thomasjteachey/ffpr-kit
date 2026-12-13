@@ -1,4 +1,4 @@
-#if PRKIT_PORTS   // the SNES port hosts' parts (FF IV-VI builds: PrKit.props)
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD   // test-only harness parts: the SNES-era games' builds
 using System;
 using System.Collections.Generic;
 using System.Linq;

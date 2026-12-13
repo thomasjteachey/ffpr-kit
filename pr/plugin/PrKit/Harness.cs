@@ -526,7 +526,7 @@ namespace PrKit
                 "frame cap is off, so the game runs as fast as the CPU allows. No argument: on or off, and the measured clock. " +
                 "Never for timing checks");
             HarnessHookTime.Register();
-#if PRKIT_PORTS
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD
             HarnessFixture.Register();
             WeaponProcProbe.Register();
 #endif
