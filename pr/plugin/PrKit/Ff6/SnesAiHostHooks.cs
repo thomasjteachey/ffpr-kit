@@ -1211,6 +1211,15 @@ namespace PrKit.Ff6
                 if (f.PendingKill.Remove(ed.UniqueId))
                 {
                     bool erase = f.EraseOnDeath.Contains(ed.UniqueId);
+                    // the erase-all rides on its death's final attack; a hit that took it to 0 HP earlier (the first
+                    // of a two-hit attack) may have used up the game's final-attack pass while it was held, and then
+                    // its death raised none: the rest died plainly and the fight ended without its death animation
+                    // (2026-12-13). Raised again here (no-op when it's still pending).
+                    if (erase)
+                    {
+                        try { RaiseFinalAttack(ed); }
+                        catch (Exception ex) { Hooks.WarnOnce("enemy-ai-erase-final", ex); }
+                    }
                     Kill(f, ed, erase ? "its script at 0 HP: everyone dies like a boss" : "its script: FB 0B 07");
                     if (erase) f.EraseAllAt = Math.Max(f.EraseAllAt, f.Clock + 2);   // the erase-all, as its final attack
                     continue;
