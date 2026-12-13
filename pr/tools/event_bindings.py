@@ -15,6 +15,7 @@ import event_translate as T
 import pr_script as S
 import snes_events as E
 import snes_maps as SM
+from snes_event_common import NPC_PROPS, npc_object  # noqa: F401  (the PR NPC object, shared)
 from prkit import data, magicite
 
 
@@ -632,28 +633,11 @@ def patched(base, patches, named=None, arrivals=None):
 
 # --- entities a port adds to a PR room (NPCs and event tiles the PR room lacks) ----------------------------------------
 # a PR field NPC's properties (as the PR's own townsfolk), with the values that vary set by npc_object
-NPC_PROPS = [("accept_action_direction", "int", 15), ("action_id", "int", 2), ("affected", "bool", False),
-             ("all_layers", "bool", False), ("asset_id", "int", 0), ("birdview_puppet", "bool", False),
-             ("direction", "int", 4), ("entity_id", "int", 0), ("eye_contact", "bool", True),
-             ("first_interval", "bool", True), ("flight_altitude_ratio", "float", 1), ("idling", "bool", False),
-             ("interactive_icon_v_offset", "int", 12), ("link_object_id", "int", 0), ("message_key", "string", ""),
-             ("move_interval_id", "int", 0), ("move_speed_id", "int", 0), ("move_step", "int", 0),
-             ("move_type", "int", 0), ("move_while_display_message", "bool", False), ("object_id", "int", 0),
-             ("object_type", "int", 6), ("pushed", "bool", True), ("script_id", "int", 0),
-             ("talk_target_transportation_ids", "string", ""), ("target_character_status_id", "int", 0),
-             ("turn_around", "bool", True), ("visible_minimap", "bool", False)]
 SNES_DIRECTION = {0: 1, 1: 2, 2: 4, 3: 8}   # an SNES NPC record's facing up/right/down/left -> the PR's direction
 NPC_SHOW_BITS = 0x300                       # an NPC record's show bit n is event bit 300 + n
 
 
-def npc_object(px, py, eid, look, direction, script_id, name):
-    """A PR field NPC (Tiled tile object; its y is the tile's bottom edge) at PR tile (px, py): talking
-    runs `script_id` (action_id 2), none = it doesn't talk (action_id 0)."""
-    vals = {"action_id": 2 if script_id else 0, "asset_id": look, "direction": direction, "entity_id": eid,
-            "script_id": script_id}
-    return {"gid": 1024, "height": 16, "id": eid, "name": name, "rotation": 0, "type": "", "visible": True,
-            "width": 16, "x": px * 16, "y": (py + 1) * 16,
-            "properties": [{"name": n, "type": t, "value": vals.get(n, v)} for n, t, v in NPC_PROPS]}
+
 
 
 def trigger_object(px, py, eid, script_id, name):

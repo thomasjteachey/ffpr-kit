@@ -87,6 +87,9 @@ namespace PrKit
             Harmony = harmony;
             perfLog = config.Bind("Kit", "PerfLog", false,
                 "Log what the plugin's features cost per frame, every 2 minutes ([perf] lines).").Value;
+#if PRKIT_PORTS
+            if (PortData.Present) CombatRules.Bind(config);
+#endif
         }
 
         public T Add<T>(T feature) where T : Feature
@@ -128,6 +131,10 @@ namespace PrKit
             Kit.Info($"[kit] features on: {List(on)}; off in the config: {List(off)}" +
                      (failed.Count > 0 ? $"; failed: {List(failed)}" : "") +
                      (ms.Count > 0 ? $" (ms: {string.Join(", ", ms)})" : ""));
+#if PRKIT_PORTS
+            if (PortData.Present) StartPortHosts();
+            else Kit.Info("[kit] port hosts off: no port package installed");
+#endif
             if (TestRuns)
             {
                 try { TestRun.StartIfRequested(Harmony); }
@@ -141,6 +148,48 @@ namespace PrKit
             }
         }
 
+#if PRKIT_PORTS
+        // the kit's port hosts, only when an installed mod's data has a port package (PortData): off for every other plugin
+        void StartPortHosts()
+        {
+            Kit.Info("[kit] port hosts on: " + PortData.Found);
+            // an installed port's SNES events on the kit's VM (one plugin hosts it per process)
+            try { Events.SnesEventHost.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[snesev] host: {e}"); }
+            // the kit's script commands any port may write, whatever runs its events (a reward's KIT:learn)
+            try { LearnAbility.Enable(Harmony); }
+            catch (Exception e) { Kit.Error($"[kit] {LearnAbility.Command}: {e}"); }
+            try { GiveFirst.Enable(Harmony); }
+            catch (Exception e) { Kit.Error($"[kit] {GiveFirst.Command}: {e}"); }
+            // an installed port's SNES monster AI (each game's dialect registers itself; nothing installed: idle)
+            try
+            {
+#if FF4_BUILD
+                Ff4.SnesAiFf4.Register();
+#endif
+#if FF6_BUILD
+                Ff6.SnesAiPortFf6.Register();
+#endif
+                Ai.SnesAiPort.Start(Harmony);
+            }
+            catch (Exception e) { Kit.Error($"[snesai] host: {e}"); }
+            // an installed port's own battle-engine routines on the kit's 65816 core (each game binds its hooks)
+            try
+            {
+#if FF6_BUILD
+                Ff6.SnesEngineFf6.Register();
+#endif
+                Engine.SnesEnginePort.Start(Harmony);
+            }
+            catch (Exception e) { Kit.Error($"[snesengine] host: {e}"); }
+#if FF5_BUILD
+            // FF V's SNES ATB for an installed port that names it in its combat.json (one plugin hooks it per process)
+            try { Ff5.OriginalAtb.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
+#endif
+        }
+#endif
+
         static string List(List<string> names) => names.Count == 0 ? "none" : string.Join(", ", names);
 
         // From the plugin's runner (a MonoBehaviour's Update).
@@ -148,6 +197,13 @@ namespace PrKit
         {
             frame++;
             if (TestRuns || TestRun.Running) Safe("test run", TestRun.Update);
+#if PRKIT_PORTS
+            if (PortData.Present)
+            {
+                Safe("event host", Events.SnesEventHost.Update);
+                Safe("ai host", Ai.SnesAiPort.Update);
+            }
+#endif
             foreach (var f in features)
             {
                 if (!f.Enabled) continue;

@@ -1,0 +1,66 @@
+"""snes_basedata (ROM-free porter inputs: traced reads, packed regions, recorded code facts, zeroed text)."""
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+import snes_basedata as BD  # noqa: E402
+
+PR = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+
+
+@BD.fact
+def _scan(rom, at):
+    return {"found": rom.find(b"\x5c", at), "tail": [rom[at], rom[at + 1]]}
+
+
+class BaseData(unittest.TestCase):
+    def tearDown(self):
+        BD.off()
+        BD.reset()
+
+    def test_traced_reads_by_function(self):
+        BD.reset()
+        t = BD.Traced(bytes(range(64)), "v")
+        _ = t[3], t[10:12], t.find(b"\x20", 30, 40)
+        offs = set().union(*BD.reads()["v"].values())
+        self.assertEqual(offs, {3, 10, 11} | set(range(30, 40)))
+        self.assertEqual(BD.regions({1, 2, 3, 40}, join=4), [(1, 4), (40, 41)])
+        self.assertEqual(BD.cut([(0, 10)], [(3, 5)]), [(0, 3), (5, 10)])
+
+    def test_write_load_and_facts(self):
+        data = bytes(range(256)) * 4
+        BD.record()
+        rec = _scan(BD.Traced(data, "mod"), 5)
+        self.assertEqual(BD.reads(), {})                     # a fact's own reads aren't noted
+        facts = BD.facts()
+        BD.off()
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "b.bin")
+            BD.write(p, {"mod": (len(data), [(0, 16), (100, 104)], data)}, facts)
+            imgs, got = BD.load(p)
+            self.assertEqual(len(imgs["mod"]), len(data))
+            self.assertEqual(imgs["mod"][:16], data[:16])
+            self.assertEqual(imgs["mod"][16:100], bytes(84))
+            self.assertEqual(imgs["mod"].label, "mod")
+            BD.replay(got)
+            self.assertEqual(_scan(imgs["mod"], 5), rec)     # replayed, not scanned (the zeros would differ)
+            with self.assertRaises(KeyError):
+                _scan(imgs["mod"], 6)                        # not recorded: the file is out of date
+
+    def test_zero_shared_and_rezero(self):
+        van = b"AAAA" + b"BBBB" + b"CCCC"
+        mod = b"AAAA" + b"XXXX" + b"CCCC"
+        recs = {"t:0": ((0, 4), (0, 4)), "t:1": ((4, 8), (4, 8)), "t:2": ((8, 12), (8, 12))}
+        v, m, kept = BD.zero_shared(van, mod, recs)
+        self.assertEqual(bytes(v), bytes(12))                # no vanilla text carried
+        self.assertEqual(bytes(m), bytes(4) + b"XXXX" + bytes(4))
+        seed = bytes(m[:4]) + b"BBBB" + bytes(m[8:])         # a seed writes vanilla's string back
+        self.assertEqual(BD.rezero(seed, recs, kept), bytes(12))
+        norm = lambda k, b: b.rstrip(b" ").decode()          # noqa: E731  (what a port compares)
+        v, m, kept = BD.zero_shared(b"AB  ", b"AB  ", {"t:0": ((0, 4), (0, 4))}, norm)
+        self.assertEqual(BD.rezero(b"AB\x20\x20", {"t:0": ((0, 4), (0, 4))}, kept, norm), bytes(4))
+
+if __name__ == "__main__":
+    unittest.main()

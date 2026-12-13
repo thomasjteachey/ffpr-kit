@@ -10,6 +10,9 @@
   package <mod>               the player zip (build/dist)
   deploy <mod> [--pc|--deck]  build + install on this PC and the Steam Deck
   run <game> [--harness]      the game headless for a test run (only with the user's OK)
+  port <rom> --game <g> --name <Name>
+                              a SNES mod (patched ROM, or .ips/.bps on the vanilla ROM) -> a
+                              Magicite folder of its data and text (pr/mods/<Name>)
 """
 import argparse
 import os
@@ -129,6 +132,21 @@ def cmd_run(a):
                         dry_run=a.dry_run, graphics=a.graphics, lean=a.lean, screen=a.screen)
 
 
+PORTERS = {"ff4": "port_ff4", "ff5": "port_ff5"}       # game -> its blind porter module in tools/
+
+
+def cmd_port(a):
+    if a.game not in PORTERS:
+        raise ValueError(f"no blind porter for {a.game} (have: {', '.join(sorted(PORTERS))})")
+    import importlib
+    if TOOLS not in sys.path:
+        sys.path.insert(0, TOOLS)
+    argv = [a.rom, "--name", a.name] + (["--out", a.out] if a.out else []) + (
+        ["--vanilla", a.vanilla] if a.vanilla else []) + (["--no-font"] if a.no_font else []) + (["--combat", a.combat] if a.combat else []) + (
+        ["--base", a.base] if a.base else []) + [x for d in a.define for x in ("--define", d)]
+    return importlib.import_module(PORTERS[a.game]).main(argv)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="kit.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -186,6 +204,18 @@ def main(argv=None):
     p.add_argument("--set", action="append", metavar="KEY=VALUE", help="more request lines for the mod")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(fn=cmd_run)
+    p = sub.add_parser("port")
+    p.add_argument("rom", help="the mod: a patched ROM, or an .ips/.bps/.asm patch for the vanilla ROM (or --base)")
+    p.add_argument("--game", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--out", help="the Magicite folder (default pr/mods/<Name>)")
+    p.add_argument("--vanilla", help="the vanilla ROM (default: the game's usual place)")
+    p.add_argument("--no-font", action="store_true", help="decode names with the vanilla table only")
+    p.add_argument("--combat", choices=("snes", "pr"), help="the port's default battle rules (combat.json; default: the game's porter, FF IV snes, FF V pr)")
+    p.add_argument("--base", help="what the mod's patch applies to when it isn't vanilla: a ROM or a patch on vanilla "
+                                  "(a randomizer seed's .asm on its base)")
+    p.add_argument("--define", action="append", default=[], metavar="NAME=VALUE", help="an .asm patch's !flag (repeat)")
+    p.set_defaults(fn=cmd_port)
     a = ap.parse_args(argv)
     try:
         return a.fn(a) or 0

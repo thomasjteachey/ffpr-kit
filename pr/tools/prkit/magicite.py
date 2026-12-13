@@ -91,7 +91,7 @@ class MagiciteMod:
             content = content.encode("utf-8")
         stem = os.path.splitext(container)[0]
         if key is None:
-            key = {v: k for k, v in self.data.addresses(group).items()}.get(stem) or stem.rsplit("/", 1)[-1]
+            key = {v: k for k, v in self.data.addresses(group).items()}.get(stem) or new_asset_key(stem)
         self.assets[(group, container)] = (key, content)
 
     def write(self, clean=True):
@@ -120,6 +120,16 @@ class MagiciteMod:
             _write(os.path.join(self.out, group, "keys", f"{self.keys_name}_{group}.json"),
                    json.dumps(doc, indent=2).encode("utf-8"))
         return {g: len(e) for g, e in listed.items()}
+
+
+def new_asset_key(stem):
+    """The key of an asset the game doesn't have. A room's asset is asked for by the name its map package lists
+    ("<room>/<file>"), so that is its key; a bare file name left a new room script unfound and the room's load
+    waiting forever (an FF V box script, 2026-12-11). Anything else: the file name."""
+    parts = stem.split("/")
+    if "Map" in parts[:-2] and parts[-2].startswith("Map_"):
+        return f"{parts[-2]}/{parts[-1]}"
+    return parts[-1]
 
 
 def _write(path, content):
