@@ -85,7 +85,8 @@ namespace PrKit.Events
             // has (an object several share says nothing). An object that isn't there counts for nothing: an NPC can be
             // hidden by the story within one SNES map too.
             var present = OnField() ?? new HashSet<int>();
-            var ents = set.ToDictionary(c => c.SnesMap, c => new HashSet<int>(c.Pr.Triggers.Where(t => t.EntityId > 0).Select(t => t.EntityId)));
+            // (NPC objects the port added to a host room stand there whatever the room stands for: no evidence)
+            var ents = set.ToDictionary(c => c.SnesMap, c => new HashSet<int>(c.Pr.Triggers.Where(t => t.EntityId > 0 && !p.IsAdded(pr, t.EntityId)).Select(t => t.EntityId)));
             var scored = set.Select(c =>
             {
                 var mine = ents[c.SnesMap];
@@ -97,6 +98,29 @@ namespace PrKit.Events
                          string.Join(", ", scored.Select(x => $"{x.c.SnesMap}{(p.Owned.Contains(x.c.SnesMap) ? "" : " not owned")}{(x.c.Pr.Copy ? " copy" : "")} " +
                                                               $"{x.own}/{x.shown} of {ents[x.c.SnesMap].Count}")) + ")";
             return best.c;
+        }
+
+        // the port's added NPC objects in this room: shown while the room stands for their SNES map and their show bit
+        // is set (the VM's state), hidden otherwise; checked every few frames
+        static int addedFrame;
+        static void ShowAdded(int prMap)
+        {
+            var p = SnesEventRunner.Package;
+            if (!p.Added.TryGetValue(prMap, out var list) || UnityEngine.Time.frameCount - addedFrame < 10) return;
+            addedFrame = UnityEngine.Time.frameCount;
+            if (MapScripts.Busy && !SnesEventRunner.Busy) return;     // the room's own load script places its objects first
+            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            if (fc?.entityList == null) return;
+            int snes = Current()?.SnesMap ?? -1;
+            foreach (var e in fc.entityList)
+            {
+                var id = e?.Property?.EntityId ?? 0;
+                var a = list.Find(x => x.Entity == id);
+                if (a == null) continue;
+                bool show = a.SnesMap == snes && (SnesEventRunner.State == null || SnesEventRunner.State.Bit(a.ShowBit));
+                var go = e.gameObject;
+                if (go != null && go.activeSelf != show) go.SetActive(show);
+            }
         }
 
         // the PR entity ids of the objects on the field now, or null off the field
@@ -175,6 +199,7 @@ namespace PrKit.Events
             if (!On || SnesEventRunner.Package == null) return;
             var f = FieldMaps.Active;
             if (f == null) return;
+            ShowAdded(f.Value.MapId);
             if (f.Value.Revision != lastRevision)
             {
                 // the room left: its SNES map is where the next room's exits are read from

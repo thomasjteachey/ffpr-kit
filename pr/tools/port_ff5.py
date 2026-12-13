@@ -113,7 +113,8 @@ class Port(SnesPort):
     def content_of_item(self, snes_id):
         if snes_id in (0, ARMOR_NONE):
             return 0
-        return self.idm.item_content(snes_id)
+        own = self.__dict__.get("item_event_contents", {}).get(snes_id)
+        return own if own is not None else self.idm.item_content(snes_id)
 
     def ability_of_spell(self, snes_id):
         pid = self.idm.spell(snes_id)
@@ -703,6 +704,69 @@ class Port(SnesPort):
         cache[k] = found
         return found
 
+    TENT = 0xF0             # FF V's tent: its PR item is the field menu's script item a new usable item copies
+
+    def item_events(self):
+        """The mod's field items that run an event (ff5_mod_code.item_events: read from its hooks on the menu's item
+        use), {} when it adds none."""
+        import ff5_mod_code as MC
+        return {e["item"]: e for e in MC.item_events(self.mod.data, self.van.data)}
+
+    def port_item_events(self):
+        """Each such item as a new PR item the field item menu uses like its tent (SnesPort.item_event_item): the
+        mod's name, its description where a known patch says where the mod keeps it (data "item_text"); every later
+        stage (chests, rewards, the event package's items) gives that item."""
+        self.item_event_contents = {}
+        evs = self.item_events()
+        if not evs:
+            return
+        import ff5_mod_code as MC
+        texts = {int(k, 16): v for p in self.patches for k, v in p.get("data", {}).get("item_text", {}).items()}
+        import patch_catalog as PCat
+        like = self.idm.item(self.TENT)[1]
+        for it in sorted(evs):
+            m, v = self.mod.items()[it], self.van.items()[it]
+            # the name the mod changed: the long one (RPGe's), else the short one (the menu's 9 letters)
+            name = clean(m.name if m.name != v.name or m.short_name == v.short_name else m.short_name)
+            desc = None
+            if it in texts:
+                at = PCat.offset(texts[it])
+                end = self.mod.data.find(b"\0", at, at + 256)       # the text ends at its 00
+                raw = MC.decode_name(self.mod.data, self.van.data, 0xC00000 | at, size=(end if end > at else at + 96) - at)
+                desc = ". ".join(w for w in re.split(r"\s{2,}", raw) if w) or None
+            c = self.item_event_item(like, name, desc, f"{it:02X}")
+            self.item_event_contents[it] = c
+            self.log(f"item events: SNES item {it:#x} {name!r} -> PR content {c} (trigger list {evs[it]['trigger']}, "
+                     f"refused on {len(evs[it]['deny_maps'])} maps)")
+        self.report["item_events"] = {f"{it:#x}": self.item_event_contents[it] for it in evs}
+
+    def added_npcs(self, added):
+        """The NPC objects the event package adds to host rooms (ff5_events.package hosts): written into each room's
+        entity_default (the port's own copy of it when an earlier stage edited it). They talk through the event VM's
+        router (no PR script); the kit shows them only while the room stands for their SNES map."""
+        import snes_event_common as SC
+        for rows in added.values():
+            rname = rows[0]["room"]
+            f = os.path.join(self.gd.root, *self._room_rel(rname), "entity_default.json")
+            group, rel = self._group_path(f)
+            have = self.mm.assets.get((group, rel))
+            doc = json.loads(have[1]) if have else json.load(open(f, encoding="utf-8"))
+            layer = next(l for l in doc["layers"] if l.get("type") == "objectgroup" or "objects" in l)
+            for r in rows:
+                o = SC.npc_object(r["x"], r["y"], r["entity"], r["look"], 4, 0,
+                                  f"PrKitNpc_{r['snes_map']}_{r['npc']}")
+                for prop in o["properties"]:
+                    if prop["name"] == "action_id":
+                        prop["value"] = 2      # talks: the router answers it (the SNES NPC's event)
+                layer["objects"] = [x for x in layer.get("objects", []) if x.get("id") != r["entity"]] + [o]
+            self.mm.asset(group, rel, doc)
+            self.log(f"host room {rname}: {len(rows)} NPC objects added")
+
+    def _room_rel(self, rname):
+        """(group, path parts...) of a PR room's folder in the extracted data."""
+        place = "_".join(rname.split("_")[:2])
+        return (place.lower(), "Assets", "GameAssets", "Serial", "Res", "Map", place, rname)
+
     def mod_rewards(self):
         """The mod's reward command, its slots and key items, read from the mod's code (tools/ff5_mod_code.py: the
         handler's table read, each slot's vanilla reward from the vanilla event the mod's took the place of, the key
@@ -990,8 +1054,10 @@ class Port(SnesPort):
                     missing[kind or "unknown"] += 1
             return [new] if new else None
 
+        # host rooms a known patch names for SNES maps no PR room stands for (data "room_hosts")
+        hosts = {int(m): h for p in self.patches for m, h in p.get("data", {}).get("room_hosts", {}).items()}
         pkg = EV.package(mod, self.name, vanilla=van, own="changed", items=items, parties=parties,
-                         battle_groups=EV.battle_groups(mod), pr_ops=pr_ops,
+                         battle_groups=EV.battle_groups(mod), pr_ops=pr_ops, hosts=hosts,
                          dialog={str(i): r for i, r in self.dialog_rows().items()}, **self.audio())
         rom = EV.Rom(mod, van)
         if not pkg["owned"]:
@@ -999,6 +1065,15 @@ class Port(SnesPort):
             self.log("events: the mod changes no event (nothing for the VM)")
             return
         pkg["dialect"] = "event_dialect.json"
+        if pkg.get("added"):
+            self.added_npcs(pkg["added"])
+        # items whose field use runs a trigger list (port_item_events): by PR content, the kit's KIT:item_event
+        evs = self.item_events()
+        if evs:
+            pkg["item_events"] = {str(self.content_of_item(it)): {"entry": EV.TRIGGER_BASE + e["trigger"],
+                                                                  "deny_snes_maps": e["deny_maps"], "keep": e["keep"],
+                                                                  "snes_item": it}
+                                  for it, e in sorted(evs.items()) if self.content_of_item(it)}
         if pkg.get("start"):
             # the mod's own New Game: its tables again with the start rows (this stage runs after the tables' write)
             self.set_start(pkg["start"])
@@ -1101,7 +1176,7 @@ class Port(SnesPort):
         group, path = rel.split("/", 1)
         return group, path
 
-    STAGES = ("port_items", "port_spells", "port_monsters", "port_formations", "port_shops", "port_key_items",
+    STAGES = ("port_items", "port_item_events", "port_spells", "port_monsters", "port_formations", "port_shops", "port_key_items",
               "port_chests", "port_rewards", "port_reward_lines", "port_weapon_effects", "port_names", "port_dialogue",
               "write_battle_extra")
     WRITE_STAGES = ("port_events",)

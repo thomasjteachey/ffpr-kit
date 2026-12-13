@@ -87,6 +87,17 @@ def pack(spans):
 NPC_TYPE = 6                      # PR map object types: an NPC
 STEP_TYPES = {2, 4, 8, 9, 21}     # event and save points, layer changes, open triggers, story triggers
 PARTY_ENTITY = -1001              # the package's entity for the party (the field's player)
+# a PR field NPC object's properties (Tiled), with the defaults the game's own NPCs have (FF IV-VI share the format)
+NPC_PROPS = [("accept_action_direction", "int", 15), ("action_id", "int", 2), ("affected", "bool", False),
+             ("all_layers", "bool", False), ("asset_id", "int", 0), ("birdview_puppet", "bool", False),
+             ("direction", "int", 4), ("entity_id", "int", 0), ("eye_contact", "bool", True),
+             ("first_interval", "bool", True), ("flight_altitude_ratio", "float", 1), ("idling", "bool", False),
+             ("interactive_icon_v_offset", "int", 12), ("link_object_id", "int", 0), ("message_key", "string", ""),
+             ("move_interval_id", "int", 0), ("move_speed_id", "int", 0), ("move_step", "int", 0),
+             ("move_type", "int", 0), ("move_while_display_message", "bool", False), ("object_id", "int", 0),
+             ("object_type", "int", 6), ("pushed", "bool", True), ("script_id", "int", 0),
+             ("talk_target_transportation_ids", "string", ""), ("target_character_status_id", "int", 0),
+             ("turn_around", "bool", True), ("visible_minimap", "bool", False)]
 
 
 def walk(code, start, dl, size_at, limit=0x4000, reach=None):
@@ -111,6 +122,16 @@ def walk(code, start, dl, size_at, limit=0x4000, reach=None):
             break
         pos += n
     return out
+
+
+def npc_object(px, py, eid, look, direction, script_id, name):
+    """A PR field NPC (Tiled tile object; its y is the tile's bottom edge) at PR tile (px, py): talking
+    runs `script_id` (action_id 2), none = it doesn't talk (action_id 0)."""
+    vals = {"action_id": 2 if script_id else 0, "asset_id": look, "direction": direction, "entity_id": eid,
+            "script_id": script_id}
+    return {"gid": 1024, "height": 16, "id": eid, "name": name, "rotation": 0, "type": "", "visible": True,
+            "width": 16, "x": px * 16, "y": (py + 1) * 16,
+            "properties": [{"name": n, "type": t, "value": vals.get(n, v)} for n, t, v in NPC_PROPS]}
 
 
 def match_object(objs, kind, x, y):

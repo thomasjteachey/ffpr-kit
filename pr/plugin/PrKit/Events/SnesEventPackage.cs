@@ -16,6 +16,15 @@ namespace PrKit.Events
         // stands on, and the PR map and arrival point the game starts on (the port's initialize_data rows say the same)
         public sealed class StartInfo { public int Event, SnesMap = -1, Map = -1, Point = -1; }
         public StartInfo Start;
+        // items whose use from the field item menu runs a trigger (package "item_events"; ItemEvents): by the PR content
+        // the port made for the item, the VM entry, the SNES maps where the item is refused and whether it stays owned
+        public sealed class ItemEvent { public int Content, Entry = -1, SnesItem = -1; public bool Keep; public readonly HashSet<int> Deny = new HashSet<int>(); }
+        public readonly Dictionary<int, ItemEvent> ItemEvents = new Dictionary<int, ItemEvent>();
+        // NPC objects the port added to a host room (package "added", by PR map): a map no PR room stands for borrows
+        // another's room; its NPCs show only while that room stands for their SNES map and their show bit is set
+        public sealed class AddedNpc { public int SnesMap, Npc, ShowBit, Entity; }
+        public readonly Dictionary<int, List<AddedNpc>> Added = new Dictionary<int, List<AddedNpc>>();
+        public bool IsAdded(int prMap, int entity) => Added.TryGetValue(prMap, out var l) && l.Exists(a => a.Entity == entity);
         // one PR room an SNES map is drawn as: PR cell = SNES cell + (Dx, Dy); Entities: SNES object -> PR entity
         public sealed class PrRoom
         {
@@ -265,6 +274,26 @@ namespace PrKit.Events
                 int Int(string k) => st.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : -1;
                 p.Start = new StartInfo { Event = se.GetInt32(), SnesMap = Int("snes_map"), Map = Int("map"), Point = Int("point") };
             }
+            if (e.TryGetProperty("added", out var ad) && ad.ValueKind == JsonValueKind.Object)
+                foreach (var x in ad.EnumerateObject())
+                {
+                    var l = new List<AddedNpc>();
+                    foreach (var v in x.Value.EnumerateArray())
+                        l.Add(new AddedNpc { SnesMap = v.GetProperty("snes_map").GetInt32(), Npc = v.GetProperty("npc").GetInt32(),
+                                             ShowBit = v.GetProperty("show_bit").GetInt32(), Entity = v.GetProperty("entity").GetInt32() });
+                    p.Added[int.Parse(x.Name)] = l;
+                }
+            if (e.TryGetProperty("item_events", out var ie) && ie.ValueKind == JsonValueKind.Object)
+                foreach (var x in ie.EnumerateObject())
+                {
+                    var it = new ItemEvent { Content = int.Parse(x.Name) };
+                    if (x.Value.TryGetProperty("entry", out var en)) it.Entry = en.GetInt32();
+                    if (x.Value.TryGetProperty("snes_item", out var si)) it.SnesItem = si.GetInt32();
+                    if (x.Value.TryGetProperty("keep", out var kp)) it.Keep = kp.ValueKind == JsonValueKind.True;
+                    if (x.Value.TryGetProperty("deny_snes_maps", out var deny))
+                        foreach (var v in deny.EnumerateArray()) it.Deny.Add(v.GetInt32());
+                    p.ItemEvents[it.Content] = it;
+                }
             if (e.TryGetProperty("events", out var evs) && evs.ValueKind == JsonValueKind.Array)
             {
                 int id = 0;
