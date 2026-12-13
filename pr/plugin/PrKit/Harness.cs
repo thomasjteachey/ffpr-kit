@@ -481,7 +481,8 @@ namespace PrKit
                 return "script message log: " + a[0];
             }, "scriptmessages on|off: log message keys seen by skipmsg");
             AddTick("newgame", NewGame, "newgame: New Game on the title screen, chosen again every 1.5 s until the title takes it " +
-                    "(it ignores it during its intro); answers once the title window is gone (100 s at most)");
+                    "(it ignores it during its intro); a party window of the title's own (names, classes) gets its suggested names and is " +
+                    "started; answers once the title window is gone (100 s at most)");
             AddTick("title", Title, "title: back to the title screen (MainGame.GotoTitle, the game's own way back; time scale 1); " +
                     "answers once the title window is up (60 s at most). Not in battle");
             Add("fast", Fast, "fast on|off: a test run's quick game: Active battles, the fastest battle speed and battle " +
@@ -539,6 +540,9 @@ namespace PrKit
                 ngStart = now;
                 ngLast = -100f;
                 ngNewSince = -1f;
+                ngPartyStep = null;
+                ngPartyLast = -100f;
+                ngPartyTries = 0;
             }
             if (tw == null) return $"new game chosen (the title took it: {ngTries} {(ngTries == 1 ? "try" : "tries")}, {now - ngStart:0.0} s)";
             string st = TitleState(tw);
@@ -549,18 +553,142 @@ namespace PrKit
             if (st == "NewGame" && ngNewSince < 0) ngNewSince = now;
             if (st != "NewGame") ngNewSince = -1f;
             bool stuck = st == "NewGame" && now - ngNewSince >= 4f;
-            if ((st != "NewGame" || stuck) && now - ngLast >= 1.5f)
+            // a title whose New Game opens a party window of its own (names, and classes in some games) stays up
+            // behind it: the party is named and started there, through that window's own calls
+            if (stuck && NewPartyWindow(tw) is object party)
+            {
+                string err = NameNewParty(party, now);
+                if (err != null) return err;
+            }
+            else if ((st != "NewGame" || stuck) && now - ngLast >= 1.5f)
             {
                 var set = typeof(Last.UI.KeyInput.TitleWindowController).GetMethod("SetCommand",
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 if (set == null) return "error: no TitleWindowController.SetCommand";
                 var ps = set.GetParameters();
-                set.Invoke(tw, new object[] { Last.Defaine.TitleCommandId.NewGame, Enum.ToObject(ps[1].ParameterType, 2), false, true });
+                // previousState by name: the enum's numbers differ between the games (some have AndroidLvl and
+                // Infomation before Select), and 2 is Select only where they don't
+                var prevType = ps[1].ParameterType;
+                object prev = Enum.IsDefined(prevType, "Select") ? Enum.Parse(prevType, "Select") : Enum.ToObject(prevType, 2);
+                // asked in the title's first frames, a game's New Game window can throw while opening; the title has
+                // still changed state, and the next tries carry on from there (the log line names no exception type:
+                // test batches fail on that word)
+                try { set.Invoke(tw, new object[] { Last.Defaine.TitleCommandId.NewGame, prev, false, true }); }
+                catch (TargetInvocationException) { Kit.Info("[harness] newgame: the title's New Game call threw while its window opened; going on from the title's state"); }
                 ngTries++;
                 ngLast = now;
             }
-            if (now - ngStart > 100f) return $"error: the title didn't take New Game ({ngTries} tries, title state {st})";
+            if (now - ngStart > 100f) return $"error: the title didn't take New Game ({ngTries} tries, title state {st}" +
+                (ngPartyStep != null ? $", party window: {ngPartyStep}" : "") + ")";
             return null;
+        }
+
+        // The title's New Game window (TitleWindowController.newGameController) as its own game's type, when it is up
+        // and holds a party to name (a SelectedDataList); null for a window without one, so a title that leaves by
+        // itself never gets here.
+        static object NewPartyWindow(Last.UI.KeyInput.TitleWindowController tw)
+        {
+            try
+            {
+                var baseWin = tw.newGameController;
+                if (baseWin == null || !baseWin.gameObject.activeInHierarchy) return null;
+                var type = typeof(Last.UI.KeyInput.TitleWindowController).Assembly.GetType(baseWin.GetIl2CppType().FullName);
+                if (type?.GetProperty("SelectedDataList") == null || type.GetProperty("stateMachine") == null) return null;
+                return Activator.CreateInstance(type, baseWin.Pointer);
+            }
+            catch (Exception e)
+            {
+                Kit.Info($"[harness] newgame: party window: {e.InnerException?.Message ?? e.Message}");
+                return null;
+            }
+        }
+
+        static string ngPartyStep;
+        static int ngPartyTries;
+        static float ngPartyLast = -100f;
+
+        // A party window's own way through: every unnamed member gets the window's first suggested name for them
+        // (GetAutoName(GetStartIndex(their status id)), what its "Suggested Names" key fills in), classes stay as the
+        // window chose them, then its start popup, answered with the popup's own positive action. A step every 1 s
+        // (each state change runs the window's own exit/init calls in between); the title leaving ends it.
+        static string NameNewParty(object win, float now)
+        {
+            if (now - ngPartyLast < 1f) return null;
+            ngPartyLast = now;
+            var t = win.GetType();
+            const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            try
+            {
+                var sm = t.GetProperty("stateMachine").GetValue(win);
+                var stateType = t.GetNestedType("State");
+                string ws = sm.GetType().GetProperty("Current").GetValue(sm).ToString();
+                var change = sm.GetType().GetMethod("Change");
+                if (stateType == null || change == null || !Enum.IsDefined(stateType, "StartPopup"))
+                    return $"error: the party window ({t.FullName}) has no StartPopup state to start from";
+                if (ws == "StartPopup")
+                {
+                    // the popup the window opened for the start question: its positive answer
+                    object popup = t.GetProperty("isCommonPopup")?.GetValue(win) is true
+                        ? t.GetProperty("commonPopup")?.GetValue(win)
+                        : t.GetProperty("popup")?.GetValue(win);
+                    var yes = popup?.GetType().GetProperty("OnPositiveAction")?.GetValue(popup) as Il2CppSystem.Action;
+                    if (yes == null) { ngPartyStep = "start popup without a positive action"; return null; }
+                    ngPartyStep = "start popup answered";
+                    Kit.Info("[harness] newgame: party window: start popup answered");
+                    yes.Invoke();
+                    return null;
+                }
+                if (ws == "StartWait") { ngPartyStep = "starting"; return null; }
+                var list = t.GetProperty("SelectedDataList").GetValue(win) as Il2CppSystem.Collections.Generic.List<Last.Data.NewGameSelectData>;
+                if (list == null || list.Count == 0) { ngPartyStep = $"state {ws}, no party yet"; return null; }
+                var autoName = t.GetMethod("GetAutoName", all);
+                var startIndex = t.GetMethod("GetStartIndex", all);
+                var nextIndex = t.GetMethod("GetNextAutoNameIndex", all);
+                var names = new List<string>();
+                var used = new HashSet<string>();
+                for (int i = 0; i < list.Count; i++)
+                    if (!string.IsNullOrEmpty(list[i].CharacterName)) used.Add(list[i].CharacterName);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var d = list[i];
+                    if (string.IsNullOrEmpty(d.CharacterName))
+                    {
+                        string name = null;
+                        try
+                        {
+                            // the member's first suggestion, or the next one not taken yet
+                            int at = startIndex != null ? (int)startIndex.Invoke(win, new object[] { d.CharacterStatusId }) : 0;
+                            name = autoName?.Invoke(win, new object[] { at }) as string;
+                            for (int n = 0; n < 32 && nextIndex != null && name != null && used.Contains(name); n++)
+                            {
+                                at = (int)nextIndex.Invoke(win, new object[] { at });
+                                name = autoName.Invoke(win, new object[] { at }) as string;
+                            }
+                        }
+                        catch (Exception e) { Kit.Info($"[harness] newgame: suggested name {i}: {e.InnerException?.Message ?? e.Message}"); }
+                        d.CharacterName = string.IsNullOrEmpty(name) || used.Contains(name) ? $"Test{i + 1}" : name;
+                        used.Add(d.CharacterName);
+                    }
+                    names.Add($"{d.CharacterName}/{d.CharacterStatusId}");
+                }
+                try { t.GetMethod("CharacterContentUpdate", all)?.Invoke(win, null); }
+                catch (Exception e) { Kit.Info($"[harness] newgame: CharacterContentUpdate: {e.InnerException?.Message ?? e.Message}"); }
+                // the window's own state change (SetNextState) where it has one, the bare state machine's otherwise
+                var startPopup = Enum.Parse(stateType, "StartPopup");
+                var setNext = t.GetMethod("SetNextState", all);
+                if (setNext != null && ngPartyTries % 2 == 0) setNext.Invoke(win, new[] { startPopup });
+                else change.Invoke(sm, new[] { startPopup });
+                ngPartyTries++;
+                ngPartyStep = $"named from {ws}: {string.Join(", ", names)}; now {sm.GetType().GetProperty("Current").GetValue(sm)} ({ngPartyTries} tries)";
+                Kit.Info($"[harness] newgame: party window: {ngPartyStep}");
+                return null;
+            }
+            catch (Exception e)
+            {
+                ngPartyStep = "error " + (e.InnerException?.Message ?? e.Message);
+                Kit.Info($"[harness] newgame: party window: {ngPartyStep}");
+                return null;
+            }
         }
 
         // the title window's state (its StateMachine<State>.Current: Select, NewGame, ...), by reflection: the same
