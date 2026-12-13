@@ -49,6 +49,7 @@ namespace PrKit.Ff6
                                  return $"ai battle timer {s:0.00} s = {(int)(s * 60.0988 / 16)} ticks ({since})";
                              },
                              "aitimer: the AI scripts' battle timer (FC 16 reads ticks / 2), seconds of battle time, and its change since the last aitimer");
+            Harness.Register("partyheal", _ => PartyHeal(), "partyheal: every party member back to full HP, KO and Petrify removed (a long idle test fight the monsters would otherwise end)");
             Harness.Register("giveespers", GiveEspers, "giveespers [all|<content id>..]: magicite into the inventory (memory only)");
             Harness.Register("ticks", Ticks, "ticks [clear]: the kit's SNES status clock this run: Regen/Sap/Poison ticks per fighter (count, gaps in s)");
         }
@@ -152,6 +153,27 @@ namespace PrKit.Ff6
             p.CurrentHP = hp;
             if (a.Length > 2 && int.TryParse(a[2], out int mp)) p.CurrentMP = mp;
             return Describe(a[0], u);
+        }
+
+        // a long idle test fight (nobody acts, the monsters' turns are what's tested): the party kept standing
+        static string PartyHeal()
+        {
+            var cc = BattlePlugManager.Instance()?.BattleConditionController;
+            if (cc == null) return "error: no battle";
+            int n = 0;
+            foreach (var u in Players())
+            {
+                var p = u?.BattleUnitDataInfo?.Parameter;
+                if (p == null) continue;
+                bool fixedOne = false;
+                var has = new HashSet<ConditionType>();
+                if (p.CurrentConditionList != null) foreach (var c in p.CurrentConditionList) if (c != null) has.Add((ConditionType)c.ConditionType);
+                foreach (var t in new[] { ConditionType.UnableFight, ConditionType.Mineralization })
+                    if (has.Contains(t)) { cc.InterruptRemoveCondition(u, t); fixedOne = true; }
+                if (p.CurrentHP < p.ConfirmedMaxHp()) { p.CurrentHP = p.ConfirmedMaxHp(); fixedOne = true; }
+                if (fixedOne) n++;
+            }
+            return $"partyheal: {n} healed";
         }
 
         static bool ParseCondition(string s, out ConditionType t)
