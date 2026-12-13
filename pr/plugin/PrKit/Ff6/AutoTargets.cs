@@ -130,6 +130,7 @@ namespace PrKit.Ff6
             var attacker = act.AttackUnitData;
             picked.TryGetValue(act.Pointer, out string aim);
             bool atMonsters = aim == "monsters" && attacker?.TryCast<BattlePlayerData>() != null && !Uncontrolled(attacker);
+            if (OutOfReach(act, targets, foes, phase)) return;
             for (int i = 0; i < targets.Length; i++)
             {
                 var u = targets[i];
@@ -165,6 +166,42 @@ namespace PrKit.Ff6
                    $"{act.isCopiedAct}, combo {act.continuousCount}) aimed at a unit of an earlier battle: {string.Join(", ", notes)}{phase} " +
                    $"(made aimed at {aim ?? "nothing recorded"}, target type {(int)act.CurrentTargetType})";
             Kit.Info($"{tag} targets: {last}");
+        }
+
+        // A party member's act aimed at a monster that left reach after it was chosen (another monster's script hid
+        // it: untargetable and out of sight) goes at another monster, as on the SNES; an act at several monsters
+        // drops it. Seen 2026-12-12: a queued Fight swung at a hidden monster after it was hidden.
+        static int reachCount;
+        static bool OutOfReach(BattleActData act, Il2CppReferenceArray<BattleUnitData> targets,
+                               Il2CppReferenceArray<BattleEnemyData> foes, string phase)
+        {
+            var attacker = act.AttackUnitData;
+            if (attacker?.TryCast<BattlePlayerData>() == null || Uncontrolled(attacker)) return false;
+            var keep = new List<BattleUnitData>();
+            var gone = new List<BattleUnitData>();
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var u = targets[i];
+                if (u == null) continue;
+                bool hidden = Contains(foes, u) && BattleUtility.IsNotTargeting(u) && (u.BattleUnitDataInfo?.Parameter?.CurrentHP ?? 0) > 0;
+                (hidden ? gone : keep).Add(u);
+            }
+            if (gone.Count == 0) return false;
+            if (keep.Count == 0)
+            {
+                var valid = new List<BattleUnitData>();
+                for (int j = 0; j < foes.Length; j++) if (SnesAutobattle.Muggable(foes[j], foes)) valid.Add(foes[j]);
+                if (valid.Count == 0) return false;
+                keep.Add(valid[Rng.Next(valid.Count)]);
+            }
+            var arr = new Il2CppReferenceArray<BattleUnitData>(keep.ToArray());
+            act.ChangeTargetUnits(arr);
+            act.SetBeforeTargetUnitDatas(arr);
+            reachCount++;
+            if (reachCount <= 20)
+                Kit.Info($"{tag} targets: {Name(attacker)}'s act (command {act.Command?.Id ?? -1}) aimed at {string.Join(", ", gone.ConvertAll(Name))}, " +
+                         $"out of reach now: {string.Join(", ", keep.ConvertAll(Name))}{phase}");
+            return true;
         }
 
         static bool Contains<T>(Il2CppReferenceArray<T> units, BattleUnitData u) where T : BattleUnitData
