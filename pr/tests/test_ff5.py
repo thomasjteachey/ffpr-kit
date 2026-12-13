@@ -1,0 +1,491 @@
+"""FF V reader tests.
+
+  * snes_rip.RipList: the newer asset-list format (rip_list_<lang>.json, src/text/*.json,
+    tools/char_table) decodes fixed-size names, pointer-table text and parameter codes from a
+    synthetic ROM (skipped without the disassembly checkout in build/ff5-disasm)
+  * ff5snes: price encoding, and the RPGe ROM's tables (skipped without build/ff5/ffv_rpge.sfc)
+  * ff5_idmap: the saved map's anchors (skipped without data/ff5_idmap.json)
+"""
+import json
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+import ff5snes as F5  # noqa: E402
+import snes_rip as R  # noqa: E402
+
+ROOT = R.default_disasm_root("ff5")
+HAVE_DISASM = os.path.exists(os.path.join(ROOT, "tools", "rip_list_en.json"))
+HAVE_ROM = os.path.exists(F5.vanilla_rom_path())
+
+
+class PriceTest(unittest.TestCase):
+    def test_price(self):
+        self.assertEqual(F5.price(0x0F01), 150)      # 15 x 10
+        self.assertEqual(F5.price(0x0F03), 15000)
+        self.assertEqual(F5.price(0x0000), 0)
+        self.assertEqual(F5.price(0x011F), 0)        # exponent out of the table
+
+    def test_strip_symbol(self):
+        self.assertEqual(F5.strip_symbol("{dagger}Knife"), "Knife")
+        self.assertEqual(F5.strip_symbol("Potion"), "Potion")
+
+
+@unittest.skipUnless(HAVE_DISASM, "needs build/ff5-disasm")
+class RipListTest(unittest.TestCase):
+    def setUp(self):
+        self.rl = R.RipList(ROOT, langs=("en",))
+
+    def test_tokens(self):
+        self.assertEqual(R._norm_token("{0}"), "\\0")
+        self.assertEqual(R._norm_token("{pad}"), "\\pad")
+        self.assertEqual(R._norm_token("{var:b}"), "\\var[")
+        self.assertEqual(R._norm_token(["'", "’"]), "'")
+
+    def test_fixed_names(self):
+        lo, hi = self.rl.span("item_name")
+        rom = bytearray(0x400000)
+        enc = {v: k for k, v in self.rl.char_table("text_en").items() if isinstance(v, str) and len(v) == 1}
+        name = b"".join(enc[c] for c in "Knife")
+        rom[lo + 9 * 2:lo + 9 * 3] = name.ljust(9, b"\xff")
+        self.assertEqual(self.rl.texts(bytes(rom), "item_name")[2], "Knife")
+        self.assertEqual(len(self.rl.texts(bytes(rom), "item_name")), (hi - lo) // 9)
+
+    def test_data_assets_from_every_list(self):
+        self.assertEqual(self.rl.span("monster_prop"), (0x100000, 0x103000))
+        self.assertIn("event_script", self.rl.data)
+
+
+@unittest.skipUnless(HAVE_DISASM and HAVE_ROM, "needs build/ff5-disasm and build/ff5/ffv_rpge.sfc")
+class RomTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.g = F5.Game.load()
+
+    def test_items(self):
+        it = self.g.items()
+        self.assertEqual((it[2].name, it[2].kind, it[2].price, it[2].props["power"]), ("Knife", "weapon", 150, 7))
+        self.assertEqual((it[0x81].name, it[0x81].kind, it[0x81].props["evade"]), ("Leather Shield", "armor", 10))
+        self.assertEqual((it[0xE0].name, it[0xE0].price), ("Potion", 40))
+
+    def test_spells_and_monsters(self):
+        sp = self.g.spells()
+        self.assertEqual((sp[0x12].name, sp[0x12].props["mp_cost"]), ("Cure", 4))
+        self.assertEqual(sp[95].name, "Chocobo Kick")
+        m = self.g.monsters()[0]
+        self.assertEqual((m.name, m.props["level"], m.props["hp"], m.props["gil"]), ("Goblin", 6, 16, 20))
+
+    def test_jobs_and_text(self):
+        j = self.g.jobs()
+        self.assertEqual((j[0]["name"], j[0]["stats"]), ("Knight", (47, 25, 44, 10)))
+        self.assertEqual(len(self.g.texts("dlg")), 2160)
+
+
+@unittest.skipUnless(os.path.exists(os.path.join(HERE, "..", "data", "ff5_idmap.json")), "needs data/ff5_idmap.json")
+class IdMapTest(unittest.TestCase):
+    def test_anchors(self):
+        import ff5_idmap as M5
+        m = M5.load()
+        self.assertEqual(m.doc.get("spell_offset"), 90)     # PR ability = SNES spell + 90 for spells 0-86
+        self.assertEqual(m.spell(0x12), 108)                # Cure
+        self.assertEqual(m.monster(0), 1)                   # Goblin (PR row 1: FF V keeps no blank row)
+        self.assertEqual(m.item(0xE0), ("item", 1))         # Potion
+        self.assertEqual(m.job(0), 7)                       # Knight
+        self.assertEqual(m.job(21), 1)                      # Normal -> Freelancer
+        self.assertEqual(m.item(2)[0], "weapon")
+
+
+@unittest.skipUnless(HAVE_DISASM and HAVE_ROM and os.path.exists(os.path.join(HERE, "..", "data", "ff5_idmap.json")),
+                     "needs build/ff5-disasm, build/ff5/ffv_rpge.sfc and data/ff5_idmap.json")
+class PortTest(unittest.TestCase):
+    """A mod made from the RPGe ROM with known edits; each must land on its PR row in PR units."""
+
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        import port_ff5
+        from prkit import data
+        van = open(F5.vanilla_rom_path(), "rb").read()
+        mod = bytearray(van)
+        g = F5.Game(van)
+        mod[F5.PRICES + 2 * 2:F5.PRICES + 2 * 2 + 2] = bytes([0x01, 30])        # Knife: 300 gil
+        mon = g.span("monster_prop")[0]
+        mod[mon + 8:mon + 10] = (40).to_bytes(2, "little")                          # Goblin: 40 HP
+        atk = g.span("attack_prop")[0]
+        mod[atk + 0x12 * 8 + 3] = 9                                                 # Cure: 9 MP
+        # Dagger (3) as a mod's spell weapon: knife formula 32, 100% proc of Cure2 (18), long name "Cure2 Knife"
+        wep = g.span("weapon_prop")[0]
+        mod[wep + 12 * 3:wep + 12 * 4] = bytes.fromhex("F880028816 0C78 0C 32 00 64 18".replace(" ", ""))
+        enc = {v: k for k, v in g.rl.char_table("text_en").items() if isinstance(v, str) and len(v) == 1}
+        enc[" "] = bytes([0x96])
+        lo = g.span("item_name_long")[0]
+        mod[lo + 24 * 3:lo + 24 * 4] = b"".join(enc[c] for c in "Cure2 Knife").ljust(24, bytes([0xFF]))
+        mod[wep + 12 * 0x46 + 9] = 0x01            # Artemis's Bow (creature bow): magic beasts -> the undead
+        mod[wep + 12 * 0x06 + 10] = 0              # Mage Masher: no more Silence proc
+        # chests: a plain item chest now holds 500 gil, another one a monster-in-a-box, a box now a plain chest
+        props = g.span("treasure_prop")[0]
+        plain = [c for c in g.chests() if c.kind == "item" and c.battle is None and c.index != 218]
+        boxes = [c for c in g.chests() if c.battle is not None]
+        cls.gil, cls.boxed, cls.unboxed = plain[0], plain[40], boxes[0]
+        mod[props + 4 * cls.gil.index + 2:props + 4 * cls.gil.index + 4] = bytes([2, 5])
+        mod[props + 4 * cls.boxed.index + 2] = 0x80 | (boxes[1].battle & 0x3F)
+        mod[props + 4 * cls.unboxed.index + 2] = cls.boxed.raw[2]
+        cls.box_battle = boxes[1].battle
+        cls.tmp = tempfile.mkdtemp()
+        cls.gd = data.GameData("ff5")
+        cls.p = port_ff5.Port(bytes(mod), "Ff5Synth", van, gd=cls.gd, out=cls.tmp)
+        cls.rep = cls.p.run(write=False)
+
+    def test_values_land_on_their_rows(self):
+        import ff5_idmap as M5
+        m = M5.load()
+        kind, wid = m.item(2)
+        self.assertEqual(int(self.p.mm.table(kind)[wid]["buy"]), 300)
+        self.assertEqual(int(self.p.mm.table("monster")[m.monster(0)]["hp"]), 40)
+        self.assertEqual(int(self.p.mm.table("ability")[m.spell(0x12)]["use_value"]), 9)
+
+    def test_only_changed_rows(self):
+        self.assertEqual(self.rep["tables"]["monster"], 1)
+        self.assertEqual(self.rep["tables"]["ability"], 1)
+        self.assertEqual(self.rep["tables"]["armor"], 0)
+
+    def test_legible_weapon(self):
+        import ff5_idmap as M5
+        content = {int(r["id"]): r for r in self.gd.table("content")}
+        row = content[self.p.content_of_item(3)]
+        msg = self.p.mm.text("system_en")
+        name, desc = msg[row["mes_id_name"]], msg[row["mes_id_description"]]
+        self.assertTrue(name.startswith("<IC_"), name)                     # the PR's menu icon kept
+        self.assertTrue(name.endswith(">Cura Knife"), name)                # RPGe's Cure2 in the PR's name
+        self.assertEqual(desc, "A knife that casts Cura on every hit.")
+        self.assertEqual(M5.load().spell(0x18), self.p.ability_of_spell(0x18))
+
+    def test_weapon_effects(self):
+        import ff5_idmap as M5
+        m = M5.load()
+        ex = self.p.battle_extra()
+        procs = {e["weapon_id"]: e for e in ex["add_ability_weapon"]}
+        dagger, masher, lash = m.item(3)[1], m.item(6)[1], m.item(0x4E)[1]
+        self.assertEqual((procs[dagger]["ability_id"], procs[dagger]["ability_per"]), (676, 100))   # vanilla's Cura copy
+        self.assertNotIn(masher, procs)                                  # its proc removed
+        self.assertEqual(procs[lash]["ability_id"], 681)                 # untouched: the PR's own (Firaga)
+        bow = m.item(0x46)[1]
+        group = int(self.p.mm.table("weapon").rows[bow]["effective_species"])
+        members = {int(r["species_id"]) for r in self.p.mm.table("species_group").rows.values() if int(r["group_id"]) == group}
+        self.assertEqual(members, {6})                                   # undead
+        self.assertIn("battle_extra", self.rep)
+
+    def _entity(self, chest):
+        import json
+        import pr_chests as PC
+        es = self.p.chest_entities[chest.index]
+        self.assertTrue(es)
+        e = es[0]
+        group, path = self.p._group_path(e["file"])
+        return e, PC.entity_props(json.loads(self.p.mm.assets[(group, path)][1]), e["obj"])
+
+    def test_chest_contents(self):
+        e, p = self._entity(self.gil)
+        self.assertEqual((p["content_id"], p["content_num"]), (1, 500))
+        self.assertTrue(p["message_key"].endswith("_03_01"), p["message_key"])     # the gil line
+        self.assertEqual(self.rep["tables"]["chests"]["new boxes"], 1)
+
+    def test_chest_made_a_box(self):
+        import json
+        e, p = self._entity(self.boxed)
+        rows = {int(k): r["script_name"] for k, r in self.p.mm.table("script").rows.items()}
+        name = rows[p["script_id"]]
+        group, path = self.p._group_path(e["file"])
+        folder = os.path.dirname(path)
+        main = json.loads(self.p.mm.assets[(group, f"{folder}/{name}.json")][1])
+        after = json.loads(self.p.mm.assets[(group, f"{folder}/{name}_after.json")][1])
+        enc = next(m for m in main["Mnemonics"] if m["mnemonic"].startswith("Encount"))
+        a, b2 = self.p.box_pair(self.p.mod, self.box_battle)
+        self.assertEqual(enc["operands"]["iValues"][:2], [a + 1, 0 if a == b2 else b2 + 1])
+        self.assertEqual(enc["operands"]["sValues"][0], name + "_after")
+        tb = next(m for m in after["Mnemonics"] if m["mnemonic"] == "TreasureBox")
+        self.assertEqual(tb["operands"]["iValues"][0], p["entity_id"])
+        self.assertTrue(p["entity_id"])
+        pkg = json.loads(self.p.mm.assets[(group, f"{os.path.dirname(folder)}/package.json")][1])
+        entry = next(m for m in pkg["map"] if m["name"] == os.path.basename(folder))
+        self.assertIn(name, [s["name"] for s in entry["script"]])
+
+    def test_chests_layout_cant_place(self):
+        # SNES map 426's three chests are in a room the PR re-laid out (Map_30521_8, flags 226-228), and two of them
+        # share their contents with chests elsewhere: the flag order places them
+        import os as _os
+        rooms = {i: {_os.path.basename(_os.path.dirname(e["file"])) for e in self.p.chest_entities[i]} for i in (216, 217, 218)}
+        self.assertEqual(rooms, {i: {"Map_30521_8"} for i in (216, 217, 218)})
+        self.assertEqual(self.rep["tables"]["chests"]["matched"], 252)
+
+    def test_box_made_plain(self):
+        e, p = self._entity(self.unboxed)
+        self.assertEqual(p["script_id"], 0)
+
+    def test_combat_rules(self):
+        import json
+        self.assertEqual(self.p.combat_rules, "pr")          # FF V ports: the PR's combat by default
+        self.p.write_combat()
+        with open(os.path.join(self.tmp, "combat.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"rules": "pr", "atb": "snes"})   # and FF V's SNES ATB on (kit OriginalAtb)
+
+
+class AbilityIndexTest(unittest.TestCase):
+    @unittest.skipUnless(HAVE_ROM, "needs the RPGe ROM")
+    def test_learned_index_round_trip(self):
+        g = F5.Game(open(F5.vanilla_rom_path(), "rb").read())
+        ab = [a for j in g.jobs()[:21] for _, a in j["abilities"]]
+        self.assertEqual(len(ab), 100)
+        self.assertTrue(all(F5.ability_of_index(F5.learned_index(a)) == a for a in ab))
+        # the menu's list: Steal $0A, White Lv.1 $38, Cover $7C
+        self.assertEqual((F5.learned_index(11), F5.learned_index(50), F5.learned_index(148)), (0x0A, 0x38, 0x7C))
+
+
+class EventDialectTest(unittest.TestCase):
+    """FF V's event dialect: sizes agree with the disassembly's handlers; the shapes the VM gets as data."""
+
+    def test_sizes_match_handlers(self):
+        import ff5_events as EV
+        if not os.path.exists(EV.DISASM):
+            self.skipTest("needs build/ff5-disasm")
+        self.assertEqual(EV.check_dialect(), [])
+
+    def test_variable_sizes(self):
+        import ff5_events as EV
+        dl = EV.dialect()
+        self.assertEqual(EV.size_at(bytes([0x85, 0x03]), 0, dl), 2)                     # object 5, action 3
+        self.assertEqual(EV.size_at(bytes([0xF3, 1, 2, 0x21]) + bytes(6), 0, dl), 4 + 2 * 3)
+        # past an FF a yes/no's "no" skips over: the event goes on
+        code = bytes([0xF0, 5, 0, 0xCD, 1, 0, 0xFF, 0xA2, 7, 0xFF])
+        self.assertEqual([p for p, _o, _n in EV.walk(code, 0, dl)], [0, 3, 6, 7, 9])
+
+    def test_conditions(self):
+        import ff5_events as EV
+        cs, notes = EV.cases(bytes([0xFE, 3, 0xFB, 4, 0xFF, 0x10, 0, 0xFF, 0x11, 0, 0, 0]))
+        self.assertEqual(cs, [([(3, True), (260, False)], 0x10), ([], 0x11)])
+        self.assertEqual(sum(notes.values()), 0)
+        # a RAM bit test on the NPC flags is that NPC flag
+        cs, _ = EV.cases(bytes([0xF8, 0x55, 0x05, 0x04, 0xFF, 1, 0]))        # $0A55 & 4: NPC flag 10
+        self.assertEqual(cs[0][0], [(EV.NPC_BIT + 10, True)])
+        # RAM compares the PR host reads: gil (F9 word < 10000), the vehicle ridden, a vehicle's cell; others unmet
+        cs, notes = EV.cases(bytes([0xF9, 0x47, 0x84, 0x10, 0x27, 0xFF, 1, 0]))     # $0947 < 10000
+        self.assertEqual(cs[0][0], [["gil", "<", [10000]]])
+        self.assertEqual(notes["compare"], 1)
+        cs, _ = EV.cases(bytes([0xFA, 0xDC, 0x05, 0x01, 0xFF, 1, 0]))              # $0ADC == 1: riding vehicle 1
+        self.assertEqual(cs[0][0], [["riding", "==", list(EV.VEHICLE_ROWS[1])]])
+        cs, _ = EV.cases(bytes([0xFA, 0xE4, 0x05, 0x79, 0xFF, 1, 0]))              # $0AE4: vehicle 2's y
+        self.assertEqual(cs[0][0], [[f"vehicle_y:{EV.VEHICLES[2]}", "==", [0x79]]])
+        cs, notes = EV.cases(bytes([0xFA, 0x15, 0x00, 0x5F, 0xFF, 1, 0]))          # $0515: a character byte
+        self.assertEqual(cs[0][0], [(EV.UNMET, True)])
+        self.assertEqual(notes["ram"], 1)
+
+
+@unittest.skipUnless(HAVE_ROM, "needs the RPGe ROM")
+class EventsTest(unittest.TestCase):
+    """The RPGe ROM's events read whole and change nothing; a mod's moved tables and own commands are found."""
+
+    def test_vanilla(self):
+        import ff5_events as EV
+        van = open(F5.vanilla_rom_path(), "rb").read()
+        c, unknown, n = EV.coverage(van, van)
+        self.assertEqual(dict(unknown), {})
+        self.assertGreater(n, 1900)
+        self.assertEqual(EV.package(van, vanilla=van)["owned"], [])          # the self-check
+
+
+
+class LineMapTest(unittest.TestCase):
+    """FF V's SNES text as PR message text, and the shared line map's rows and placement."""
+
+    def test_pr_text(self):
+        import ff5_line_map as LM
+        self.assertEqual(LM.pr_text("Galuf:  The ``Wind'' {n}  Shrine!!{page}{char}:  It`s{wait} here."),
+                         'Galuf: The "Wind"\\nShrine!!<P>\\n(BARTZ): It\'s here.')
+        self.assertEqual(LM.pr_text("Are\\x96you\\x96new?"), "Are you new?")      # 0x96: a space in assembled text
+        self.assertEqual(LM.words("Lenna:  Father{n}  ...!!"), ["father"])       # the speaker isn't a word of the line
+
+    def test_rows_and_place(self):
+        import snes_line_map as SL
+        van = {1: "a", 2: "b", 3: "c", 4: "d<P>\\ne"}
+        mod = {1: "a", 2: "B!", 3: "c", 4: "D<P>\\nE", 5: "new"}
+        lmap = {1: ["K1"], 2: ["K2"], 4: ["K4a", "K4b"]}
+        self.assertEqual(SL.rows(mod, van, lmap), {1: {"key": "K1"}, 2: {"text": "B!"}, 4: {"text": "D<P>\\nE"},
+                                                   5: {"text": "new"}})
+        self.assertEqual(SL.place(mod, van, lmap), {"K2": "B!", "K4a": "D", "K4b": "E"})
+        self.assertEqual(SL.place(mod, van, lmap, owned_lines={2}), {"K4a": "D", "K4b": "E"})
+
+    @unittest.skipUnless(HAVE_ROM and os.path.exists(os.path.join(HERE, "..", "data", "ff5_line_map.json")),
+                         "needs the RPGe ROM and data/ff5_line_map.json")
+    def test_vanilla(self):
+        """RPGe's lines map to PR keys; ported as itself, no line carries text (the self-check)."""
+        import ff5_line_map as LM
+        import snes_line_map as SL
+        van = open(F5.vanilla_rom_path(), "rb").read()
+        lm = LM.load()
+        self.assertGreater(len(lm), 900)
+        t = LM.texts(van)
+        self.assertFalse(any("text" in r for r in SL.rows(t, t, lm).values()))
+        self.assertEqual(SL.place(t, t, lm), {})
+
+
+class MapTwinsTest(unittest.TestCase):
+    """SNES maps the tile alignment left without a room get their twins' rooms (tools/snes_map_twins.py)."""
+
+    def test_extend(self):
+        import snes_map_twins as T
+        al = {1: [(10, "Map_1_1", 0, 0, True)], 2: [(20, "Map_2_1", 1, 1, True)], 3: [(30, "Map_3_1", 0, 0, True)]}
+        keys = {1: [("full", 5), ("bg1", 5)], 2: [("full", 6), ("bg1", 6)], 3: [("full", 6), ("bg1", 6)],
+                4: [("full", 5), ("bg1", 5)],            # 1's twin
+                5: [("full", 9), ("bg1", 6)],            # shares 2's and 3's first layout: two places, settled by exits
+                6: [("full", 9), ("bg1", 6)],            # the same, with no neighbour: no room
+                7: [("full", 8), ("bg1", 8)]}
+        got, left = T.extend(al, keys, [(5, 3)])
+        self.assertEqual(got[4], [(10, "Map_1_1", 0, 0, False)])
+        self.assertEqual(got[5], [(30, "Map_3_1", 0, 0, False)])
+        self.assertEqual(left, {6: "twins in 2 places", 7: "no twin"})
+
+    @unittest.skipUnless(HAVE_ROM, "needs the RPGe ROM")
+    def test_ff5(self):
+        import ff5_events as EV
+        self.assertGreater(len(EV.alignment()), len(EV.alignment(twins=False)) + 200)
+        self.assertEqual([r[1] for r in EV.alignment()[265]], ["Map_20190"])    # a mod's map 265, a twin
+
+
+class ObjectPlacementTest(unittest.TestCase):
+    """D3 / D8 (an object to a cell, or a step from the party) on the kit host's object_pos, and the scene actors they
+    move tied to PR objects by picture (tools/snes_room_actors.py)."""
+
+    def test_rows(self):
+        import ff5_events as EV
+        ops = EV.dialect()["ops"]
+        self.assertEqual(ops["D3"]["prim"], "object_pos")
+        self.assertEqual(ops["D8"]["prim"], "object_pos")
+        d8 = {a[0]: a[2] for a in ops["D8"]["args"] if len(a) > 2}
+        self.assertEqual(d8["x"]["signed"], 4)
+        self.assertEqual(d8["rel"]["add"], 1)
+
+    def test_match(self):
+        import snes_room_actors as RA
+        votes = RA.sprite_votes([(7, 20), (7, 20), (7, 21), (9, 30)])
+        self.assertEqual(votes[7][20], 2 / 3)
+        objects = [(4, 20, -2, 1, 1), (16, 20, 34, 18, 1), (5, 30, 10, 10, 0), (6, 99, 34, 19, 0)]
+        got = RA.match([(3, 7, (34, 19)), (2, 9, (0, 0)), (1, 8, (0, 0))], objects, used={5}, votes=votes)
+        self.assertEqual(got, {3: 16})           # nearest free object wearing the picture; 5 is taken, 8 unknown
+        objects[0] = (4, 20, -2, 1, 0)           # one in the room's own layout (always on the field) comes first
+        self.assertEqual(RA.match([(3, 7, (34, 19))], objects, used=set(), votes=votes), {3: 4})
+
+    def test_characters(self):
+        # the main characters' NPC sprites are the PR's character puppets -1..-5 (Bartz, Lenna, Galuf, Faris, Krile)
+        import ff5_events as EV
+        self.assertEqual(sorted(EV.CHARACTER_SPRITES.values()), [1, 2, 3, 4, 5])
+        path = EV.F5.vanilla_rom_path()
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                rom = EV.Rom(f.read())
+            self.assertEqual(rom.npc_sprites()[122][4], 0x4E)   # map 122's Lenna (the in-game ff5-vm-char case)
+
+
+class HostCommandsTest(unittest.TestCase):
+    """Shops (A1 -> the kit's KIT:shop with the PR product group) and vehicles (D2 / C2 -> SetVehicle / LoseVehicle)
+    as the package's PR ops."""
+
+    def test_shop(self):
+        import ff5_events as EV
+        import port_ff5
+        self.assertIn("shop", EV.PR_OP_PRIMS)
+        op = port_ff5.script_op("SysCall", s=["KIT:shop 5"])
+        self.assertEqual(op["operands"]["sValues"][:2], ["KIT:shop 5", ""])
+        self.assertEqual(len(op["operands"]["iValues"]), 8)
+
+    def test_vehicles(self):
+        import ff5_events as EV
+        import port_ff5
+        mn = port_ff5.script_op
+        self.assertEqual(EV.vehicle_ops(0xC2, bytes([3]), mn), [mn("LoseVehicle", i=[4])])   # hiryuu: Wind Drake
+        self.assertEqual(len(EV.vehicle_ops(0xC2, bytes([5]), mn)), len(EV.VEHICLE_ROWS[5]))
+        self.assertIsNone(EV.vehicle_ops(0xC2, bytes([9]), mn))
+        self.assertEqual(EV.vehicle_ops(0xA1, bytes([1]), mn), None)
+        if os.path.exists(EV.F5.vanilla_rom_path()):
+            # world 0 is the PR's map 1 (offset 0): the ship, then the airship slot drawn as the ship (graphic 21)
+            got = EV.vehicle_ops(0xD2, bytes([0x00, 0x54, 0x4F, 0xB5]), mn)
+            self.assertEqual(got[0]["operands"]["iValues"][:5], [2, 1, 84, 79, 0])
+            got = EV.vehicle_ops(0xD2, bytes([0x02, 0x57, 0x69, 0xD5]), mn)
+            self.assertEqual(got[0]["operands"]["iValues"][:5], [17, 19, 87, 105, 0])
+            self.assertIsNone(EV.vehicle_ops(0xD2, bytes([0x40, 1, 1, 0xB5]), mn))   # not a world map
+
+
+    def test_party_and_sound(self):
+        """B7 (a character joins or leaves) -> the PR's named party SysCalls; D0 (the sound driver's interrupts) ->
+        SetVolume / StopBGM / StopSE."""
+        import ff5_events as EV
+        import port_ff5
+        mn = port_ff5.script_op
+        self.assertEqual(EV.party_ops(bytes([0x0B]), mn)[0]["operands"]["sValues"][0], "パーティ加入：ファリス")
+        self.assertEqual(EV.party_ops(bytes([0x80]), mn)[0]["operands"]["sValues"][0], "パーティ離脱：バッツ")
+        self.assertEqual(EV.party_ops(bytes([0x0C]), mn)[0]["operands"]["sValues"][0], "パーティ加入：クルル")
+        self.assertIsNone(EV.party_ops(bytes([0x07]), mn))
+        quiet = EV.spc_ops(bytes([0x81, 0x80]), mn)[0]
+        self.assertEqual(quiet["mnemonic"], "SetVolume")
+        self.assertEqual(quiet["operands"]["iValues"][:2], [0, 1])
+        self.assertAlmostEqual(quiet["operands"]["rValues"][0], 2.13, places=2)    # 8 x 16 frames
+        self.assertEqual(quiet["operands"]["rValues"][1], 0)
+        self.assertEqual(EV.spc_ops(bytes([0x81, 0x1F]), mn)[0]["operands"]["rValues"][1], 1)
+        self.assertEqual([o["mnemonic"] for o in EV.spc_ops(bytes([0xF0, 0]), mn)], ["StopBGM", "StopSE"])
+        self.assertEqual([o["mnemonic"] for o in EV.spc_ops(bytes([0xF2, 0]), mn)], ["StopSE"])
+        self.assertIsNone(EV.spc_ops(bytes([0x86, 0x10]), mn))
+
+
+class SongMapTest(unittest.TestCase):
+    """SNES songs and sounds on the PR's own ids (tools/snes_song_map.py, FF V's front end tools/ff5_song_map.py)."""
+
+    def test_vote(self):
+        import snes_song_map as SM
+        pairs = [([1, 2], [10, 20]), ([1], [10]), ([3], [30, 31])]
+        got = SM.vote(pairs)
+        self.assertEqual(got[1][0], 10)
+        self.assertEqual(got[2][0], 20)
+        self.assertNotIn(3, got)                                    # a split vote decides nothing
+        self.assertNotIn(2, SM.vote(pairs, min_votes=3))            # nor one scene alone, when more are asked for
+        self.assertEqual(SM.name_words("Exdeath's Castle"), SM.name_words("EXDEATHS CASTLE"))
+
+    @unittest.skipUnless(os.path.exists(os.path.join(HERE, "..", "data", "ff5_song_map.json")), "needs data/ff5_song_map.json")
+    def test_ff5(self):
+        import ff5_song_map as SM
+        songs, sounds = SM.load()
+        self.assertGreaterEqual(len(songs), 40)
+        self.assertEqual(songs[0x04], 9)            # Pirates Ahoy: the PR's track of the same name
+        self.assertEqual(songs[0x1A], 30)           # Mambo de Chocobo
+        self.assertEqual(songs[0x05], 10)           # Tenderness in the Air: the towns' song (map votes): Town Theme
+        self.assertEqual(songs[0x0D], 4)            # Lenna's Theme: the PR's "Reina's Theme" (scene votes)
+        self.assertNotIn(0x47, songs)               # The Tide Rolls In: one scene's guess, left out
+        self.assertGreater(len(sounds), 10)
+
+
+class NamesTest(unittest.TestCase):
+    def test_abbreviations(self):
+        import port_ff5 as P
+        self.assertTrue(P.abbreviates("StmcAcid", "Stomach Acid"))
+        self.assertTrue(P.abbreviates("EShock", "Electric Shock"))
+        self.assertTrue(P.abbreviates("Fire1", "Fire"))
+        self.assertFalse(P.abbreviates("Fight", "Explosion"))
+        self.assertEqual(P.expand_words("Zomb Killer KSword"), "Undead Killer Knight Sword")
+
+    def test_icon_kept(self):
+        import snes_port as S
+        self.assertEqual(S.with_icon("<IC_NIF>Knife", "Cura Knife"), "<IC_NIF>Cura Knife")
+        self.assertEqual(S.with_icon("Potion", "Elixir"), "Elixir")
+        self.assertEqual(S.pr_plain("<IC_NIF>Knife"), "Knife")
+        self.assertEqual(S.a_an("axe"), "an axe")
+
+
+class CombatRulesTest(unittest.TestCase):
+    def test_choice_checked(self):
+        import snes_port
+        with self.assertRaises(ValueError):
+            snes_port.SnesPort("X", "ff5", combat="gba")
+
+
+if __name__ == "__main__":
+    unittest.main()

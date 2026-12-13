@@ -1,0 +1,901 @@
+"""FF V's front end for the kit's SNES event VM (plugin/PrKit/Events; docs/one-button-porting.md, phase 4).
+
+The VM is game-free; this module gives it FINAL FANTASY V (SNES, the RPGe English base, or a mod built on
+it) as data, the way tools/ff4_events.py gives it FF IV:
+
+  dialect   FF V's event commands (data/snes_event_dialect_ff5.json). The disassembly (build/ff5-disasm,
+            src/field/field-main.asm) has no script encoding, so sizes come from each handler's IncEventPtrN /
+            AddEventPtr (checked by check_dialect against the source when it is there) and operands from the handlers'
+            comments. Shapes the VM gets as data:
+              00-6F   one-byte party actions (byte_actions, object PARTY)
+              80-9F   two-byte object actions: object = code - $80, the action in the next byte (operand_actions)
+              C7      the next n bytes as one block (run together on the SNES; one after another here)
+              CE/CF   a block of n bytes run k times
+              CD      call event index w (FF ends a called event)
+              F0      a yes/no line; "no" skips the 4 bytes after it
+              F1      jump forward 2 + 4 * (random & mask)
+              F3/F4   map tile changes: 4 + w * h bytes (w, h in the third byte's nibbles)
+            A mod's own commands (a new handler in the command table) get rows by their handler (extensions()):
+            a known mod's eight are known.
+  package   what one run needs, from a ROM (a mod's, at port time): the event bodies packed into one code blob (FF V's
+            events reach each other only by index and branch only forward by length, so an event can be copied
+            anywhere: a mod's new ones may live in expanded banks), the event index -> address table, trigger
+            ("event conditions") and NPC case lists (keyed TRIGGER_BASE + condition list, NPC_BASE + NPC script),
+            each NPC's own line list, PR rooms and their objects (data/snes_tile_alignment_ff5.json), warps to PR
+            arrival points, event battles -> PR parties, and PR ops for the commands the host has no primitive for
+            (jobs, spells, a mod's reward slots: the port's own commands).
+
+FF V's event state as VM bits: event flags 0-511 ($0A14), NPC flags 512-1535 ($0A54: NPC flag n = bit 512 + n). A
+condition that tests one bit of that RAM (F8/F5) becomes that bit; other RAM tests can't be read without the game's
+RAM and are left unmet (the next case runs), counted in the package's notes.
+
+    .venv/Scripts/python tools/ff5_events.py dialect
+    .venv/Scripts/python tools/ff5_events.py package [ROM|.ips|.asm] [--base B] [--own all|changed|1,2] [--out F]
+    .venv/Scripts/python tools/ff5_events.py coverage [ROM|.ips|.asm] [--base B]
+
+A port calls package(mod_bytes, name, vanilla=..., ...) and writes it beside the port as event_vm.json with this
+dialect as event_dialect.json (SnesEventHost reads whatever the package names).
+"""
+import base64
+import json
+import os
+import re
+import sys
+from collections import Counter
+from functools import lru_cache
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import ff5snes as F5  # noqa: E402
+import snes_event_common as C  # noqa: E402
+from snes_event_common import pack, pr_op, relocated, write_json  # noqa: E402
+from snes_basedata import fact  # noqa: E402
+
+PR_ROOT = os.path.dirname(HERE)
+DATA = os.path.join(PR_ROOT, "data")
+OUT = os.path.join(PR_ROOT, "build", "event_vm")
+DISASM = os.path.join(PR_ROOT, "build", "ff5-disasm", "src", "field", "field-main.asm")
+GAME = "ff5"
+# the game's extracted PR data (prkit.games: the project's extract, or a generator bundle's copy, games.set_vanilla
+# before this module is imported)
+from prkit import games as _games  # noqa: E402
+GAME_DIR = _games.get("ff5").vanilla
+VERSION = 1
+FE = C.FrontEnd(sys.modules[__name__], patch_args=True, own_default="changed", dialect_source="the handlers")
+
+TRIGGER_BASE = 0x100000        # entry of event condition list k
+NPC_BASE = 0x200000            # entry of NPC script n
+NPC_BIT = 0x200                # NPC flag n = VM bit NPC_BIT + n
+FLAG_RAM = 0x0A14              # event flags, then NPC flags at $0A54
+BIT_COUNT = NPC_BIT + 1024
+PARTY = 32                     # the party's object number (NPC slots are 0-31)
+# the NPC sprites ($4B-$51 are the main characters' 64-tile sheets, field-main.asm) that are a party character:
+# Bartz, Lenna, Galuf, Faris, Krile -> PR character ids 1-5, whose field entities the PR's scenes puppet as -1..-5
+# ($4B mini and $4C toad are the party's status forms: no character of their own)
+CHARACTER_SPRITES = {0x4D: 1, 0x4E: 2, 0x4F: 3, 0x50: 4, 0x51: 5}
+# vehicles ($0ADC: 1 chocobo, 2 black chocobo, 3 hiryuu, 4 submarine, 5 ship, 6 airship) -> the PR's transportation
+# rows (transportation.csv: Boko 3, Black Chocobo 5, Wind Drake 4, Submarine 8, Pirate Ship 2, Airship 6); a vehicle's
+# graphic picks a variant where the vanilla scenes pair one (D2 on world 3: the airship slot drawn as the ship, graphic
+# 21, is the PR's SetVehicle 17 on the same cell); C2 (hide) drops every row the vehicle can be
+VEHICLES = {1: 3, 2: 5, 3: 4, 4: 8, 5: 2, 6: 6}
+VEHICLE_GRAPHICS = {(6, 21): 17}
+VEHICLE_ROWS = {1: (3, 9), 2: (5,), 3: (4,), 4: (8, 13), 5: (2, 10, 14, 15, 18), 6: (6, 7, 11, 12, 17, 19, 20)}
+# the primitives the port gives PR ops (package pr_ops): the host's own ones aside, a shop opens the PR's product group
+PR_OP_PRIMS = ("unsupported", "shop")
+WORLD_SNES = 32768             # the alignment's id of world map n (0-4)
+WORLDS = 5
+NEW_GAME_EVENT = 0x10        # field-main.asm NewGame: `ldx #$0010` (the intro) before the field loop
+
+
+def hirom(addr):
+    return addr & 0x3FFFFF
+
+
+# --- dialect -------------------------------------------------------------------------------------------------------
+
+def _a(key, kind="b", **mods):
+    return [key, kind, mods] if mods else [key, kind]
+
+
+def _k(key, value):
+    """A constant operand (no byte read: at the command's own code, masked to 0, plus the value)."""
+    return [key, "b", {"at": 0, "mask": 0, "add": value}]
+
+
+WAITS = (1, 2, 3, 4, 6, 8)     # $70-$75: 15-frame units (_c0bcef)
+
+# code -> (name, primitive, args, size): sizes from the handlers (field-main.asm), meanings from their comments
+OPS = {
+    **{0x70 + i: (f"wait_{i}", "wait", [_k("frames", 15 * n)], 1) for i, n in enumerate(WAITS)},
+    0x76: ("scroll_normal", "nop", [], 1), 0x77: ("scroll_fast", "nop", [], 1), 0x78: ("scroll_slow", "nop", [], 1),
+    0x79: ("mini_map", "nop", [], 1), 0x7A: ("name_menu", "unsupported", [], 1), 0x7B: ("7b", "unsupported", [], 1),
+    0x7C: ("timer_off", "unsupported", [], 1), 0x7D: ("7d", "unsupported", [], 1), 0x7E: ("fade_stop", "nop", [], 1),
+    0x7F: ("7f", "unsupported", [], 1),
+    0xA0: ("npc_line", "message", [_a("dlg", npc_list=True)], 2),
+    0xA1: ("shop", "shop", [_a("shop")], 2),
+    0xA2: ("bit_set", "event_bit", [_a("bit")], 2),
+    0xA3: ("bit_clear", "event_bit", [_a("bit")], 2),
+    0xA4: ("bit_hi_set", "event_bit", [_a("bit", add=256)], 2),
+    0xA5: ("bit_hi_clear", "event_bit", [_a("bit", add=256)], 2),
+    0xA6: ("battle_bit_set", "battle_bit", [_a("bit")], 2),
+    0xA7: ("battle_bit_clear", "battle_bit", [_a("bit")], 2),
+    0xA8: ("hp", "restore", [_a("hp")], 2),
+    0xA9: ("mp", "restore", [_a("mp")], 2),
+    0xAA: ("item_add", "item", [_a("item")], 2),
+    0xAB: ("item_remove", "item", [_a("item")], 2),
+    0xAC: ("spell_learn", "unsupported", [_a("spell")], 2),
+    0xAD: ("inn", "inn", [_a("price")], 2),
+    0xAE: ("pixelate", "unsupported", [_a("mode")], 2),
+    0xAF: ("gil_add", "gil", [_a("gil")], 2),
+    0xB0: ("gil_remove", "gil", [_a("gil")], 2),
+    0xB1: ("party_gfx", "unsupported", [_a("gfx")], 2),
+    0xB2: ("wait_frames", "wait", [_a("frames")], 2),
+    0xB3: ("wait_15", "wait", [_a("frames", mul=15)], 2),
+    0xB4: ("song", "song", [_a("song")], 2),
+    0xB5: ("sound", "sound", [_a("sound")], 2),
+    0xB6: ("cutscene", "unsupported", [_a("cutscene")], 2),
+    0xB7: ("party_change", "unsupported", [_a("char")], 2),
+    0xB8: ("color_add", "tint", [_a("color")], 2),
+    0xB9: ("color_sub", "tint", [_a("color")], 2),
+    0xBA: ("status_remove", "status", [_a("char"), _a("status")], 3),
+    0xBB: ("status_set", "status", [_a("char"), _a("status")], 3),
+    0xBC: ("status_toggle", "status", [_a("char"), _a("status")], 3),
+    0xBD: ("battle", "battle", [_a("pack", mask=0x7F), _a("bg")], 3),
+    0xBE: ("shake", "shake", [_a("mode")], 2),
+    0xBF: ("special", "unsupported", [_a("sub")], 2),
+    0xC0: ("circle_mask", "unsupported", [_a("size")], 2),
+    0xC1: ("c1", "unsupported", [_a("value")], 2),
+    0xC2: ("vehicle_hide", "unsupported", [_a("vehicle")], 2),
+    0xC3: ("fade_in", "fade", [_a("speed")], 2),
+    0xC4: ("fade_out", "fade", [_a("speed")], 2),
+    0xC5: ("flash", "flash", [_a("color")], 2),
+    0xC6: ("job_add", "unsupported", [_a("job")], 2),     # the operand is the job's bit ($0840, high bit first): job_of_bit
+    0xC7: ("together", "block", [_a("length")], 2),
+    0xC8: ("line", "message", [_a("dlg", "w")], 3),
+    0xC9: ("song_resume", "song_resume", [_a("value", "w")], 3),
+    0xCA: ("npc_bit_set", "event_bit", [_a("bit", "w", add=NPC_BIT)], 3),
+    0xCB: ("npc_bit_clear", "event_bit", [_a("bit", "w", add=NPC_BIT)], 3),
+    0xCC: ("cc", "unsupported", [], 1),
+    0xCD: ("call", "call", [_a("event", "e")], 3),
+    0xCE: ("repeat", "block", [_a("count"), _a("length")], 3),
+    0xCF: ("repeat_together", "block", [_a("count"), _a("length")], 3),
+    0xD0: ("spc", "unsupported", [_a("cmd"), _a("value")], 3),
+    0xD1: ("timer", "unsupported", [_a("time", "w"), _a("event")], 4),
+    0xD2: ("vehicle_show", "unsupported", [_a("map"), _a("x"), _a("y"), _a("vehicle")], 5),
+    # D3: object, ddxxxxxx (facing, x), y; D8: ddoooooo (facing, object), the step from the party (x, y nibbles, signed)
+    0xD3: ("object_pos", "object_pos", [_a("obj", at=1, mask=0x7F), _a("x", at=2, mask=0x3F),
+                                        _a("dir", at=2, mask=0xC0, shift=6), _a("y", at=3)], 4),
+    0xD4: ("song_volume", "song", [_a("song"), _a("mode"), _a("volume")], 4),
+    0xD5: ("sound_volume", "sound", [_a("sound"), _a("pan"), _a("volume")], 4),
+    0xD6: ("vehicle", "unsupported", [_a("map", "w"), _a("vehicle")], 4),
+    0xD7: ("timer_music", "unsupported", [_a("time", "w"), _a("event")], 4),
+    0xD8: ("object_pos_rel", "object_pos", [_a("obj", at=1, mask=0x1F), _a("dir", at=1, mask=0xC0, shift=6),
+                                            _a("x", at=2, mask=0xF0, shift=4, signed=4),
+                                            _a("y", at=2, mask=0x0F, signed=4), _k("rel", 1)], 3),
+    0xD9: ("palette", "unsupported", [_a("a"), _a("b")], 3),
+    0xDA: ("da", "unsupported", [_a("a"), _a("b"), _a("c")], 4),
+    0xDB: ("party_gfx_update", "nop", [], 1),
+    0xDC: ("tutorial_menu", "unsupported", [_a("menu")], 2),
+    0xDD: ("char_data", "unsupported", [_a("a"), _a("b"), _a("c")], 4),
+    0xDE: ("de", "unsupported", [], 1),
+    0xDF: ("df", "unsupported", [], 1),
+    0xE0: ("map", "warp", [_a("map", "w", mask=0x3FF), _a("x", at=3, mask=0x3F), _a("dir", at=3, mask=0xC0, shift=6),
+                           _a("y", at=4), _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
+    0xE1: ("map_cut", "warp", [_a("map", "w", mask=0x3FF), _a("x", at=3, mask=0x3F), _a("dir", at=3, mask=0xC0, shift=6),
+                               _a("y", at=4), _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
+    0xE2: ("battle_can_lose", "battle", [_a("pack", mask=0x7F), _a("bg")], 3),
+    0xE3: ("map_fade_out", "warp", [_a("map", "w", mask=0x3FF), _a("x", at=3, mask=0x3F),
+                                    _a("dir", at=3, mask=0xC0, shift=6), _a("y", at=4),
+                                    _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
+    0xE4: ("wait_spc2", "nop", [], 1), 0xE5: ("wait_spc3", "nop", [], 1),
+    0xE6: ("grayscale", "unsupported", [], 1), 0xE7: ("e7", "unsupported", [], 1),
+    0xE8: ("ending_battle", "unsupported", [_a("a"), _a("b")], 3),
+    0xE9: ("ending_stats", "unsupported", [_a("value")], 2),
+    0xEA: ("map_title", "nop", [], 1),
+    0xEB: ("galuf_to_krile", "unsupported", [], 1),
+    0xF0: ("ask", "ask", [_a("dlg", "w"), _k("no_skip", 4)], 3),
+    0xF1: ("random_jump", "random_skip", [_a("mask")], 2),
+    0xF3: ("tiles", "tiles", [], "tiles_nib"),
+    0xF4: ("tiles_rel", "tiles", [], "tiles_nib"),
+    0xFF: ("end", "return", [], 1),
+}
+
+# A mod's own commands (a new handler in the command table), by what the handler does (tools/ff5_mod_code.py reads
+# the handler's bytes): name, prim, args, size. "destination" stores its operand in RAM (a mod's warp
+# destination), "reward" gives reward slot b1 from a (type, id) table (DE), "reward_line" rewrites itself as the
+# dialogue command with the line the last reward's type picks (one byte: DF, C8 02/04 00), "vehicle_if" a vehicle
+# command (D2) behind the mod's own test; any other handler that steps the event pointer by n is "size<n>".
+EXT_ROWS = {
+    "destination": ("destination", "unsupported", [_a("dest")], 2),
+    "reward": ("reward", "unsupported", [_a("slot")], 2),
+    "reward_line": ("reward_line", "unsupported", [], 1),
+    "vehicle_if": ("vehicle_if", "unsupported", [_a("map"), _a("x"), _a("y"), _a("vehicle")], 5),
+}
+# a handler that jumps to IncEventPtrN (C0/A628 + 8 (N - 1)) right away is an N-byte command
+INC_PTR = 0xA628
+
+DIRS = ["up", "right", "down", "left"]
+# party actions (00-6F) and object actions (80-9F's operand): 01-04 move one cell; the rest are poses and effects
+ACTIONS = [[]] + [["move", d, 1] for d in range(4)] + [["pose", k] for k in range(5, 0x70)]
+
+
+def dialect(ext=None):
+    """FF V's event dialect (a dict, the VM's format); ext: {code: EXT_ROWS key} for a mod's own commands."""
+    ops = {}
+    rows = {code: v for code, v in OPS.items()}
+    for code, kind in (ext or {}).items():
+        rows[code] = EXT_ROWS[kind] + ("mod",)
+    for code, row in sorted(rows.items()):
+        name, prim, args, size = row[:4]
+        r = {"name": name, "flow": "end" if prim == "return" else "next", "cls": row[4] if len(row) > 4 else "",
+             "prim": prim, "size": size, "args": args}
+        if prim == "random_skip":
+            r["stride"] = 4
+        ops[f"{code:02X}"] = r
+    return {
+        "game": "ff5", "version": VERSION,
+        "address_bank": 0, "dialog_mask": 0x7FFF,     # bit 15 of a line id: the window at the bottom
+        "bit_count": BIT_COUNT,
+        "case_first_bit": -1, "word_count": 0, "battle_lost_bit": -1,
+        "frame_rate": 60.0988,
+        "queue": {"first": -1, "last": -1, "party_first": PARTY, "camera": -1, "npc_first": 0},
+        "actions": {"dirs": DIRS},
+        "byte_actions": {"first": 0x00, "last": 0x6F, "obj_shift": 8, "action_mask": 0xFF, "obj_add": PARTY,
+                         "tables": {"default": ACTIONS}},
+        "operand_actions": {"first": 0x80, "last": 0x9F, "obj_add": 0},
+        "ops": ops,
+    }
+
+
+@lru_cache(maxsize=None)
+@fact
+def handler_sizes():
+    """{code: size} from the disassembly's handlers (the first IncEventPtrN or `lda #n` + AddEventPtr each reaches);
+    {} without the disassembly."""
+    if not os.path.exists(DISASM):
+        return {}
+    lines = open(DISASM, encoding="utf-8").read().split("\n")
+    i = next(k for k, l in enumerate(lines) if l.startswith("EventCmdTbl:"))
+    names = []
+    k = i + 1
+    while len(names) < 16 + 96:
+        m = re.match(r"\s+\.addr\s+(\S+)", lines[k])
+        if m:
+            names.append(m.group(1))
+        k += 1
+    codes = list(range(0x70, 0x80)) + list(range(0xA0, 0x100))
+    at = {m.group(1): n for n, l in enumerate(lines) for m in [re.match(r"^(\w+):", l)] if m}
+    out = {}
+    for code, name in zip(codes, names):
+        n = at.get(name)
+        if n is None:
+            continue
+        for j in range(n, min(n + 400, len(lines) - 1)):
+            m = re.search(r"IncEventPtr(\d)", lines[j])
+            if m:
+                out[code] = int(m.group(1))
+                break
+            m = re.search(r"lda\s+#\$?(\w+)\s*(;.*)?$", lines[j])
+            if m and "AddEventPtr" in lines[j + 1]:
+                out[code] = int(m.group(1), 16)
+                break
+    return out
+
+
+def check_dialect(d=None):
+    """Rows whose fixed size disagrees with the handler's (the handlers that branch on their operand before moving on
+    are listed in KNOWN_BRANCHING and skipped)."""
+    d = d or dialect()
+    bad = []
+    for code, size in handler_sizes().items():
+        row = d["ops"].get(f"{code:02X}")
+        if code in KNOWN_BRANCHING or row is None:
+            continue
+        if row["size"] != size:
+            bad.append(f"{code:02X}: handler {size}, dialect {row['size']}")
+    return bad
+
+
+# handlers the first-exit scan can't size: F0 (3, or 7 on "no"), F1/F3/F4 (variable), F2/F5-FE (unused: crash)
+KNOWN_BRANCHING = {0xF0, 0xF1, 0xF3, 0xF4}
+
+
+def size_at(code, pos, dl):
+    """A command's size at code[pos] by the dialect, or None."""
+    op = code[pos]
+    if op <= 0x6F:
+        return 1
+    if 0x80 <= op <= 0x9F:
+        return 2
+    row = dl["ops"].get(f"{op:02X}")
+    if row is None:
+        return None
+    if row["size"] == "tiles_nib":
+        if pos + 3 >= len(code):
+            return None
+        b = code[pos + 3]
+        return 4 + ((b & 0x0F) + 1) * ((b >> 4) + 1)
+    return row["size"]
+
+
+def branch_reach(code, pos, op, n):
+    """The furthest address a command can branch to: past a yes/no's "no" bytes, a random jump's table, a block's
+    repeats (an event ends at an FF nothing jumps beyond); None for the rest."""
+    if op == 0xF0:
+        return pos + 3 + 4
+    if op == 0xF1:
+        return pos + 2 + 4 * code[pos + 1] if pos + 1 < len(code) else pos
+    if op in (0xC7, 0xCE, 0xCF):
+        return pos + n + code[pos + n - 1]
+    return None
+
+
+def is_actor(op):
+    return op <= 0x6F or 0x80 <= op <= 0x9F
+
+
+walk = FE.walk
+
+
+# --- conditions (trigger and NPC case lists) --------------------------------------------------------------------------
+
+# NPCCmdNumBytes ($F0-$FF): the size of each condition command
+COND_SIZE = {0xF5: 4, 0xF6: 1, 0xF7: 2, 0xF8: 4, 0xF9: 5, 0xFA: 4, 0xFB: 2, 0xFC: 2, 0xFD: 2, 0xFE: 2, 0xFF: 3}
+UNMET = BIT_COUNT - 1          # a condition the VM can't read: a bit nothing sets, required set
+
+
+def ram_bits(addr, mask):
+    """A RAM address ($0A14 on: event then NPC flags) and a bit mask -> the VM bits, or [] past the flags."""
+    off = addr - FLAG_RAM
+    if not 0 <= off < BIT_COUNT // 8:
+        return []
+    return [off * 8 + b for b in range(8) if mask >> b & 1]
+
+
+def ram_bit(addr, mask):
+    """A RAM bit test -> the VM bit (event and NPC flags), or None."""
+    if mask & (mask - 1) or not mask:
+        return None
+    off = (addr & 0x3FFF) + 0x500 - FLAG_RAM
+    if 0 <= off < BIT_COUNT // 8:
+        return off * 8 + mask.bit_length() - 1
+    return None
+
+
+GIL_RAM = 0x0947               # 3 bytes
+RIDING_RAM = 0x0ADC            # the vehicle the party rides (0: on foot)
+VEHICLE_RAM = 0x0ADD           # 4 bytes a vehicle (1-6): map/graphic, flags, x, y
+COMPARE_OPS = ("==", ">=", "<")
+
+
+def ram_compare(addr, kind, value, size):
+    """An FA/F9 RAM compare (kind 0 ==, 1 >=, 2 <) -> the kit VM's state compare [quantity, op, values] the PR host
+    reads (SnesEventPrHost.Quantity: gil, the transportation ridden, a transportation's cell), or None (unread)."""
+    op = COMPARE_OPS[kind] if kind < 3 else None
+    if op is None:
+        return None
+    if addr == GIL_RAM and size == 2:
+        return ["gil", op, [value]]                    # the low word; the SNES pairs it with the high byte's test
+    if addr == GIL_RAM + 2 and size == 1 and kind == 0 and value == 0:
+        return ["gil", "<", [0x10000]]
+    if addr == RIDING_RAM and size == 1 and kind == 0:
+        return ["riding", "==", list(VEHICLE_ROWS.get(value, ())) if value else [0]]
+    v, k = divmod(addr - VEHICLE_RAM, 4)
+    if 0 <= v < 6 and k in (2, 3) and size == 1 and v + 1 in VEHICLES:
+        return [f"vehicle_{'xy'[k - 2]}:{VEHICLES[v + 1]}", op, [value]]
+    return None
+
+
+def cases(raw):
+    """A condition list (event conditions, or an NPC script up to its F0) -> ([(conds [(bit, set)], event)], notes).
+    FE/FD: event flag n set/clear; FC/FB: flag 256 + n; F8/F5: a RAM byte/word ANDed with a mask (set / clear: F8
+    passes when the bit is set, F5 when it is clear); F6: the A button (talking: met); F7: facing (met); FA/F9: RAM
+    compares (unmet); FF: run event w."""
+    out, conds, notes, i = [], [], Counter(), 0
+    raw = bytes(raw)
+    while i < len(raw):
+        c = raw[i]
+        n = COND_SIZE.get(c)
+        if c == 0 and not conds:
+            break                     # padding after the last case
+        if n is None or i + n > len(raw):
+            notes["bad"] += 1
+            break
+        b = raw[i + 1:i + n]
+        if c == 0xFF:
+            out.append((conds, b[0] | b[1] << 8))
+            if not conds:
+                break                 # an unconditional case: the game never reads past it (padding follows)
+            conds = []
+        elif c in (0xFE, 0xFD):
+            conds.append((b[0], c == 0xFE))
+        elif c in (0xFC, 0xFB):
+            conds.append((256 + b[0], c == 0xFC))
+        elif c in (0xF8, 0xF5):
+            bit = ram_bit(b[0] | b[1] << 8, b[2])
+            if bit is None:
+                conds.append((UNMET, True))
+                notes["ram"] += 1
+            else:
+                conds.append((bit, c == 0xF8))
+        elif c in (0xF6, 0xF7):
+            pass
+        elif c in (0xFA, 0xF9):
+            w = b[0] | b[1] << 8
+            value = b[2] if c == 0xFA else b[2] | b[3] << 8
+            got = ram_compare(0x500 + (w & 0x3FFF), w >> 14, value, 1 if c == 0xFA else 2)
+            if got:
+                conds.append(got)
+                notes["compare"] += 1
+            else:
+                conds.append((UNMET, True))
+                notes["ram"] += 1
+        else:
+            conds.append((UNMET, True))
+            notes["ram"] += 1
+        i += n
+    return out, notes
+
+
+# --- reading a ROM ----------------------------------------------------------------------------------------------------
+
+# the tables an event run reads (SNES addresses: pointer table, its record base, count). A mod may move any of them
+# (a mod may move the event conditions to $F04000); where the field code reads them says where they are now. The
+# count is one less than the pointers: the last pointer ends the last record.
+TABLES = {
+    "eventScriptPtrs": 0xC83320,
+    "eventCond": (0xD8E080, 0xD8E080, 703),
+    "npcScript": (0xCE0000, 0xCE0000, 927),
+    "eventTrigger": (0xCE2400, 0xCE2400, 511),
+    "entranceTrigger": (0xCE36C0, 0xCE36C0, 511),
+    "npcProp": (0xCE59C0, 0xCE59C0, 511),
+}
+EVENT_COUNT = (0xC849DC - 0xC83320) // 3
+FIELD_CODE = (0x000000, 0x010000)          # bank $C0
+DISPATCH_TBL = 0xC0A508                     # EventCmdTbl: $70-$7F, then $A0-$FF
+
+
+def extensions(mod, van):
+    """({code: EXT_ROWS key}, [notes]) for the commands whose handler a mod changed, by what each handler's bytes do
+    (tools/ff5_mod_code.py own_commands); a handler it can't size is listed and left out (unsupported)."""
+    import ff5_mod_code as MC
+    ext, notes = {}, []
+    for code, d in sorted(MC.own_commands(mod, van, sizes=MC.vanilla_sizes()).items()):
+        kind = d.get("kind")
+        if kind in EXT_ROWS:
+            ext[code] = kind
+            notes.append(f"{code:02X}: the mod's own command (handler {d['handler'] & 0xFFFF:04X}): {kind}")
+        else:
+            notes.append(f"{code:02X}: the mod's own handler {d['handler'] & 0xFFFF:04X}, not a known kind: unsupported")
+    return ext, notes
+
+
+def job_of_bit(b):
+    """C6's operand (a bit of the job field at $0840, high bit first) -> the SNES job id."""
+    return (b & ~7) | (7 - (b & 7))
+
+
+for _n in range(1, 8):
+    EXT_ROWS[f"size{_n}"] = (f"mod_{_n}", "unsupported", [], _n)
+
+
+class Rom:
+    """One FF V ROM's event data, its tables found where its own field code reads them."""
+
+    def __init__(self, data, vanilla=None):
+        self.data = data
+        van = vanilla if vanilla is not None else data
+        self.ext, self.notes = ({}, [])
+        if vanilla is not None:
+            self.ext, self.notes = extensions(data, van)
+        self.dl = dialect(self.ext)
+        self.at = {}
+        for name, v in TABLES.items():
+            if isinstance(v, int):
+                self.at[name] = relocated(data, van, v, FIELD_CODE[1], FIELD_CODE[0])
+            else:
+                ptr, base, count = v
+                self.at[name] = (relocated(data, van, ptr, FIELD_CODE[1], FIELD_CODE[0]),
+                                 relocated(data, van, base, FIELD_CODE[1], FIELD_CODE[0]), count)
+        self.moved = {k: v for k, v in self.at.items() if v != TABLES[k]}
+        p = hirom(self.at["eventScriptPtrs"])
+        self.events = [int.from_bytes(data[p + 3 * k:p + 3 * k + 3], "little") for k in range(EVENT_COUNT)]
+
+    def records(self, name):
+        """[(start, end)] file offsets of a pointer table's records (record k ends where k + 1 starts)."""
+        ptr, base, count = self.at[name]
+        p, b = hirom(ptr), hirom(base)      # 16-bit offsets from the base (the field code's long,x reads)
+        offs = [self.data[p + 2 * k] | self.data[p + 2 * k + 1] << 8 for k in range(count + 1)]
+        return [(b + offs[k], b + max(offs[k], offs[k + 1])) for k in range(count)]
+
+    def event_body(self, e):
+        """(start address, bytes) of event e (to its last command)."""
+        a = self.events[e]
+        off = hirom(a)
+        window = self.data[off:off + 0x4000]
+        w = walk(window, 0, self.dl)
+        if not w:
+            return a, b""
+        p, _op, n = w[-1]
+        return a, bytes(window[:p + max(n, 1)])
+
+    @lru_cache(maxsize=None)
+    def cond_lists(self):
+        return [cases(self.data[s:e]) for s, e in self.records("eventCond")]
+
+    @lru_cache(maxsize=None)
+    def npc_scripts(self):
+        """[(cases, notes, the NPC's own line ids)]: the case list runs to F0, the lines (words) follow it."""
+        out = []
+        for s, e in self.records("npcScript"):
+            raw = bytes(self.data[s:e])
+            i = 0
+            while i < len(raw) and raw[i] != 0xF0:
+                i += COND_SIZE.get(raw[i], 1)
+            cs, notes = cases(raw[:i])
+            lines = [raw[j] | raw[j + 1] << 8 for j in range(i + 1, len(raw) - 1, 2)]
+            out.append((cs, notes, lines))
+        return out
+
+    @lru_cache(maxsize=None)
+    def npcs(self):
+        """{map: [(slot, NPC script, x, y)]} (NPC properties: 7-byte records)."""
+        out = {}
+        for m, (s, e) in enumerate(self.records("npcProp")):
+            out[m] = [(k, (self.data[j] | self.data[j + 1] << 8) & 0x3FFF, self.data[j + 3] & 0x3F,
+                       self.data[j + 4] & 0x3F) for k, j in enumerate(range(s, e - 6, 7))]
+        return out
+
+    @lru_cache(maxsize=None)
+    def npc_sprites(self):
+        """{map: {slot: sprite}} (byte 2 of an NPC's properties: its graphics)."""
+        return {m: {k: self.data[j + 2] for k, j in enumerate(range(s, e - 6, 7))}
+                for m, (s, e) in enumerate(self.records("npcProp"))}
+
+    @lru_cache(maxsize=None)
+    def map_triggers(self):
+        """{map: [(x, y, kind, a, b, c)]}: kind "event" (a = condition list), "exit" (a = map, b = x, c = y)."""
+        out = {}
+        for m, (s, e) in enumerate(self.records("eventTrigger")):
+            out[m] = [(self.data[j], self.data[j + 1], "event", self.data[j + 2] | self.data[j + 3] << 8, 0, 0)
+                      for j in range(s, e - 3, 4)]
+        for m, (s, e) in enumerate(self.records("entranceTrigger")):
+            for j in range(s, e - 5, 6):
+                x, y, lo, hi, dx, dy = self.data[j:j + 6]
+                out.setdefault(m, []).append((x, y, "exit", (lo | hi << 8) & 0x3FF, dx & 0x3F, dy))
+        return out
+
+
+# --- PR rooms --------------------------------------------------------------------------------------------------------
+
+def snes_map_key(m):
+    """An SNES map index (0-4 world maps) -> the alignment's id."""
+    return WORLD_SNES + m if m < WORLDS else m
+
+
+PROP_SIZE = 26                 # map properties (MapProp): bg1 layout word at 12, bg2 at 13 (bits 2-11), tileset at 8
+
+
+def layout_keys(data):
+    """{SNES map: [layout keys, surest first]} from the map properties: (bg1, bg2, tileset), then bg1 alone."""
+    out = {}
+    for m, r in enumerate(F5.Game(data).records("map_prop", PROP_SIZE)):
+        bg1 = (r[12] | r[13] << 8) & 0x3FF
+        bg2 = ((r[13] | r[14] << 8) & 0xFFC) >> 2
+        out[m] = [("full", bg1, bg2, r[8]), ("bg1", bg1)] if bg1 else []
+    return out
+
+
+@lru_cache(maxsize=None)
+@fact
+def twin_rooms():
+    """({SNES map: rows}, {SNES map: why left out}): the rooms of maps the tile alignment left without one, from their
+    twins (tools/snes_map_twins.py), read from the vanilla ROM; ({}, {}) without it (a ROM-free port replays it: a
+    snes_basedata fact)."""
+    import snes_map_twins as T
+    path = F5.vanilla_rom_path()
+    if not os.path.exists(path):
+        return {}, {}
+    with open(path, "rb") as f:
+        data = f.read()
+    rom = Rom(data)
+    exits = [(m, a) for m, rows in rom.map_triggers().items() for _x, _y, kind, a, _b, _c in rows if kind == "exit"]
+    return T.extend(alignment(twins=False), layout_keys(data), exits)
+
+
+@lru_cache(maxsize=None)
+def alignment(twins=True):
+    """{SNES map: [(PR id, PR room name, dx, dy, aligned)]}: PR cell = SNES cell + (dx, dy). twins: the maps the tile
+    alignment left without a room get their twins' rooms as copies (twin_rooms)."""
+    if twins:
+        out = dict(alignment(twins=False))
+        out.update(twin_rooms()[0])
+        return out
+    return C.read_alignment(os.path.join(DATA, "snes_tile_alignment_ff5.json"), skip=("empty", "unmatched"))
+
+
+room_dir, room_objects, points, warp = FE.room_dir, FE.room_objects, FE.points, FE.warp
+match_object = C.match_object
+
+
+def _ff4():
+    import ff4_events as F4E
+    return F4E
+
+
+def vehicle_ops(op, b, mn):
+    """D2 (show vehicle: world map, x, y, vvvaaagg) -> SetVehicle [PR transportation, PR world map, x, y, 0]; C2 (hide
+    vehicle v) -> LoseVehicle per row v can be. mn(name, i): a PR script command. None for anything else."""
+    if op == 0xD2 and len(b) >= 4:
+        v, g = b[3] >> 5, b[3] & 0x1F
+        rows = alignment().get(b[0]) if b[0] < WORLDS else None
+        t = VEHICLE_GRAPHICS.get((v, g), VEHICLES.get(v))
+        if not rows or not t:
+            return None
+        pid, _name, dx, dy, _aligned = rows[0]
+        return [mn("SetVehicle", i=[t, pid, b[1] + dx, b[2] + dy, 0])]
+    if op == 0xC2 and b and b[0] in VEHICLE_ROWS:
+        return [mn("LoseVehicle", i=[t]) for t in VEHICLE_ROWS[b[0]]]
+    return None
+
+
+# B7 (add/remove character: bit 7 removes, bits 0-2 the character; bit 3 is the character byte's own flag, kept as the
+# handler ORs it in) -> the PR's own named SysCalls, one per character (Last.Interpreter.Instructions.SystemCall.Current
+# JoinButz ... SecededKrile): Bartz, Lenna, Galuf, Faris, Krile
+PARTY_NAMES = ["バッツ", "レナ", "ガラフ", "ファリス", "クルル"]
+PARTY_JOIN, PARTY_LEAVE = "パーティ加入：", "パーティ離脱："
+
+
+def party_ops(b, mn):
+    """B7 <char> -> [SysCall "パーティ加入：<name>"] or, with bit 7, "パーティ離脱：<name>"; None for no character."""
+    if not b or (b[0] & 7) >= len(PARTY_NAMES):
+        return None
+    return [mn("SysCall", s=[(PARTY_LEAVE if b[0] & 0x80 else PARTY_JOIN) + PARTY_NAMES[b[0] & 7]],
+               comment=f"SNES B7 {b[0]:02X}")]
+
+
+SPC_FRAMES = 16                # D0 80-82's duration nibble counts 16-frame steps (ff5-spc.asm SetVolAbs)
+
+
+def spc_ops(b, mn, frame_rate=60.0988):
+    """D0 <interrupt> <value> (the sound driver's interrupts, ff5-spc.asm IntPtrs) -> PR ops, or None:
+    80/81 ddddmmmm: song (and sound) volume m/15 over d*16 frames -> SetVolume [0, 1] (seconds, volume);
+    F0/F1/F2: stop song and sounds / the song / the sounds -> StopBGM, StopSE. 82 (sounds alone), 83-8B (relative
+    volume, tempo, pitch) and F3-F5 (mono, mute) have no PR command yet."""
+    if len(b) < 2:
+        return None
+    cmd, v = b[0], b[1]
+    if cmd in (0x80, 0x81):
+        secs = round((v >> 4) * SPC_FRAMES / frame_rate, 2)
+        return [mn("SetVolume", i=[0, 1], r=[secs, round((v & 15) / 15, 3)], comment=f"SNES D0 {cmd:02X} {v:02X}")]
+    if cmd in (0xF0, 0xF1, 0xF2):
+        out = []
+        if cmd != 0xF2:
+            out.append(mn("StopBGM", r=[0]))
+        if cmd != 0xF1:
+            out.append(mn("StopSE", i=[1]))
+        return out
+    return None
+
+
+# --- package ---------------------------------------------------------------------------------------------------------
+
+def _body_bytes(rom, a):
+    off = hirom(a)
+    return FE.body(rom.data[off:off + 0x4000], 0, rom.dl)
+
+
+def map_events(rom):
+    """{SNES map: {event ids its triggers and NPCs can run}}."""
+    return FE.map_events(rom, Rom.cond_lists, Rom.npc_scripts)
+
+
+def calls(rom, e, seen=None):
+    """Event e and every event it calls (CD), transitively."""
+    seen = set() if seen is None else seen
+    if e in seen or not 0 < e < len(rom.events):
+        return seen
+    seen.add(e)
+    body = _body_bytes(rom, rom.events[e])
+    for pos, op, n in walk(body, 0, rom.dl):
+        if op == 0xCD and n == 3:
+            calls(rom, body[pos + 1] | body[pos + 2] << 8, seen)
+    return seen
+
+
+def owned_maps(mod, van):
+    """SNES maps whose triggers, NPCs, case lists or reachable events (calls included) the mod changed."""
+    me = map_events(mod)
+
+    def events(rom, m):
+        evs = set()
+        for e in me.get(m, ()):
+            calls(rom, e, evs)
+        return evs
+    return FE.changed_maps(mod, van, Rom.cond_lists, Rom.npc_scripts, events,
+                           lambda rom, e: _body_bytes(rom, rom.events[e]),
+                           case_key=lambda c: c[0], npc_key=lambda c: (c[0], c[2]))
+
+
+def npc_objects(objs):
+    """[(entity id, asset id, x, y, rank)]: a PR room's NPC objects, in any of its layouts (rank 0: the room's own
+    layout entity_default.json, always on the field; 1: a story layout)."""
+    t = C.NPC_TYPE
+    seen = {}
+    for fn, kind, x, y, p in objs:
+        if kind == t and "entity_id" in p and "asset_id" in p:
+            row = (p["entity_id"], p["asset_id"], x, y, 0 if fn == "entity_default.json" else 1)
+            if p["entity_id"] not in seen or row[4] < seen[p["entity_id"]][4]:
+                seen[p["entity_id"]] = row
+    return list(seen.values())
+
+
+@lru_cache(maxsize=None)
+@fact
+def sprite_votes():
+    """{SNES sprite: {PR asset: share}} over the vanilla ROM's position-matched NPCs (tools/snes_room_actors.py); {}
+    without the ROM (a ROM-free port replays it: a snes_basedata fact)."""
+    import snes_room_actors as RA
+    path = F5.vanilla_rom_path()
+    if not os.path.exists(path):
+        return {}
+    with open(path, "rb") as f:
+        rom = Rom(f.read())
+    sprites, pairs = rom.npc_sprites(), []
+    for m, rows in alignment(twins=False).items():
+        for _pid, rname, dx, dy, _aligned in rows:
+            objs = room_objects(rname)
+            for slot, _sc, x, y in rom.npcs().get(m, []):
+                p = match_object(objs, "npc", x + dx, y + dy)
+                if p and "asset_id" in p and sprites[m][slot] not in CHARACTER_SPRITES:
+                    pairs.append((sprites[m][slot], p["asset_id"]))
+    return RA.sprite_votes(pairs)
+
+
+def scene_cells(rom, m):
+    """{NPC slot: (x, y)}: the SNES cell map m's events first put each slot on (D3, absolute)."""
+    out = {}
+    evs = set()
+    for e in sorted(map_events(rom).get(m, ())):
+        calls(rom, e, evs)
+    for e in sorted(evs):
+        body = _body_bytes(rom, rom.events[e])
+        for pos, op, n in walk(body, 0, rom.dl):
+            if op == 0xD3 and n == 4:
+                out.setdefault(body[pos + 1] & 0x7F, (body[pos + 2] & 0x3F, body[pos + 3]))
+    return out
+
+
+def _cond(c):
+    """A case condition as the package writes it: [bit, 1|0], or a state compare [quantity, op, [values]]."""
+    return list(c) if isinstance(c, list) else [c[0], int(c[1])]
+
+
+def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None, parties=None, battle_groups=None,
+            pr_ops=None, dialog=None, songs=None, sounds=None):
+    """The VM package (a dict) for FF V ROM bytes `data`.
+    vanilla: RPGe's bytes (owned maps = those the mod changed; own="all" owns every map, a list owns those);
+    items: {SNES item id: PR content id}; parties: the PR monster_party ids that exist; battle_groups: {event battle
+    index: SNES formation} (the event battle table); pr_ops: fn(rom, op, operand bytes) -> [PR ops] or None, for the
+    commands the port gives the PR's own commands (jobs, spells, rewards); dialog: {line id: row} (the text step's);
+    songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff5_song_map.py)."""
+    rom = Rom(data, vanilla)
+    dl = rom.dl
+    # events: every body packed into one blob (FF V's events branch only forward by length and call by index)
+    spans = {e: (a, _body_bytes(rom, a)) for e, a in enumerate(rom.events) if e}
+    code, at, _where = pack(spans)
+    events = [0] + [at[e] for e in range(1, len(rom.events))]
+    # entries
+    conds, scripts = rom.cond_lists(), rom.npc_scripts()
+    notes = Counter()
+    for t in list(conds) + list(scripts):
+        notes.update(t[1])
+    entries = FE.entries(conds, scripts, _cond)
+    # dialogue: yes/no lines get the PR's two-answer window
+    lines = dict(dialog or {})
+    for d in FE.asks(code, events, dl, lambda b, pos, op, n: b[pos + 1] | b[pos + 2] << 8 if op == 0xF0 and n == 3 else None):
+        lines[str(d)] = FE.ask_row(dict(lines.get(str(d), {})))
+    # maps and rooms
+    import snes_room_actors as RA
+    mn = rom.npcs()
+    sprites, votes, scenes, tally = rom.npc_sprites(), sprite_votes(), {}, Counter()
+
+    def npc(m, slot, sc, x, y, p, ents, trig):
+        # a party character's sprite: the scene moves that character's PR field entity (its talk trigger, if the
+        # PR has an object there, stays the object's)
+        c = CHARACTER_SPRITES.get(sprites.get(m, {}).get(slot))
+        if not c:
+            return False
+        ents[f"{slot:02X}"] = -c
+        tally["chars"] += 1
+        if p:
+            trig.append(["npc", x, y, NPC_BASE + sc, -1, -1, p["entity_id"]])
+        return True
+
+    def room(m, objs, dx, dy, ents):
+        # scene actors position matching missed: the free NPC object with their picture, nearest where the map's
+        # events put them (tools/snes_room_actors.py)
+        free = [(slot, sprites.get(m, {}).get(slot), x, y) for slot, _sc, x, y in mn.get(m, [])
+                if f"{slot:02X}" not in ents]
+        if free and votes:
+            cells = scenes.setdefault(m, scene_cells(rom, m))
+            got = RA.match([(slot, g, (cells.get(slot, (x, y))[0] + dx, cells.get(slot, (x, y))[1] + dy))
+                            for slot, g, x, y in free], npc_objects(objs), set(ents.values()), votes)
+            for slot, e in got.items():
+                ents[f"{slot:02X}"] = e
+            tally["actors"] += len(got)
+    maps = FE.maps(rom, npc, room)
+    owned = FE.owned(own, maps, rom, vanilla)
+    # warps and PR ops, per command
+    warps, ops = {}, {}
+    for pos, op, n in FE.each_command(code, events, dl):
+        if op in (0xE0, 0xE1, 0xE3) and n == 6:
+            dest = (code[pos + 1] | code[pos + 2] << 8) & 0x3FF
+            w = warp(dest, code[pos + 3] & 0x3F if dest >= WORLDS else code[pos + 3], code[pos + 4])
+            if w:
+                warps[str(pos)] = w
+        elif pr_ops is not None and dl["ops"].get(f"{op:02X}", {}).get("prim") in PR_OP_PRIMS:
+            got = pr_ops(rom, op, bytes(code[pos + 1:pos + n]))
+            if got:
+                # a list of PR ops, or {"ops": [...], "bits": [[bit, 1|0]]} (VM bits the command sets as well)
+                ops[str(pos)] = got if isinstance(got, dict) else {"ops": got}
+    # a mod that rewrote the new-game event starts there (the kit's PortStart), not in the PR's own opening
+    start = None
+    if vanilla is not None:
+        vrom = Rom(vanilla)
+        mine, theirs = calls(rom, NEW_GAME_EVENT), calls(vrom, NEW_GAME_EVENT)
+        if mine != theirs or any(_body_bytes(rom, rom.events[e]) != _body_bytes(vrom, vrom.events[e]) for e in mine):
+            start = FE.start(code, events, dl, warps, NEW_GAME_EVENT,
+                             lambda b, pos, op, n: b[pos + 1] | b[pos + 2] << 8 if op == 0xCD and n == 3 else None)
+    return FE.document(
+        name, code, events, entries, lines, items, FE.packs(battle_groups or {}, parties), maps, owned, ops, warps,
+        FE.exits(rom, maps), songs, sounds, **({"start": start} if start else {}),
+        notes={"unread_conditions": notes.get("ram", 0), "state_compares": notes.get("compare", 0),
+               "bad_condition_lists": notes.get("bad", 0),
+               "scene_actors": tally["actors"],
+               "character_slots": tally["chars"],
+               "moved_tables": {k: (f"{v:06X}" if isinstance(v, int) else [f"{x:06X}" for x in v[:2]])
+                                for k, v in rom.moved.items()},
+               "commands": rom.notes})
+
+
+def battle_groups(data):
+    """{event battle index: SNES formation} (the event battle table, $D07800: 256 words)."""
+    off = hirom(0xD07800)
+    return {k: data[off + 2 * k] | data[off + 2 * k + 1] << 8 for k in range(256)}
+
+
+def coverage(data, vanilla=None):
+    """({primitive: commands} over every event's commands, {unknown code: n}, events that walked)."""
+    rom = Rom(data, vanilla)
+    starts = list(dict.fromkeys(rom.events[e] for e in range(1, len(rom.events))))
+    c, unknown = FE.count(rom.dl, ((_body_bytes(rom, a), 0) for a in starts))
+    return c, unknown, len(starts)
+
+
+def _load(path, base=None, defines=()):
+    import snes_patch as SP
+    with open(F5.vanilla_rom_path(), "rb") as f:
+        van = SP.unheader(f.read())
+    if not path:
+        return van, van
+    return SP.load(path, van, base=base, defines=SP.defines(list(defines))), van
+
+
+def cli_package_args(data):
+    return {"battle_groups": battle_groups(data)}
+
+
+def package_summary(pkg):
+    return f"{len(pkg['owned'])} owned maps, {len(base64.b64decode(pkg['code']))} code bytes,", pkg["notes"]
+
+
+def moved_text(moved):
+    return {k: (hex(v) if isinstance(v, int) else [hex(x) for x in v[:2]]) for k, v in moved.items()}
+
+
+main = FE.main
+
+
+if __name__ == "__main__":
+    main()
