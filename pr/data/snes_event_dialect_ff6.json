@@ -1,0 +1,2515 @@
+{
+ "game": "ff6",
+ "address_bank": 202,
+ "dialog_mask": 8191,
+ "bit_count": 1792,
+ "cond_bit_mask": 32767,
+ "cond_set_flag": 32768,
+ "case_first_bit": 416,
+ "word_count": 16,
+ "battle_lost_bit": 64,
+ "frame_rate": 60.0988,
+ "queue": {
+  "first": 0,
+  "last": 52,
+  "length_mask": 127,
+  "wait_bit": 128,
+  "party_first": 49,
+  "camera": 48,
+  "npc_first": 16
+ },
+ "actions": {
+  "pose_below": 128,
+  "move_below": 160,
+  "diag_below": 192,
+  "dirs": [
+   "up",
+   "right",
+   "down",
+   "left"
+  ],
+  "named": {
+   "C0": [
+    "speed0",
+    0
+   ],
+   "C1": [
+    "speed1",
+    0
+   ],
+   "C2": [
+    "speed2",
+    0
+   ],
+   "C3": [
+    "speed3",
+    0
+   ],
+   "C4": [
+    "speed4",
+    0
+   ],
+   "C5": [
+    "speed5",
+    0
+   ],
+   "C6": [
+    "walk_anim_on",
+    0
+   ],
+   "C7": [
+    "walk_anim_off",
+    0
+   ],
+   "C8": [
+    "layer",
+    1
+   ],
+   "C9": [
+    "c9",
+    0
+   ],
+   "CA": [
+    "ca",
+    0
+   ],
+   "CB": [
+    "cb",
+    0
+   ],
+   "CC": [
+    "face_up",
+    0
+   ],
+   "CD": [
+    "face_right",
+    0
+   ],
+   "CE": [
+    "face_down",
+    0
+   ],
+   "CF": [
+    "face_left",
+    0
+   ],
+   "D0": [
+    "show",
+    0
+   ],
+   "D1": [
+    "hide",
+    0
+   ],
+   "D2": [
+    "d2",
+    0
+   ],
+   "D3": [
+    "d3",
+    0
+   ],
+   "D4": [
+    "d4",
+    0
+   ],
+   "D5": [
+    "pos",
+    2
+   ],
+   "D6": [
+    "d6",
+    0
+   ],
+   "D7": [
+    "camera_center",
+    0
+   ],
+   "D8": [
+    "d8",
+    0
+   ],
+   "D9": [
+    "d9",
+    0
+   ],
+   "DA": [
+    "da",
+    0
+   ],
+   "DB": [
+    "db",
+    0
+   ],
+   "DC": [
+    "jump_low",
+    0
+   ],
+   "DD": [
+    "jump_high",
+    0
+   ],
+   "E0": [
+    "wait",
+    1
+   ],
+   "E1": [
+    "e1",
+    0
+   ],
+   "E2": [
+    "e2",
+    1
+   ],
+   "E5": [
+    "e5",
+    1
+   ],
+   "F9": [
+    "f9",
+    3
+   ],
+   "FA": [
+    "rand_back",
+    1
+   ],
+   "FB": [
+    "rand_fwd",
+    1
+   ],
+   "FC": [
+    "back",
+    1
+   ],
+   "FD": [
+    "fwd",
+    1
+   ],
+   "FE": [
+    "fe",
+    0
+   ],
+   "FF": [
+    "end",
+    0
+   ]
+  },
+  "diag": {
+   "A0": [
+    1,
+    -1
+   ],
+   "A1": [
+    1,
+    1
+   ],
+   "A2": [
+    -1,
+    1
+   ],
+   "A3": [
+    -1,
+    -1
+   ],
+   "A4": [
+    1,
+    -2
+   ],
+   "A5": [
+    2,
+    -1
+   ],
+   "A6": [
+    2,
+    1
+   ],
+   "A7": [
+    1,
+    2
+   ],
+   "A8": [
+    -1,
+    2
+   ],
+   "A9": [
+    -2,
+    1
+   ],
+   "AA": [
+    -2,
+    -1
+   ],
+   "AB": [
+    -1,
+    -2
+   ]
+  }
+ },
+ "snes_ram": {
+  "event_pc": 229,
+  "leader": 2051,
+  "objects": {
+   "base": 2151,
+   "stride": 41,
+   "count": 48,
+   "tile_x": 19,
+   "tile_y": 20,
+   "pixel_x": 3,
+   "pixel_y": 6,
+   "cell": 16,
+   "flags": 0,
+   "present": 64
+  }
+ },
+ "version": 1,
+ "ops": {
+  "35": {
+   "name": "obj_wait",
+   "flow": "next",
+   "cls": "object",
+   "prim": "actor_wait",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "36": {
+   "name": "obj_pass_off",
+   "flow": "next",
+   "cls": "object",
+   "prim": "nop",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "37": {
+   "name": "obj_graphics",
+   "flow": "next",
+   "cls": "object",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "obj",
+     "b"
+    ],
+    [
+     "gfx",
+     "b"
+    ]
+   ]
+  },
+  "38": {
+   "name": "screen_hold",
+   "flow": "next",
+   "cls": "camera",
+   "prim": "nop",
+   "size": 1,
+   "args": []
+  },
+  "39": {
+   "name": "screen_free",
+   "flow": "next",
+   "cls": "camera",
+   "prim": "nop",
+   "size": 1,
+   "args": []
+  },
+  "3A": {
+   "name": "player_control",
+   "flow": "next",
+   "cls": "object",
+   "prim": "player_control",
+   "size": 1,
+   "args": []
+  },
+  "3B": {
+   "name": "party_formation",
+   "flow": "next",
+   "cls": "object",
+   "prim": "nop",
+   "size": 1,
+   "args": []
+  },
+  "3C": {
+   "name": "party_set",
+   "flow": "next",
+   "cls": "party",
+   "prim": "party_set",
+   "size": 5,
+   "args": [
+    [
+     "c1",
+     "b"
+    ],
+    [
+     "c2",
+     "b"
+    ],
+    [
+     "c3",
+     "b"
+    ],
+    [
+     "c4",
+     "b"
+    ]
+   ]
+  },
+  "3D": {
+   "name": "obj_create",
+   "flow": "next",
+   "cls": "object",
+   "prim": "actor_show",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "3E": {
+   "name": "obj_delete",
+   "flow": "next",
+   "cls": "object",
+   "prim": "actor_hide",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "3F": {
+   "name": "party_char",
+   "flow": "next",
+   "cls": "party",
+   "prim": "party_char",
+   "size": 3,
+   "args": [
+    [
+     "char",
+     "b"
+    ],
+    [
+     "party",
+     "b"
+    ]
+   ]
+  },
+  "40": {
+   "name": "char_props",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "char",
+     "b"
+    ],
+    [
+     "props",
+     "b"
+    ]
+   ]
+  },
+  "41": {
+   "name": "obj_show",
+   "flow": "next",
+   "cls": "object",
+   "prim": "actor_show",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "42": {
+   "name": "obj_hide",
+   "flow": "next",
+   "cls": "object",
+   "prim": "actor_hide",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "43": {
+   "name": "obj_palette",
+   "flow": "next",
+   "cls": "object",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "obj",
+     "b"
+    ],
+    [
+     "pal",
+     "b"
+    ]
+   ]
+  },
+  "44": {
+   "name": "obj_vehicle",
+   "flow": "next",
+   "cls": "object",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "obj",
+     "b"
+    ],
+    [
+     "vehicle",
+     "b"
+    ]
+   ]
+  },
+  "45": {
+   "name": "objs_refresh",
+   "flow": "next",
+   "cls": "object",
+   "prim": "nop",
+   "size": 1,
+   "args": []
+  },
+  "46": {
+   "name": "party_active",
+   "flow": "next",
+   "cls": "party",
+   "prim": "party_active",
+   "size": 2,
+   "args": [
+    [
+     "party",
+     "b"
+    ]
+   ]
+  },
+  "47": {
+   "name": "party_leader",
+   "flow": "next",
+   "cls": "party",
+   "prim": "nop",
+   "size": 1,
+   "args": []
+  },
+  "48": {
+   "name": "dialog_nowait",
+   "flow": "next",
+   "cls": "dialog",
+   "prim": "message",
+   "size": 3,
+   "args": [
+    [
+     "dlg",
+     "w"
+    ]
+   ]
+  },
+  "49": {
+   "name": "dialog_close",
+   "flow": "next",
+   "cls": "dialog",
+   "prim": "message_close",
+   "size": 1,
+   "args": []
+  },
+  "4A": {
+   "name": "dialog_keywait",
+   "flow": "next",
+   "cls": "dialog",
+   "prim": "message_wait",
+   "size": 1,
+   "args": []
+  },
+  "4B": {
+   "name": "dialog",
+   "flow": "next",
+   "cls": "dialog",
+   "prim": "message",
+   "size": 3,
+   "args": [
+    [
+     "dlg",
+     "w"
+    ]
+   ]
+  },
+  "4C": {
+   "name": "battle_nogameover",
+   "flow": "next",
+   "cls": "battle",
+   "prim": "battle",
+   "size": 3,
+   "args": [
+    [
+     "pack",
+     "b"
+    ],
+    [
+     "bg",
+     "b"
+    ]
+   ]
+  },
+  "4D": {
+   "name": "battle",
+   "flow": "next",
+   "cls": "battle",
+   "prim": "battle",
+   "size": 3,
+   "args": [
+    [
+     "pack",
+     "b"
+    ],
+    [
+     "bg",
+     "b"
+    ]
+   ]
+  },
+  "4E": {
+   "name": "battle_random",
+   "flow": "next",
+   "cls": "battle",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "4F": {
+   "name": "game_restore",
+   "flow": "next",
+   "cls": "misc",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "50": {
+   "name": "tint_bg",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "tint",
+   "size": 2,
+   "args": [
+    [
+     "tint",
+     "b"
+    ]
+   ]
+  },
+  "51": {
+   "name": "tint_bg_range",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "tint",
+   "size": 4,
+   "args": [
+    [
+     "tint",
+     "b"
+    ],
+    [
+     "first",
+     "b"
+    ],
+    [
+     "last",
+     "b"
+    ]
+   ]
+  },
+  "52": {
+   "name": "tint_sprites",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "tint",
+   "size": 2,
+   "args": [
+    [
+     "tint",
+     "b"
+    ]
+   ]
+  },
+  "53": {
+   "name": "tint_sprite_range",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "tint",
+   "size": 4,
+   "args": [
+    [
+     "tint",
+     "b"
+    ],
+    [
+     "first",
+     "b"
+    ],
+    [
+     "last",
+     "b"
+    ]
+   ]
+  },
+  "54": {
+   "name": "colors_reset",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "tint",
+   "size": 1,
+   "args": []
+  },
+  "55": {
+   "name": "flash",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "flash",
+   "size": 2,
+   "args": [
+    [
+     "color",
+     "b"
+    ]
+   ]
+  },
+  "56": {
+   "name": "color_add",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "tint",
+   "size": 2,
+   "args": [
+    [
+     "v",
+     "b"
+    ]
+   ]
+  },
+  "57": {
+   "name": "color_sub",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "tint",
+   "size": 2,
+   "args": [
+    [
+     "v",
+     "b"
+    ]
+   ]
+  },
+  "58": {
+   "name": "shake",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "shake",
+   "size": 2,
+   "args": [
+    [
+     "mode",
+     "b"
+    ]
+   ]
+  },
+  "59": {
+   "name": "fade_in_speed",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "fade",
+   "size": 2,
+   "args": [
+    [
+     "speed",
+     "b"
+    ]
+   ]
+  },
+  "5A": {
+   "name": "fade_out_speed",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "fade",
+   "size": 2,
+   "args": [
+    [
+     "speed",
+     "b"
+    ]
+   ]
+  },
+  "5B": {
+   "name": "fade_stop",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "5C": {
+   "name": "fade_wait",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "fade_wait",
+   "size": 1,
+   "args": []
+  },
+  "5D": {
+   "name": "scroll_bg1",
+   "flow": "next",
+   "cls": "camera",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ]
+   ]
+  },
+  "5E": {
+   "name": "scroll_bg2",
+   "flow": "next",
+   "cls": "camera",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ]
+   ]
+  },
+  "5F": {
+   "name": "scroll_bg3",
+   "flow": "next",
+   "cls": "camera",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ]
+   ]
+  },
+  "60": {
+   "name": "bg_palette",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "layer",
+     "b"
+    ],
+    [
+     "pal",
+     "b"
+    ]
+   ]
+  },
+  "61": {
+   "name": "color_range",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "tint",
+   "size": 4,
+   "args": [
+    [
+     "color",
+     "b"
+    ],
+    [
+     "first",
+     "b"
+    ],
+    [
+     "last",
+     "b"
+    ]
+   ]
+  },
+  "62": {
+   "name": "mosaic",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "v",
+     "b"
+    ]
+   ]
+  },
+  "63": {
+   "name": "spotlight",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "r",
+     "b"
+    ]
+   ]
+  },
+  "64": {
+   "name": "bg_anim_frame",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "anim",
+     "b"
+    ],
+    [
+     "frame",
+     "b"
+    ]
+   ]
+  },
+  "65": {
+   "name": "bg_anim_speed",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "anim",
+     "b"
+    ],
+    [
+     "speed",
+     "b"
+    ]
+   ]
+  },
+  "6A": {
+   "name": "map_fade",
+   "flow": "next",
+   "cls": "map",
+   "prim": "warp",
+   "size": 6,
+   "args": [
+    [
+     "map",
+     "m"
+    ],
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ],
+    [
+     "flags",
+     "b"
+    ]
+   ]
+  },
+  "6B": {
+   "name": "map",
+   "flow": "next",
+   "cls": "map",
+   "prim": "warp",
+   "size": 6,
+   "args": [
+    [
+     "map",
+     "m"
+    ],
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ],
+    [
+     "flags",
+     "b"
+    ]
+   ]
+  },
+  "6C": {
+   "name": "parent_map",
+   "flow": "next",
+   "cls": "map",
+   "prim": "warp",
+   "size": 6,
+   "args": [
+    [
+     "map",
+     "m"
+    ],
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ],
+    [
+     "dir",
+     "b"
+    ]
+   ]
+  },
+  "70": {
+   "name": "scroll_bg1_to",
+   "flow": "next",
+   "cls": "camera",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ]
+   ]
+  },
+  "71": {
+   "name": "scroll_bg2_to",
+   "flow": "next",
+   "cls": "camera",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ]
+   ]
+  },
+  "72": {
+   "name": "scroll_bg3_to",
+   "flow": "next",
+   "cls": "camera",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ]
+   ]
+  },
+  "73": {
+   "name": "tiles_set",
+   "flow": "next",
+   "cls": "map",
+   "prim": "unsupported",
+   "size": "tiles"
+  },
+  "74": {
+   "name": "tiles_set_later",
+   "flow": "next",
+   "cls": "map",
+   "prim": "unsupported",
+   "size": "tiles"
+  },
+  "75": {
+   "name": "tiles_refresh",
+   "flow": "next",
+   "cls": "map",
+   "prim": "nop",
+   "size": 1,
+   "args": []
+  },
+  "77": {
+   "name": "char_level_avg",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "char",
+     "b"
+    ]
+   ]
+  },
+  "78": {
+   "name": "obj_pass_on",
+   "flow": "next",
+   "cls": "object",
+   "prim": "nop",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "79": {
+   "name": "party_map",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 4,
+   "args": [
+    [
+     "party",
+     "b"
+    ],
+    [
+     "map",
+     "w"
+    ]
+   ]
+  },
+  "7A": {
+   "name": "obj_event",
+   "flow": "next",
+   "cls": "object",
+   "prim": "actor_event",
+   "size": 5,
+   "args": [
+    [
+     "obj",
+     "b"
+    ],
+    [
+     "event",
+     "a"
+    ]
+   ]
+  },
+  "7B": {
+   "name": "party_restore",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "7C": {
+   "name": "obj_touch_on",
+   "flow": "next",
+   "cls": "object",
+   "prim": "nop",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "7D": {
+   "name": "obj_touch_off",
+   "flow": "next",
+   "cls": "object",
+   "prim": "nop",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "7E": {
+   "name": "party_pos",
+   "flow": "next",
+   "cls": "map",
+   "prim": "party_pos",
+   "size": 3,
+   "args": [
+    [
+     "x",
+     "b"
+    ],
+    [
+     "y",
+     "b"
+    ]
+   ]
+  },
+  "7F": {
+   "name": "char_name",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "char",
+     "b"
+    ],
+    [
+     "name",
+     "b"
+    ]
+   ]
+  },
+  "80": {
+   "name": "item_add",
+   "flow": "next",
+   "cls": "item",
+   "prim": "item",
+   "size": 2,
+   "args": [
+    [
+     "item",
+     "b"
+    ]
+   ]
+  },
+  "81": {
+   "name": "item_remove",
+   "flow": "next",
+   "cls": "item",
+   "prim": "item",
+   "size": 2,
+   "args": [
+    [
+     "item",
+     "b"
+    ]
+   ]
+  },
+  "82": {
+   "name": "party_reset",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "84": {
+   "name": "gil_add",
+   "flow": "next",
+   "cls": "item",
+   "prim": "gil",
+   "size": 3,
+   "args": [
+    [
+     "gil",
+     "w"
+    ]
+   ]
+  },
+  "85": {
+   "name": "gil_remove",
+   "flow": "next",
+   "cls": "item",
+   "prim": "gil",
+   "size": 3,
+   "args": [
+    [
+     "gil",
+     "w"
+    ]
+   ]
+  },
+  "86": {
+   "name": "esper_add",
+   "flow": "next",
+   "cls": "item",
+   "prim": "esper",
+   "size": 2,
+   "args": [
+    [
+     "esper",
+     "b"
+    ]
+   ]
+  },
+  "87": {
+   "name": "esper_remove",
+   "flow": "next",
+   "cls": "item",
+   "prim": "esper",
+   "size": 2,
+   "args": [
+    [
+     "esper",
+     "b"
+    ]
+   ]
+  },
+  "88": {
+   "name": "status_remove",
+   "flow": "next",
+   "cls": "party",
+   "prim": "restore",
+   "size": 4,
+   "args": [
+    [
+     "char",
+     "b"
+    ],
+    [
+     "status",
+     "W"
+    ]
+   ]
+  },
+  "89": {
+   "name": "status_add",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 4,
+   "args": [
+    [
+     "char",
+     "b"
+    ],
+    [
+     "status",
+     "W"
+    ]
+   ]
+  },
+  "8A": {
+   "name": "status_toggle",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 4,
+   "args": [
+    [
+     "char",
+     "b"
+    ],
+    [
+     "status",
+     "W"
+    ]
+   ]
+  },
+  "8B": {
+   "name": "hp_restore",
+   "flow": "next",
+   "cls": "party",
+   "prim": "restore",
+   "size": 3,
+   "args": [
+    [
+     "char",
+     "b"
+    ],
+    [
+     "amount",
+     "b"
+    ]
+   ]
+  },
+  "8C": {
+   "name": "mp_restore",
+   "flow": "next",
+   "cls": "party",
+   "prim": "restore",
+   "size": 3,
+   "args": [
+    [
+     "char",
+     "b"
+    ],
+    [
+     "amount",
+     "b"
+    ]
+   ]
+  },
+  "8D": {
+   "name": "char_unequip",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "char",
+     "b"
+    ]
+   ]
+  },
+  "8E": {
+   "name": "battle_monster_box",
+   "flow": "next",
+   "cls": "battle",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "8F": {
+   "name": "learn_bushido",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "90": {
+   "name": "learn_bum_rush",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "91": {
+   "name": "wait_15",
+   "flow": "next",
+   "cls": "wait",
+   "prim": "wait",
+   "size": 1,
+   "args": []
+  },
+  "92": {
+   "name": "wait_30",
+   "flow": "next",
+   "cls": "wait",
+   "prim": "wait",
+   "size": 1,
+   "args": []
+  },
+  "93": {
+   "name": "wait_45",
+   "flow": "next",
+   "cls": "wait",
+   "prim": "wait",
+   "size": 1,
+   "args": []
+  },
+  "94": {
+   "name": "wait_60",
+   "flow": "next",
+   "cls": "wait",
+   "prim": "wait",
+   "size": 1,
+   "args": []
+  },
+  "95": {
+   "name": "wait_120",
+   "flow": "next",
+   "cls": "wait",
+   "prim": "wait",
+   "size": 1,
+   "args": []
+  },
+  "96": {
+   "name": "fade_in",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "fade",
+   "size": 1,
+   "args": []
+  },
+  "97": {
+   "name": "fade_out",
+   "flow": "next",
+   "cls": "screen",
+   "prim": "fade",
+   "size": 1,
+   "args": []
+  },
+  "98": {
+   "name": "name_menu",
+   "flow": "next",
+   "cls": "menu",
+   "prim": "name_menu",
+   "size": 2,
+   "args": [
+    [
+     "char",
+     "b"
+    ]
+   ]
+  },
+  "99": {
+   "name": "party_menu",
+   "flow": "next",
+   "cls": "menu",
+   "prim": "party_menu",
+   "size": 4,
+   "args": [
+    [
+     "parties",
+     "b"
+    ],
+    [
+     "fixed",
+     "w"
+    ]
+   ]
+  },
+  "9A": {
+   "name": "colosseum_menu",
+   "flow": "next",
+   "cls": "menu",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "9B": {
+   "name": "shop",
+   "flow": "next",
+   "cls": "menu",
+   "prim": "shop",
+   "size": 2,
+   "args": [
+    [
+     "shop",
+     "b"
+    ]
+   ]
+  },
+  "9C": {
+   "name": "optimize",
+   "flow": "next",
+   "cls": "party",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "char",
+     "b"
+    ]
+   ]
+  },
+  "9D": {
+   "name": "final_lineup",
+   "flow": "next",
+   "cls": "menu",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "A0": {
+   "name": "timer_start",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "unsupported",
+   "size": 6,
+   "args": [
+    [
+     "frames",
+     "w"
+    ],
+    [
+     "event",
+     "t"
+    ]
+   ]
+  },
+  "A1": {
+   "name": "timer_reset",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "timer",
+     "b"
+    ]
+   ]
+  },
+  "A2": {
+   "name": "a2",
+   "flow": "next",
+   "cls": "misc",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "A6": {
+   "name": "pyramids_off",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "A7": {
+   "name": "pyramid_on",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "obj",
+     "b"
+    ]
+   ]
+  },
+  "A8": {
+   "name": "cut_floating_continent",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "A9": {
+   "name": "cut_title",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "AA": {
+   "name": "cut_magitek_march",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "AB": {
+   "name": "game_load_menu",
+   "flow": "next",
+   "cls": "menu",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "AC": {
+   "name": "ac",
+   "flow": "next",
+   "cls": "misc",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "AD": {
+   "name": "cut_world_end",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "AE": {
+   "name": "cut_mine_cart",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "AF": {
+   "name": "colosseum_battle",
+   "flow": "next",
+   "cls": "battle",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "B0": {
+   "name": "repeat",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "repeat",
+   "size": 2,
+   "args": [
+    [
+     "count",
+     "b"
+    ]
+   ]
+  },
+  "B1": {
+   "name": "repeat_end",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "repeat_end",
+   "size": 1,
+   "args": []
+  },
+  "B2": {
+   "name": "call",
+   "flow": "call",
+   "cls": "flow",
+   "prim": "call",
+   "size": 4,
+   "args": [
+    [
+     "event",
+     "a"
+    ]
+   ]
+  },
+  "B3": {
+   "name": "call_times",
+   "flow": "call",
+   "cls": "flow",
+   "prim": "call_times",
+   "size": 5,
+   "args": [
+    [
+     "count",
+     "b"
+    ],
+    [
+     "event",
+     "a"
+    ]
+   ]
+  },
+  "B4": {
+   "name": "wait_frames",
+   "flow": "next",
+   "cls": "wait",
+   "prim": "wait",
+   "size": 2,
+   "args": [
+    [
+     "frames",
+     "b"
+    ]
+   ]
+  },
+  "B5": {
+   "name": "wait_quarters",
+   "flow": "next",
+   "cls": "wait",
+   "prim": "wait",
+   "size": 2,
+   "args": [
+    [
+     "quarters",
+     "b"
+    ]
+   ]
+  },
+  "B6": {
+   "name": "choice",
+   "flow": "choice",
+   "cls": "dialog",
+   "prim": "choice",
+   "size": "choice"
+  },
+  "B7": {
+   "name": "if_battle_bit_clear",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_battle_bit_clear",
+   "size": 5,
+   "args": [
+    [
+     "bit",
+     "b"
+    ],
+    [
+     "event",
+     "a"
+    ]
+   ]
+  },
+  "B8": {
+   "name": "battle_bit_set",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "battle_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "b"
+    ]
+   ]
+  },
+  "B9": {
+   "name": "battle_bit_clear",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "battle_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "b"
+    ]
+   ]
+  },
+  "BA": {
+   "name": "ending",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "v",
+     "b"
+    ]
+   ]
+  },
+  "BB": {
+   "name": "ending2",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "BC": {
+   "name": "bc",
+   "flow": "next",
+   "cls": "misc",
+   "prim": "unsupported",
+   "size": 3,
+   "args": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "b",
+     "b"
+    ]
+   ]
+  },
+  "BD": {
+   "name": "random_jump",
+   "flow": "random",
+   "cls": "flow",
+   "prim": "random_jump",
+   "size": 4,
+   "args": [
+    [
+     "event",
+     "a"
+    ]
+   ]
+  },
+  "BE": {
+   "name": "switch",
+   "flow": "switch",
+   "cls": "flow",
+   "prim": "switch",
+   "size": "switch"
+  },
+  "BF": {
+   "name": "cut_airship_ending",
+   "flow": "next",
+   "cls": "cutscene",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "C0": {
+   "name": "if",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 1,
+   "any": false
+  },
+  "C1": {
+   "name": "if_all2",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 2,
+   "any": false
+  },
+  "C2": {
+   "name": "if_all3",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 3,
+   "any": false
+  },
+  "C3": {
+   "name": "if_all4",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 4,
+   "any": false
+  },
+  "C4": {
+   "name": "if_all5",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 5,
+   "any": false
+  },
+  "C5": {
+   "name": "if_all6",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 6,
+   "any": false
+  },
+  "C6": {
+   "name": "if_all7",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 7,
+   "any": false
+  },
+  "C7": {
+   "name": "if_all8",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 8,
+   "any": false
+  },
+  "C8": {
+   "name": "if_any1",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 1,
+   "any": true
+  },
+  "C9": {
+   "name": "if_any2",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 2,
+   "any": true
+  },
+  "CA": {
+   "name": "if_any3",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 3,
+   "any": true
+  },
+  "CB": {
+   "name": "if_any4",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 4,
+   "any": true
+  },
+  "CC": {
+   "name": "if_any5",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 5,
+   "any": true
+  },
+  "CD": {
+   "name": "if_any6",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 6,
+   "any": true
+  },
+  "CE": {
+   "name": "if_any7",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 7,
+   "any": true
+  },
+  "CF": {
+   "name": "if_any8",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 8,
+   "any": true
+  },
+  "D0": {
+   "name": "bit_set",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r0"
+    ]
+   ]
+  },
+  "D1": {
+   "name": "bit_clear",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r0"
+    ]
+   ]
+  },
+  "D2": {
+   "name": "bit_set",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r1"
+    ]
+   ]
+  },
+  "D3": {
+   "name": "bit_clear",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r1"
+    ]
+   ]
+  },
+  "D4": {
+   "name": "bit_set",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r2"
+    ]
+   ]
+  },
+  "D5": {
+   "name": "bit_clear",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r2"
+    ]
+   ]
+  },
+  "D6": {
+   "name": "bit_set",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r3"
+    ]
+   ]
+  },
+  "D7": {
+   "name": "bit_clear",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r3"
+    ]
+   ]
+  },
+  "D8": {
+   "name": "bit_set",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r4"
+    ]
+   ]
+  },
+  "D9": {
+   "name": "bit_clear",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r4"
+    ]
+   ]
+  },
+  "DA": {
+   "name": "bit_set",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r5"
+    ]
+   ]
+  },
+  "DB": {
+   "name": "bit_clear",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r5"
+    ]
+   ]
+  },
+  "DC": {
+   "name": "bit_set",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r6"
+    ]
+   ]
+  },
+  "DD": {
+   "name": "bit_clear",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "event_bit",
+   "size": 2,
+   "args": [
+    [
+     "bit",
+     "r6"
+    ]
+   ]
+  },
+  "DE": {
+   "name": "case_party",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "case",
+   "size": 1,
+   "args": []
+  },
+  "DF": {
+   "name": "case_created",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "case",
+   "size": 1,
+   "args": []
+  },
+  "E0": {
+   "name": "case_recruited",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "case",
+   "size": 1,
+   "args": []
+  },
+  "E1": {
+   "name": "case_available",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "case",
+   "size": 1,
+   "args": []
+  },
+  "E2": {
+   "name": "case_leader",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "case",
+   "size": 1,
+   "args": []
+  },
+  "E3": {
+   "name": "case_parties",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "case",
+   "size": 1,
+   "args": []
+  },
+  "E4": {
+   "name": "case_active_party",
+   "flow": "next",
+   "cls": "flow",
+   "prim": "case",
+   "size": 1,
+   "args": []
+  },
+  "E7": {
+   "name": "portrait",
+   "flow": "next",
+   "cls": "dialog",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "char",
+     "b"
+    ]
+   ]
+  },
+  "E8": {
+   "name": "word_set",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "word",
+   "size": 4,
+   "args": [
+    [
+     "word",
+     "b"
+    ],
+    [
+     "value",
+     "w"
+    ]
+   ]
+  },
+  "E9": {
+   "name": "word_add",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "word",
+   "size": 4,
+   "args": [
+    [
+     "word",
+     "b"
+    ],
+    [
+     "value",
+     "w"
+    ]
+   ]
+  },
+  "EA": {
+   "name": "word_sub",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "word",
+   "size": 4,
+   "args": [
+    [
+     "word",
+     "b"
+    ],
+    [
+     "value",
+     "w"
+    ]
+   ]
+  },
+  "EB": {
+   "name": "word_cmp",
+   "flow": "next",
+   "cls": "flag",
+   "prim": "word_cmp",
+   "size": 4,
+   "args": [
+    [
+     "word",
+     "b"
+    ],
+    [
+     "value",
+     "w"
+    ]
+   ]
+  },
+  "EF": {
+   "name": "song_volume",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "song",
+   "size": 3,
+   "args": [
+    [
+     "song",
+     "b"
+    ],
+    [
+     "volume",
+     "b"
+    ]
+   ]
+  },
+  "F0": {
+   "name": "song",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "song",
+   "size": 2,
+   "args": [
+    [
+     "song",
+     "b"
+    ]
+   ]
+  },
+  "F1": {
+   "name": "song_fade_in",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "song",
+   "size": 3,
+   "args": [
+    [
+     "song",
+     "b"
+    ],
+    [
+     "speed",
+     "b"
+    ]
+   ]
+  },
+  "F2": {
+   "name": "song_fade_out",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "song_stop",
+   "size": 2,
+   "args": [
+    [
+     "speed",
+     "b"
+    ]
+   ]
+  },
+  "F3": {
+   "name": "song_resume",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "song_resume",
+   "size": 2,
+   "args": [
+    [
+     "speed",
+     "b"
+    ]
+   ]
+  },
+  "F4": {
+   "name": "sound",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "sound",
+   "size": 2,
+   "args": [
+    [
+     "sound",
+     "b"
+    ]
+   ]
+  },
+  "F5": {
+   "name": "sound_pan",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "sound",
+   "size": 4,
+   "args": [
+    [
+     "sound",
+     "b"
+    ],
+    [
+     "pan",
+     "b"
+    ],
+    [
+     "speed",
+     "b"
+    ]
+   ]
+  },
+  "F6": {
+   "name": "song_ctrl",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "unsupported",
+   "size": 4,
+   "args": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "b",
+     "b"
+    ],
+    [
+     "c",
+     "b"
+    ]
+   ]
+  },
+  "F7": {
+   "name": "song_jump",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "F8": {
+   "name": "f8",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "unsupported",
+   "size": 1,
+   "args": []
+  },
+  "F9": {
+   "name": "song_ctrl2",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "unsupported",
+   "size": 2,
+   "args": [
+    [
+     "v",
+     "b"
+    ]
+   ]
+  },
+  "FA": {
+   "name": "song_wait",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "nop",
+   "size": 1,
+   "args": []
+  },
+  "FB": {
+   "name": "sound_wait",
+   "flow": "next",
+   "cls": "sound",
+   "prim": "yield",
+   "size": 1,
+   "args": []
+  },
+  "FD": {
+   "name": "nop",
+   "flow": "next",
+   "cls": "misc",
+   "prim": "nop",
+   "size": 1,
+   "args": []
+  },
+  "FE": {
+   "name": "return",
+   "flow": "end",
+   "cls": "flow",
+   "prim": "return",
+   "size": 1,
+   "args": []
+  },
+  "FF": {
+   "name": "end",
+   "flow": "end",
+   "cls": "flow",
+   "prim": "end",
+   "size": 1,
+   "args": []
+  }
+ }
+}

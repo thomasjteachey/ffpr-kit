@@ -1,0 +1,1162 @@
+"""Blind porter for FINAL FANTASY V SNES mods: a mod's ROM -> a Magicite mod for FINAL FANTASY V PR
+(the FF V side of the porter; the game-free parts are snes_port, snes_rip, snes_pr_map, prkit).
+
+    .venv/Scripts/python tools/port_ff5.py MOD.sfc --name MyMod [--out DIR] [--vanilla ROM]
+    .venv/Scripts/python tools/kit.py port --game ff5 MOD.sfc --name MyMod
+
+Reads the mod and the vanilla ROM (Japanese 1.0 + RPGe 1.1, build/ff5/ffv_rpge.sfc: the base the FF V
+mods are built on) through the disassembly's asset list (ff5snes), diffs every record, and writes
+the records the mod changed onto the PR rows they belong to (data/ff5_idmap.json): weapons, armor
+and items (stats, prices), spells (MP), monsters (stats, EXP, gil, steals, drops, names),
+formations, shops, and item, spell and monster names.
+
+A field's SNES value becomes the PR column's through the conversion vanilla shows
+(snes_pr_map.fit); a field the mod left alone keeps the PR's own value. What it can't place is
+listed in the report (build/port_checks/<Name>_ff5_port.json). Not yet ported: events, maps, AI,
+the battle engine, jobs and abilities, chests (they live in the PR's map scripts).
+
+Output: pr/mods/<Name>/ (a Magicite folder). Nothing of the ROM is copied except the mod's own data
+and text.
+"""
+import glob
+from collections import Counter
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ff5_idmap as M5  # noqa: E402
+import ff5snes as F5  # noqa: E402
+import pr_chests as PC  # noqa: E402
+from snes_basedata import fact  # noqa: E402
+from snes_port import PR_ROOT, SnesPort, a_an, clean, pr_plain, readable, with_icon  # noqa: E402
+
+SPELL_TRUST = 6.0       # spells past the offset run need this id-map score to be ported
+LEARN = "KIT:learn"       # the kit's SysCall that teaches abilities by content (PrKit/LearnAbility.cs)
+BITS = "KIT:snesev_bits"  # the kit's SysCall that sets event VM bits (PrKit/Events/SnesEventRunner.cs)
+GET = "KIT:get"           # the kit's SysCall that gives a chain's first content the party lacks (PrKit/GiveFirst.cs)
+PICKED = "PRKIT_LEARN_PICKED"   # the message key KIT:learn and KIT:get write the given content's name to
+
+with open(os.path.join(PR_ROOT, "data", "ff5_names.json"), encoding="utf-8") as _f:
+    NAMES = json.load(_f)     # RPGe words in the PR's terms (legible weapon names)
+
+
+def _key(text):
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def abbreviates(short, full):
+    """short is an abbreviation of full: its letters in order, the same first letter ("StmcAcid" of
+    "Stomach Acid", "EShock" of "Electric Shock"); a trailing 1 is dropped ("Fire1")."""
+    s, f = _key(short), _key(full)
+    s = s[:-1] if len(s) > 1 and s.endswith("1") else s
+    if not s or not f or s[0] != f[0]:
+        return False
+    it = iter(f)
+    return all(ch in it for ch in s)
+
+
+KILLERS = (0x72, 0x73)   # creature bows and spears: param1 = creature-type bits
+
+
+def creatures(bits):
+    """[(name word, description phrase, PR species or 0)] for a creature-type byte."""
+    return [tuple(NAMES["creatures"][b]) for b in sorted(NAMES["creatures"], key=int) if bits & int(b)]
+
+
+def expand_words(name):
+    """RPGe abbreviations in a name swapped for the PR's words, whole words only."""
+    words = {**NAMES["words"], **NAMES["nouns"]}
+    return " ".join(words.get(w, w) for w in name.split(" "))
+
+
+# FF V's RPGe key item names -> the PR's (both normalised)
+KEY_ITEM_NAMES = {"elderbranch": "guardianbranch", "bracelet": "galufsbangle", "1sttablet": "firsttablet",
+                  "2ndtablet": "secondtablet", "3rdtablet": "thirdtablet", "4thtablet": "fourthtablet"}
+
+
+def _norm(s):
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def script_op(name, i=(), s=(), comment="", r=()):
+    """One PR script command (a Mnemonics row)."""
+    iv, sv = list(i) + [0] * (8 - len(i)), list(s) + [""] * (8 - len(s))
+    rv = list(r) + [0] * (8 - len(r))
+    return {"label": "", "mnemonic": name, "operands": {"iValues": iv, "rValues": rv, "sValues": sv},
+            "type": 1, "comment": comment}
+
+
+class Port(SnesPort):
+    # FF V ports default to the PR's combat (user, 2026-12-11): no FF V AI or engine dialect yet
+    combat_rules = "pr"
+    # and FF V's SNES ATB on it, on by default (user, 2026-12-11: a seed option, on; kit PrKit/Ff5/OriginalAtb)
+    snes_atb = "snes"
+
+    def __init__(self, mod_data, name, vanilla_data=None, gd=None, idmap=None, out=None, combat=None, atb=None):
+        super().__init__(name, "ff5", gd, idmap or M5.load(), out, combat, atb)
+        self.van = F5.Game(vanilla_data if vanilla_data is not None else open(F5.vanilla_rom_path(), "rb").read())
+        self.mod = F5.Game(mod_data, self.van.rl)
+        self.key_items = {}       # a mod's key items (its reward data's): {id: {"name", "bit", "ram"}}
+        # the known code patches the mod carries (data/snes_patches.json, base "ff5") and what they give the port:
+        # a chest hook's reward codes, a reward table's slots
+        self.patches = self.known_patches()
+        self.chest_codes = {int(k, 16): v for p in self.patches for k, v in p.get("data", {}).get("chest_codes", {}).items()}
+        # a mod's progressive rewards: an ability or spell reward id is a slot in a table of chains ({kind: (offset,
+        # entry size)}; the patch's data)
+        import patch_catalog as PCat
+        self.progression = {k: (PCat.offset(at), n) for p in self.patches
+                            for k, (at, n) in p.get("data", {}).get("progression", {}).items()}
+
+    # --- ids ----------------------------------------------------------------------------------
+    def content_of_item(self, snes_id):
+        if snes_id in (0, ARMOR_NONE):
+            return 0
+        return self.idm.item_content(snes_id)
+
+    def ability_of_spell(self, snes_id):
+        pid = self.idm.spell(snes_id)
+        if pid is None:
+            return None
+        off = self.idm.doc.get("spell_offset")
+        if off is not None and snes_id < F5.SPELL_NAMES and pid == snes_id + off:
+            return pid
+        if snes_id in self.idm.doc.get("spell_runs", ()):     # placed by its run's vote
+            return pid
+        return pid if self.idm.doc.get("score", {}).get(f"spells:{snes_id}", 0) >= SPELL_TRUST else None
+
+    def content_of_spell(self, snes_id):
+        pid = self.ability_of_spell(snes_id)
+        return self.idm.content(("ability", pid)) if pid is not None else None
+
+    def known_patches(self):
+        """[{id, data}] of the catalogue's FF V patches present in the mod (patch_catalog.scan)."""
+        return known_patches(self.mod.data, self.van.data)
+
+    def job_syscall(self, job):
+        """The PR's SysCall that opens a job (its own name: "ジョブ開放：<the job's Japanese name>"), or None (Freelancer)."""
+        if not hasattr(self, "_ja"):
+            self._ja = self.gd_text("system_ja")
+        pid = self.idm.job(job)
+        if pid is None:
+            return None
+        name = self._ja.get(self.gd.table("job").rows[pid]["mes_id_name"])
+        if not name or job == 21:
+            return None
+        # the game's own calls (its crystal scripts) spell a name or two their own way (風水師 for the job's 風水士): one
+        # character apart, same length
+        if not hasattr(self, "_job_calls"):
+            calls = set()
+            for f in glob.glob(os.path.join(self.gd.root, "map_*", "**", "*.json"), recursive=True):
+                with open(f, encoding="utf-8") as fh:
+                    text = fh.read()
+                if "ジョブ開放" in text:
+                    calls.update(re.findall(r'"ジョブ開放：([^"]+)"', text))
+            self._job_calls = calls
+        if name in self._job_calls or not self._job_calls:
+            return f"ジョブ開放：{name}"
+        near = [c for c in self._job_calls if len(c) == len(name) and sum(a != b for a, b in zip(c, name)) == 1]
+        return f"ジョブ開放：{near[0]}" if len(near) == 1 else None
+
+    def gd_text(self, file):
+        path = os.path.join(self.gd.root, "message", "Assets", "GameAssets", "Serial", "Data", "Message", file + ".txt")
+        out = {}
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                k, _, v = line.rstrip(chr(10)).partition(chr(9))
+                out[k] = v
+        return out
+
+    def chain_of(self, kind, value):
+        """A mod's reward id -> what it may give: a progressive reward's chain (its slot's entries up to $FF: learned
+        indices, spell ids), else [value]."""
+        if kind not in self.progression:
+            return [value]
+        at, n = self.progression[kind]
+        out = []
+        for b in self.mod.data[at + n * value: at + n * value + n]:
+            if b == 0xFF:
+                break
+            out.append(b)
+        return out
+
+    def reward_contents(self, kind, value):
+        """A mod's ability or spell reward -> the PR contents of its chain (those the PR has), in order."""
+        f = self.content_of_ability if kind == "ability" else self.content_of_spell
+        return [c for c in (f(v) for v in self.chain_of(kind, value)) if c]
+
+    def content_of_ability(self, index):
+        """A learned-abilities index (the menu's ability list) -> the PR content its job learns (learning.csv), or
+        None: the SNES job lists and the PR's learning rows agree job by job, in order."""
+        if not hasattr(self, "_learned"):
+            rows = {}
+            for r in self.gd.table("learning").rows.values():
+                rows.setdefault(int(r["job_id"]), []).append((int(r["value1"]), int(r["content_id"])))
+            self._learned = {}
+            for j, job in enumerate(self.van.jobs()[:21]):
+                pr = [c for _, c in sorted(rows.get(self.idm.job(j), []))]
+                if len(pr) == len(job["abilities"]):
+                    for (_, a), c in zip(job["abilities"], pr):
+                        self._learned[F5.learned_index(a)] = c
+        return self._learned.get(index)
+
+    # --- stages -------------------------------------------------------------------------------
+    def port_items(self):
+        van, mod = self.van.items(), self.mod.items()
+        idm = self.idm
+
+        def rows_of(kind):
+            return [(v, m) for v, m in zip(van, mod) if idm.item(v.id) and idm.item(v.id)[0] == kind]
+
+        price = ("price", lambda it: it.price, "buy", "identity")
+        for kind, specs in (
+                ("weapon", [("attack", lambda it: it.props["power"], "attack", "identity"), price]),
+                ("armor", [("defense", lambda it: it.props["defense"], "defense", "identity"),
+                           ("evade", lambda it: it.props["evade"], "evasion_rate", "identity"),
+                           ("mdef", lambda it: it.props["mdefense"], "ability_defense", "identity"),
+                           ("mevade", lambda it: it.props["mevade"], "ability_evasion_rate", "identity"), price]),
+                ("item", [price])):
+            pairs = rows_of(kind)
+            touched = self.port_rows(kind, kind, [p[0] for p in pairs], [p[1] for p in pairs],
+                                     lambda it: idm.item(it.id)[1], specs)
+            self.resell(kind, touched)
+            self.log(f"{kind}: {len(self.mm.table(kind).changed)} rows")
+        unmapped = [v.id for v, m in zip(van, mod) if v.kind and m.props != v.props and not idm.item(v.id)]
+        if unmapped:
+            self.skip(f"items changed with no PR row: {len(unmapped)} (SNES {[hex(i) for i in unmapped[:12]]})")
+
+    SPELL_FIELDS = (("mp", "mp_cost", "use_value", "identity"),)
+
+    def port_spells(self):
+        self.port_spell_rows()
+
+    def port_monsters(self):
+        van, mod = self.van.monsters(), self.mod.monsters()
+        P = lambda k: (lambda m: m.props[k])  # noqa: E731
+        specs = [("level", P("level"), "lv", "identity"), ("hp", P("hp"), "hp", "identity"),
+                 ("mp", P("mp"), "mp", "identity"), ("exp", P("exp"), "exp", "identity"),
+                 ("gil", P("gil"), "gill", "identity"), ("attack", P("attack"), "attack", "identity"),
+                 ("speed", P("speed"), "agility", "identity"), ("defense", P("defense"), "defense", "identity"),
+                 ("evade", P("evade"), "evasion_rate", "identity"), ("magic", P("magic"), "magic", "identity"),
+                 ("mdef", P("mdefense"), "ability_defense", "identity"),
+                 ("mevade", P("mevade"), "magic_evasion_rate", "identity")]
+        pid = lambda m: self.idm.monster(m.id)  # noqa: E731
+        self.port_rows("monster", "monster", van, mod, pid, specs)
+        t = self.mm.table("monster")
+        # steals and drops: rare steal, common steal, common drop, rare drop -> steal 2, steal 1, drop 1, drop 2
+        slots = (("steal_content_id2", None), ("steal_content_id1", None),
+                 ("drop_content_id1", "drop_content_id1_value"), ("drop_content_id2", "drop_content_id2_value"))
+        for v, m in zip(van, mod):
+            p = pid(v)
+            if p not in t.rows or m.items == v.items:
+                continue
+            for k, (col, val) in enumerate(slots):
+                if m.items[k] == v.items[k]:
+                    continue
+                c = self.content_of_item(m.items[k])
+                if c is None:
+                    self.skip(f"monster {v.id} {col}: item {m.items[k]:#x} has no PR row")
+                    continue
+                t.set(p, col, c)
+                if val:
+                    t.set(p, val, 1 if c else 0)
+        self.report["text"]["monster names"] = self._names(
+            [(v, m, t[pid(v)]["mes_id_name"]) for v, m in zip(van, mod) if pid(v) in t.rows], "monster")
+        self.log(f"monster: {len(t.changed)} rows")
+
+    def port_formations(self):
+        """SNES battle i -> PR monster_party i + 1 (447 of 510 vanilla battles hold the same monsters;
+        the rest differ by monsters the id map doesn't pair)."""
+        van, mod = self.van.formations(), self.mod.formations()
+        t = self.mm.table("monster_party")
+        pid_of = lambda f: f.id + 1 if f.id + 1 in t.rows else None  # noqa: E731
+        # flee ($80 = can't run), AP, music: each through the conversion vanilla's pairs show
+        self.port_rows("monster_party props", "monster_party", van, mod, pid_of,
+                       [("can't run", lambda f: int(bool(f.props["flee"] & 0x80)), "not_escape", None),
+                        ("ap", lambda f: f.props["ap"], "get_ap", "identity"),
+                        ("music", lambda f: f.props["music"], "battle_bgm_asset_id", None)])
+        n = self.port_parties([(f"formation {v.id}", v.id + 1, [x for x in m.monsters if x is not None])
+                               for v, m in zip(van, mod) if v.monsters != m.monsters])
+        self.log(f"monster_party: {n} formations")
+
+    def port_shops(self):
+        changed = []
+        for k, ((vt, vi), (mt, mi)) in enumerate(zip(self.van.shops(), self.mod.shops())):
+            if (vt, vi) != (mt, mi):
+                of = self.content_of_spell if (mt & 7) == 0 else self.content_of_item      # a magic shop sells spells
+                changed.append((k, lambda of=of, mi=mi: [of(i) for i in mi], mi))
+        self.port_shop_lists(changed)
+
+    def port_names(self):
+        """Item and spell names through content.csv (the PR's message keys)."""
+        content = {int(r["id"]): r for r in self.gd.table("content")}
+        van_i, mod_i = self.van.items(), self.mod.items()
+        work = []
+        descs = 0
+        msg, vmsg = self.mm.text("system_en"), self.gd.messages("system")
+        for v, m in zip(van_i, mod_i):
+            c = self.content_of_item(v.id)
+            if c and c in content:
+                name = None
+                if m.kind == "weapon":
+                    name, desc = self.legible_weapon(v, m)
+                    dkey = content[c]["mes_id_description"]
+                    if desc and dkey in vmsg and desc != vmsg[dkey]:
+                        msg[dkey] = desc
+                        descs += 1
+                work.append((v, m, content[c]["mes_id_name"], name))
+        n = self._names(work, "item")
+        self.report["text"]["descriptions"] = descs
+        work = []
+        for v, m in zip(self.van.spells(), self.mod.spells()):
+            c = self.content_of_spell(v.id)
+            if c and c in content:
+                work.append((v, m, content[c]["mes_id_name"], None))
+        n += self._names(work, "spell")
+        self.report["text"]["names"] = n
+
+    def _names(self, work, label):
+        msg = self.mm.text("system_en")
+        vmsg = self.gd.messages("system")
+        n = 0
+        for v, m, key, *legible in work:
+            vn, mn = clean(v.name), clean(m.name)
+            if mn == vn or not mn or key not in vmsg:
+                continue
+            if not readable(m.name):
+                self.skip(f"{label} {v.id} name: {m.name!r} has codes no table gives")
+                continue
+            msg[key] = with_icon(vmsg[key], (legible[0] if legible and legible[0] else None) or expand_words(mn))
+            n += 1
+        return n
+
+    # --- legible weapons ---------------------------------------------------------------------
+    def spell_names(self, sid):
+        """(the PR's name for SNES spell sid, the mod's own names for it: long and short)."""
+        if not hasattr(self, "_shorts"):
+            self._spells = {s.id: s for s in self.mod.spells()}
+            magic, attacks = self.mod.texts("magic_name"), self.mod.texts("attack_name")
+            self._shorts = {i: clean(magic[i] if i < F5.SPELL_NAMES else
+                                     (attacks[i - F5.SPELL_NAMES] if i - F5.SPELL_NAMES < len(attacks) else ""))
+                            for i in range(len(self._spells))}
+            self._van_spells = {s.id: clean(s.name) for s in self.van.spells()}
+        s = self._spells.get(sid)
+        if s is None:
+            return None, set()
+        own = {clean(s.name), self._shorts.get(sid, "")} - {""}
+        pr = None
+        c = self.content_of_spell(sid)
+        if c is not None and clean(s.name) == self._van_spells.get(sid):     # a spell the mod renamed keeps its name
+            row = next((r for r in self.gd.table("content") if int(r["id"]) == c), None)
+            pr = pr_plain(self.gd.messages("system").get(row["mes_id_name"], "")) if row else None
+        return pr or expand_words(clean(s.name)), own
+
+    def legible_weapon(self, v, m):
+        """(name, description) in the PR's words for a weapon the mod changed; None for either keeps the usual.
+        A weapon named after the spell it casts takes the PR's name for that spell ("Cure2 Knife" -> "Cura Knife");
+        creature killers spell out the type; every proc weapon says what it casts and how often."""
+        if m.props == v.props and m.name == v.name:
+            return None, None
+        words = clean(m.name).split(" ")
+        if len(words) < 2:
+            return None, None
+        noun = NAMES["nouns"].get(words[-1], words[-1])
+        prefix = " ".join(words[:-1])
+        p = m.props
+        at, pct, sid = p.get("atk_type"), p.get("param2", 0), p.get("param3", 0)
+        if at in NAMES["proc_types"] and pct and sid:
+            pr, own = self.spell_names(sid)
+            if not pr or self.ability_of_spell(sid) is None:     # no PR spell to cast: no proc is ported
+                return None, None
+            named = any(abbreviates(prefix, x) for x in own | {pr})
+            name = f"{pr} {noun}" if named else None
+            how = "on every hit" if pct >= 100 else f"on about {pct}% of its hits"
+            return name, f"{a_an(noun.lower()).capitalize()} that casts {pr} {how}."
+        if at in KILLERS:
+            kinds = creatures(p.get("param1", 0))
+            word = "Omni" if len(kinds) == len(NAMES["creatures"]) else "/".join(k[0] for k in kinds)
+            known = [k[1] for k in kinds if k[2]]     # kinds the PR has a species for: the only ones it can hit harder
+            if not kinds:
+                return None, None
+            what = ("every kind of monster" if word == "Omni" else
+                    ", ".join(known[:-1]) + (" and " if len(known) > 1 else "") + known[-1] if known else None)
+            # a kind the PR has no species for (toads, heavy monsters): no edge in the PR, so a plain description
+            return (f"{word} Killer {noun}",
+                    f"{a_an(noun.lower()).capitalize()} that is effective against {what}." if what
+                    else f"{a_an(noun.lower()).capitalize()}.")
+        return None, None
+
+    # --- weapon effects (battle_extra_data) ------------------------------------------------------
+    def port_weapon_effects(self):
+        """A weapon whose attack the mod changed (its SNES attack type or parameters): the PR row loses the PR
+        weapon's own proc, swapped act and added status, takes the attack routine of the mod's attack type,
+        casts the mod's proc spell (a proc copy of the PR spell, at the record's %) and is effective against the
+        mod's creature types. Weapons the mod left alone keep the PR's effects."""
+        keys = ("atk_type", "param1", "param2", "param3")
+        ex = self.battle_extra()
+        known = {}   # PR spell -> vanilla's proc copy of it (vanilla weapons whose proc the PR lists)
+        listed = {e["weapon_id"]: e["ability_id"] for e in ex["add_ability_weapon"]}
+        weapons = self.mm.table("weapon")
+        for v, m in zip(self.van.items(), self.mod.items()):
+            if v.kind != "weapon":
+                continue
+            mi = self.idm.item(v.id)
+            wid = mi[1] if mi and mi[0] == "weapon" else None
+            p = v.props
+            if wid in listed and p["atk_type"] in NAMES["proc_types"] and self.ability_of_spell(p["param3"]) is not None:
+                known.setdefault(self.ability_of_spell(p["param3"]), listed[wid])
+        self.sync_proc_copies(known, NAMES["proc_copy"])
+        for v, m in zip(self.van.items(), self.mod.items()):
+            if m.kind != "weapon" or all(m.props.get(k) == v.props.get(k) for k in keys):
+                continue
+            mi = self.idm.item(v.id)
+            if not mi or mi[0] != "weapon" or mi[1] not in weapons.rows:
+                self.skip(f"weapon {v.id} {clean(m.name)}: effects: no PR weapon row")
+                continue
+            wid, cid = mi[1], self.idm.content(tuple(mi))
+            p = m.props
+            at = p["atk_type"]
+            self.clear_weapon_specials(wid, cid)
+            prog = NAMES["progs"].get(str(at))
+            if prog and not self.set_weapon_prog(wid, prog):
+                self.skip(f"weapon {v.id} {clean(m.name)}: no attack routine {prog} to copy")
+            elif not prog and at != v.props["atk_type"]:
+                self.skip(f"weapon {v.id} {clean(m.name)}: attack type {at:#x} has no PR routine; kept the PR's")
+            species = 0
+            if at in KILLERS:
+                ids = [k[2] for k in creatures(p["param1"]) if k[2]]
+                species = self.species_group(ids) if ids else 0
+                if not ids:
+                    self.skip(f"weapon {v.id} {clean(m.name)}: creature types {p['param1']:#x}: none the PR has")
+            if str(species) != weapons.rows[wid]["effective_species"]:
+                weapons.set(wid, "effective_species", species)
+            if at in NAMES["proc_types"] and p["param2"] and p["param3"]:
+                spell = self.ability_of_spell(p["param3"])
+                if spell is None:
+                    self.skip(f"weapon {v.id} {clean(m.name)}: proc spell {p['param3']:#x} has no PR ability")
+                    continue
+                self.set_weapon_proc(wid, self.proc_copy(spell, NAMES["proc_copy"], known), p["param2"])
+
+    # --- chests -------------------------------------------------------------------------------------
+    def chest_key(self, c):
+        """A SNES chest's contents (a monster-in-a-box: its reward) as pr_chests keys them, or None."""
+        if c.kind == "gil":
+            return ("gil", c.value)
+        cid = self.content_of_item(c.value) if c.kind == "item" else self.content_of_spell(c.value)
+        return ("content", cid) if cid else None
+
+    @staticmethod
+    def box_pair(game, battle):
+        """A monster-in-a-box's two SNES battles (EventBattleGrp: the first 3 times in 4, else the second)."""
+        lo = game.span("event_battle_grp")[0] + 4 * battle
+        d = game.data
+        return d[lo] | d[lo + 1] << 8, d[lo + 2] | d[lo + 3] << 8
+
+    def port_chests(self):
+        """Chest contents (and a monster-in-a-box's reward and battles) onto the PR's map chests. The PR renumbers
+        chests, so they're matched by layout (kit pr_chests.align: each SNES map's offset against each PR map
+        folder, voted by chests with the same contents; a box lands only on a box: the PR's scripted chests).
+        A box's reward is its entity's content as for any chest; its battles are its script's Encount (the mod's
+        battles as port_formations ports them: battle i -> party i + 1)."""
+        van = {c.index: c for c in self.van.chests()}
+        mod = {c.index: c for c in self.mod.chests(self.chest_codes)}
+        ents = PC.scan(self.gd.root)
+        snes = {i: {"map": c.map, "x": c.x, "y": c.y, "chest": c} for i, c in van.items()}
+        st = PC.align(snes, ents, lambda s: self.chest_key(s["chest"]),
+                      fits=lambda s, e: (s["chest"].battle is not None) == bool(e["script"]))
+        # FF V's PR numbers chest flags in the SNES order: that repairs what layout can't tell (swapped chests with
+        # the same contents, a room the PR re-laid out)
+        self.chest_moves = PC.flag_order(st, snes, ents, lambda s: self.chest_key(s["chest"]) if s["chest"].battle is None else None)
+        found = self.chest_entities = PC.copies(st, ents)
+        scripts = {int(k): r["script_name"] for k, r in self.gd.table("script").rows.items()}
+        edits, encounts, new_boxes, reward_chests, n = {}, {}, [], [], 0
+        for i, m in sorted(mod.items()):
+            v = van.get(i)
+            vpair = self.box_pair(self.van, v.battle) if v and v.battle is not None else None
+            mpair = self.box_pair(self.mod, m.battle) if m.battle is not None else None
+            if v and (v.kind, v.value, v.battle) == (m.kind, m.value, m.battle) and vpair == mpair                     and m.kind not in self.progression:
+                continue
+            name = f"chest {i} (map {m.map} {m.x},{m.y})"
+            if i not in found:
+                self.skip(f"{name}: no PR chest matched")
+                continue
+            pre, k, post = None, None, ()     # pre/post: PR commands the chest's script runs before/after it opens
+            if m.kind == "job":
+                # a mod's own reward type: the chest's script releases the job (the PR's own crystal SysCall), opens
+                # the chest, which holds nothing (content 0, no line of its own), then says its own line: "The chest
+                # contained <job>!"
+                release, line = self.job_syscall(m.value), self.reward_name_key("job", m.value)
+                if not release or not line:
+                    self.skip(f"{name}: job {m.value} has no PR job")
+                    continue
+                pre, k = [script_op("SysCall", s=[release], comment=f"reward: job {m.value}")], ("content", 0)
+                post = [script_op("Tag", s=["ITEM_N", line]), script_op("Msg", s=[self.CHEST_LINE])]
+            elif m.kind == "ability" or (m.kind == "spell" and "spell" in self.progression):
+                # an ability (or a progressive spell): the chest's script teaches it (KIT:learn; a spell KIT:get), the
+                # chain's first the party lacks when the reward is progressive, opens the chest (content 0, no line of
+                # its own), then names what it gave: "The chest contained <the kit's pick>!"
+                got = self.reward_command(m.kind, m.value)
+                if not got:
+                    self.skip(f"{name}: {m.kind} {m.value} has no PR content")
+                    continue
+                pre, k = [got], ("content", 0)
+                post = [script_op("Tag", s=["ITEM_N", PICKED]), script_op("Msg", s=[self.CHEST_LINE])]
+            elif m.kind == "key":
+                # the mod's key item: the chest holds its PR item, and its script first sets the VM bits the mod's
+                # own routine does (KIT:snesev_bits), which the mod's locks read
+                got = self.key_item_reward(m.value)
+                if not got:
+                    self.skip(f"{name}: key item {m.value} has no PR item")
+                    continue
+                pre = [self.bits_command(got["bits"])]
+                k = ("content", got["ops"][0]["operands"]["iValues"][0])
+            k = k or self.chest_key(m)
+            if k is None:
+                self.skip(f"{name}: {m.kind} {m.value} has no PR content")
+                continue
+            want = {"content_id": 1, "content_num": k[1]} if k[0] == "gil" else {"content_id": k[1], "content_num": 1}
+            if k == ("content", 0):
+                want["message_key"] = ""
+            parties = None if mpair is None else [mpair[0] + 1, 0 if mpair[1] == mpair[0] else mpair[1] + 1]
+            for e in found[i]:
+                if e["key"] != k:
+                    edits.setdefault(e["file"], {})[e["obj"]] = dict(want)
+                if pre and m.battle is None:
+                    reward_chests.append((e, pre, post))
+                elif pre:
+                    new_boxes.append((e, parties, pre, post))
+                elif m.battle is None and e["script"]:
+                    # a box the mod made a plain chest: no battle script (its after-battle script goes unused)
+                    edits.setdefault(e["file"], {}).setdefault(e["obj"], {})["script_id"] = 0
+                elif m.battle is not None and not e["script"]:
+                    new_boxes.append((e, parties, None, ()))
+                elif mpair != vpair and e["script"] in scripts:
+                    path = os.path.join(os.path.dirname(e["file"]), scripts[e["script"]] + ".json")
+                    encounts[path] = parties
+            n += 1
+        fresh = {}      # a room's next unused entity_id
+        for e, parties, pre, post in new_boxes:
+            sid, entity = self.new_box(e, parties, scripts, fresh, pre, post)
+            edits.setdefault(e["file"], {}).setdefault(e["obj"], {}).update(script_id=sid, entity_id=entity)
+        for e, pre, post in reward_chests:
+            sid, entity = self.new_reward_chest(e, pre, scripts, fresh, post)
+            edits.setdefault(e["file"], {}).setdefault(e["obj"], {}).update(script_id=sid, entity_id=entity)
+        for f, objs in edits.items():
+            with open(f, encoding="utf-8") as fh:
+                doc = json.load(fh)
+            for obj, want in objs.items():     # gil <-> anything else: the "obtained" line follows
+                if "content_id" in want and "message_key" not in want:
+                    msg = PC.entity_props(doc, obj, PC.is_chest).get("message_key")
+                    if PC.message_key(msg, want["content_id"] == 1) != msg:
+                        want["message_key"] = PC.message_key(msg, want["content_id"] == 1)
+            PC.set_props(doc, objs, PC.is_chest)
+            self.mm.asset(*self._group_path(f), doc)
+        for f, parties in encounts.items():
+            with open(f, encoding="utf-8") as fh:
+                doc = json.load(fh)
+            for mn in doc["Mnemonics"]:
+                if mn["mnemonic"].startswith("Encount"):
+                    mn["operands"]["iValues"][:2] = parties
+            self.mm.asset(*self._group_path(f), doc)
+        self.report["tables"]["chests"] = {"matched": len(found), "of": len(van), "changed": n, "map files": len(edits),
+                                           "box battles": len(encounts), "new boxes": len(new_boxes),
+                                           "reward chests": len(reward_chests),
+                                           "placed by flag order": len(self.chest_moves)}
+        self.log(f"chests: {len(found)} of {len(van)} matched to PR chests; {n} changed "
+                 f"({sum(len(o) for o in edits.values())} PR chests in {len(edits)} map files, {len(encounts)} box battles, "
+                 f"{len(new_boxes)} new boxes; {len(self.chest_moves)} placed by flag order)")
+
+    BOX_TEMPLATE = "sc_t_20071_1_1"      # a vanilla box: Msg, Encount (its after-battle script), Exit
+
+    CHEST_LINE = "T0001_01_01"         # "The chest contained (ITEM_N)!"
+
+    def new_box(self, e, parties, scripts, fresh, pre=None, post=()):
+        """A box script for PR chest entity e (a chest the mod made a monster-in-a-box): copies of a vanilla box's
+        script and its after-battle one (which opens the chest by its entity_id), fighting parties, listed in
+        script.csv and the room's package. Returns the new script id and the chest's entity_id (a plain chest
+        may have none, 0: it gets the room's next free one, fresh {room: next})."""
+        import pr_script
+        tpl = os.path.join(self.gd.root, "map_20071", "Assets", "GameAssets", "Serial", "Res", "Map", "Map_20071",
+                           "Map_20071_1", self.BOX_TEMPLATE)
+        with open(tpl + ".json", encoding="utf-8") as fh:
+            main = json.load(fh)
+        with open(tpl + "_after.json", encoding="utf-8") as fh:
+            after = json.load(fh)
+        if pre:       # a reward's own commands (an ability taught, key item bits): after the battle, before it opens
+            at = next(i for i, mn in enumerate(after["Mnemonics"]) if mn["mnemonic"] == "TreasureBox")
+            after["Mnemonics"][at + 1:at + 1] = list(post)
+            after["Mnemonics"][at:at] = pre
+        name = f"sc_prkit_box_{os.path.basename(os.path.dirname(e['file']))[4:].lower()}_{e['obj']}"
+        main["Name"], after["Name"] = name, name + "_after"
+        for mn in main["Mnemonics"]:
+            if mn["mnemonic"].startswith("Encount"):
+                mn["operands"]["iValues"][:2] = parties
+                mn["operands"]["sValues"][0] = after["Name"]
+        return self.chest_scripts(e, [main, after], scripts, fresh)
+
+    def new_reward_chest(self, e, commands, scripts, fresh, post=()):
+        """A chest that runs commands before it opens (a reward no chest content gives: an ability's KIT:learn):
+        its own script, the commands, then TreasureBox (the chest opens and gives its content, with its line), then
+        post (a line of the reward's own).
+        Returns the script id and the chest's entity_id, as new_box."""
+        tpl = os.path.join(self.gd.root, "map_20071", "Assets", "GameAssets", "Serial", "Res", "Map", "Map_20071",
+                           "Map_20071_1", self.BOX_TEMPLATE)
+        with open(tpl + "_after.json", encoding="utf-8") as fh:
+            doc = json.load(fh)
+        ops = doc["Mnemonics"]
+        nop, box = ops[0], next(mn for mn in ops if mn["mnemonic"] == "TreasureBox")
+        end = next(mn for mn in ops if mn["mnemonic"] == "Exit")
+        doc["Mnemonics"] = [nop, *commands, box, *post, end]
+        doc["Name"] = f"sc_prkit_chest_{os.path.basename(os.path.dirname(e['file']))[4:].lower()}_{e['obj']}"
+        return self.chest_scripts(e, [doc], scripts, fresh)
+
+    def get_command(self, contents):
+        """The kit's SysCall that gives a progressive reward's first content the party lacks (KIT:get a>b>c)."""
+        return script_op("SysCall", s=[f"{GET} {'>'.join(map(str, contents))}"])
+
+    def bits_command(self, bits):
+        """The kit's SysCall that sets (or clears) the event VM's bits from a PR script ([[bit, 1|0], ...])."""
+        return script_op("SysCall", s=[" ".join([BITS] + [f"{b:X}={v}" for b, v in bits])])
+
+    def learn_command(self, content):
+        """The kit's SysCall that teaches every owned character an ability (by its content id; a list: a progressive
+        reward's chain, of which the kit teaches the first the party lacks)."""
+        content = ">".join(map(str, content)) if isinstance(content, (list, tuple)) else content
+        iv, sv = [0] * 8, [f"{LEARN} {content}"] + [""] * 7
+        return {"label": "", "mnemonic": "SysCall", "operands": {"iValues": iv, "rValues": [0] * 8, "sValues": sv},
+                "type": 1, "comment": ""}
+
+    def chest_scripts(self, e, docs, scripts, fresh):
+        """New room scripts for PR chest entity e (docs[0] the one the chest runs): their TreasureBox opens it by its
+        entity_id (a plain chest may have none, 0: it gets the room's next free one, fresh {room: next}); written
+        beside the room, listed in its package and in script.csv. Returns docs[0]'s script id and the entity_id."""
+        import pr_script
+        with open(e["file"], encoding="utf-8") as fh:
+            entity = PC.entity_props(json.load(fh), e["obj"], PC.is_chest).get("entity_id", 0)
+        room = os.path.dirname(e["file"])
+        if not entity:
+            if room not in fresh:
+                fresh[room] = PC.max_entity_id(room) + 1
+            entity, fresh[room] = fresh[room], fresh[room] + 1
+        sub = os.path.basename(room)
+        for d in docs:
+            for mn in d["Mnemonics"]:
+                if mn["mnemonic"] == "TreasureBox":
+                    mn["operands"]["iValues"][0] = entity
+        group, rel = self._group_path(e["file"])
+        folder = os.path.dirname(rel)
+        for d in docs:
+            self.mm.asset(group, f"{folder}/{d['Name']}.json", d)
+        # the room's package lists its scripts (a port's earlier edit of it first)
+        pkg_rel = f"{os.path.dirname(folder)}/package.json"
+        pkg = self.mm.assets.get((group, pkg_rel))
+        doc = json.loads(pkg[1]) if pkg else json.load(open(os.path.join(self.gd.root, group, *pkg_rel.split("/")), encoding="utf-8"))
+        entry = next(x for x in doc["map"] if x["name"] == sub)
+        pr_script.register_room_assets(entry, scripts=[d["Name"] for d in docs])
+        self.mm.asset(group, pkg_rel, doc)
+        t = self.mm.table("script")
+        sid = None
+        # every new script gets its own row, as vanilla's boxes' after-battle scripts have (502 and 503): a room
+        # script the table doesn't list stalls the room's load (warps into the room never ended, 2026-12-11)
+        for d in docs:
+            i = t.add({"script_name": d["Name"]})
+            scripts[i] = d["Name"]
+            sid = i if sid is None else sid
+        return sid, entity
+
+    def reward_of(self, t, v):
+        """A reward pair (type, id) as a mod's reward table holds it -> (kind, id)."""
+        if t in self.chest_codes:
+            return self.chest_codes[t], v
+        if t < 8:
+            return "gil", v * F5.POW10[t]
+        return None, v
+
+    def key_item_content(self, k):
+        """The PR content for a mod's key item k (its data's name): the PR's own key item of that name (RPGe names
+        through KEY_ITEM_NAMES), else a new one (an item.csv key row, its content row, name and description)."""
+        cache = self.__dict__.setdefault("_key_content", {})
+        if k in cache:
+            return cache[k]
+        name = self.key_items.get(k, {}).get("name")
+        if not name:
+            return None
+        sys_msg = self.gd.messages("system")
+        want = KEY_ITEM_NAMES.get(_norm(name), _norm(name))
+        found = None
+        for r in self.gd.table("content"):
+            if r["mes_id_name"].startswith("MSG_KEY_NAME") and _norm(re.sub(r"<[^>]*>", "", sys_msg.get(r["mes_id_name"], ""))) == want:
+                found = int(r["id"])
+                break
+        if found is None:
+            items, content = self.mm.table("item"), self.mm.table("content")
+            keys = [i for i, r in items.rows.items() if r["type_id"] == "2"]
+            sort = max(int(items.rows[i]["sort_id"]) for i in keys) + 1
+            iid = items.add({"sort_id": sort}, copy_of=max(keys))
+            nk, dk = f"MSG_KEY_NAME_PRKIT_{k:02d}", f"MSG_KEY_INF_PRKIT_{k:02d}"
+            found = content.add({"mes_id_name": nk, "mes_id_battle": "None", "mes_id_description": dk, "icon_id": 0,
+                                 "type_id": 1, "type_value": iid})
+            msg = self.mm.text("system_en")
+            msg[nk] = "<IC_IOBJ>" + name
+            msg[dk] = name
+        cache[k] = found
+        return found
+
+    def mod_rewards(self):
+        """The mod's reward command, its slots and key items, read from the mod's code (tools/ff5_mod_code.py: the
+        handler's table read, each slot's vanilla reward from the vanilla event the mod's took the place of, the key
+        item dispatcher's routines and the name hook): {"code", "slots", "key_items"}; empty without one."""
+        if not hasattr(self, "_mod_rewards"):
+            import ff5_mod_code as MC
+            mod, van = self.mod.data, self.van.data
+            code = reward_code(mod, van)
+            out = {"code": code["code"], "slots": [], "key_items": {}}
+            if code["code"] is not None:
+                # which events give which slot is the mod's event data (a seed may change it); the rest its code
+                out["slots"] = MC.reward_slots(mod, van, MC.own_commands(mod, van, sizes=MC.vanilla_sizes()))
+                # the slots' rewards are the seed's data; what each key item does is the mod's code
+                pairs = [(mod[s["address"] & 0x3FFFFF], mod[(s["address"] & 0x3FFFFF) + 1]) for s in out["slots"]]
+                t = code["key_type"]
+                ids = set(code["key_dispatch"]) | {v for k, v in pairs if k == t}
+                out["key_items"] = {k: e for k, e in code["key_table"].items() if k in ids}
+            self._mod_rewards = out
+        return self._mod_rewards
+
+    def port_key_items(self):
+        """A mod's key items (read from its code: mod_rewards) as PR items, before the tables are written: the event
+        package's rewards (written after them) give them by content."""
+        self.key_items = dict(self.mod_rewards()["key_items"])
+        got = {k: self.key_item_content(k) for k in self.key_items}
+        if got:
+            self.report["key_items"] = {self.key_items[k]["name"]: c for k, c in got.items()}
+            self.log(f"key items: {len(got)} ({sum(c >= 1000 for c in got.values() if c)} new PR items)")
+
+    def key_item_reward(self, k):
+        """A mod's key item reward -> {"ops": [GetItem], "bits": [...]}: the PR item, and the VM bits the mod's own
+        routine sets (the key item's bit, and its RAM writes on event and NPC flags), or None."""
+        import ff5_events as EV
+        d = self.key_items.get(k)
+        cid = self.key_item_content(k) if d else None
+        if not cid:
+            return None
+        bits = [[b, 1] for b in EV.ram_bits(*d["bit"])]
+        for op, addr, mask in d.get("ram", []):
+            bits += [[b, int(op == "set")] for b in EV.ram_bits(addr, mask)]
+        return {"ops": [script_op("GetItem", i=[cid, 1])], "bits": bits}
+
+    def reward_command(self, kind, value, count=1, progressive=True):
+        """The PR script command that gives a reward, or None (not portable yet). progressive: the id is the mod's
+        reward id (a chain slot when the mod's rewards are progressive); False: a vanilla command's own spell id."""
+        mn = script_op
+        if kind == "job":
+            sc = self.job_syscall(value)
+            return mn("SysCall", s=[sc]) if sc else None
+        if kind == "ability":
+            # no PR command teaches an ability: the kit's (PrKit/LearnAbility.cs), every owned character
+            cs = self.reward_contents("ability", value)
+            return self.learn_command(cs) if cs else None
+        if kind == "spell" and progressive and "spell" in self.progression:
+            cs = self.reward_contents("spell", value)
+            return self.get_command(cs) if cs else None
+        cid = self.content_of_item(value) if kind == "item" else self.content_of_spell(value) if kind == "spell" else None
+        return mn("GetItem", i=[cid, count]) if cid else None
+
+    # the PR's own "obtained" lines (story_mes): an item-like reward by name, gil by amount
+    FOUND_LINE, FOUND_GIL_LINE = "T0003_01_01", "T0003_03_01"
+
+    def reward_name_key(self, kind, value):
+        """The system-text key of a reward's name (its content row's, a job's), or None."""
+        if kind == "job":
+            pid = self.idm.job(value)
+            return self.gd.table("job").rows[pid]["mes_id_name"] if pid is not None and value != 21 else None
+        if kind == "ability" or kind in self.progression:
+            return PICKED       # the kit's call before the line writes what it gave there
+        cid = (self.content_of_item(value) if kind == "item" else self.content_of_spell(value) if kind == "spell"
+               else self.key_item_content(value) if kind == "key" else None)
+        row = self.mm.table("content").rows.get(cid) if cid else None
+        return row["mes_id_name"] if row else None
+
+    def reward_line(self, kind, value):
+        """A reward's "obtained" line (a mod's line command after its reward command) as the PR shows its own: Tag
+        ITEM_N with the reward's name, then the PR's "Found (ITEM_N)!"; gil as "Found (NUM) gil." with the amount
+        written in (a new story key per amount). None when the reward has no name the PR knows."""
+        if kind == "gil":
+            return [script_op("Msg", s=[self.gil_line(value)], comment=f"reward: {value} gil")]
+        name = self.reward_name_key(kind, value)
+        if not name:
+            return None
+        return [script_op("Tag", s=["ITEM_N", name], comment=f"reward: {kind} {value}"),
+                script_op("Msg", s=[self.FOUND_LINE])]
+
+    def gil_line(self, amount):
+        """The story key of "Found <amount> gil." (the PR's line with the amount in; English only)."""
+        key = f"PRKIT_FOUND_GIL_{amount}"
+        if not hasattr(self, "_found_gil"):
+            self._found_gil = self.gd_text("story_mes_en").get(self.FOUND_GIL_LINE, "Found (NUM) gil.")
+        text = self._found_gil
+        self.mm.text("story_mes_en")[key] = text.replace("(NUM)", str(amount))
+        return key
+
+    def port_reward_lines(self):
+        """The gil lines a mod's reward slots can show, written before the tables are (the event package, which shows
+        them, is written after)."""
+        for r in self.mod_rewards()["slots"]:
+            a = r["address"] & 0x3FFFFF
+            kind, value = self.reward_of(self.mod.data[a], self.mod.data[a + 1])
+            if kind == "gil":
+                self.gil_line(value)
+
+    def reward_key(self, kind, value, count=None):
+        """How a vanilla PR script gives that reward: ("sys", name) or ("get", content[, count])."""
+        if kind == "job":
+            sc = self.job_syscall(value)
+            return ("sys", sc) if sc else None
+        cid = self.content_of_item(value) if kind == "item" else self.content_of_spell(value) if kind == "spell" else None
+        return ("get", cid) if cid else None
+
+    def port_rewards(self):
+        """A mod's reward table (its events give rewards from (type, id) slots, read from its code: mod_rewards): each
+        slot whose vanilla reward a PR script gives (a crystal's SysCall that opens a job, a GetItem) gets the seed's
+        reward in that command's place. A slot vanilla has no reward for (a boss's key item) waits for the mod's
+        events."""
+        slots = self.mod_rewards()["slots"]
+        if not slots:
+            return
+        # every reward command in the PR's event scripts
+        import glob
+        cmds = {}
+        files = [f for pat in ("sc_e_*.json", "sc_npc_*.json", "sc_t_*.json")
+                 for f in glob.glob(os.path.join(self.gd.root, "map_*", "**", pat), recursive=True)]
+        for f in files:
+            with open(f, encoding="utf-8") as fh:
+                ms = json.load(fh).get("Mnemonics") or []
+            for i, m in enumerate(ms):
+                o = m.get("operands", {})
+                if m.get("mnemonic") == "SysCall" and o.get("sValues", [""])[0].startswith("ジョブ開放"):
+                    cmds.setdefault(("sys", o["sValues"][0]), []).append((f, i, 1))
+                elif m.get("mnemonic") == "GetItem":
+                    cmds.setdefault(("get", o["iValues"][0]), []).append((f, i, o["iValues"][1]))
+        want = {}
+        for s in slots:
+            o = s.get("original")
+            if not o or "kind" not in o:
+                continue
+            k = self.reward_key(o["kind"], o["id"])
+            cands = [c for c in cmds.get(k, []) if "count" not in o or c[2] == o["count"]]
+            want[s["n"]] = (s, k, cands)
+        # a reward vanilla gives in several places (Cabins, potions): the place whose script holds the slot's
+        # companions (slots the same vanilla event gave)
+        place = {}
+        for idx, (s, k, cands) in want.items():          # the only command for it, which no other slot could take
+            if len(cands) == 1 and sum(1 for x in want.values() if cands[0] in x[2]) == 1:
+                place[idx] = cands[0]
+        for idx, (s, k, cands) in want.items():
+            if idx in place or not cands:
+                continue
+            mates = {place[j][0] for j, (t, _, _) in want.items() if j in place and set(t["events"]) & set(s["events"])}
+            taken = set(place.values())
+            near = [c for c in cands if c[0] in mates and c not in taken]
+            if len(near) == 1:
+                place[idx] = near[0]
+        # a reward the PR keeps as a chest no SNES chest claimed (Bal Castle's moat: a map chest): its content
+        claimed = {(e["file"], e["obj"]) for es in getattr(self, "chest_entities", {}).values() for e in es}
+        free = {}
+        for e in PC.scan(self.gd.root):
+            if (e["file"], e["obj"]) not in claimed and e["key"][0] == "content":
+                free.setdefault(e["key"][1], []).append(e)
+        for idx, (s, k, cands) in want.items():
+            if idx not in place and not cands and k and k[0] == "get" and len({e["flag"] for e in free.get(k[1], [])}) == 1:
+                place[idx] = ("chest", free[k[1]])
+        edits, chests, n, skipped = {}, {}, 0, []
+        for s in slots:
+            o = s.get("original")
+            t, v = self.mod.data[s["address"] & 0x3FFFFF], self.mod.data[(s["address"] & 0x3FFFFF) + 1]
+            kind, value = self.reward_of(t, v)
+            if o and "kind" in o and (kind, value) == (o["kind"], o["id"]) and kind not in self.progression:
+                continue                                   # the vanilla reward
+            what = f"reward slot {s['n']} (event {s['events'][0]}): {kind} {value}"
+            if s["n"] not in place:
+                skipped.append(what)
+                self.skip(f"{what}: {'the mod gives it in its own events' if not o else 'no PR command gives the vanilla reward'}")
+                continue
+            if place[s["n"]][0] == "chest":
+                cid = (self.content_of_item(value) if kind == "item" else self.content_of_spell(value)
+                       if kind == "spell" and kind not in self.progression else None)
+                want_c = {"content_id": 1, "content_num": value} if kind == "gil" else {"content_id": cid, "content_num": 1}
+                if kind != "gil" and not cid:
+                    self.skip(f"{what}: no PR content for a {kind} reward in a chest yet")
+                    continue
+                for e in place[s["n"]][1]:
+                    chests.setdefault(e["file"], {})[e["obj"]] = dict(want_c)
+                n += 1
+                continue
+            new = self.reward_command(kind, value, o.get("count", 1) if kind == "item" and o.get("kind") == "item" else 1)
+            if new is None:
+                self.skip(f"{what}: no PR command for a {kind} reward yet")
+                continue
+            f, i, _ = place[s["n"]]
+            edits.setdefault(f, {})[i] = new
+            n += 1
+        for f, by in edits.items():
+            with open(f, encoding="utf-8") as fh:
+                doc = json.load(fh)
+            for i, new in by.items():
+                new["label"] = doc["Mnemonics"][i].get("label", "")
+                doc["Mnemonics"][i] = new
+            self.mm.asset(*self._group_path(f), doc)
+        for f, objs in chests.items():
+            key = self._group_path(f)
+            doc = json.loads(self.mm.assets[key][1]) if key in self.mm.assets else json.load(open(f, encoding="utf-8"))
+            for obj, want_c in objs.items():
+                msg = PC.entity_props(doc, obj, PC.is_chest).get("message_key")
+                if PC.message_key(msg, want_c["content_id"] == 1) != msg:
+                    want_c["message_key"] = PC.message_key(msg, want_c["content_id"] == 1)
+            PC.set_props(doc, objs, PC.is_chest)
+            self.mm.asset(*key, doc)
+        self.report["tables"]["rewards"] = {"slots": len(slots), "placed": len(place), "changed": n, "scripts": len(edits)}
+        self.log(f"rewards: {len(place)} of {len(slots)} reward slots found in PR scripts; {n} changed in {len(edits)} scripts")
+
+    def port_events(self):
+        """The mod's events for the kit's event VM (tools/ff5_events.py): event_vm.json beside the port, with FF V's
+        dialect (the mod's own commands included) as event_dialect.json; SnesEventHost loads both from the installed
+        port, players need no ROM. The VM runs the triggers and NPCs of the SNES maps the mod changed. Commands the
+        host has no primitive for become the PR's own: a job (C6) its SysCall, a spell (AC) and a reward slot (a
+        mod's reward command, read from its code: mod_rewards) the reward's command."""
+        import ff5_events as EV
+        mod, van = self.mod.data, self.van.data
+        parties = set(self.mm.table("monster_party").rows)
+        items = {}
+        for i in range(1, 256):
+            try:
+                c = self.content_of_item(i)
+            except (KeyError, IndexError, TypeError):
+                c = None
+            if c:
+                items[i] = c
+        # the reward command's operand n reads the slot at its table + 2n (the handler's own read: mod_rewards)
+        rw = self.mod_rewards()
+        slots = {s["n"]: s for s in rw["slots"]}
+        reward_code = rw["code"]
+        self.key_items = self.key_items or dict(rw["key_items"])
+        missing = Counter()
+        last = {}       # the reward the last reward command gave (its line command names it)
+
+        def pr_ops(rom, op, b):
+            new = None
+            kind_of = rom.ext.get(op)
+            if op == 0xB7:
+                got = EV.party_ops(b, script_op)
+                if not got:
+                    missing["party"] += 1
+                return got
+            if op == 0xD0:
+                got = EV.spc_ops(b, script_op)
+                if not got:
+                    missing["sound_driver"] += 1
+                return got
+            if kind_of == "reward_line":
+                got = self.reward_line(*last["reward"]) if last.get("reward") else None
+                if not got:
+                    missing["reward_line"] += 1
+                return got
+            if op == 0xA1 and b:
+                # a shop: the kit's KIT:shop opens the PR product group the idmap gave that SNES shop (its stock is
+                # the port's, port_shops)
+                gid = self.idm.shops.get(b[0])
+                new = script_op("SysCall", s=[f"KIT:shop {gid}"], comment=f"SNES shop {b[0]}") if gid else None
+                if new is None:
+                    missing["shop"] += 1
+            elif op in (0xD2, 0xC2):
+                got = EV.vehicle_ops(op, b, script_op)
+                if not got:
+                    missing["vehicle"] += 1
+                return got
+            elif op == 0xC6 and b:
+                new = self.reward_command("job", EV.job_of_bit(b[0]))
+            elif op == 0xAC and b:
+                new = self.reward_command("spell", b[0], progressive=False)
+            elif op == reward_code and b and b[0] in slots:
+                a = slots[b[0]]["address"] & 0x3FFFFF
+                kind, value = self.reward_of(mod[a], mod[a + 1])
+                last["reward"] = (kind, value)
+                if kind == "key":
+                    got = self.key_item_reward(value)
+                    if got is None:
+                        missing["key"] += 1
+                    return got
+                new = self.reward_command(kind, value) if kind else None
+                if new is None:
+                    missing[kind or "unknown"] += 1
+            return [new] if new else None
+
+        pkg = EV.package(mod, self.name, vanilla=van, own="changed", items=items, parties=parties,
+                         battle_groups=EV.battle_groups(mod), pr_ops=pr_ops,
+                         dialog={str(i): r for i, r in self.dialog_rows().items()}, **self.audio())
+        rom = EV.Rom(mod, van)
+        if not pkg["owned"]:
+            self.report["events"] = {"owned_maps": 0}
+            self.log("events: the mod changes no event (nothing for the VM)")
+            return
+        pkg["dialect"] = "event_dialect.json"
+        if pkg.get("start"):
+            # the mod's own New Game: its tables again with the start rows (this stage runs after the tables' write)
+            self.set_start(pkg["start"])
+            self.mm.write()
+            self.report["start"] = pkg["start"]
+            self.log(f"start: New Game on PR map {pkg['start']['map']} point {pkg['start']['point']}, then event "
+                     f"{pkg['start']['event']:#x} (SNES map {pkg['start']['snes_map']})")
+        os.makedirs(self.out, exist_ok=True)
+        EV.write_json(os.path.join(self.out, "event_vm.json"), pkg)
+        EV.write_json(os.path.join(self.out, "event_dialect.json"), EV.dialect(rom.ext))
+        trig = sum(len(r["triggers"]) for m in pkg["maps"].values() for r in m["rooms"])
+        self.report_dialog(rom, pkg)
+        self.report["events"] = {"owned_maps": len(pkg["owned"]), "events": len(pkg["events"]) - 1,
+                                 "entries": len(pkg["entries"]), "routed_triggers": trig, "warps": len(pkg["warps"]),
+                                 "pr_ops": len(pkg["pr_ops"]), "rewards_without_command": dict(missing),
+                                 **pkg["notes"]}
+        self.log(f"events: {len(pkg['owned'])} SNES maps on the VM, {trig} routed triggers, {len(pkg['warps'])} warps, "
+                 f"{len(pkg['pr_ops'])} commands as PR ops (rewards without one: {dict(missing)}); moved {rom.moved}")
+
+    # --- dialogue (tools/ff5_line_map.py: the SNES line -> PR story key map, on the shared tools/snes_line_map.py) ---
+
+    def _texts(self):
+        if not hasattr(self, "_dlg"):
+            import ff5_line_map as LM
+            import snes_line_map as SL
+            self._dlg = (LM.texts(self.mod.data), LM.texts(self.van.data), LM.load(),
+                         LM.load(min_score=SL.MIN_EVENT_PAIR, max_keys=SL.PLACE_MAX_KEYS))
+        return self._dlg
+
+    def dialog_rows(self):
+        """The event VM's dialogue rows: a line the mod left as it was shows the PR's own keys for it (sure pairs,
+        then weaker ones: the base's English isn't shipped); a line the mod wrote or changed, its own text."""
+        import snes_line_map as SL
+        mt, vt, sure, weak = self._texts()
+        return SL.rows(mt, vt, {**weak, **sure})
+
+    def audio(self):
+        """{"songs", "sounds"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
+        import ff5_song_map as SM
+        if not os.path.exists(SM.PATH):
+            return {}
+        songs, sounds = SM.load()
+        return {"songs": songs, "sounds": sounds}
+
+    def report_dialog(self, rom, pkg):
+        """How the lines the VM-owned maps show are told: the PR's keys, the mod's text, or no text yet."""
+        import ff5_line_map as LM
+        src = LM.Source(self.mod.data)
+        ids = set()
+        for m in pkg["owned"]:
+            for seq in src.event_sequences(m):
+                ids.update(seq)
+            ids.update(src.npc_lines(m))
+        rows = pkg["dialog"]
+        c = Counter("text" if "text" in rows.get(str(i), {}) else "pr_key" if "key" in rows.get(str(i), {})
+                    else "none" for i in ids)
+        self.report.setdefault("text", {})["vm_lines"] = dict(c)
+        # songs and sounds the owned maps' events play: with a PR id, or not
+        import ff5_song_map as SM
+        used = {"songs": set(), "sounds": set()}
+        for m in pkg["owned"]:
+            for e in src.me.get(m, ()):
+                for k, v in SM.event_audio(src.rom, e).items():
+                    used[k].update(v)
+        audio = {k: {"used": len(v), "mapped": sum(str(x) in pkg[k] for x in v)} for k, v in used.items()}
+        self.report["events_audio"] = audio
+        self.log(f"audio: the owned maps' events play {audio['songs']['used']} songs ({audio['songs']['mapped']} with "
+                 f"a PR bgm) and {audio['sounds']['used']} sounds ({audio['sounds']['mapped']} with a PR SE)")
+        self.log(f"dialogue: the owned maps show {len(ids)} lines: {c['pr_key']} on the PR's keys, {c['text']} the "
+                 f"mod's own text, {c['none']} with no text yet")
+
+    def port_dialogue(self):
+        """The mod's changed lines on the PR's own story keys, where the scene still plays through the PR's scripts
+        (its SNES map isn't one the event VM owns); the VM-owned maps' lines go in the package (dialog_rows)."""
+        import ff5_events as EV
+        import ff5_line_map as LM
+        import snes_line_map as SL
+        mt, vt, sure, _weak = self._texts()
+        mrom = EV.Rom(self.mod.data, self.van.data)
+        owned = EV.owned_maps(mrom, EV.Rom(self.van.data))
+        src = LM.Source(self.mod.data)
+        owned_ids = set()
+        for m in owned:
+            for seq in src.event_sequences(m):
+                owned_ids.update(seq)
+            owned_ids.update(src.npc_lines(m))
+        placed = SL.place(mt, vt, sure, owned_ids)
+        if placed:
+            self.mm.text("story_mes_en").update(placed)
+        changed = [i for i in mt if mt[i] != vt.get(i)]
+        self.report.setdefault("text", {})["dialogue"] = {
+            "changed_lines": len(changed), "placed_on_pr_keys": len(placed),
+            "changed_in_owned_maps": sum(i in owned_ids for i in changed),
+            "changed_unplaced": sorted(i for i in changed if i not in owned_ids and i not in sure)}
+        self.log(f"dialogue: the mod changed {len(changed)} lines; {len(placed)} PR story keys carry them (scenes "
+                 f"outside the {len(owned)} VM-owned maps)")
+
+    def _group_path(self, f):
+        rel = os.path.relpath(f, self.gd.root).replace("\\", "/")
+        group, path = rel.split("/", 1)
+        return group, path
+
+    STAGES = ("port_items", "port_spells", "port_monsters", "port_formations", "port_shops", "port_key_items",
+              "port_chests", "port_rewards", "port_reward_lines", "port_weapon_effects", "port_names", "port_dialogue",
+              "write_battle_extra")
+    WRITE_STAGES = ("port_events",)
+    vanilla_rom_path = staticmethod(F5.vanilla_rom_path)
+    NO_FONT_HELP = "(FF IV's option; FF V reads names from its tables)"
+    COMBAT_HELP = "default pr: the PR's own"
+
+    @classmethod
+    def cli_args(cls, ap):
+        ap.add_argument("--atb", choices=("snes", "pr"), default=None,
+                        help="the port's default ATB (combat.json; default snes: FF V's SNES ATB on the PR's battles)")
+
+    @classmethod
+    def cli_kwargs(cls, a):
+        return {"atb": a.atb}
+
+
+ARMOR_NONE = F5.ARMOR.start
+
+
+@fact
+def known_patches(mod, van):
+    """[{id, data}] of the catalogue's FF V patches present in the mod (patch_catalog.scan; a code scan: a fact)."""
+    import patch_catalog as PCat
+    cat = PCat.read_catalog()
+    sub = {"patches": [p for p in cat["patches"] if p.get("base") == "ff5"]}
+    if not sub["patches"]:
+        return []
+    found, _ = PCat.scan(mod, van, sub, base_name="ff5")
+    by_id = {p["id"]: p for p in sub["patches"]}
+    return [{"id": r["id"], "data": by_id[r["id"]].get("pr", {}).get("data", {})} for r in found if r["state"] == "present"]
+
+
+@fact
+def reward_code(mod, van):
+    """The mod's reward command and its key items as its code gives them (tools/ff5_mod_code.py; a code scan: a fact):
+    {"code", "key_type", "key_dispatch": [ids the dispatcher names], "key_table": {id: entry} for every id a slot
+    could give}."""
+    import ff5_mod_code as MC
+    cmds = MC.own_commands(mod, van, sizes=MC.vanilla_sizes())
+    code, _ = MC.reward_command(cmds)
+    out = {"code": code, "key_type": None, "key_dispatch": [], "key_table": {}}
+    if code is None:
+        return out
+    t = MC.key_item_type(mod, van, cmds)
+    if t is not None:
+        out["key_type"] = t
+        out["key_dispatch"] = sorted(MC.key_items(mod, van, cmds))
+        out["key_table"] = MC.key_items(mod, van, cmds, [(t, k) for k in range(256)])
+    return out
+
+
+def main(argv=None):
+    return Port.main(argv, __doc__)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

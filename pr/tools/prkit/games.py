@@ -298,8 +298,9 @@ class Game:
 
     @property
     def vanilla(self):
-        """The game's own data, extracted (kit.py extract): <group>/<container path> + keys."""
-        return os.path.join(self.workspace, "vanilla")
+        """The game's own data, extracted (kit.py extract): <group>/<container path> + keys; a generator bundle's own
+        copy where one is set (set_vanilla)."""
+        return _VANILLA.get(self.id) or os.path.join(self.workspace, "vanilla")
 
     @property
     def api_dump(self):
@@ -348,6 +349,18 @@ def write_props(path=None):
 
 
 _cache = {}
+
+
+_VANILLA = {}
+
+
+def set_vanilla(game_id, path):
+    """Where a game's data is read from instead of the project's extract (an in-game generator's copy, made on the
+    player's machine: tools/gamedata.py); None goes back to the extract."""
+    if path:
+        _VANILLA[game_id] = path
+    else:
+        _VANILLA.pop(game_id, None)
 
 
 def get(name):
