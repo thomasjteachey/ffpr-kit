@@ -25,6 +25,7 @@ namespace PrKit.Ff6
     // Units: p<n> = the n-th party member (GetPlayerUnits order, dead ones included), e<n> = the n-th monster.
     public static class HarnessBattle
     {
+        static double lastAiTimer = -1;   // aitimer's last reading
         static bool registered;
 
         public static void Register()
@@ -38,6 +39,16 @@ namespace PrKit.Ff6
             // the AI host's test kill (the mod's AiFights has the same): every enemy dies the game's way, so a scripted story
             // fight the kit's enemyhp 1 can't finish (an invincible part, a flee script) still ends (story_bosses.py)
             Harness.Register("endfight", _ => SnesAiHost.KillAllForTest("endfight"), "endfight: every enemy left dies the game's way");
+            Harness.Register("bodies", _ => SnesAiHost.BodiesForTest(), "bodies: each monster's sprite as drawn: renderers, fade, material alpha/dissolve/tint, position");
+            Harness.Register("aitimer", _ =>
+                             {
+                                 double s = SnesAiHost.BattleTimerSeconds;
+                                 if (s < 0) return "no AI fight";
+                                 string since = lastAiTimer < 0 ? "first reading" : $"{s - lastAiTimer:+0.00;-0.00} s since the last reading";
+                                 lastAiTimer = s;
+                                 return $"ai battle timer {s:0.00} s = {(int)(s * 60.0988 / 16)} ticks ({since})";
+                             },
+                             "aitimer: the AI scripts' battle timer (FC 16 reads ticks / 2), seconds of battle time, and its change since the last aitimer");
             Harness.Register("giveespers", GiveEspers, "giveespers [all|<content id>..]: magicite into the inventory (memory only)");
             Harness.Register("ticks", Ticks, "ticks [clear]: the kit's SNES status clock this run: Regen/Sap/Poison ticks per fighter (count, gaps in s)");
         }

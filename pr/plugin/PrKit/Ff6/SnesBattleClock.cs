@@ -22,7 +22,7 @@ namespace PrKit.Ff6
             float dt = Time.deltaTime;
             try
             {
-                if (Paused() || SnesActionFreeze.Held()) return 0f;
+                if (Paused() || SnesActionFreeze.Held() || HeldByAnotherMod()) return 0f;
                 return dt * SnesQuickfill.Factor();
             }
             catch (Exception e)
@@ -30,6 +30,17 @@ namespace PrKit.Ff6
                 Hooks.WarnOnce("battleclock", e);
                 return dt;
             }
+        }
+
+        // Another mod holding the battle's time (a Pause battle mode that stops every gauge while a command is chosen):
+        // it writes the held frame to BattleTimeHooks' key from the status timers' update. Without this the scripts'
+        // timers ran on while every gauge stood still, so a timed script (hide a part when the battle timer reaches
+        // n) acted again before the monsters it timed had a turn (2026-12-13). The previous frame counts too: the
+        // caller's update may run before the battle's in a frame.
+        public static bool HeldByAnotherMod()
+        {
+            int f = Time.frameCount;
+            return BattleTimeHooks.IsHeldFrame(f) || BattleTimeHooks.IsHeldFrame(f - 1);
         }
 
         // the game's own pause this frame (FF6's battle update doesn't run)

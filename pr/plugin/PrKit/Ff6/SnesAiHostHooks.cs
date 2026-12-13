@@ -558,7 +558,7 @@ namespace PrKit.Ff6
                     }
                 }
             }
-            if (q.Count == 0) q.Add((Nothing, null));   // an idle turn: the PR's own "nothing"
+            if (q.Count == 0) q.Add((Nothing, IdleTarget(f, me, slot)));   // an idle turn: the PR's own "nothing"
             Turns++;
             LastTurn = $"monster {snesId} slot {slot}: {string.Join("; ", acts)} => {Show(q)}";
             if (Verbose) Log(" turn: " + LastTurn);
@@ -584,6 +584,22 @@ namespace PrKit.Ff6
             Rewrite(bc, MarkTurn, q, lines, true);
             Plan(me, q);
             return false;
+        }
+
+        // An idle turn's "nothing" aims at its monster itself (the PR's pick), but a monster hidden with its AI core kept
+        // is untargetable and the game's act set-up throws on an untargetable self-target (2026-12-12: a NullReference
+        // in BattleActExection.InitPrepareState every frame): its idle act aims at a party member instead.
+        static Il2CppReferenceArray<BattleUnitData> IdleTarget(Fight f, BattleUnitData me, int slot)
+        {
+            if (me == null || !f.Hidden.Contains(slot) || !HasCondition(me, NotTargetingCondition)) return null;
+            foreach (var u in Units())
+            {
+                if (u?.TryCast<BattlePlayerData>() == null) continue;
+                var p = u.BattleUnitDataInfo?.Parameter;
+                if (p == null || p.CurrentHP <= 0 || HasCondition(u, NotTargetingCondition)) continue;
+                return new Il2CppReferenceArray<BattleUnitData>(new[] { u });
+            }
+            return null;
         }
 
         // ---- what hit it ----------------------------------------------------------------------------------

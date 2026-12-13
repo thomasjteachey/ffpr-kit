@@ -73,6 +73,10 @@ namespace PrKit.Ff6
             // restore then hide on a dead one: vanilla Number 128's arms), brought in when their script shows them
             public readonly HashSet<int> HiddenByScript = new HashSet<int>(), Dormant = new HashSet<int>();
             public readonly double[] HiddenTurnAt = new double[6];
+            // UniqueIds hidden by another monster's script with only NotTargeting (their PR AI core kept): given
+            // Escape when nothing shown is left, so the battle can end (SnesAiHostEntries.EndWithOnlyHidden)
+            public readonly HashSet<int> HiddenKeepingCore = new HashSet<int>();
+            public double OnlyHiddenSince = -1;   // Clock since when only those were left (-1: not now)
             public bool HoldEnd;   // F5 mode 4: the battle can't end until a monster is shown
             public double HoldUntil;   // a hold's safety limit (Clock): nothing keeps a battle open for good
             // a death's entries/exits, applied once the dying monster has left the field (the PR is still
@@ -306,6 +310,7 @@ namespace PrKit.Ff6
             PumpCreations(Current);
             HiddenTurns(Current);
             ZeroHpChecks(Current);
+            EndWithOnlyHidden(Current);
         }
 
         // dt: the frame's time (the host's own clock); battleDt: the battle clock's (the scripts' timers)
