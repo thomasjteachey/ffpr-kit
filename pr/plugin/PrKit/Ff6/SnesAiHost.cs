@@ -109,6 +109,7 @@ namespace PrKit.Ff6
             public bool EndBattleRequested;    // FB 02/09: finish after the current AI pass
             public double EndBattleAt;         // when it was asked for (its battle lines still showing hold it)
             public readonly HashSet<int> EraseOnDeath = new HashSet<int>();   // its death's final attack: the erase-all
+            public readonly HashSet<int> RaiseFinalOnKill = new HashSet<int>();   // its kill raises that final attack itself
             public readonly Dictionary<int, List<string>> EraseLines = new Dictionary<int, List<string>>();   // the lines its script showed with it
             public readonly Dictionary<int, double> LinesBeforeDeath = new Dictionary<int, double>();   // its death waits for its last words (until)
             // "everyone dies like a boss": if the fight still has monsters standing at this Clock (the PR
