@@ -20,6 +20,7 @@ namespace PrKit.Ff6
     //                                  own AbilityId, or item:CONTENT), a target unit or allp / alle. A party member's act goes as an
     //                                  interrupting counter, a monster's as a Normal act: a randomizer mod's finding (its junction acts,
     //                                  a self-test: a party member's Normal or plain interrupt acts never landed).
+    //   finishfight [hp]               enemies at <hp> (1), the party revived, cured of what stops acting, HP full; enemy evasion 0
     //   endfight                       every enemy dies the game's way (the kit's AI host: SnesAiHost.KillAllForTest)
     //   giveespers [all|<content id>..]   magicite into the inventory (memory only; content type 9), e.g. to see
     //                                  a mod's Magicite list in a test
@@ -36,6 +37,7 @@ namespace PrKit.Ff6
             Harness.Register("units", _ => Units(), "units: every fighter in the battle (p0.. party, e0.. monsters): HP, MP, conditions");
             Harness.Register("unithp", UnitHp, "unithp <unit> <hp> [mp]: set a fighter's HP (and MP); units p0.. / e0..");
             Harness.Register("cond", Cond, "cond <unit> +<ConditionType>|-<ConditionType>: add or remove a condition (name or number)");
+            Harness.Register("finishfight", FinishFight, "finishfight [hp]: a battle test's end: every enemy left at <hp> (1) and the party fit to finish them (KO and the statuses that stop a member acting removed, HP full)");
             Harness.Register("act", Act, "act <unit> <command> <ability|0|item:CONTENT> <unit|allp|alle> [turn] [while-active] [confirm]: queue an act");
             Harness.Register("battlefocus", _ => $"battle focus: {Name(Last.UI.BattleUIManager.Instance?.GetSelectedTarget())}",
                 "battlefocus: the player currently choosing a command");
@@ -154,6 +156,62 @@ namespace PrKit.Ff6
         {
             if (int.TryParse(s, out int n)) { t = (ConditionType)n; return true; }
             return Enum.TryParse(s, true, out t);
+        }
+
+        // finishfight [hp]: a sweep's judgment, after the monsters' own turns were tested: every enemy left at <hp> (1) and
+        // the party able to finish them: KO'd members back up, the statuses that stop a member acting or aiming removed,
+        // HP full. Monsters that confuse or KO the whole party (Confusion on all, the members then beat each other) left
+        // the test fight running with nobody able to land the last hit.
+        static readonly ConditionType[] Disabling =
+        {
+            ConditionType.UnableFight, ConditionType.Mineralization, ConditionType.SlowlyMineralization, ConditionType.Confusion,
+            ConditionType.Bersak, ConditionType.Sleep, ConditionType.Paralysis, ConditionType.Stop, ConditionType.Kappa,
+            ConditionType.Frog, ConditionType.Pig, ConditionType.Zombie, ConditionType.Blind, ConditionType.Doom, ConditionType.Manipulate,
+        };
+
+        const int GiveUpAfter = 15;
+        static IntPtr finishBattle;
+        static int finishCalls;
+
+        static string FinishFight(string[] a)
+        {
+            int hp = a.Length > 0 && int.TryParse(a[0], out int h) && h >= 1 ? h : 1;
+            var bm = BattlePlugManager.Instance();
+            var cc = bm?.BattleConditionController;
+            if (bm == null || cc == null || !bm.IsBattle()) return "error: not in battle";
+            int enemies = 0, fit = 0;
+            var foes = bm.GetEnemyUnits();
+            if (foes != null)
+                foreach (var e in foes)
+                {
+                    var p = e?.BattleUnitDataInfo?.Parameter;
+                    if (p == null || p.CurrentHP <= 0) continue;
+                    p.CurrentHP = Math.Min(hp, p.ConfirmedMaxHp());
+                    // a monster that dodges every blow (evasion 255: its real-game answer is magic, which an auto party
+                    // doesn't cast) still takes the last hit
+                    if (p.BaseEvasionRate > 0) p.BaseEvasionRate = 0;
+                    enemies++;
+                }
+            var party = bm.GetPlayerUnits();
+            if (party != null)
+                foreach (var u in party)
+                {
+                    var p = u?.BattleUnitDataInfo?.Parameter;
+                    if (p == null) continue;
+                    var has = new HashSet<ConditionType>();
+                    if (p.CurrentConditionList != null) foreach (var c in p.CurrentConditionList) if (c != null) has.Add((ConditionType)c.ConditionType);
+                    bool changed = false;
+                    foreach (var t in Disabling) if (has.Contains(t)) { cc.InterruptRemoveCondition(u, t); changed = true; }
+                    if (p.CurrentHP < p.ConfirmedMaxHp()) { p.CurrentHP = p.ConfirmedMaxHp(); changed = true; }
+                    if (changed) fit++;
+                }
+            // the party had its chance (an auto party may only Defend, or the monsters keep confusing it): after
+            // GiveUpAfter calls in one battle with enemies still up, they die the game's way (the endfight path)
+            IntPtr key = foes != null && foes.Length > 0 && foes[0] != null ? foes[0].Pointer : IntPtr.Zero;
+            if (key != finishBattle) { finishBattle = key; finishCalls = 0; }
+            if (enemies > 0 && ++finishCalls > GiveUpAfter)
+                return $"finishfight: the party landed no last hit in {GiveUpAfter} calls: " + SnesAiHost.KillAllForTest("finishfight");
+            return $"finishfight: {enemies} enemies at {hp} HP, {fit} party members made fit to fight";
         }
 
         static string Cond(string[] a)
