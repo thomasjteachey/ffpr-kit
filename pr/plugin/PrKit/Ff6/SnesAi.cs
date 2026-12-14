@@ -149,6 +149,9 @@ namespace PrKit.Ff6
             m.CounterLoop = m.CounterStart < 0 ? 0 : m.CounterStart;
             return m;
         }
+
+        // its state as of now, to run ahead on without changing it (the script is shared, read only)
+        public SnesAiMonster Copy() => (SnesAiMonster)MemberwiseClone();
     }
 
     public static class SnesAi
