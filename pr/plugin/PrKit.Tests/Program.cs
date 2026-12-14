@@ -40,6 +40,7 @@ static class Program
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
+        Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
     }
@@ -83,6 +84,72 @@ static class Program
         c = PrKit.Ff6.BattleCalcRules.Compose(100, Hit, none, noF,
             new List<(string, Func<int, (int, int, int[])?>)> { ("ko", v => (v, PrKit.Ff6.BattleCalcRules.Keep, new[] { 1 })) }, noC);
         Eq((true, 100, "1"), (c.Changed, c.Value, string.Join(",", c.AddConditions ?? new int[0])), "an override adding a condition is a change");
+    }
+
+    // PrKit/Ff6/SnesAiLives.cs: lives left from a counter script, as Extra Options shows them after the HP
+    static void ExtraLives()
+    {
+        // Brave New World's Yeti (SNES monster 272): at 0 HP it restores itself and counts the death in its own
+        // byte ($24); with one death counted, everyone dies like a boss
+        byte[] main = { 0xF0, 0xEE, 0xEE, 0xFE, 0xFF };
+        byte[] Script(int deaths) => main.Concat(new byte[] { 0xFC, 0x06, 0x36, 0x00, 0xF5, 0x00, 0x00, 0x01, 0xF8, 0x24, 0x81,
+            0xFC, 0x0D, 0x24, (byte)deaths, 0xF5, 0x0C, 0x05, 0xFF, 0xFE, 0xFC, 0x05, 0x00, 0x00, 0xF0, 0xEF, 0xFE, 0xFE, 0xFF }).ToArray();
+        var b = new QuietBattle();
+        var vars = new byte[0x24];
+        var yeti = SnesAiMonster.FromScript(Script(1));
+        Expect(2, SnesAiLives.Left(yeti, 4, b, vars), "Yeti at the start");
+        Expect(0, yeti.Var, "the run-ahead leaves its byte alone");
+        yeti.Var = 1;
+        Expect(1, SnesAiLives.Left(yeti, 4, b, vars), "Yeti after its first death");
+        Expect(4, SnesAiLives.Left(SnesAiMonster.FromScript(Script(3)), 4, b, vars), "three deaths counted");
+        // in slot 2 its F5 names slot 0: not itself, so no extra life
+        Expect(1, SnesAiLives.Left(SnesAiMonster.FromScript(Script(1)), 6, b, vars), "a restore of another slot");
+        // a restore with no end: capped
+        byte[] forever = main.Concat(new byte[] { 0xFC, 0x06, 0x36, 0x00, 0xF5, 0x00, 0x00, 0x01, 0xFE, 0xFF }).ToArray();
+        Expect(SnesAiLives.Max, SnesAiLives.Left(SnesAiMonster.FromScript(forever), 4, b, vars), "a restore every time");
+        Expect(1, SnesAiLives.Left(SnesAiMonster.FromScript(main), 4, b, vars), "no counter section");
+    }
+
+    static void Expect(int want, int got, string what)
+    {
+        if (want != got) throw new Exception($"{what}: {got}, expected {want}");
+    }
+
+    // a battle where nothing is known: everyone present, alive, at full HP
+    sealed class QuietBattle : ISnesAiBattle
+    {
+        public int Rand(int n) => 0;
+        public int CharActor(int slot) => slot;
+        public bool MonsterPresent(int slot) => true;
+        public int TargetableMask() => 0x3F0F;
+        public bool Dead(int unit) => false;
+        public int Status(int unit, int word) => 0;
+        public int Hp(int unit) => 9999;
+        public int Mp(int unit) => 999;
+        public int Level(int unit) => 30;
+        public int WeakElements(int unit) => 0;
+        public bool CharPresentFlag(int slot) => true;
+        public int BattleTimer() => 0;
+        public int MonsterTimer(int unit) => 0;
+        public int Formation() => 0;
+        public int CharsAlive() => 4;
+        public int MonstersAlive() => 6;
+        public int MonsterTypesAlive() => 1;
+        public int MonstersInBattleMask() => 0x3F;
+        public int MonstersAliveMask() => 0x3F;
+        public bool GauRecruited() => false;
+        public byte BattleVar(int i) => 0;
+        public int RetalTarget(int unit) => -1;
+        public int RetalCmdTarget(int unit) => -1;
+        public int RetalCommand(int unit) => 0;
+        public int RetalAttack(int unit) => 0;
+        public int RetalItem(int unit) => 0;
+        public int RetalElemTarget(int unit) => -1;
+        public int RetalElements(int unit) => 0;
+        public int RetalFlags(int unit) => 0;
+        public int PrevAttacker(int unit) => -1;
+        public int TargettingTarget(int unit) => -1;
+        public void ClearTargettingTarget(int unit) { }
     }
 
     static void Test(string name, Action body)
