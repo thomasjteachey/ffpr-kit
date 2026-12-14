@@ -1226,6 +1226,14 @@ by its graphics pointer, not its pixels) for an input with no graphics.
   (2026-11-21): the game's own speaker format (story line key -> its name box, e.g. `(GAU)` or `Impresario`),
   set in `MessageManager.speakerDictionary`. A mod that writes one keeps the vanilla lines of the keys it
   changes in its baseline, as for story text (Beyond Chaos: `bc_events.speaker_keys()`).
+  A seed that is a whole port (its own Magicite folder: tables, texts, map files, the port hosts' packages;
+  Career Day) is taken in at the title screen without a restart (2026-12-14, `Seeds/LivePort.cs`):
+  `LivePort.Before(folder)` before the folder is replaced, then `LivePort.After(features, folder, vanillaDir)`.
+  That rebuilds Magicite's registry (`MagiciteLive`: Magicite's own GenOurFiles/FillOurFiles again, so new
+  and dropped files take effect). It sets the port's tables and texts, and puts back to the game's own any
+  row or text the earlier port changed and this one doesn't (`LiveData.Apply(dir, vanillaDir)`, `LiveData.Note`).
+  It also reloads the port hosts (`FeatureHost.ReloadPort`: the event VM reads its package again, and hosts
+  that found no port at load start now). An AI or engine package that a host already runs still needs a restart.
 
 - **Brave New World is on the kit** (2026-11-11, plugin v0.22.1): `BnwPlugin.csproj` imports `PrKit.props`,
   its 236 hook calls use `Hooks.*` (the same code `EsperHooks` held), `GameHarness` is the kit's `Harness`

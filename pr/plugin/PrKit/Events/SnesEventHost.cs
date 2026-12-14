@@ -82,6 +82,35 @@ namespace PrKit.Events
             }
         }
 
+        // The port's package read again (its Magicite folder changed while the game runs: a new seed): this copy, if it
+        // hosts, reads it in the background as at startup and installs it in place of the old one (a fresh VM state);
+        // a copy that found no package at startup looks again and claims the VM as Start does. Between games only.
+        public static string Reload()
+        {
+            if (!started) return "not started";
+            if (loading != null) return "still loading";
+            if (!Hosting)
+            {
+                if (Other != null) return $"hosted by {HostedBy ?? "another plugin"}";
+                started = false;
+                Start(harmony);
+                return Hosting ? null : State;
+            }
+            var found = Find();
+            if (found.Length != 1) return State = found.Length == 0 ? "no port package in " + MagiciteDir.ImportDir
+                                                     : "several ports' packages: " + string.Join(", ", found.Select(Path.GetFileName));
+            Folder = found[0];
+            string folder = Folder;
+            clock = System.Diagnostics.Stopwatch.StartNew();
+            loading = Task.Run(() => Read(folder));
+            State = $"reloading {Path.GetFileName(folder)}";
+            Kit.Info($"[snesev] host: {Path.Combine(folder, PackageFile)} read again in the background");
+            return null;
+        }
+
+        // the package is in (after Start or Reload)
+        public static bool Loaded => Hosting && loading == null && SnesEventRunner.Package != null;
+
         // the Magicite folders that hold a port's package
         static string[] Find()
         {

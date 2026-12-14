@@ -42,7 +42,7 @@ namespace PrKit.Engine
             var found = Directory.Exists(dir)
                 ? Directory.GetDirectories(dir).Where(f => File.Exists(Path.Combine(f, PackageFile))).OrderBy(f => f).ToArray()
                 : Array.Empty<string>();
-            if (found.Length == 0) { State = "no port engine package in " + dir; return; }
+            if (found.Length == 0) { State = "no port engine package in " + dir; started = false; return; }   // Start may look again
             if (found.Length > 1) { State = "several ports' engine packages, none run"; Kit.Warn("[snesengine] " + State); return; }
             Load(found[0]);
         }
