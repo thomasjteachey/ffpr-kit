@@ -197,7 +197,7 @@ namespace PrKit.Events
         }
 
         // the map range's corner: the game's cells + this = the tilemap's (the map files' and SetPos's)
-        static (int X, int Y) Origin(Last.Map.FieldController fc)
+        internal static (int X, int Y) Origin(Last.Map.FieldController fc)
         {
             int ox = 0, oy = 0;
             try
