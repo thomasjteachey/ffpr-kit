@@ -19,7 +19,7 @@ namespace PrKit.Ff6
     {
         public const int JumpCondition = 420, HideCondition = 416, NotTargetingCondition = 667;
         public static int Seen, Dropped, Reaimed;
-        public static string Last = "none";   // the last act checked: attacker -> targets (harness)   // acts checked (harness bnwhorn and the like), jumpers dropped, acts re-aimed
+        public static string Last = "none";   // the last act checked: attacker -> targets (a mod's harness command reads these counters)
         static bool applied;
         static string tag = "[kit]";
         static readonly Random Rng = new Random();
