@@ -1261,7 +1261,7 @@ class Port(SnesPort):
             evs = [e for e in sl.get("events", []) if e in event_map]
             place = area_of(event_map[evs[0]]) if evs else {"key": None, "text": ""}
             checks.append({"slot": sl["n"], "place": place["key"], "place_text": place["text"], "reward": name_key,
-                           "reward_text": text, "kind": kind, "done": done})
+                           "reward_text": text, "kind": kind, "done": done, "events": sl.get("events", [])})
         # the world maps (SNES 0-2: worlds 1-3) as PR map ids, and the key items that bring a world's vehicles
         worlds = []
         for w in range(3):
