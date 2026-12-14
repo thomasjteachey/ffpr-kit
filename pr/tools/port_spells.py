@@ -22,6 +22,13 @@ STATUS_TO_COND = {0: 9, 1: 15, 2: 10, 4: 33, 5: 13, 6: 11, 7: 5, 8: 14, 9: 4, 10
 # Removal groups also list each status's "permanent" twin.
 COND_TWIN = {10: 88, 9: 89, 16: 90, 33: 87, 17: 96, 23: 93, 22: 94, 24: 92, 21: 95, 18: 91, 5: 100}
 STATUS_FUNCS = {9, 10, 12}
+# PR functions that carry one SNES special effect (vanilla: every ability using them has that effect, none has
+# $FF): 63 = $1C "Reflect???" (hits only targets with Reflect: removes it, sets its group), 32 = $1B (heal by the
+# caster's HP), 78 = $25 (Quake's ground effect) ... A template's copy is wrong once the mod's spell has no
+# effect: a mod's Reflect+Image spell built on Reflect??? kept 63 and missed every target without Reflect.
+EFFECT_FUNCS = {11, 16, 17, 32, 41, 50, 56, 63, 64, 66, 78}
+MAGIC_DAMAGE_FUNC, PHYSICAL_DAMAGE_FUNC = (3, 1, 0, 0), (2, 0, 0, 0)
+NO_EFFECT = 0xFF  # spell special effect byte: none
 LIFT_FLAG = 0x04  # flags3 bit: spell removes its statuses instead of adding them
 DANCE_TYPE, ENEMY_SKILL_TYPE = "637", "504"  # ability.type_id: Mog's dances, monsters' special skills
 DESPERATION_TYPES = {"620", "621"}  # ability.type_id: desperation attacks (228-240), Interceptor's (226-227)
@@ -213,9 +220,18 @@ class SpellPorter:
         # kept the dance's status cure alone and showed "Miss" on every target, the user 2026-11-22)
         heal = (bool(b.flags3 & HEAL_FLAG) and not tmpl_spell.flags3 & HEAL_FLAG
                 and not any(f[0] == 1 and f[1] == 2 for f in sig))
-        if tb == bb and tl == bl and not swap and not heal and not fixed_heal:
+        # the mod's spell has no special effect but the template had one: its effect functions go (a spell with
+        # another effect keeps them: which function that effect needs isn't known here, e.g. two blow-away effects)
+        effect_gone = (b.effect == NO_EFFECT and tmpl_spell.effect != NO_EFFECT
+                       and any(f[0] in EFFECT_FUNCS for f in sig))
+        if tb == bb and tl == bl and not swap and not heal and not fixed_heal and not effect_gone:
             return gid
-        funcs = [f for f in sig if f[0] not in STATUS_FUNCS]
+        funcs = [f for f in sig if f[0] not in STATUS_FUNCS and not (effect_gone and f[0] in EFFECT_FUNCS)]
+        # a damage spell (power, no heal) left without a damage function: the PR's Physical or Magic one, as
+        # the physical bit says (a mod's power-60 Blind spell built on Pearl Wind kept only its heal-by-HP)
+        if (effect_gone and b.power and not b.flags3 & HEAL_FLAG and not fixed_heal
+                and not any(f[0] in (1, 2, 3) for f in funcs)):
+            funcs.insert(0, list(PHYSICAL_DAMAGE_FUNC if b.flags1 & 0x01 else MAGIC_DAMAGE_FUNC))
         if fixed_heal:
             # The ROM supplies the recovery effect. Only borrow the template's presentation:
             # Pep Up also kills the caster and restores MP, which Repair does neither of.
