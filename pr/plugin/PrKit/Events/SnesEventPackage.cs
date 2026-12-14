@@ -186,7 +186,9 @@ namespace PrKit.Events
                     var v = x.Value;
                     var line = new Line
                     {
-                        Text = v.TryGetProperty("text", out var t) ? t.GetString() : "",
+                        // a port may write its own lines in the message files' form (line breaks as a literal \n, which
+                        // the game's loader turns into line breaks); the VM sets them straight into the game's text
+                        Text = (v.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "").Replace("\\n", "\n"),
                         Key = v.TryGetProperty("key", out var k) ? k.GetString() : null,
                         Choices = v.TryGetProperty("choices", out var c) ? c.GetInt32() : 0,
                     };

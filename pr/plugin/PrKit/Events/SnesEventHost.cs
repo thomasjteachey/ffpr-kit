@@ -112,6 +112,7 @@ namespace PrKit.Events
             }
             SnesEventRunner.Update();
             PortStart.Update();
+            RoomBackdrops.Update();
         }
 
         static void Finish(Task<(SnesEventDialect Dialect, SnesEventPackage Package, string DialectPath)> t)
