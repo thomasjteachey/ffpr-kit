@@ -831,6 +831,16 @@ class Port(SnesPort):
             self.mm.asset(group, rel, doc)
             self.log(f"host room {rname}: {len(rows)} NPC objects added")
 
+    # own maps (SnesPort.own_map): the PR map id of a room, the PR bgm of an SNES map's song
+    def host_room_id(self, room):
+        import ff5_events as EV
+        return EV.room_id(room)
+
+    def snes_map_bgm(self, pkg, m):
+        import ff5_events as EV
+        prop = F5.Game(self.mod.data).records("map_prop", EV.PROP_SIZE)[m]
+        return pkg.get("songs", {}).get(str(prop[25]))   # byte 25: the map's song (field code: $1125)
+
     def added_points(self, added):
         """The arrival points the event package adds to host rooms (a warp into a hosted SNES map lands on its own
         cell): a copy of the room's first arrival point (PointIn) at each cell, written into entity_default."""
@@ -1181,6 +1191,9 @@ class Port(SnesPort):
             self.added_npcs(pkg["added"])
         if pkg.get("added_points"):
             self.added_points(pkg["added_points"])
+        for m, h in sorted(hosts.items()):
+            if h.get("own_map"):
+                self.own_map(pkg, m, h)
         # items whose field use runs a trigger list (port_item_events): by PR content, the kit's KIT:item_event
         evs = self.item_events()
         if evs:

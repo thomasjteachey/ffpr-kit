@@ -1053,3 +1053,27 @@ at 9999 HP; ko [PR id]: a knockout through the game's death check; aistat; endfi
 left dies the game's way) and `tools/ai_fights.py` drives many fights in one run; runs go
 through the PC test runner session (harness lists: boot; aikeep on; battle N; until scene
 battle; sleep; ko; aistat; endfight; tofield; ...).
+
+## New maps (`tools/prkit/new_map.py`, `SnesPort.own_map`, 2026-12-14)
+
+A map a mod uses that the PR has no room for can't stand in another PR room: that room keeps its own collision,
+exits, NPCs, ambient sound, music, encounters and name (Career Day's warp area in a Ship Graveyard room: the sea
+sound, its walls, its turtles). `prkit.new_map.new_map(mm, gd, room, keep, walkable, row, size)` copies a room as a
+new map of any SNES-era PR: next free room name in the room's map group, a map id after the game's maps (below the
+system maps at 800), the group's package entry and a `map` master row (copied from the room's, with `row`: bgm,
+ambient sound 0, no encounters, no title). `keep` picks the room's objects (default arrival points only), `size`
+resizes its tile and collision layers, `walkable` sets collision (every other cell blocked).
+
+`SnesPort.own_map(pkg, m, h)` runs it for a host room (`room_hosts` patch data with `own_map: {size, blocked}`):
+the new map gets the port's added NPCs and arrival points for SNES map m; the host room gets back what the port
+added; the event package's warps, `maps[m]` rooms, `added` and `added_points` point at the new map, and the map's
+NPCs no longer mirror host objects. A game's porter supplies `host_room_id(room)` and `snes_map_bgm(pkg, m)` (FF V:
+map_prop byte 25). FF V's Career Day warp area (510) is the first: 64 x 64, its blocked cells found by walking the
+SNES map in Snes9x.
+
+Still to do for "any new map any mod adds" (user, 2026-12-14): (1) find them without patch data: every SNES map the
+mod's events or exits reach that has no aligned PR room and no twin; (2) read each one's size and walkable cells from
+the ROM (per game: FF V map_prop byte 5 = tile properties, LZ-packed `map_tile_prop`, the field code's passability
+bits at `$1186`; layouts from bytes 12-14) instead of an emulator walk; (3) a room to copy: any room of the game (the
+tiles are hidden by a RoomBackdrops picture of the SNES map, or drawn from PR tiles by snes_rooms.Model where the
+SNES tileset has PR counterparts); (4) FF IV / FF VI porters call own_map the same way.
