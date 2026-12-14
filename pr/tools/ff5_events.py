@@ -664,6 +664,7 @@ def _alignment(twins=True):
 
 room_dir, room_objects, points, warp = FE.room_dir, FE.room_objects, FE.points, FE.warp
 ADDED_ENTITY_FIRST = 9000      # entity ids of the NPC objects a port adds to a host room
+INIT_NPC_SWITCH = (0xD8E000, 0x80)   # the NPC switches a new game starts with (the disassembly's init_npc_switch)
 
 
 @lru_cache(maxsize=None)
@@ -946,10 +947,30 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     owned = FE.owned(own, maps, rom, vanilla)
     # warps and PR ops, per command
     warps, ops = {}, {}
+    added_points = {}   # (PR map id, room name) -> [(point id, PR cell x, y)]: arrival points a host room lacks
+
+    def host_point(w, dest, x, y):
+        # a warp into a hosted SNES map lands on its own cell: the host room's nearest arrival point can be cells
+        # away (the SNES map's layout, not the PR room's doors), so the port adds a point there
+        pid, rname, dx, dy = HOSTS[dest]
+        px, py = x + dx, y + dy
+        pts = points(rname)
+        if any(q[1] == px and q[2] == py for q in pts):
+            return [pid, next(q[0] for q in pts if q[1] == px and q[2] == py), dest]
+        rows = added_points.setdefault((pid, rname), [])
+        hit = next((r for r in rows if r[1] == px and r[2] == py), None)
+        if hit is None:
+            hit = (max([q[0] for q in pts] + [r[0] for r in rows] + [0]) + 1, px, py)
+            rows.append(hit)
+        return [pid, hit[0], dest]
+
     for pos, op, n in FE.each_command(code, events, dl):
         if op in (0xE0, 0xE1, 0xE3) and n == 6:
             dest = (code[pos + 1] | code[pos + 2] << 8) & 0x3FF
-            w = warp(dest, code[pos + 3] & 0x3F if dest >= WORLDS else code[pos + 3], code[pos + 4])
+            wx, wy = code[pos + 3] & 0x3F if dest >= WORLDS else code[pos + 3], code[pos + 4]
+            w = warp(dest, wx, wy)
+            if w and dest in HOSTS:
+                w = host_point(w, dest, wx, wy)
             if w:
                 warps[str(pos)] = w
         elif pr_ops is not None and dl["ops"].get(f"{op:02X}", {}).get("prim") in PR_OP_PRIMS:
@@ -971,6 +992,14 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         # the mod's own condition lists for set trigger spots (its key item locks): SNES map, cell, the entry used
         extra["cond_overrides"] = [{"snes_map": m, "x": x, "y": y, "entry": TRIGGER_BASE + k}
                                    for (m, x, y), k in sorted(spots.items())]
+    # the NPC switches a new game starts with (the game copies the table into its NPC flags): the VM starts from them, so
+    # NPCs the mod shows from the start (its warp area's stars) aren't hidden
+    a, n = INIT_NPC_SWITCH
+    extra["init_bits"] = {"first": NPC_BIT, "hex": bytes(rom.data[hirom(a):hirom(a) + n]).hex()}
+    if added_points:
+        # the port writes these arrival points into the rooms (added_points)
+        extra["added_points"] = {str(pid): [{"room": r, "point": i, "x": x, "y": y} for i, x, y in rows]
+                                 for (pid, r), rows in sorted(added_points.items())}
     if added:
         # the port writes these objects into the rooms (added_npcs); the host shows each only while its room stands
         # for its SNES map and the NPC's show bit is set
