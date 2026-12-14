@@ -5,11 +5,11 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Last.Management;
-using PrKit.Seeds;
 
 namespace PrKit.Events
 {
-    // A port's Track pages (a randomizer's tracker in the field menu: FieldMenuEntry + SeedScreen.ShowPages): read
+    // A port's Track pages (a randomizer's tracker in the field menu: a mod shows them, e.g. FieldMenuEntry +
+    // SeedScreen.ShowPages): read
     // from track.json beside the port's event package (the porter's write_track), shown as the game is now.
     //  Progress   counts: checks taken, key items, jobs
     //  Key Items  each key item (dim once owned) and the places whose locks it opens
@@ -29,6 +29,9 @@ namespace PrKit.Events
             public int Job = -1, Content = -1; public int[] LearnAll;
         }
         public sealed class World { public string Name; public int PrMap = -1; public List<string> KeyItems = new List<string>(); }
+        // a page's row: a header, or a label and value (Dim: done; Help: what A on it says)
+        public sealed class Row { public string Label, Value = "", Help = ""; public bool Header, Dim; }
+        public sealed class Page { public string Title; public Func<List<Row>> Rows; }
 
         public static readonly List<KeyItem> KeyItems = new List<KeyItem>();
         public static readonly List<Check> Checks = new List<Check>();
@@ -141,61 +144,61 @@ namespace PrKit.Events
 
         // --- the pages ------------------------------------------------------------------------------------------
 
-        static SeedScreen.Row Header(string label) => new SeedScreen.Row { Label = label, Header = true };
-        static SeedScreen.Row Row(string label, string value, bool dim, string help = "") =>
-            new SeedScreen.Row { Label = label, Value = value ?? "", Disabled = dim, Help = help };
+        static Row Header(string label) => new Row { Label = label, Header = true };
+        static Row Line(string label, string value, bool dim, string help = "") =>
+            new Row { Label = label, Value = value ?? "", Dim = dim, Help = help };
 
-        public static List<SeedScreen.Row> ProgressRows()
+        public static List<Row> ProgressRows()
         {
-            var rows = new List<SeedScreen.Row>();
+            var rows = new List<Row>();
             var told = Checks.Where(c => Taken(c) != null).ToList();
-            rows.Add(Row("Checks taken", $"{told.Count(c => Taken(c) == true)} / {told.Count}", false,
+            rows.Add(Line("Checks taken", $"{told.Count(c => Taken(c) == true)} / {told.Count}", false,
                          $"{Checks.Count} reward places in all; {Checks.Count - told.Count} can't be told taken (gil and the like)."));
-            rows.Add(Row("Key items", $"{KeyItems.Count(k => Owned(k.Content))} / {KeyItems.Count}", false));
+            rows.Add(Line("Key items", $"{KeyItems.Count(k => Owned(k.Content))} / {KeyItems.Count}", false));
             int jobs = 0;
             try { jobs = UserDataManager.Instance()?.ReleasedJobs?.Count ?? 0; } catch (Exception) { }
-            rows.Add(Row("Jobs released", jobs.ToString(), false));
+            rows.Add(Line("Jobs released", jobs.ToString(), false));
             int locks = KeyItems.Sum(k => k.Locks.Count), open = KeyItems.Where(k => Owned(k.Content)).Sum(k => k.Locks.Count);
-            rows.Add(Row("Locks opened", $"{open} / {locks}", false));
+            rows.Add(Line("Locks opened", $"{open} / {locks}", false));
             return rows;
         }
 
-        public static List<SeedScreen.Row> KeyItemRows()
+        public static List<Row> KeyItemRows()
         {
-            var rows = new List<SeedScreen.Row>();
+            var rows = new List<Row>();
             foreach (var k in KeyItems)
             {
                 bool owned = Owned(k.Content);
                 var locks = string.Join(", ", k.Locks.Select(l => Text(l.Key, l.Text)).Where(s => s != "").Distinct());
-                rows.Add(Row(Text(k.Key, k.Text), owned ? "owned" + (locks != "" ? ": " + locks : "") : locks, owned,
+                rows.Add(Line(Text(k.Key, k.Text), owned ? "owned" + (locks != "" ? ": " + locks : "") : locks, owned,
                              locks != "" ? "Opens: " + locks : "Opens no lock on its own."));
             }
             return rows;
         }
 
-        public static List<SeedScreen.Row> WorldRows()
+        public static List<Row> WorldRows()
         {
-            var rows = new List<SeedScreen.Row>();
+            var rows = new List<Row>();
             int here = CurrentMap();
             foreach (var w in Worlds)
             {
                 var value = (w.PrMap >= 0 && w.PrMap == here ? "you are here" : "") +
                             (w.KeyItems.Count > 0 ? (here == w.PrMap ? "; " : "") + "vehicles: " + string.Join(", ", w.KeyItems) : "");
-                rows.Add(Row(w.Name, value, false));
+                rows.Add(Line(w.Name, value, false));
             }
             return rows;
         }
 
-        public static List<SeedScreen.Row> CheckRows()
+        public static List<Row> CheckRows()
         {
-            var rows = new List<SeedScreen.Row>();
+            var rows = new List<Row>();
             foreach (var g in Checks.GroupBy(c => Text(c.Place.Key, c.Place.Text)).OrderBy(g => g.Key == "" ? "~" : g.Key))
             {
                 rows.Add(Header(g.Key == "" ? "Elsewhere" : g.Key));
                 foreach (var c in g)
                 {
                     var t = Taken(c);
-                    rows.Add(Row(Text(c.Reward, c.RewardText), t == true ? "taken" : t == null ? "?" : "", t == true,
+                    rows.Add(Line(Text(c.Reward, c.RewardText), t == true ? "taken" : t == null ? "?" : "", t == true,
                                  t == null ? "The game can't show this one taken." : ""));
                 }
             }
@@ -203,15 +206,15 @@ namespace PrKit.Events
         }
 
         // Progress, Key Items, Worlds, Checks; a mod adds its own (its seed) after
-        public static List<SeedScreen.ListPage> Pages()
+        public static List<Page> Pages()
         {
             Load();
-            return new List<SeedScreen.ListPage>
+            return new List<Page>
             {
-                new SeedScreen.ListPage { Title = "Progress", Rows = ProgressRows },
-                new SeedScreen.ListPage { Title = "Key Items", Rows = KeyItemRows },
-                new SeedScreen.ListPage { Title = "Worlds", Rows = WorldRows },
-                new SeedScreen.ListPage { Title = "Checks", Rows = CheckRows },
+                new Page { Title = "Progress", Rows = ProgressRows },
+                new Page { Title = "Key Items", Rows = KeyItemRows },
+                new Page { Title = "Worlds", Rows = WorldRows },
+                new Page { Title = "Checks", Rows = CheckRows },
             };
         }
     }
