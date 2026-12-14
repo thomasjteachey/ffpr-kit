@@ -107,9 +107,10 @@ class SnesPort:
 
     def item_event_item(self, like_item, name, description, tag):
         """A new PR item the field item menu uses the way it uses its tent (`like_item`, a PR item id whose menu
-        function runs a script: ScriptExecution): its own function group runs its own resident script, which says
-        the kit's SysCall with the new content id; the kit runs the event the port's package gives that content
-        (event_vm.json "item_events"). Returns the content id. English name and description only."""
+        function runs a script: ScriptExecution): its own function group names its own script row, whose request the
+        kit's item hook takes (PrKit/Events/ItemEvents.cs: the item's content id from that script id); the kit runs
+        the event the port's package gives that content (event_vm.json "item_events"). Returns the content id.
+        English name and description only."""
         items, content, groups = self.mm.table("item"), self.mm.table("content"), self.mm.table("function_group")
         scripts = self.mm.table("script")
         src = items.rows[like_item]
@@ -122,29 +123,10 @@ class SnesPort:
         script = f"sc_prkit_item_{tag.lower()}"
         sid = scripts.add({"script_name": script})
         groups.set(gid, "function1_value1", sid)
-        group, folder = "map_script", "Assets/GameAssets/Serial/Res/Map/Map_Script"
-        doc = {"Name": script, "SystemFlag": {"SkipInitialize": 0, "KeepPlayerPuppet": 1, "KeepBadStatusVisual": 1,
-                                              "RidingVehicle": 0},
-               "Segments": [{"Label": "Main", "EntryPoint": 0, "Count": 3}], "ScriptLocal": ["-1:なし"],
-               "ScriptLocalValue": [0],
-               "Mnemonics": [{"label": "Main", "mnemonic": "Nop", "operands": {"iValues": [], "rValues": [], "sValues": []},
-                              "type": 1, "comment": ""},
-                             {"label": "", "mnemonic": "SysCall",
-                              "operands": {"iValues": [0] * 8, "rValues": [0] * 8,
-                                           "sValues": [f"{self.ITEM_EVENT} {cid}"] + [""] * 7},
-                              "type": 1, "comment": ""},
-                             {"label": "", "mnemonic": "Exit", "operands": {"iValues": [0] * 8, "rValues": [0] * 8,
-                                                                            "sValues": [""] * 8},
-                              "type": 1, "comment": ""}]}
-        self.mm.asset(group, f"{folder}/Resident/{script}.json", doc)
-        pkg_rel = f"{folder}/package.json"
-        pkg = self.mm.assets.get((group, pkg_rel))
-        pdoc = json.loads(pkg[1]) if pkg else json.load(open(os.path.join(self.gd.root, group, *pkg_rel.split("/")),
-                                                             encoding="utf-8"))
-        entry = next(x for x in pdoc["map"] if x["name"] == "Resident")
-        if not any(s.get("name") == script for s in entry["script"]):
-            entry["script"].append({"name": script, "asset": f"Resident/{script}"})
-        self.mm.asset(group, pkg_rel, pdoc)
+        # No resident script asset and no Map_Script package entry: the kit takes the menu's request for this script
+        # id (ItemEvents.AfterRequest) before the field looks the script up by name. A port's own Map_Script package
+        # (the game's 16 resident scripts plus this one, through Magicite) left FF V with no pad or keyboard input
+        # on the Steam Deck, title screen included (2026-12-13), and FF V never found the script anyway.
         msg = self.mm.text("system_en")
         like_key = next(r["mes_id_name"] for r in content.rows.values() if r["type_id"] == "1" and r["type_value"] == str(like_item))
         icon = re.match(r"(<IC_[^>]*>)?", self.gd.messages("system").get(like_key, "")).group(1) or ""
