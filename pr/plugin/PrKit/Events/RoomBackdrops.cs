@@ -13,9 +13,10 @@ namespace PrKit.Events
     // SNES's tilemaps wrap. While the field shows that SNES map, the room's tile layers are hidden and the picture is
     // drawn on the room's bottom layer, under the characters; any other room puts the layers back.
     //   RoomBackdrops.Add(510, Path.Combine(dataDir, "backdrops", "snes_510.png"));
-    // An object of the SNES map whose PR stand-in draws nothing (an NPC the port added) can get a picture too: a strip
-    // of square frames shown in turn, drawn where the object stands while it is shown.
-    //   RoomBackdrops.AddActor(510, 9000, Path.Combine(dataDir, "backdrops", "snes_510_star.png"), 0.2f);
+    // An NPC of the SNES map that the port added (package "added": its PR look is only a stand-in) can get a picture
+    // too, by its SNES NPC slot: a strip of square frames shown in turn, drawn where the NPC stands while it is shown,
+    // its stand-in look hidden.
+    //   RoomBackdrops.AddActor(510, 3, Path.Combine(dataDir, "backdrops", "snes_510_star.png"), 0.2f);
     // Called every frame by SnesEventHost.Update. Harness: `backdrop` (state), `backdrop off` / `backdrop on`.
     public static class RoomBackdrops
     {
@@ -27,8 +28,11 @@ namespace PrKit.Events
         static GameObject shown;
         static readonly List<GameObject> minimap = new List<GameObject>();   // the minimap panel, hidden while shown
         static int seenRevision = -1, tries;
-        static readonly Dictionary<int, List<(int entity, string png, float seconds)>> actorFiles = new Dictionary<int, List<(int, string, float)>>();
+        static readonly Dictionary<int, List<(int npc, string png, float seconds)>> actorFiles = new Dictionary<int, List<(int, string, float)>>();
         static readonly List<(int entity, SpriteRenderer sr, Sprite[] frames, float seconds)> actors = new List<(int, SpriteRenderer, Sprite[], float)>();
+        // an actor's object's own picture: hidden while the actor is drawn (its stand-in look, often another sprite),
+        // and where its centre stands from the object's position
+        static readonly Dictionary<int, (Renderer look, Vector3 offset)> looks = new Dictionary<int, (Renderer, Vector3)>();
         static bool off;
 
         public static void Add(int snesMap, string png)
@@ -46,12 +50,12 @@ namespace PrKit.Events
             }, "backdrop [off|on]: the room backdrop drawn now (RoomBackdrops), or why not; off/on hides it or draws it again");
         }
 
-        // a picture (a strip of square frames, shown in turn every `seconds`) on the object with PR entity id `entity`
-        // while SNES map snesMap's backdrop is drawn
-        public static void AddActor(int snesMap, int entity, string png, float seconds)
+        // a picture (a strip of square frames, shown in turn every `seconds`) on SNES map snesMap's NPC in slot `npc` (one
+        // the port added) while the map's backdrop is drawn
+        public static void AddActor(int snesMap, int npc, string png, float seconds)
         {
             if (!actorFiles.TryGetValue(snesMap, out var list)) actorFiles[snesMap] = list = new List<(int, string, float)>();
-            list.Add((entity, png, seconds));
+            list.Add((npc, png, seconds));
         }
 
         public static void Update()
@@ -86,6 +90,9 @@ namespace PrKit.Events
             foreach (var x in actors)
                 try { if (x.sr != null) Object.Destroy(x.sr.gameObject); } catch (Exception) { }
             actors.Clear();
+            foreach (var l in looks.Values)
+                try { if (l.look != null) l.look.enabled = true; } catch (Exception) { }
+            looks.Clear();
             shown = null;
             State = $"{files.Count} registered, none drawn";
         }
@@ -161,8 +168,14 @@ namespace PrKit.Events
                     foreach (var r in e.GetComponentsInChildren<SpriteRenderer>())
                         if (r != null && r.enabled && r.sprite != null && r.gameObject.activeInHierarchy) { chara = r; break; }
                 }
-                foreach (var (entity, apng, seconds) in list)
+                var added = new List<SnesEventPackage.AddedNpc>();
+                if (SnesEventRunner.Package != null &&
+                    SnesEventRunner.Package.Added.TryGetValue(FieldMaps.Active?.MapId ?? -1, out var l)) added = l;
+                foreach (var (npc, apng, seconds) in list)
                 {
+                    var an = added.Find(x => x.SnesMap == snesMap && x.Npc == npc);
+                    if (an == null) continue;   // not one the port added in this room
+                    int entity = an.Entity;
                     var at = Load(apng);
                     if (at == null || at.height <= 0) { Kit.Warn($"[snesev] backdrop: no picture at {apng}"); continue; }
                     int n = Math.Max(1, at.width / at.height);
@@ -219,8 +232,19 @@ namespace PrKit.Events
                         // object's position), or the object's position when it has none
                         found = e.transform.position;
                         z = e.transform.position.z;
-                        foreach (var r in e.GetComponentsInChildren<SpriteRenderer>())
-                            if (r != null && r.enabled && r.sprite != null && r.transform != e.transform) { found = r.bounds.center; break; }
+                        if (!looks.TryGetValue(x.entity, out var l))
+                        {
+                            l = (null, Vector3.zero);
+                            foreach (var r in e.GetComponentsInChildren<SpriteRenderer>())
+                                if (r != null && r.enabled && r.sprite != null && r.transform != e.transform)
+                                { l = (r, r.bounds.center - e.transform.position); break; }
+                            if (l.look != null) looks[x.entity] = l;
+                        }
+                        if (l.look != null)
+                        {
+                            found = e.transform.position + l.offset;
+                            if (l.look.enabled) l.look.enabled = false;
+                        }
                         on = e.gameObject != null && e.gameObject.activeInHierarchy;
                         break;
                     }

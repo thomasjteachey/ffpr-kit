@@ -638,6 +638,7 @@ def twin_rooms():
 
 
 HOSTS = {}       # {SNES map: (PR id, PR room name, dx, dy)}: a port's host rooms for maps with none (package hosts=)
+HOST_SIZE = {}   # {SNES map: (width, height)}: a hosted map that becomes a PR map of its own, that map's size
 
 
 def alignment(twins=True):
@@ -873,9 +874,11 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff5_song_map.py); hosts: {SNES map: {"room", "dx", "dy"}}, a
     PR room the mod's data gives a map no PR room stands for: the map's talking NPCs that fall inside it and have no PR
     object get new ones (added_npcs), shown only while the room stands for that map (the package's "added")."""
-    global HOSTS
-    HOSTS = {}
+    global HOSTS, HOST_SIZE
+    HOSTS, HOST_SIZE = {}, {}
     for m, h in (hosts or {}).items():
+        if (h.get("own_map") or {}).get("size"):
+            HOST_SIZE[int(m)] = tuple(h["own_map"]["size"])
         pid = room_id(h["room"])
         if pid is not None:
             HOSTS[int(m)] = (pid, h["room"], int(h.get("dx", 0)), int(h.get("dy", 0)))
@@ -911,7 +914,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         if not c:
             if m in HOSTS and p is None and (x, y) != (0, 0):
                 pid, rname, dx, dy = HOSTS[m]
-                w, h = room_size(rname)
+                w, h = HOST_SIZE.get(m) or room_size(rname)
                 if 0 <= x + dx < w and 0 <= y + dy < h:
                     if looks is None:
                         looks = npc_looks()
@@ -960,7 +963,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         rows = added_points.setdefault((pid, rname), [])
         hit = next((r for r in rows if r[1] == px and r[2] == py), None)
         if hit is None:
-            hit = (max([q[0] for q in pts] + [r[0] for r in rows] + [0]) + 1, px, py)
+            hit = (max([q[0] for q in pts] + [r[0] for r in rows] + [0]) + 1, px, py, dest)
             rows.append(hit)
         return [pid, hit[0], dest]
 
@@ -998,7 +1001,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     extra["init_bits"] = {"first": NPC_BIT, "hex": bytes(rom.data[hirom(a):hirom(a) + n]).hex()}
     if added_points:
         # the port writes these arrival points into the rooms (added_points)
-        extra["added_points"] = {str(pid): [{"room": r, "point": i, "x": x, "y": y} for i, x, y in rows]
+        extra["added_points"] = {str(pid): [{"room": r, "point": i, "x": x, "y": y, "snes_map": d} for i, x, y, d in rows]
                                  for (pid, r), rows in sorted(added_points.items())}
     if added:
         # the port writes these objects into the rooms (added_npcs); the host shows each only while its room stands
@@ -1006,7 +1009,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         extra["added"] = {str(pid): [{"room": r, "snes_map": m, "npc": slot, "x": x, "y": y, "look": look, "show_bit": bit,
                                       "entity": e} for m, slot, x, y, look, bit, e in rows]
                           for (pid, r), rows in sorted(added.items())}
-    HOSTS = {}
+    HOSTS, HOST_SIZE = {}, {}
     return FE.document(
         name, code, events, entries, lines, items, FE.packs(battle_groups or {}, parties), maps, owned, ops, warps,
         FE.exits(rom, maps), songs, sounds, **extra,

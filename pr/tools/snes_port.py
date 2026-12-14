@@ -75,6 +75,78 @@ class SnesPort:
     # game the kit has none for; written to combat.json as "atb" (a seed option can still switch it)
     snes_atb = None
 
+
+    ADDED_POINT_ENTITY_FIRST = 9500   # entity ids of the arrival points a port adds to a room (point id added)
+
+    # own maps: a game's porter tells the PR map id of a room and the PR bgm of an SNES map's song (None: the room's)
+    def host_room_id(self, room):
+        raise NotImplementedError
+
+    def snes_map_bgm(self, pkg, m):
+        return None
+
+    def own_map(self, pkg, m, h):
+        """A hosted SNES map as a new PR map of its own (kit prkit.new_map): a copy of its host room with only the
+        port's objects for it (its added NPCs, its arrival points), the SNES map's size and walkable cells (data
+        own_map {"size", "blocked": SNES cells}), the SNES map's song, no ambient sound, encounters or place name; the host
+        room gets back what the port added to it for this map, and the package points the map at the new one."""
+        from prkit import new_map as NM
+        room, dx, dy = h["room"], int(h.get("dx", 0)), int(h.get("dy", 0))
+        pid = self.host_room_id(room)
+        mine = {a["entity"] for a in pkg.get("added", {}).get(str(pid), []) if a.get("snes_map") == m}
+        points = [p for p in pkg.get("added_points", {}).get(str(pid), []) if p.get("snes_map", m) == m]
+        mine |= {self.ADDED_POINT_ENTITY_FIRST + p["point"] for p in points}
+        own = h["own_map"] if isinstance(h["own_map"], dict) else {}
+        size = tuple(own["size"]) if own.get("size") else None
+        walkable = None
+        if size:
+            # the SNES map's cells (it wraps: shifted by dx, dy they wrap into the new map too), all but the blocked
+            W, H = size
+            blocked = {tuple(c) for c in own.get("blocked", [])}
+            walkable = {((x + dx) % W, (y + dy) % H) for x in range(W) for y in range(H) if (x, y) not in blocked}
+        row = {"environmental_se_id": 0, "monster_set_id": 0, "required_steps_min": 0, "required_steps_max": 0,
+               "map_title": "None", "reverb_flag": 0}
+        bgm = self.snes_map_bgm(pkg, m)
+        if bgm is not None:
+            row["bgm_id"] = bgm
+
+        def keep(o):
+            return NM.points_only(o) or NM.props(o).get("entity_id") in mine
+        name, nid = NM.new_map(self.mm, self.gd, room, keep=keep, walkable=walkable, row=row, size=size)
+        # the host room as it was but for its own map's objects
+        group, folder = NM._place(room)
+        rel = f"{NM.RES}/{folder}/{room}/entity_default.json"
+        have = self.mm.assets.get((group, rel))
+        if have:
+            doc = json.loads(have[1])
+            NM._filter(doc["layers"], lambda o: NM.props(o).get("entity_id") not in mine)
+            self.mm.asset(group, rel, doc)
+        # the package: the map's room is the new map; its NPCs mirror no host object (they aren't in it)
+        mp = pkg["maps"][str(m)]
+        for r in mp.get("rooms", []) + [mp.get("pr", {})]:
+            if r.get("id") == pid:
+                r["id"], r["name"] = nid, name
+                if "entities" in r:
+                    r["entities"] = {k: v for k, v in r["entities"].items() if v >= 0}
+        if "entities" in mp:
+            mp["entities"] = {k: v for k, v in mp["entities"].items() if v >= 0}
+        for k, w in pkg.get("warps", {}).items():
+            if isinstance(w, list) and len(w) == 3 and w[0] == pid and w[2] == m:
+                w[0] = nid
+        for key in ("added", "added_points"):
+            rows = pkg.get(key, {}).get(str(pid), [])
+            moved = [r for r in rows if (r.get("snes_map") == m if key == "added" else r.get("snes_map", m) == m)]
+            if moved:
+                pkg[key][str(pid)] = [r for r in rows if r not in moved]
+                if not pkg[key][str(pid)]:
+                    del pkg[key][str(pid)]
+                for r in moved:
+                    r["room"] = name
+                pkg[key].setdefault(str(nid), []).extend(moved)
+        self.log(f"SNES map {m}: its own PR map {nid} ({name}, from {room}): {len(mine)} objects, "
+                 f"{len(walkable) if walkable else 'the room'}'s walkable cells, bgm {row.get('bgm_id', 'kept')}")
+        self.report.setdefault("own_maps", {})[str(m)] = {"id": nid, "name": name, "from": room}
+
     def __init__(self, name, game, gd=None, idmap=None, out=None, combat=None, atb=None):
         if combat is not None:
             if combat not in COMBAT_RULES:
