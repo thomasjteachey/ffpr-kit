@@ -607,10 +607,19 @@ namespace PrKit.Ff6
                     }
                 }
             }
-            if (q.Count == 0) q.Add((Nothing, null));   // an idle turn: the PR's own "nothing"
+            if (q.Count == 0) q.Add((Nothing, IdleTarget(f, me, slot)));   // an idle turn: the PR's own "nothing"
             Turns++;
             LastTurn = $"monster {snesId} slot {slot}: {string.Join("; ", acts)} => {Show(q)}";
             if (Verbose) Log(" turn: " + LastTurn);
+            else if (f.Hidden.Count > 0 && hiddenTurnLines < 60)
+            {
+                // a fight with a member out of sight: its turns logged in players' games too (a session's first 60),
+                // so a member that never comes back can be read from a player's log
+                hiddenTurnLines++;
+                var v = new View(f, Units());
+                Log($" turn (hidden slots {string.Join(",", f.Hidden)}; in battle {v.MonstersInBattleMask():x2}, alive {v.MonstersAliveMask():x2}; " +
+                    $"battle timer {f.BattleTime:0.0} s): " + LastTurn);
+            }
             if (q.Count == 1)
             {
                 // planned too, so the act keeps the script's targets (SnesAiTargets.cs): a mod's Chaser's Hyper Beam
@@ -624,6 +633,22 @@ namespace PrKit.Ff6
             Rewrite(bc, MarkTurn, q, lines, true);
             Plan(me, q);
             return false;
+        }
+
+        // An idle turn's "nothing" aims at its monster itself (the PR's pick), but a monster hidden with its AI core kept
+        // is untargetable and the game's act set-up throws on an untargetable self-target (2026-12-12: a NullReference
+        // in BattleActExection.InitPrepareState every frame): its idle act aims at a party member instead.
+        static Il2CppReferenceArray<BattleUnitData> IdleTarget(Fight f, BattleUnitData me, int slot)
+        {
+            if (me == null || !f.Hidden.Contains(slot) || !HasCondition(me, NotTargetingCondition)) return null;
+            foreach (var u in Units())
+            {
+                if (u?.TryCast<BattlePlayerData>() == null) continue;
+                var p = u.BattleUnitDataInfo?.Parameter;
+                if (p == null || p.CurrentHP <= 0 || HasCondition(u, NotTargetingCondition)) continue;
+                return new Il2CppReferenceArray<BattleUnitData>(new[] { u });
+            }
+            return null;
         }
 
         // ---- what hit it ----------------------------------------------------------------------------------
@@ -962,20 +987,27 @@ namespace PrKit.Ff6
         }
 
         // the game's own death for a monster its script killed (FB 0B 07), or one held at 0 HP for too long
-        static void Kill(Fight f, BattleEnemyData ed, string why)
+        // raiseFinal: its final attack raised at 0 HP, before the game's death (the death's act rides on it)
+        static void Kill(Fight f, BattleEnemyData ed, string why, bool raiseFinal = false)
         {
             var p = ed?.BattleUnitDataInfo?.Parameter;
             if (p == null) return;
             f.Dying.Add(ed.UniqueId);
             f.AtZero.Remove(ed.UniqueId);
             p.CurrentHP = 0;
+            bool raised = false;
+            if (raiseFinal)
+            {
+                try { raised = RaiseFinalAttack(ed); }
+                catch (Exception e) { Hooks.WarnOnce("enemy-ai-kill-final", e); }
+            }
             try
             {
                 var ctrl = BattlePlugManager.Instance()?.BattleConditionController;
                 if (ctrl != null && updateConditionHp != null) updateConditionHp.Invoke(ctrl, new object[] { ed });
             }
             catch (Exception e) { Hooks.WarnOnce("enemy-ai-kill", e); }
-            if (Verbose) Log($": unique {ed.UniqueId} dies ({why})");
+            if (Verbose) Log($": unique {ed.UniqueId} dies ({why}){(raiseFinal ? (raised ? ", final attack raised" : ", final attack NOT raised") : "")}");
         }
 
         // a held enemy's counter section run by the host (no AI pass asked for it): variables, entries
@@ -1002,7 +1034,7 @@ namespace PrKit.Ff6
             if (Verbose) Log(" counter: " + LastCounter);
             // its acts aren't queued (an act queued outside an AI pass never finishes: 2026-11-19); everyone
             // dying like a boss goes through its death (the erase-all as its final attack)
-            if (q.Count > 0 && q[0].ability == EraseAll) EraseThroughDeath(f, ed, dropActs, lines);
+            if (q.Count > 0 && q[0].ability == EraseAll) EraseThroughDeath(f, ed, dropActs, lines, raiseFinal: true);
         }
 
         // A held boss's "everyone dies like a boss": the PR's erase-all, queued as a counter by a living
@@ -1011,11 +1043,15 @@ namespace PrKit.Ff6
         // and its final-attack pass queues the erase-all.
         // lines: what its script showed with the erase-all (a boss's last words at 0 HP), shown with the death's
         // final attack
-        static void EraseThroughDeath(Fight f, BattleEnemyData ed, bool dropActs = true, List<string> lines = null)
+        // raiseFinal: its kill raises the final attack itself. Only for a death script the host ran (no game pass under
+        // way): raised while the game's counter pass for the killing hit was still choosing, the final attack never
+        // played and that hit's act never finished, so the fight hung (2026-12-13).
+        static void EraseThroughDeath(Fight f, BattleEnemyData ed, bool dropActs = true, List<string> lines = null, bool raiseFinal = false)
         {
             if (ed == null) return;
             if (lines != null && lines.Count > 0) f.EraseLines[ed.UniqueId] = new List<string>(lines);
             f.EraseOnDeath.Add(ed.UniqueId);
+            if (raiseFinal) f.RaiseFinalOnKill.Add(ed.UniqueId);
             f.PendingKill.Add(ed.UniqueId);
             if (dropActs) DropWaitingActs(ed);
             // the SNES kills every monster in this one action: the others' waiting turns go now, and nothing of
@@ -1186,7 +1222,12 @@ namespace PrKit.Ff6
                 if (f.PendingKill.Remove(ed.UniqueId))
                 {
                     bool erase = f.EraseOnDeath.Contains(ed.UniqueId);
-                    Kill(f, ed, erase ? "its script at 0 HP: everyone dies like a boss" : "its script: FB 0B 07");
+                    // the erase-all rides on its death's final attack, which the game raises from a hit's damage: a
+                    // kill with no hit (its counter pass ran its script a second after the hit) raised none, so the rest
+                    // died plainly and the fight ended without its death animation (2026-12-13). Raised at 0 HP here,
+                    // when the host ran that script (EraseThroughDeath's raiseFinal).
+                    bool raise = erase && f.RaiseFinalOnKill.Remove(ed.UniqueId);
+                    Kill(f, ed, erase ? "its script at 0 HP: everyone dies like a boss" : "its script: FB 0B 07", raiseFinal: raise);
                     if (erase) f.EraseAllAt = Math.Max(f.EraseAllAt, f.Clock + 2);   // the erase-all, as its final attack
                     continue;
                 }

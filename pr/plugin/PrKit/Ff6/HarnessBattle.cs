@@ -28,6 +28,7 @@ namespace PrKit.Ff6
     // Units: p<n> = the n-th party member (GetPlayerUnits order, dead ones included), e<n> = the n-th monster.
     public static class HarnessBattle
     {
+        static double lastAiTimer = -1;   // aitimer's last reading
         static bool registered;
 
         public static void Register()
@@ -46,6 +47,17 @@ namespace PrKit.Ff6
             // fight the kit's enemyhp 1 can't finish (an invincible part, a flee script) still ends (story_bosses.py)
             HarnessSwdTech.Register();   // swdtech <1-8>: a Bushido technique's charge against the mod's SNES
             Harness.Register("endfight", _ => SnesAiHost.KillAllForTest("endfight"), "endfight: every enemy left dies the game's way");
+            Harness.Register("bodies", _ => SnesAiHost.BodiesForTest(), "bodies: each monster's sprite as drawn: renderers, fade, material alpha/dissolve/tint, position");
+            Harness.Register("aitimer", _ =>
+                             {
+                                 double s = SnesAiHost.BattleTimerSeconds;
+                                 if (s < 0) return "no AI fight";
+                                 string since = lastAiTimer < 0 ? "first reading" : $"{s - lastAiTimer:+0.00;-0.00} s since the last reading";
+                                 lastAiTimer = s;
+                                 return $"ai battle timer {s:0.00} s = {(int)(s * 60.0988 / 16)} ticks ({since})";
+                             },
+                             "aitimer: the AI scripts' battle timer (FC 16 reads ticks / 2), seconds of battle time, and its change since the last aitimer");
+            Harness.Register("partyheal", _ => PartyHeal(), "partyheal: every party member back to full HP, KO and Petrify removed (a long idle test fight the monsters would otherwise end)");
             Harness.Register("giveespers", GiveEspers, "giveespers [all|<content id>..]: magicite into the inventory (memory only)");
             Harness.Register("equip", Equip, "equip <party 0-3|cN> <content id> [equip slot 1-6, default 5 (relic 1)]: give the item if needed and equip it (memory only)");
             Harness.Register("ticks", Ticks, "ticks [clear]: the kit's SNES status clock this run: Regen/Sap/Poison ticks per fighter (count, gaps in s)");
@@ -150,6 +162,27 @@ namespace PrKit.Ff6
             p.CurrentHP = hp;
             if (a.Length > 2 && int.TryParse(a[2], out int mp)) p.CurrentMP = mp;
             return Describe(a[0], u);
+        }
+
+        // a long idle test fight (nobody acts, the monsters' turns are what's tested): the party kept standing
+        static string PartyHeal()
+        {
+            var cc = BattlePlugManager.Instance()?.BattleConditionController;
+            if (cc == null) return "error: no battle";
+            int n = 0;
+            foreach (var u in Players())
+            {
+                var p = u?.BattleUnitDataInfo?.Parameter;
+                if (p == null) continue;
+                bool fixedOne = false;
+                var has = new HashSet<ConditionType>();
+                if (p.CurrentConditionList != null) foreach (var c in p.CurrentConditionList) if (c != null) has.Add((ConditionType)c.ConditionType);
+                foreach (var t in new[] { ConditionType.UnableFight, ConditionType.Mineralization })
+                    if (has.Contains(t)) { cc.InterruptRemoveCondition(u, t); fixedOne = true; }
+                if (p.CurrentHP < p.ConfirmedMaxHp()) { p.CurrentHP = p.ConfirmedMaxHp(); fixedOne = true; }
+                if (fixedOne) n++;
+            }
+            return $"partyheal: {n} healed";
         }
 
         static bool ParseCondition(string s, out ConditionType t)
