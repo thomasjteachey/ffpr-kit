@@ -32,6 +32,9 @@ NO_EFFECT = 0xFF  # spell special effect byte: none
 LIFT_FLAG = 0x04  # flags3 bit: spell removes its statuses instead of adding them
 DANCE_TYPE, ENEMY_SKILL_TYPE = "637", "504"  # ability.type_id: Mog's dances, monsters' special skills
 DESPERATION_TYPES = {"620", "621"}  # ability.type_id: desperation attacks (228-240), Interceptor's (226-227)
+# ability.ability_group_id of a command's own list: Bushido (3), Blitz (4), Magitek (6), 218-225 (7); Lores (5) follow
+# the profile's lore_slots
+COMMAND_GROUPS = {"3", "4", "6", "7"}
 HEAL_FLAG = 0x01  # flags3 bit: the spell heals (Cure, Cura...)
 HEAL_FUNC = (1, 2, 2, 0)  # the PR's recovery by Magic (every vanilla Cure-type ability's function 1)
 FIXED_HP_HEAL_FUNC = (1, 1, 2, 0)  # recover the ability's standard_value HP
@@ -295,6 +298,13 @@ class SpellPorter:
                 # one: the type picks the menu, and the spell's put it in Celes's Magic list at 0 MP with no
                 # description (the user's Deck, 2026-11-28); the look stays the spell's
                 new["type_id"], new["ability_group_id"] = own_type, self.vab[k]["ability_group_id"]
+            own = self.vab.rows.get(k, {})
+            if own.get("ability_group_id") in COMMAND_GROUPS and tmpl_row["ability_group_id"] != own["ability_group_id"]:
+                # a command's slot named like another kind of skill (a Blitz in vanilla Air Blade's slot whose name
+                # matches a dance by alias) stays in its command's list: the type and group pick the list, and the
+                # dance's left the Blitz out of the menu while the level-up still said it was learned (2026-12-14)
+                for col in ("type_id", "ability_group_id", "ability_wait"):
+                    new[col] = own[col]
             if lore_slots is not None:
                 if b.id in lore_slots:
                     new["type_id"], new["ability_group_id"] = own_type, lore_group
