@@ -100,6 +100,15 @@ namespace PrKit
             }
         }
 
+        // the port's combat.json read again at the next question (a new port installed while the game runs)
+        public static void Reread()
+        {
+            portRead = false;
+            portRule = null;
+            portFolder = null;
+            portValues.Clear();
+        }
+
         // the one port folder with a combat.json (several: none counts, like the AI and engine hosts)
         static void ReadPort()
         {

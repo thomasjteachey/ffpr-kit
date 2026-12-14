@@ -119,7 +119,7 @@ namespace PrKit.Ai
                 var found = Directory.Exists(dir)
                     ? Directory.GetDirectories(dir).Where(f => File.Exists(Path.Combine(f, PackageFile))).OrderBy(f => f).ToArray()
                     : Array.Empty<string>();
-                if (found.Length == 0) { State = "no port AI in " + dir; return; }
+                if (found.Length == 0) { State = "no port AI in " + dir; started = false; return; }   // Start may look again
                 if (found.Length > 1) { State = "several ports' AI, none run: " + string.Join(", ", found.Select(Path.GetFileName)); Kit.Warn("[snesai] " + State); return; }
                 var d = AppDomain.CurrentDomain;
                 lock (d)

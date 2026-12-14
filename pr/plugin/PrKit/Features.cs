@@ -155,8 +155,40 @@ namespace PrKit
 
 #if PRKIT_PORTS
         // the kit's port hosts, only when an installed mod's data has a port package (PortData): off for every other plugin
+        bool portHostsStarted;
+
+        // A port's Magicite folder changed while the game runs (a new seed's port copied in, between games; Magicite's
+        // registry and the tables are the caller's: MagiciteLive, LiveData): the hosts look again. Ones that found no
+        // port at load start now, the event VM reads its package again, combat.json is read again. An AI or engine
+        // package a host already runs stays the one it read at load (a changed one needs a restart). Null: done.
+        public string ReloadPort()
+        {
+            PortData.Rescan();
+            if (!PortData.Present) return "no port package installed";
+            CombatRules.Bind(Config);
+            CombatRules.Reread();
+            if (!portHostsStarted)
+            {
+                StartPortHosts();
+                return Events.SnesEventHost.Hosting || Events.SnesEventHost.Other != null ? null : Events.SnesEventHost.State;
+            }
+            string error = null;
+            try { error = Events.SnesEventHost.Reload(); }
+            catch (Exception e) { error = e.Message; Kit.Error($"[snesev] reload: {e}"); }
+            try { Ai.SnesAiPort.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[snesai] host: {e}"); }
+            try { Engine.SnesEnginePort.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[snesengine] host: {e}"); }
+#if FF5_BUILD
+            try { Ff5.OriginalAtb.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
+#endif
+            return error;
+        }
+
         void StartPortHosts()
         {
+            portHostsStarted = true;
             Kit.Info("[kit] port hosts on: " + PortData.Found);
             // an installed port's SNES events on the kit's VM (one plugin hosts it per process)
             try { Events.SnesEventHost.Start(Harmony); }

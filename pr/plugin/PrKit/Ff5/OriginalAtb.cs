@@ -112,7 +112,8 @@ namespace PrKit.Ff5
         {
             if (started) return;
             started = true;
-            if (CombatRules.PortValue(PortKey) == null) { State = "no port's " + CombatRules.PackageFile + " names it: not hooked"; return; }
+            // none: Start may look again (FeatureHost.ReloadPort, a port installed while the game runs)
+            if (CombatRules.PortValue(PortKey) == null) { State = "no port's " + CombatRules.PackageFile + " names it: not hooked"; started = false; return; }
             var d = AppDomain.CurrentDomain;
             lock (d)
             {
