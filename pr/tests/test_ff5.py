@@ -302,7 +302,7 @@ class LineMapTest(unittest.TestCase):
     def test_pr_text(self):
         import ff5_line_map as LM
         self.assertEqual(LM.pr_text("Galuf:  The ``Wind'' {n}  Shrine!!{page}{char}:  It`s{wait} here."),
-                         'Galuf: The "Wind"\\nShrine!!<P>\\n(BARTZ): It\'s here.')
+                         'Galuf: The "Wind" Shrine!!<P>\\n(BARTZ): It\'s here.')
         self.assertEqual(LM.pr_text("Are\\x96you\\x96new?"), "Are you new?")      # 0x96: a space in assembled text
         self.assertEqual(LM.words("Lenna:  Father{n}  ...!!"), ["father"])       # the speaker isn't a word of the line
 

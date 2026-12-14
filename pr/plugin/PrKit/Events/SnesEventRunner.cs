@@ -65,14 +65,41 @@ namespace PrKit.Events
         {
             Dialect = dialect;
             Package = package;
-            State = new SnesEventState(Dialect.BitCount, Dialect.WordCount);
-            if (!string.IsNullOrEmpty(pendingSave) && !State.Deserialize(pendingSave)) Kit.Warn("[snesev] a save's event state didn't read: fresh");
+            State = Fresh();
+            if (!string.IsNullOrEmpty(pendingSave))
+            {
+                if (!State.Deserialize(pendingSave)) { Kit.Warn("[snesev] a save's event state didn't read: fresh"); State = Fresh(); }
+                else Initial(State, "a save's");
+            }
             pendingSave = null;
             Vm = null;
             EnableScriptCommands(Own);
         }
 
         static string pendingSave;   // a save's event state read before any package was in
+
+        // a new game's state: the package's initial bits set (the game's own initial switch table)
+        static SnesEventState Fresh()
+        {
+            var s = new SnesEventState(Dialect.BitCount, Dialect.WordCount);
+            Initial(s, null);
+            return s;
+        }
+
+        // sets the package's initial bits in a fresh state; in a save's (who: "a save's") only when none of them is
+        // set: a game saved by a port that didn't carry them yet (every real game has some set)
+        static void Initial(SnesEventState s, string who)
+        {
+            var init = Package?.InitBits;
+            if (init == null || Package.InitFirst < 0) return;
+            int n = init.Length * 8, set = 0;
+            if (who != null)
+                for (int i = 0; i < n; i++)
+                    if (s.Bit(Package.InitFirst + i)) return;
+            for (int i = 0; i < n; i++)
+                if ((init[i / 8] & (1 << (i % 8))) != 0 && s.SetBit(Package.InitFirst + i, true)) set++;
+            if (who != null) Kit.Info($"[snesev] {who} event state had none of the initial bits {Package.InitFirst:X3}+{n}: {set} set");
+        }
 
         // an event address: "CC9B71", "CC/9B71" (SNES bank/offset) or the VM's own offset from the dialect's bank
         public static int Address(string s)
@@ -257,10 +284,12 @@ namespace PrKit.Events
                 text =>
                 {
                     if (Dialect == null) { pendingSave = text; return; }
-                    State = new SnesEventState(Dialect.BitCount, Dialect.WordCount);
-                    if (text != null && !State.Deserialize(text)) Kit.Warn("[snesev] a save's event state didn't read: fresh");
+                    State = Fresh();
+                    if (text == null) return;
+                    if (!State.Deserialize(text)) { Kit.Warn("[snesev] a save's event state didn't read: fresh"); State = Fresh(); }
+                    else Initial(State, "a save's");
                 },
-                () => { if (Dialect != null) State = new SnesEventState(Dialect.BitCount, Dialect.WordCount); else pendingSave = null; });
+                () => { if (Dialect != null) State = Fresh(); else pendingSave = null; });
         }
 
         static HarmonyLib.Harmony own;
@@ -356,7 +385,7 @@ namespace PrKit.Events
                 var p = e?.Property;
                 if (p == null) continue;
                 var c = fc.ConvertWorldPositionToCellPosition(e.transform.position);
-                sb.Append($" {p.ObjectId}/{p.EntityId}/{p.ObjectType}@{c.x:0},{c.y:0}");
+                sb.Append($" {p.ObjectId}/{p.EntityId}/{p.ObjectType}@{c.x:0},{c.y:0}{(e.gameObject != null && !e.gameObject.activeInHierarchy ? " hidden" : "")}");
             }
             return sb.ToString();
         }

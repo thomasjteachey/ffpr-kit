@@ -88,6 +88,8 @@ def script_op(name, i=(), s=(), comment="", r=()):
             "type": 1, "comment": comment}
 
 
+ADDED_POINT_ENTITY_FIRST = 9500   # entity ids of the arrival points a port adds to a host room (point id added)
+
 class Port(SnesPort):
     # FF V ports default to the PR's combat (user, 2026-12-11): no FF V AI or engine dialect yet
     combat_rules = "pr"
@@ -829,6 +831,42 @@ class Port(SnesPort):
             self.mm.asset(group, rel, doc)
             self.log(f"host room {rname}: {len(rows)} NPC objects added")
 
+    def added_points(self, added):
+        """The arrival points the event package adds to host rooms (a warp into a hosted SNES map lands on its own
+        cell): a copy of the room's first arrival point (PointIn) at each cell, written into entity_default."""
+        for rows in added.values():
+            rname = rows[0]["room"]
+            f = os.path.join(self.gd.root, *self._room_rel(rname), "entity_default.json")
+            group, rel = self._group_path(f)
+            have = self.mm.assets.get((group, rel))
+            doc = json.loads(have[1]) if have else json.load(open(f, encoding="utf-8"))
+            layer, like = None, None
+            for l in doc["layers"]:
+                for o in l.get("objects", []):
+                    if {x["name"]: x["value"] for x in o.get("properties", [])}.get("object_type") == 0:
+                        layer, like = l, o
+                        break
+                if like:
+                    break
+            if like is None:
+                self.log(f"host room {rname}: no arrival point to copy: {len(rows)} points not added")
+                continue
+            top = max([o.get("id", 0) for l in doc["layers"] for o in l.get("objects", [])] + [0])
+            for k, r in enumerate(rows):
+                o = json.loads(json.dumps(like))
+                o["id"] = top + 1 + k
+                o["name"] = f"PrKitPoint_{r['point']}"
+                o["x"] = r["x"] * 16
+                o["y"] = (r["y"] + ("gid" in o)) * 16
+                for prop in o["properties"]:
+                    if prop["name"] == "object_id":
+                        prop["value"] = r["point"]
+                    elif prop["name"] == "entity_id":
+                        prop["value"] = ADDED_POINT_ENTITY_FIRST + r["point"]
+                layer["objects"].append(o)
+            self.mm.asset(group, rel, doc)
+            self.log(f"host room {rname}: {len(rows)} arrival points added")
+
     def _room_rel(self, rname):
         """(group, path parts...) of a PR room's folder in the extracted data."""
         place = "_".join(rname.split("_")[:2])
@@ -1141,6 +1179,8 @@ class Port(SnesPort):
             pkg["ability_shops"] = {str(k): [o["operands"]["sValues"][0] for o in v] for k, v in sorted(self.shop_redeems.items())}
         if pkg.get("added"):
             self.added_npcs(pkg["added"])
+        if pkg.get("added_points"):
+            self.added_points(pkg["added_points"])
         # items whose field use runs a trigger list (port_item_events): by PR content, the kit's KIT:item_event
         evs = self.item_events()
         if evs:

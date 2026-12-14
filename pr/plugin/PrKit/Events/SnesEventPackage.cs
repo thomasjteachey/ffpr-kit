@@ -16,6 +16,10 @@ namespace PrKit.Events
         // stands on, and the PR map and arrival point the game starts on (the port's initialize_data rows say the same)
         public sealed class StartInfo { public int Event, SnesMap = -1, Map = -1, Point = -1; }
         public StartInfo Start;
+        // the story bits a new game starts with (package "init_bits": the game's own initial switch table as the mod
+        // left it, e.g. NPC switches): bit InitFirst + i is bit i of InitBits
+        public int InitFirst = -1;
+        public byte[] InitBits;
         // items whose use from the field item menu runs a trigger (package "item_events"; ItemEvents): by the PR content
         // the port made for the item, the VM entry, the SNES maps where the item is refused and whether it stays owned
         public sealed class ItemEvent { public int Content, Entry = -1, SnesItem = -1; public bool Keep; public readonly HashSet<int> Deny = new HashSet<int>(); }
@@ -280,6 +284,14 @@ namespace PrKit.Events
             {
                 int Int(string k) => st.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : -1;
                 p.Start = new StartInfo { Event = se.GetInt32(), SnesMap = Int("snes_map"), Map = Int("map"), Point = Int("point") };
+            }
+            if (e.TryGetProperty("init_bits", out var ib) && ib.ValueKind == JsonValueKind.Object &&
+                ib.TryGetProperty("first", out var ibf) && ib.TryGetProperty("hex", out var ibh))
+            {
+                var hex = ibh.GetString() ?? "";
+                p.InitFirst = ibf.GetInt32();
+                p.InitBits = new byte[hex.Length / 2];
+                for (int i = 0; i < p.InitBits.Length; i++) p.InitBits[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
             }
             if (e.TryGetProperty("added", out var ad) && ad.ValueKind == JsonValueKind.Object)
                 foreach (var x in ad.EnumerateObject())

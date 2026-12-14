@@ -43,8 +43,9 @@ def words(text):
 
 
 def pr_text(text):
-    """SNES dialogue -> PR message text: pages <P>, line breaks the PR's literal \\n, the SNES's indents and padding
-    dropped, the hero's name the PR's variable."""
+    """SNES dialogue -> PR message text: pages <P>, a page's SNES rows joined by spaces (the PR's window wraps lines
+    itself: its message files hold a sentence on one line, and the SNES's ~28-character rows read cut short in it),
+    the SNES's indents and padding dropped, the hero's name the PR's variable."""
     t = _plain(text).replace("{char}", HERO)
     t = re.sub(r"\{wait\}|\\x[0-9A-Fa-f]{2}", "", t)
     t = t.replace("{gp}", "(NUM)").replace("{item}", "(ITEM_N)").replace("{spell}", "(ITEM_N)")
@@ -54,7 +55,7 @@ def pr_text(text):
         rows = [re.sub(r" {2,}", " ", r).strip() for r in page.split("{n}")]
         rows = [r for r in rows if r]
         if rows:
-            pages.append("\\n".join(rows))
+            pages.append(" ".join(rows))
     return "<P>\\n".join(pages)
 
 

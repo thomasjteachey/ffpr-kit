@@ -13,6 +13,9 @@ namespace PrKit.Events
     // SNES's tilemaps wrap. While the field shows that SNES map, the room's tile layers are hidden and the picture is
     // drawn on the room's bottom layer, under the characters; any other room puts the layers back.
     //   RoomBackdrops.Add(510, Path.Combine(dataDir, "backdrops", "snes_510.png"));
+    // An object of the SNES map whose PR stand-in draws nothing (an NPC the port added) can get a picture too: a strip
+    // of square frames shown in turn, drawn where the object stands while it is shown.
+    //   RoomBackdrops.AddActor(510, 9000, Path.Combine(dataDir, "backdrops", "snes_510_star.png"), 0.2f);
     // Called every frame by SnesEventHost.Update. Harness: `backdrop` (state), `backdrop off` / `backdrop on`.
     public static class RoomBackdrops
     {
@@ -22,7 +25,10 @@ namespace PrKit.Events
         static readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>();
         static readonly List<Renderer> hidden = new List<Renderer>();
         static GameObject shown;
+        static readonly List<GameObject> minimap = new List<GameObject>();   // the minimap panel, hidden while shown
         static int seenRevision = -1, tries;
+        static readonly Dictionary<int, List<(int entity, string png, float seconds)>> actorFiles = new Dictionary<int, List<(int, string, float)>>();
+        static readonly List<(int entity, SpriteRenderer sr, Sprite[] frames, float seconds)> actors = new List<(int, SpriteRenderer, Sprite[], float)>();
         static bool off;
 
         public static void Add(int snesMap, string png)
@@ -35,13 +41,28 @@ namespace PrKit.Events
                 if (a.Length > 0 && a[0] == "off") { off = true; Clear(); return "backdrop: off"; }
                 if (a.Length > 0 && a[0] == "on") { off = false; seenRevision = -1; return "backdrop: on"; }
                 if (a.Length > 0 && a[0] == "renderers") return "backdrop: " + Renderers();
+                if (a.Length > 0 && a[0] == "actors") return "backdrop: " + Actors();
                 return "backdrop: " + State;
             }, "backdrop [off|on]: the room backdrop drawn now (RoomBackdrops), or why not; off/on hides it or draws it again");
+        }
+
+        // a picture (a strip of square frames, shown in turn every `seconds`) on the object with PR entity id `entity`
+        // while SNES map snesMap's backdrop is drawn
+        public static void AddActor(int snesMap, int entity, string png, float seconds)
+        {
+            if (!actorFiles.TryGetValue(snesMap, out var list)) actorFiles[snesMap] = list = new List<(int, string, float)>();
+            list.Add((entity, png, seconds));
         }
 
         public static void Update()
         {
             if (files.Count == 0 || off) return;
+            if (shown != null)
+            {
+                if (actors.Count > 0) MoveActors();
+                // the map's UI (its minimap) comes after the room, and the game may show it again: look twice a second
+                if (Time.frameCount % 30 == 0) HideMinimap();
+            }
             var f = FieldMaps.Active;
             int rev = f?.Revision ?? -1;
             if (rev == seenRevision) return;
@@ -59,6 +80,12 @@ namespace PrKit.Events
                 try { if (r != null) r.enabled = true; } catch (Exception) { }
             hidden.Clear();
             if (shown != null) try { Object.Destroy(shown); } catch (Exception) { }
+            foreach (var g in minimap)
+                try { if (g != null) g.SetActive(true); } catch (Exception) { }
+            minimap.Clear();
+            foreach (var x in actors)
+                try { if (x.sr != null) Object.Destroy(x.sr.gameObject); } catch (Exception) { }
+            actors.Clear();
             shown = null;
             State = $"{files.Count} registered, none drawn";
         }
@@ -122,8 +149,117 @@ namespace PrKit.Events
             shown.transform.position = corner - new Vector3(sx * wCells * cell * Span, sy * hCells * cell * Span, 0);
             State = $"SNES map {snesMap} in PR map {FieldMaps.Active?.MapId}: {Path.GetFileName(png)} ({tex.width}x{tex.height}) " +
                     $"over {hidden.Count} hidden layers, cell {cell:0.###}, on {bottom.gameObject.name} (z {bottom.transform.position.z:0.#}, {cam.name})";
+            HideMinimap();
+            State += minimap.Count > 0 ? $"; minimap hidden ({minimap.Count}: {string.Join(", ", minimap.ConvertAll(g => g.name))})" : "; no minimap";
+            if (actorFiles.TryGetValue(snesMap, out var list))
+            {
+                // drawn like the field's characters: their layer and sorting, at the object's own depth
+                SpriteRenderer chara = null;
+                foreach (var e in fc.entityList)
+                {
+                    if (e == null || chara != null) continue;
+                    foreach (var r in e.GetComponentsInChildren<SpriteRenderer>())
+                        if (r != null && r.enabled && r.sprite != null && r.gameObject.activeInHierarchy) { chara = r; break; }
+                }
+                foreach (var (entity, apng, seconds) in list)
+                {
+                    var at = Load(apng);
+                    if (at == null || at.height <= 0) { Kit.Warn($"[snesev] backdrop: no picture at {apng}"); continue; }
+                    int n = Math.Max(1, at.width / at.height);
+                    var frames = new Sprite[n];
+                    for (int i = 0; i < n; i++)
+                        frames[i] = Sprite.Create(at, new Rect(i * at.height, 0, at.height, at.height), new Vector2(0.5f, 0.5f), 16f / cell, 0, SpriteMeshType.FullRect);
+                    var like = (Renderer)chara ?? bottom;
+                    var go = new GameObject($"PrKit room actor {snesMap}/{entity}") { layer = like.gameObject.layer };
+                    var asr = go.AddComponent<SpriteRenderer>();
+                    asr.sprite = frames[0];
+                    asr.sortingLayerID = like.sortingLayerID;
+                    asr.sortingOrder = chara != null ? like.sortingOrder : like.sortingOrder + 1;
+                    go.transform.position = new Vector3(0, 0, bottom.transform.position.z);
+                    go.SetActive(false);
+                    actors.Add((entity, asr, frames, seconds));
+                }
+                MoveActors();
+                State += $"; {actors.Count} actors like {(chara != null ? chara.gameObject.name : "the backdrop")} ({string.Join(", ", actors.ConvertAll(x => x.entity + (x.sr.gameObject.activeSelf ? "" : " hidden")))})";
+            }
             Kit.Info("[snesev] backdrop: " + State);
             return true;
+        }
+
+        // the room's minimap shows the host room, not the SNES map: the field's minimap (Last.UI.UiMiniMap) is hidden
+        // while the picture shows (and again if the game shows it)
+        static void HideMinimap()
+        {
+            var gos = new List<GameObject>();
+            foreach (var mm in Object.FindObjectsOfType<Last.UI.UiMiniMap>()) if (mm != null) gos.Add(mm.gameObject);
+            foreach (var mm in Object.FindObjectsOfType<Last.UI.GpsOverlayController>()) if (mm != null) gos.Add(mm.gameObject);
+            foreach (var g in gos)
+            {
+                if (!g.activeSelf) continue;
+                g.SetActive(false);
+                if (!minimap.Contains(g)) minimap.Add(g);
+            }
+        }
+
+        // each actor's picture where its object stands, shown while the object is
+        static void MoveActors()
+        {
+            var fc = FieldMaps.Controller;
+            if (fc == null) return;
+            foreach (var x in actors)
+            {
+                if (x.sr == null) continue;
+                Vector3? found = null;
+                float z = 0;
+                bool on = false;
+                foreach (var e in fc.entityList)
+                    if (e?.Property != null && e.Property.EntityId == x.entity)
+                    {
+                        // where the field draws the object: its picture's centre (characters are drawn up from the
+                        // object's position), or the object's position when it has none
+                        found = e.transform.position;
+                        z = e.transform.position.z;
+                        foreach (var r in e.GetComponentsInChildren<SpriteRenderer>())
+                            if (r != null && r.enabled && r.sprite != null && r.transform != e.transform) { found = r.bounds.center; break; }
+                        on = e.gameObject != null && e.gameObject.activeInHierarchy;
+                        break;
+                    }
+                if (x.sr.gameObject.activeSelf != on) x.sr.gameObject.SetActive(on);
+                if (!on || found == null) continue;
+                // centred where the object's picture is (an SNES object's picture centre: 3 cells over the party's for
+                // 3 cells between them), at the object's own depth (its picture's is past the room's bottom layer)
+                var p = found.Value;
+                x.sr.transform.position = new Vector3(p.x, p.y, Mathf.Min(p.z, z));
+                int f = x.seconds > 0 ? (int)(Time.unscaledTime / x.seconds) % x.frames.Length : 0;
+                if (x.sr.sprite != x.frames[f]) x.sr.sprite = x.frames[f];
+            }
+        }
+
+        // where each actor and each character is drawn on the screen (field camera), for placement checks
+        static string Actors()
+        {
+            var fc = FieldMaps.Controller;
+            Camera cam = null;
+            foreach (var c in SceneCameras()) if (!Minimap(c) && c.name.Contains("TileMap")) cam = c;
+            string Screen(Vector3 w) => cam == null ? "?" : $"{cam.WorldToViewportPoint(w).x:0.###},{cam.WorldToViewportPoint(w).y:0.###}";
+            var rows = new List<string>();
+            foreach (var x in actors)
+                if (x.sr != null) rows.Add($"actor {x.entity} {(x.sr.gameObject.activeSelf ? "on" : "off")} world {x.sr.transform.position} view {Screen(x.sr.transform.position)} bounds {x.sr.bounds.center}");
+            if (fc != null)
+                foreach (var e in fc.entityList)
+                {
+                    if (e?.Property == null) continue;
+                    var c = fc.ConvertWorldPositionToCellPosition(e.transform.position);
+                    string drawn = "";
+                    foreach (var r in e.GetComponentsInChildren<SpriteRenderer>())
+                        if (r != null && r.enabled && r.sprite != null) { drawn = $" sprite {r.gameObject.name} at {r.bounds.center} view {Screen(r.bounds.center)}"; break; }
+                    rows.Add($"entity {e.Property.EntityId}@{c.x:0},{c.y:0} world {e.transform.position} view {Screen(e.transform.position)}{drawn}");
+                }
+            var mm = new List<string>();
+            foreach (var m in Object.FindObjectsOfType<Last.UI.UiMiniMap>()) if (m != null) mm.Add("UiMiniMap " + m.gameObject.name + (m.gameObject.activeInHierarchy ? " shown" : ""));
+            foreach (var m in Object.FindObjectsOfType<Last.UI.GpsOverlayController>()) if (m != null) mm.Add("GpsOverlay " + m.gameObject.name + (m.gameObject.activeInHierarchy ? " shown" : ""));
+            foreach (var g in minimap) if (g != null) mm.Add("hidden " + g.name);
+            return $"minimap: {(mm.Count == 0 ? "none" : string.Join(", ", mm))}; camera {cam?.name} ortho {cam?.orthographic} rot {cam?.transform.eulerAngles}; " + string.Join(" | ", rows);
         }
 
         static List<Camera> SceneCameras()
