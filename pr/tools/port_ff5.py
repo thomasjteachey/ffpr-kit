@@ -1158,6 +1158,7 @@ class Port(SnesPort):
         os.makedirs(self.out, exist_ok=True)
         EV.write_json(os.path.join(self.out, "event_vm.json"), pkg)
         EV.write_json(os.path.join(self.out, "event_dialect.json"), EV.dialect(rom.ext))
+        self.write_track(pkg, rw, mod)
         trig = sum(len(r["triggers"]) for m in pkg["maps"].values() for r in m["rooms"])
         self.report_dialog(rom, pkg)
         self.report["events"] = {"owned_maps": len(pkg["owned"]), "events": len(pkg["events"]) - 1,
@@ -1166,6 +1167,116 @@ class Port(SnesPort):
                                  **pkg["notes"]}
         self.log(f"events: {len(pkg['owned'])} SNES maps on the VM, {trig} routed triggers, {len(pkg['warps'])} warps, "
                  f"{len(pkg['pr_ops'])} commands as PR ops (rewards without one: {dict(missing)}); moved {rom.moved}")
+
+    def write_track(self, pkg, rw, mod):
+        """track.json beside the port, for the kit's Track pages (PrKit/Events/PortTrack.cs): the mod's key items (PR
+        content, and the places whose trigger lists test the key item's bit: the locks it opens), its reward slots
+        ("checks": the place by the PR area its event's room is in, what the seed put there, and how the game shows it
+        taken: a job released, a content owned, an ability chain learned; None where it can't tell: gil), and the
+        world maps. Names are system-text keys with English beside them (the kit shows the key's text in the game's
+        language)."""
+        import ff5_events as EV
+        sys_en = self.gd.messages("system")
+        own_text = self.mm.text("system")
+        maps, areas = self.gd.table("map").rows, self.gd.table("area").rows
+        entries = pkg.get("entries", {})
+
+        def text_of(key, default=""):
+            t = (own_text.get(key) or sys_en.get(key) or default) if key else default
+            return re.sub(r"<[^>]*>", "", t).strip()      # icon tags (<IC_ROD>): the game's own UI draws them
+
+        def area_of(snes_map):
+            m = pkg["maps"].get(str(snes_map)) or {}
+            row = maps.get((m.get("pr") or {}).get("id"))
+            a = areas.get(int(row["area_id"])) if row and str(row.get("area_id", "")).isdigit() else None
+            key = a["area_name"] if a else None
+            return {"key": key, "text": text_of(key, f"SNES map {snes_map}")}
+
+        # event -> the SNES map whose triggers or NPCs run it (the first found)
+        event_map = {}
+        for m, mm in pkg["maps"].items():
+            refs = [t[3] for r in mm.get("rooms", []) for t in r.get("triggers", [])] + [n[3] for n in mm.get("npcs", [])]
+            for a in refs:
+                for conds, ev in (entries.get(str(a)) or {}).get("cases", []):
+                    if isinstance(ev, int) and ev > 0:
+                        event_map.setdefault(ev, int(m))
+        # the lock spots (cond_overrides) and the bits their cases test (either way: "clear -> the blocking event",
+        # "set -> through")
+        spots = []
+        for o in pkg.get("cond_overrides", []):
+            bits = {c[0] for conds, _ in (entries.get(str(o["entry"])) or {}).get("cases", []) for c in conds
+                    if isinstance(c, list) and len(c) == 2 and isinstance(c[0], int)}
+            spots.append((o["snes_map"], bits))
+        key_items, worlds_of = [], {}
+        for k, d in sorted(self.key_items.items()):
+            cid = self.key_item_content(k)
+            if not cid:
+                continue
+            row = self.mm.table("content").rows.get(cid)
+            key = row["mes_id_name"] if row else None
+            # the key item's own bit and the event flags its routine sets: the bits a lock's list tests
+            mine = set(EV.ram_bits(*d["bit"]))
+            for op, addr, mask in d.get("ram", []):
+                if op == "set":
+                    mine |= set(EV.ram_bits(addr, mask))
+            locks, seen = [], set()
+            for snes_map, bits in spots:
+                if mine & bits and snes_map not in seen:
+                    seen.add(snes_map)
+                    locks.append(area_of(snes_map))
+            item = {"key": key, "text": text_of(key, d["name"]), "content": cid, "locks": locks}
+            key_items.append(item)
+            for w in d.get("world_writes", []):
+                worlds_of.setdefault(w.get("world"), []).append(item["text"])
+        # checks: each reward slot and what the seed put there
+        checks = []
+        for sl in rw["slots"]:
+            a = sl["address"] & 0x3FFFFF
+            kind, value = self.reward_of(mod[a], mod[a + 1])
+            done, name_key, text = None, None, kind or "?"
+            if kind in ("ability", "spell") and kind in self.progression:
+                cs = self.reward_contents(kind, value)
+                done = {"learn_all": cs} if cs else None   # a chain: taken once its abilities are learned
+                row = self.mm.table("content").rows.get(cs[0]) if cs else None
+                first = text_of(row["mes_id_name"], kind) if row else kind
+                text = first + (f" (+{len(cs) - 1} more)" if len(cs) > 1 else "")
+            elif kind == "job":
+                pid = self.idm.job(value)
+                done = {"job": pid} if pid is not None else None
+                name_key = self.reward_name_key(kind, value)
+                if not name_key and pid is not None:
+                    name_key = self.gd.table("job").rows[pid]["mes_id_name"]
+            elif kind in ("key", "item", "spell"):
+                if kind == "key":
+                    text = self.key_items.get(value, {}).get("name", text)
+                cid = (self.key_item_content(value) if kind == "key" else self.content_of_item(value) if kind == "item"
+                       else self.content_of_spell(value))
+                done = {"content": cid} if cid else None
+                name_key = self.reward_name_key(kind, value)
+            elif kind == "gil":
+                text = f"{value} gil"
+            if name_key == PICKED:
+                name_key = None
+            text = text_of(name_key, text)
+            evs = [e for e in sl.get("events", []) if e in event_map]
+            place = area_of(event_map[evs[0]]) if evs else {"key": None, "text": ""}
+            checks.append({"slot": sl["n"], "place": place["key"], "place_text": place["text"], "reward": name_key,
+                           "reward_text": text, "kind": kind, "done": done, "events": sl.get("events", [])})
+        # the world maps (SNES 0-2: worlds 1-3) as PR map ids, and the key items that bring a world's vehicles
+        worlds = []
+        for w in range(3):
+            pid = ((pkg["maps"].get(str(w)) or {}).get("pr") or {}).get("id")
+            worlds.append({"name": f"World {w + 1}", "pr_map": pid, "key_items": worlds_of.get(w + 1, [])})
+        track = {"about": "the Track pages' data (tools/port_ff5.py write_track; PrKit/Events/PortTrack.cs)",
+                 "key_items": key_items, "checks": checks, "worlds": worlds}
+        EV.write_json(os.path.join(self.out, "track.json"), track)
+        placed = sum(1 for c in checks if c["place"])
+        told = sum(1 for c in checks if c["done"])
+        locks = sum(len(k["locks"]) for k in key_items)
+        self.report["track"] = {"key_items": len(key_items), "locks": locks, "checks": len(checks), "placed": placed,
+                                "done_rule": told}
+        self.log(f"track: {len(key_items)} key items ({locks} locks), {len(checks)} checks ({placed} placed, "
+                 f"{told} with a done rule)")
 
     BIT_CASE_BASE = 0x300000     # the package's bit-case entries (bit_cases)
 
