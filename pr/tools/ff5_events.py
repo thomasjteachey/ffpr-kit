@@ -389,7 +389,7 @@ def ram_compare(addr, kind, value, size):
 def cases(raw):
     """A condition list (event conditions, or an NPC script up to its F0) -> ([(conds [(bit, set)], event)], notes).
     FE/FD: event flag n set/clear; FC/FB: flag 256 + n; F8/F5: a RAM byte/word ANDed with a mask (set / clear: F8
-    passes when the bit is set, F5 when it is clear); F6: the A button (talking: met); F7: facing (met); FA/F9: RAM
+    passes when the bit is set, F5 when it is clear); F6: the A button (talking: met); F7: the party faces d (a state compare, "facing"); FA/F9: RAM
     compares (unmet); FF: run event w."""
     out, conds, notes, i = [], [], Counter(), 0
     raw = bytes(raw)
@@ -418,8 +418,11 @@ def cases(raw):
                 notes["ram"] += 1
             else:
                 conds.append((bit, c == 0xF8))
-        elif c in (0xF6, 0xF7):
+        elif c == 0xF6:
             pass
+        elif c == 0xF7:
+            conds.append(["facing", "==", [b[0] & 3]])
+            notes["compare"] += 1
         elif c in (0xFA, 0xF9):
             w = b[0] | b[1] << 8
             value = b[2] if c == 0xFA else b[2] | b[3] << 8
@@ -484,6 +487,7 @@ class Rom:
 
     def __init__(self, data, vanilla=None):
         self.data = data
+        self.vanilla = vanilla
         van = vanilla if vanilla is not None else data
         self.ext, self.notes = ({}, [])
         if vanilla is not None:
@@ -520,8 +524,31 @@ class Rom:
         return a, bytes(window[:p + max(n, 1)])
 
     @lru_cache(maxsize=None)
+    def cond_overrides(self):
+        """({(map, x, y): condition list index}, [(start, end) file offsets of the extra lists]): the spots where the
+        mod's own code swaps an event trigger's condition list for one of its own (ff5_mod_code.cond_overrides: Career
+        Day's key item locks). The extra lists follow the table's own (their index = count + k); a spot with no event
+        trigger in the mod's tables is left out (the field only runs the hook for a trigger there)."""
+        if self.vanilla is None:
+            return {}, []
+        import ff5_mod_code as MC
+        count = self.at["eventCond"][2]
+        events = {(m, x, y) for m, rows in self._triggers().items() for x, y, kind, *_ in rows if kind == "event"}
+        spots, spans = {}, []
+        for o in MC.cond_overrides(self.data, self.vanilla):
+            key = (o["map"], o["x"], o["y"])
+            if key not in events or key in spots:
+                continue
+            b = hirom(o["base"])
+            span = (b + o["start"], b + max(o["start"], o["end"]))
+            if span not in spans:
+                spans.append(span)
+            spots[key] = count + spans.index(span)
+        return spots, spans
+
+    @lru_cache(maxsize=None)
     def cond_lists(self):
-        return [cases(self.data[s:e]) for s, e in self.records("eventCond")]
+        return [cases(self.data[s:e]) for s, e in self.records("eventCond") + self.cond_overrides()[1]]
 
     @lru_cache(maxsize=None)
     def npc_scripts(self):
@@ -554,7 +581,14 @@ class Rom:
 
     @lru_cache(maxsize=None)
     def map_triggers(self):
-        """{map: [(x, y, kind, a, b, c)]}: kind "event" (a = condition list), "exit" (a = map, b = x, c = y)."""
+        """{map: [(x, y, kind, a, b, c)]}: kind "event" (a = condition list), "exit" (a = map, b = x, c = y). An event
+        trigger on a spot the mod's code gives its own list (cond_overrides) reads that list."""
+        spots = self.cond_overrides()[0]
+        return {m: [(x, y, k, spots.get((m, x, y), a) if k == "event" else a, b, c) for x, y, k, a, b, c in rows]
+                for m, rows in self._triggers().items()}
+
+    @lru_cache(maxsize=None)
+    def _triggers(self):
         out = {}
         for m, (s, e) in enumerate(self.records("eventTrigger")):
             out[m] = [(self.data[j], self.data[j + 1], "event", self.data[j + 2] | self.data[j + 3] << 8, 0, 0)
@@ -932,6 +966,11 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             start = FE.start(code, events, dl, warps, NEW_GAME_EVENT,
                              lambda b, pos, op, n: b[pos + 1] | b[pos + 2] << 8 if op == 0xCD and n == 3 else None)
     extra = {"start": start} if start else {}
+    spots = rom.cond_overrides()[0]
+    if spots:
+        # the mod's own condition lists for set trigger spots (its key item locks): SNES map, cell, the entry used
+        extra["cond_overrides"] = [{"snes_map": m, "x": x, "y": y, "entry": TRIGGER_BASE + k}
+                                   for (m, x, y), k in sorted(spots.items())]
     if added:
         # the port writes these objects into the rooms (added_npcs); the host shows each only while its room stands
         # for its SNES map and the NPC's show bit is set

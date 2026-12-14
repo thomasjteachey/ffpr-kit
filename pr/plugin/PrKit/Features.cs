@@ -161,6 +161,8 @@ namespace PrKit
             catch (Exception e) { Kit.Error($"[kit] {LearnAbility.Command}: {e}"); }
             try { GiveFirst.Enable(Harmony); }
             catch (Exception e) { Kit.Error($"[kit] {GiveFirst.Command}: {e}"); }
+            try { ShopRewards.Enable(Harmony); }
+            catch (Exception e) { Kit.Error($"[kit] {ShopRewards.Command}: {e}"); }
             // an installed port's SNES monster AI (each game's dialect registers itself; nothing installed: idle)
             try
             {

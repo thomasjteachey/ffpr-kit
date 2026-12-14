@@ -56,6 +56,8 @@ namespace PrKit.Events
             // each case's state compares (beside its bits; empty for most): game state the VM doesn't keep, which the
             // host reads (ISnesEventQuantities: gil, the vehicle ridden ...); a compare the host can't read is unmet
             public readonly List<Compare[]> Compares = new List<Compare[]>();
+            // a bit-case entry's writes per case ("sets"; bit_cases): the bits the first holding case sets or clears
+            public readonly List<(int Bit, bool Set)[]> Sets = new List<(int, bool)[]>();
             public int[] NpcList = Array.Empty<int>();
         }
         // a quantity the host reads, an operator ("==": any of the values, ">=", "<": the first) and the values
@@ -100,6 +102,9 @@ namespace PrKit.Events
         public readonly Dictionary<int, Room> Maps = new Dictionary<int, Room>();
         public readonly HashSet<int> Owned = new HashSet<int>();                 // SNES maps whose triggers the VM runs
         public readonly Dictionary<int, Ops> PrOps = new Dictionary<int, Ops>(); // command address -> PR ops
+        // command address -> a bit-case entry (bit_cases): a mod's own command whose whole effect is "by these
+        // conditions, set or clear these bits" (the VM runs the entry's first holding case's sets, then goes on)
+        public readonly Dictionary<int, int> BitCases = new Dictionary<int, int>();
         public readonly Dictionary<(int Addr, int PrRoom), Ops> PrOpsRoom = new Dictionary<(int, int), Ops>();   // a room's own
         public readonly Dictionary<int, (int PrMap, int Point, int SnesMap)> Warps = new Dictionary<int, (int, int, int)>();
         // warps back to the parent map (their addresses) land by the SNES map the event runs in: that map's parent arrival
@@ -321,6 +326,13 @@ namespace PrKit.Events
                         en.Cases.Add((conds.ToArray(), c[1].GetInt32()));
                         en.Compares.Add(cmps.ToArray());
                     }
+                    if (x.Value.TryGetProperty("sets", out var setsEl))
+                        foreach (var c in setsEl.EnumerateArray())
+                        {
+                            var w = new List<(int, bool)>();
+                            foreach (var b in c.EnumerateArray()) w.Add((b[0].GetInt32(), b[1].GetInt32() != 0));
+                            en.Sets.Add(w.ToArray());
+                        }
                     if (x.Value.TryGetProperty("npc_list", out var nl))
                     {
                         var l = new List<int>();
@@ -329,6 +341,8 @@ namespace PrKit.Events
                     }
                     p.Entries[int.Parse(x.Name)] = en;
                 }
+            if (e.TryGetProperty("bit_cases", out var bc))
+                foreach (var x in bc.EnumerateObject()) p.BitCases[int.Parse(x.Name)] = x.Value.GetInt32();
             if (e.TryGetProperty("pr_ops", out var po))
                 foreach (var x in po.EnumerateObject()) p.PrOps[int.Parse(x.Name)] = ReadOps(x.Value);
             if (e.TryGetProperty("pr_ops_room", out var pr3))

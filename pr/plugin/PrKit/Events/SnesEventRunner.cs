@@ -317,7 +317,7 @@ namespace PrKit.Events
         public static void Register()
         {
             Harness.Register("snesev", Command,
-                "snesev load <dialect.json> <package.json> | bits <hex> | answer <n ...> | run <address> [SNES map] | status | trace | " +
+                "snesev load <dialect.json> <package.json> | bits <hex> | bit <hex bit> [0|1] | answer <n ...> | run <address> [SNES map] | status | trace | " +
                 "route on|off [own <SNES map ...>] | talk <object id>|e<entity id> | objects | routed | here | stop | cores | state | host | positions [on|off] | items | useitem [content]: the kit's SNES event VM (paths from BepInEx/); " +
                 "run answers when the event starts, status says done or running (and where a PR script waits); route: the trigger router in the package's owned " +
                 "rooms (own adds rooms); here: which SNES map the room on the field stands for and why; stop: end the VM's event and its PR script; cores: the interpreter's running cores; " +
@@ -376,6 +376,14 @@ namespace PrKit.Events
                         if (State == null) return "error: snesev load first";
                         if (a.Length > 1) State.LoadBitsHex(a[1]);
                         return "bits " + State.BitsHex();
+                    case "bit":
+                        {
+                            if (State == null) return "error: snesev load first";
+                            if (a.Length < 2) return "error: snesev bit <hex bit> [0|1]";
+                            int bit = Convert.ToInt32(a[1], 16);
+                            if (a.Length > 2) State.SetBit(bit, a[2] != "0");
+                            return $"bit {bit:X3} {(State.Bit(bit) ? 1 : 0)}";
+                        }
                     case "answer":
                         if (Dialect == null) return "error: snesev load first";
                         Vm ??= new SnesEventVm(Dialect, Package, State, Host);
