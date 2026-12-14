@@ -86,6 +86,9 @@ namespace PrKit.Events
             const int Span = 12;   // repeats each way: far past any room
             var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0, 1), 16f / cell, 0, SpriteMeshType.FullRect);
             shown = new GameObject("PrKit room backdrop " + snesMap);
+            // on the bottom layer's Unity layer: the field draws each layer with its own camera, and an object on the
+            // default layer is drawn by a later one, over the characters
+            shown.layer = bottom.gameObject.layer;
             var sr = shown.AddComponent<SpriteRenderer>();
             sr.sprite = sprite;
             sr.drawMode = SpriteDrawMode.Tiled;
