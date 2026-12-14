@@ -113,6 +113,8 @@ class SpellPorter:
         self.fg = tables.setdefault("function_group", P.Table("function_group"))
         self.cg = tables.setdefault("condition_group", P.Table("condition_group"))
         self.le = tables.setdefault("learning", P.Table("learning"))
+        self.mc = tables.setdefault("message_conclusion", P.Table("message_conclusion"))
+        self.templates = {}   # PR ability -> SNES spell id of the vanilla spell its row was built on
         self.messages = messages
         self.content = P.Table("content")
         self.msg = P.messages()
@@ -274,6 +276,7 @@ class SpellPorter:
             tslot, matched = self.template(b.id, name)
             if not matched:
                 unmatched.append(f"{b.id}:{name}")
+            self.templates[k] = tslot
             tmpl_spell = self.vsp[tslot]
             tmpl_row = self.vab[M.spell(tslot)]
             row = self.vab.rows.get(k) or self.ab[k]
@@ -342,7 +345,30 @@ class SpellPorter:
                  f"{len(self.changed['function_group'])}, new status groups rows {len(self.changed['condition_group'])}")
         self.log(f"  spells using their own slot's look (no name match): {', '.join(unmatched)}")
         self.float_miss()
+        self.hit_messages()
         return self.changed
+
+    def hit_messages(self):
+        """The PR's line after an ability hits (message_conclusion BATTLE_HIT_ABILITY_<id>[_ENEMY]) belongs to the
+        vanilla spell in that slot: a mod's Reflect+Image spell in L.5 Doom's slot showed "Death cast if level is
+        divisible by 5." once it hit. A slot keeps its line only when its row was built on its own vanilla spell and
+        the special effect is unchanged; otherwise the line goes (key renamed: the game finds none, like every
+        ability without a line). No line is added: a mod may give an effect code its own meaning."""
+        hit = re.compile(r"BATTLE_HIT_ABILITY_(\d+)(_ENEMY)?$")
+        van = {M.spell(s.id): s for s in self.vsp if s.id != 255 and M.spell(s.id) is not None}
+        mod = {M.spell(s.id): s for s in self.bsp if s.id != 255 and M.spell(s.id) is not None}
+        gone = []
+        for rid, r in self.mc.rows.items():
+            m = hit.match(r["key_name"])
+            a = int(m.group(1)) if m else None
+            if a not in van or a not in mod or a not in self.templates:
+                continue
+            if self.templates[a] == van[a].id and mod[a].effect == van[a].effect:
+                continue
+            r["key_name"] += "_UNUSED"
+            self.changed["message_conclusion"].add(rid)
+            gone.append(a)
+        self.log(f"battle lines after a hit dropped (another spell in the slot): abilities {sorted(gone)}")
 
     def float_miss(self):
         def ground(spells):
