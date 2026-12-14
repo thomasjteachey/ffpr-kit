@@ -77,9 +77,11 @@ namespace PrKit
         // perf: ticks spent and the worst single call, per feature and pass ("EnemyAtb", "EnemyAtb gui")
         readonly Dictionary<string, (long Total, long Worst)> cost = new Dictionary<string, (long, long)>();
         readonly bool perfLog;
+        readonly bool padWithoutFocus;
         readonly Stopwatch clock = Stopwatch.StartNew();
         long perfSince, frames, lastFrameAt, worstFrame;
         int frame;
+        bool padApplied;
 
         public FeatureHost(ConfigFile config, Harmony harmony)
         {
@@ -87,6 +89,9 @@ namespace PrKit
             Harmony = harmony;
             perfLog = config.Bind("Kit", "PerfLog", false,
                 "Log what the plugin's features cost per frame, every 2 minutes ([perf] lines).").Value;
+            padWithoutFocus = config.Bind("Input", "PadWithoutFocus", true,
+                "Keep the controller working when the game's window loses focus (Steam Deck / Proton: a helper window " +
+                "can take focus while the game is on screen, and the controller stops until the game is focused again).").Value;
 #if PRKIT_PORTS
             if (PortData.Present) CombatRules.Bind(config);
 #endif
@@ -198,6 +203,7 @@ namespace PrKit
         public void Update()
         {
             frame++;
+            if (!padApplied) padApplied = PadFocus.Apply(padWithoutFocus);
             if (TestRuns || TestRun.Running) Safe("test run", TestRun.Update);
 #if PRKIT_PORTS
             if (PortData.Present)
