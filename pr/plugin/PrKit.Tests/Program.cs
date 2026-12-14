@@ -583,6 +583,9 @@ static class Program
         Eq(16, mimic, "a copied act waits Mimic's own ($10)");
         Eq(25, PrKit.Ff6.SnesAtbRules.WaitCommand(1, true), "a copied act's command is Mimic's");
         Eq(PrKit.Ff6.SnesAtbRules.Chant.Unknown, C(1, 99), "a command the table doesn't have");
+        Eq(false, PrKit.Ff6.SnesAtbRules.IsExtraJump(0), "a Jump's first landing (act type 0) keeps its air time");
+        Eq(true, PrKit.Ff6.SnesAtbRules.IsExtraJump(15), "a Dragon Horn extra jump (ContinuousJump) lands at once");
+        Eq(true, PrKit.Ff6.SnesAtbRules.IsExtraJump(16), "the last extra jump (ContinuousJumpEnd) lands at once");
     }
 
     // one fighter (slot 0) on a fake clock: SnesStatusRound frame by frame, the statuses fixed, ticks landing
