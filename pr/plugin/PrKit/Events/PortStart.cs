@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using Last.Defaine;
+using Last.Entity.Field;
+using Last.Management;
+using UnityEngine;
 
 namespace PrKit.Events
 {
@@ -13,6 +17,9 @@ namespace PrKit.Events
     public static class PortStart
     {
         static bool patched, pending;
+        static bool startsWithHiddenPlayer;
+        static Camera.CameraCallback beforeFieldRender;
+        static readonly HashSet<SpriteRenderer> masked = new HashSet<SpriteRenderer>();
         static float chosenAt;
         static int reservedFrames;
         const int ReservedWait = 30;       // frames on the start map with only a reserved script before it's dropped
@@ -26,28 +33,87 @@ namespace PrKit.Events
             var set = AccessTools.Method(typeof(Last.UI.KeyInput.TitleWindowController), "SetCommand");
             if (set == null) { State = "TitleWindowController.SetCommand not found: off"; Kit.Warn("[snesev] start: " + State); return; }
             h.Patch(set, prefix: new HarmonyMethod(typeof(PortStart), nameof(SetCommand_Prefix)));
+            var hide = AccessTools.DeclaredMethod(typeof(FieldSpriteEntity), "Hide");
+            if (hide != null) Hooks.Patch(h, hide, typeof(PortStart), postfix: nameof(Hide_Postfix));
+            beforeFieldRender = new Action<Camera>(BeforeFieldRender);
+            var callbacks = Camera.onPreCull;
+            Camera.onPreCull = callbacks == null ? beforeFieldRender : callbacks + beforeFieldRender;
         }
 
         public static void SetCommand_Prefix(TitleCommandId id)
         {
+            ClearPlayerMask();
             if (id != TitleCommandId.NewGame) { pending = false; return; }
             var s = SnesEventRunner.Package?.Start;
             if (s == null) { State = "New Game: the package has no start (the game's own opening)"; return; }
             pending = true;
+            startsWithHiddenPlayer = HidesPlayerOnArrival(s);
             reservedFrames = 0;
             chosenAt = UnityEngine.Time.realtimeSinceStartup;
             State = $"New Game: waiting for map {s.Map} to run event {s.Event}";
         }
 
+        // The first map is loaded by PR before the opening event runs. If the SNES warp immediately hides
+        // the leader, give the native player that initial state before the engine can draw the map.
+        static bool HidesPlayerOnArrival(SnesEventPackage.StartInfo start)
+        {
+            var dialect = SnesEventRunner.Dialect;
+            var package = SnesEventRunner.Package;
+            if (dialect == null || dialect.PartyFirst < 0 || start.Warp < 0 || start.Warp >= package.Code.Length) return false;
+            try
+            {
+                var reader = new SnesEventVm(dialect, package, SnesEventRunner.State, null);
+                if (reader.Decode(start.Warp) is not { Prim: "warp", Size: > 0 } warp) return false;
+                var next = reader.Decode(start.Warp + warp.Size);
+                return next is { Prim: "actor", Actions: [{ Name: "hide" }] } && next.Object == dialect.PartyFirst
+                    || next is { Prim: "actor_hide" } && next.Arg("obj") == dialect.PartyFirst;
+            }
+            catch (IndexOutOfRangeException) { return false; }
+        }
+
+        static void BeforeFieldRender(Camera camera)
+        {
+            if (!startsWithHiddenPlayer || !camera.name.StartsWith("CameraTileMap", StringComparison.Ordinal)
+                || SnesEventRunner.Package?.Start is not { } start || FieldMaps.Controller is not { } field) return;
+            if (UserDataManager.Instance()?.CurrentMapId != start.Map && field.GetLoadMapData()?.MapId != start.Map) return;
+            if (field.player == null) return;
+            foreach (var look in field.player.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (look == null || look.forceRenderingOff) continue;
+                look.forceRenderingOff = true;
+                masked.Add(look);
+            }
+        }
+
+        // The scripted Hide takes over from the pre-render mask once the opening interpreter reaches it.
+        public static void Hide_Postfix(FieldSpriteEntity __instance)
+        {
+            if (startsWithHiddenPlayer && !pending && __instance.TryCast<FieldPlayer>() != null
+                && MapScripts.Current?.StartsWith("snes_event_vm_", StringComparison.Ordinal) == true)
+                ClearPlayerMask();
+        }
+
+        static void ClearPlayerMask()
+        {
+            foreach (var look in masked)
+                if (look != null) look.forceRenderingOff = false;
+            masked.Clear();
+            startsWithHiddenPlayer = false;
+        }
+
         // every frame, from the host
         public static void Update()
         {
+            if (startsWithHiddenPlayer && !pending && (!SnesEventRunner.Busy
+                || (FieldMaps.Active is { } field && field.MapId != SnesEventRunner.Package?.Start?.Map)))
+                ClearPlayerMask();
             if (!pending) return;
             var s = SnesEventRunner.Package?.Start;
-            if (s == null) { pending = false; return; }
+            if (s == null) { pending = false; ClearPlayerMask(); return; }
             if (UnityEngine.Time.realtimeSinceStartup - chosenAt > GiveUpAfter)
             {
                 pending = false;
+                ClearPlayerMask();
                 State = $"New Game: map {s.Map} never came up in {GiveUpAfter:0} s (now map {MapScripts.MapId}): start event not run";
                 Kit.Warn("[snesev] start: " + State);
                 return;
@@ -73,6 +139,8 @@ namespace PrKit.Events
                 return;
             }
             var r = SnesEventRunner.Run(addr, s.SnesMap);
+            if (r.StartsWith("event ", StringComparison.Ordinal))
+                SnesEventRunner.Host.OpeningMap = s;
             State = $"New Game on map {f.MapId}: start event {s.Event}: {r}{dropped}";
             Kit.Info("[snesev] start: " + State);
         }

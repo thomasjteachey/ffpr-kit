@@ -81,7 +81,7 @@ VEHICLES = {1: 3, 2: 5, 3: 4, 4: 8, 5: 2, 6: 6}
 VEHICLE_GRAPHICS = {(6, 21): 17}
 VEHICLE_ROWS = {1: (3, 9), 2: (5,), 3: (4,), 4: (8, 13), 5: (2, 10, 14, 15, 18), 6: (6, 7, 11, 12, 17, 19, 20)}
 # the primitives the port gives PR ops (package pr_ops): the host's own ones aside, a shop opens the PR's product group
-PR_OP_PRIMS = ("unsupported", "shop")
+PR_OP_PRIMS = ("unsupported", "shop", "sound_driver", "starting_jobs")
 WORLD_SNES = 32768             # the alignment's id of world map n (0-4)
 WORLDS = 5
 NEW_GAME_EVENT = 0x10        # field-main.asm NewGame: `ldx #$0010` (the intro) before the field loop
@@ -159,7 +159,7 @@ OPS = {
     0xCD: ("call", "call", [_a("event", "e")], 3),
     0xCE: ("repeat", "block", [_a("count"), _a("length")], 3),
     0xCF: ("repeat_together", "block", [_a("count"), _a("length")], 3),
-    0xD0: ("spc", "unsupported", [_a("cmd"), _a("value")], 3),
+    0xD0: ("spc", "sound_driver", [_a("cmd"), _a("value")], 3),
     0xD1: ("timer", "unsupported", [_a("time", "w"), _a("event")], 4),
     0xD2: ("vehicle_show", "unsupported", [_a("map"), _a("x"), _a("y"), _a("vehicle")], 5),
     # D3: object, ddxxxxxx (facing, x), y; D8: ddoooooo (facing, object), the step from the party (x, y nibbles, signed)
@@ -206,6 +206,7 @@ OPS = {
 # dialogue command with the line the last reward's type picks (one byte: DF, C8 02/04 00), "vehicle_if" a vehicle
 # command (D2) behind the mod's own test; any other handler that steps the event pointer by n is "size<n>".
 EXT_ROWS = {
+    "starting_jobs": ("starting_jobs", "starting_jobs", [], 1),
     "destination": ("destination", "unsupported", [_a("dest")], 2),
     "reward": ("reward", "unsupported", [_a("slot")], 2),
     "reward_line": ("reward_line", "unsupported", [], 1),
@@ -217,6 +218,8 @@ INC_PTR = 0xA628
 DIRS = ["up", "right", "down", "left"]
 # party actions (00-6F) and object actions (80-9F's operand): 01-04 move one cell; the rest are poses and effects
 ACTIONS = [[]] + [["move", d, 1] for d in range(4)] + [["pose", k] for k in range(5, 0x70)]
+ACTIONS[0x09] = ["show"]
+ACTIONS[0x0A] = ["hide"]
 
 
 def dialect(ext=None):
@@ -747,20 +750,16 @@ def party_ops(b, mn):
                comment=f"SNES B7 {b[0]:02X}")]
 
 
-SPC_FRAMES = 16                # D0 80-82's duration nibble counts 16-frame steps (ff5-spc.asm SetVolAbs)
-
-
-def spc_ops(b, mn, frame_rate=60.0988):
+def spc_ops(b, mn):
     """D0 <interrupt> <value> (the sound driver's interrupts, ff5-spc.asm IntPtrs) -> PR ops, or None:
-    80/81 ddddmmmm: song (and sound) volume m/15 over d*16 frames -> SetVolume [0, 1] (seconds, volume);
+    80/81 ddddmmmm: the event host fades the playing BGM, independent of the user's mixer setting;
     F0/F1/F2: stop song and sounds / the song / the sounds -> StopBGM, StopSE. 82 (sounds alone), 83-8B (relative
     volume, tempo, pitch) and F3-F5 (mono, mute) have no PR command yet."""
     if len(b) < 2:
         return None
-    cmd, v = b[0], b[1]
+    cmd = b[0]
     if cmd in (0x80, 0x81):
-        secs = round((v >> 4) * SPC_FRAMES / frame_rate, 2)
-        return [mn("SetVolume", i=[0, 1], r=[secs, round((v & 15) / 15, 3)], comment=f"SNES D0 {cmd:02X} {v:02X}")]
+        return []
     if cmd in (0xF0, 0xF1, 0xF2):
         out = []
         if cmd != 0xF2:
@@ -917,7 +916,9 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         # PR has an object there, stays the object's)
         c = CHARACTER_SPRITES.get(sprites.get(m, {}).get(slot))
         if not c:
-            if m in HOSTS and p is None and (x, y) != (0, 0):
+            scene_npcs = (hosts or {}).get(m, {}).get("scene_npcs", ())
+            scene_actor = slot in scene_npcs
+            if m in HOSTS and (p is None or scene_actor) and ((x, y) != (0, 0) or scene_actor):
                 pid, rname, dx, dy = HOSTS[m]
                 w, h = HOST_SIZE.get(m) or room_size(rname)
                 if 0 <= x + dx < w and 0 <= y + dy < h:
@@ -927,9 +928,10 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                     if look is not None:
                         rows = added.setdefault((pid, rname), [])
                         eid = ADDED_ENTITY_FIRST + len(rows)
-                        rows.append((m, slot, x + dx, y + dy, look, NPC_BIT + sc, eid))
+                        rows.append((m, slot, x + dx, y + dy, look, -1 if scene_actor else NPC_BIT + sc, eid))
                         ents[f"{slot:02X}"] = eid
-                        trig.append(["npc", x, y, NPC_BASE + sc, -1, -1, eid])
+                        if not scene_actor:
+                            trig.append(["npc", x, y, NPC_BASE + sc, -1, -1, eid])
                         tally["added_npcs"] += 1
                         return True
             return False
@@ -957,10 +959,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     warps, ops = {}, {}
     added_points = {}   # (PR map id, room name) -> [(point id, PR cell x, y)]: arrival points a host room lacks
 
-    def host_point(w, dest, x, y):
-        # a warp into a hosted SNES map lands on its own cell: the host room's nearest arrival point can be cells
-        # away (the SNES map's layout, not the PR room's doors), so the port adds a point there
-        pid, rname, dx, dy = HOSTS[dest]
+    def exact_point(dest, x, y, pid, rname, dx, dy):
+        # World maps and hosted rooms load directly on the SNES event's destination cell.
         px, py = x + dx, y + dy
         pts = points(rname)
         if any(q[1] == px and q[2] == py for q in pts):
@@ -976,16 +976,27 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         if op in (0xE0, 0xE1, 0xE3) and n == 6:
             dest = (code[pos + 1] | code[pos + 2] << 8) & 0x3FF
             wx, wy = code[pos + 3] & 0x3F if dest >= WORLDS else code[pos + 3], code[pos + 4]
-            w = warp(dest, wx, wy)
-            if w and dest in HOSTS:
-                w = host_point(w, dest, wx, wy)
+            rows = alignment().get(dest, ()) if dest < WORLDS else ()
+            if rows:
+                w = exact_point(dest, wx, wy, *rows[0][:4])
+            elif dest in HOSTS:
+                w = exact_point(dest, wx, wy, *HOSTS[dest])
+            else:
+                w = warp(dest, wx, wy)
             if w:
                 warps[str(pos)] = w
         elif pr_ops is not None and dl["ops"].get(f"{op:02X}", {}).get("prim") in PR_OP_PRIMS:
             got = pr_ops(rom, op, bytes(code[pos + 1:pos + n]))
             if got:
                 # a list of PR ops, or {"ops": [...], "bits": [[bit, 1|0]]} (VM bits the command sets as well)
-                ops[str(pos)] = got if isinstance(got, dict) else {"ops": got}
+                row = got if isinstance(got, dict) else {"ops": got}
+                next_pos = pos + n
+                # The opening puts its vehicle at the destination just before loading the world map. The PR
+                # initializes world-map transportation during that load, so apply the placement on arrival.
+                if (op == 0xD2 and next_pos + 5 < len(code) and code[next_pos] in (0xE0, 0xE1, 0xE3)
+                        and ((code[next_pos + 2] << 8 | code[next_pos + 1]) & 0x3FF) == code[pos + 1] < WORLDS):
+                    row["after_warp"] = next_pos
+                ops[str(pos)] = row
     # a mod that rewrote the new-game event starts there (the kit's PortStart), not in the PR's own opening
     start = None
     if vanilla is not None:

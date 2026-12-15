@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace PrKit.Events
@@ -14,7 +15,7 @@ namespace PrKit.Events
         public sealed class Line { public string Text, Key; public string[] Keys; public int Choices; public string[] ChoiceKeys; }
         // where a New Game of the port starts (package "start"; PortStart): the event it runs first, on the SNES map it
         // stands on, and the PR map and arrival point the game starts on (the port's initialize_data rows say the same)
-        public sealed class StartInfo { public int Event, SnesMap = -1, Map = -1, Point = -1; }
+        public sealed class StartInfo { public int Event, SnesMap = -1, Map = -1, Point = -1, Warp = -1; }
         public StartInfo Start;
         // the story bits a new game starts with (package "init_bits": the game's own initial switch table as the mod
         // left it, e.g. NPC switches): bit InitFirst + i is bit i of InitBits
@@ -90,6 +91,8 @@ namespace PrKit.Events
         // effect is story flags the VM's own conditions read, beside what the PR shows)
         public sealed class Ops
         {
+            public int AfterWarp = -1; // run the PR instructions after this warp if the VM executes both commands
+            public int[] StartingJobs = Array.Empty<int>();
             public List<PrScriptBuilder.Op> Main = new List<PrScriptBuilder.Op>();
             public List<(string Label, List<PrScriptBuilder.Op> Ops)> Blocks = new List<(string, List<PrScriptBuilder.Op>)>();
             public List<(int Bit, bool On)> Bits = new List<(int, bool)>();
@@ -283,7 +286,7 @@ namespace PrKit.Events
             if (e.TryGetProperty("start", out var st) && st.ValueKind == JsonValueKind.Object && st.TryGetProperty("event", out var se))
             {
                 int Int(string k) => st.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : -1;
-                p.Start = new StartInfo { Event = se.GetInt32(), SnesMap = Int("snes_map"), Map = Int("map"), Point = Int("point") };
+                p.Start = new StartInfo { Event = se.GetInt32(), SnesMap = Int("snes_map"), Map = Int("map"), Point = Int("point"), Warp = Int("warp") };
             }
             if (e.TryGetProperty("init_bits", out var ib) && ib.ValueKind == JsonValueKind.Object &&
                 ib.TryGetProperty("first", out var ibf) && ib.TryGetProperty("hex", out var ibh))
@@ -370,6 +373,9 @@ namespace PrKit.Events
         static Ops ReadOps(JsonElement v)
         {
             var ops = new Ops();
+            if (v.TryGetProperty("after_warp", out var warp)) ops.AfterWarp = warp.GetInt32();
+            if (v.TryGetProperty("starting_jobs", out var jobs))
+                ops.StartingJobs = jobs.EnumerateArray().Select(j => j.GetInt32()).ToArray();
             foreach (var o in v.GetProperty("ops").EnumerateArray()) ops.Main.Add(ReadOp(o));
             if (v.TryGetProperty("blocks", out var bl))
                 foreach (var b in bl.EnumerateArray())

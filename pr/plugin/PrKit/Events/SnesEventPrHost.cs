@@ -20,6 +20,7 @@ namespace PrKit.Events
     {
         public SnesEventPackage.PrRoom Room;                 // the PR room the event runs in (its actors), when known
         readonly PrScriptBuilder script = new PrScriptBuilder("snes_event_vm");
+        readonly Dictionary<int, SnesEventPackage.Ops> afterWarp = new Dictionary<int, SnesEventPackage.Ops>();
         readonly Dictionary<int, List<PrScriptBuilder.Op>> idle = new Dictionary<int, List<PrScriptBuilder.Op>>();
         bool playing;
         int playedFrame;
@@ -69,6 +70,8 @@ namespace PrKit.Events
         public void Reset()
         {
             script.Clear();
+            OpeningMap = null;
+            afterWarp.Clear();
             playing = false;
             battleError = null;
         }
@@ -173,6 +176,24 @@ namespace PrKit.Events
                     }
                 case "song_stop": script.Add("StopBGM", r: new[] { 0.7 }); return null;
                 case "song_resume": script.Add("ReplayBgm"); return null;
+                case "sound_driver":
+                    if (p.Game == "ff5" && ins.Arg("cmd") is 0x80 or 0x81)
+                    {
+                        int value = ins.Arg("value");
+                        return SyncThen(() => FadePlayingBgm((value & 15) / 15f, (value >> 4) * 16f / (float)vm.Dialect.FrameRate));
+                    }
+                    if (!Splice(vm, ins)) Note(ins.Prim);
+                    return null;
+                case "starting_jobs":
+#if FF5_BUILD
+                    if (p.TryOps(ins.Addr, Room?.Id ?? -1, out var setup) && setup.StartingJobs.Length > 0)
+                    {
+                        Splice(vm, ins);
+                        return SyncThen(() => Ff5.StartingJobs.Apply(setup.StartingJobs, Log));
+                    }
+#endif
+                    Note(ins.Prim);
+                    return null;
                 case "sound":
                     if (p.Sounds.TryGetValue(ins.Arg("sound"), out var se)) script.Add("PlaySE", new object[] { se, 1 }, comment: $"SNES sound {ins.Arg("sound"):X2}");
                     else Note($"sound {ins.Arg("sound"):X2} (no PR sound)");
@@ -194,8 +215,7 @@ namespace PrKit.Events
                     {
                         // the party to an SNES cell of the room: the leader's SetPos at that cell plus the room's offset
                         if (Room == null) { Note("party_pos (no PR room)"); return null; }
-                        script.Puppet(-1001, new List<PrScriptBuilder.Op> { PrScriptBuilder.Make("SetPos", new object[] { ins.Arg("x") + Room.Dx, ins.Arg("y") + Room.Dy }) },
-                            true, $"SNES party to ({ins.Arg("x")},{ins.Arg("y")})");
+                        PlaceParty(ins.Arg("x") + Room.Dx, ins.Arg("y") + Room.Dy);
                         return null;
                     }
                 case "object_pos":
@@ -233,10 +253,20 @@ namespace PrKit.Events
         bool Splice(SnesEventVm vm, SnesEventInstr ins)
         {
             if (!vm.Package.TryOps(ins.Addr, Room?.Id ?? -1, out var ops)) return false;
-            if (ops.Main.Count > 0 || ops.Blocks.Count > 0) script.AddRaw(ops.Main, ops.Blocks, $"SNES {ins.Name} {ins.Addr:X6}");
+            if (ops.AfterWarp >= 0) afterWarp[ops.AfterWarp] = ops;
+            else if (ops.Main.Count > 0 || ops.Blocks.Count > 0)
+                script.AddRaw(ops.Main, ops.Blocks, $"SNES {ins.Name} {ins.Addr:X6}");
             foreach (var (bit, on) in ops.Bits)
                 if (vm.State.SetBit(bit, on)) vm.Trace.Add("bit", (on ? "+" : "-") + bit.ToString("X3"));
             return true;
+        }
+
+        void Arrive(SnesEventVm vm, SnesEventInstr ins, (int PrMap, int Point, int SnesMap) warp)
+        {
+            Room = vm.Package.ByPrMap(warp.PrMap, warp.SnesMap)?.Pr;
+            SnesEventRouter.Arrived(warp.PrMap, warp.SnesMap);
+            if (afterWarp.Remove(ins.Addr, out var ops))
+                script.AddRaw(ops.Main, ops.Blocks, $"SNES arrival {ins.Addr:X6}");
         }
 
         // story state the VM keeps that the PR's own systems read too: a learned flag tie, a character joining or leaving,
@@ -258,11 +288,25 @@ namespace PrKit.Events
             return done;
         }
 
+        void PlaceParty(int x, int y) =>
+            script.Puppet(-1001, new List<PrScriptBuilder.Op> { PrScriptBuilder.Make("SetPos", new object[] { x, y }) },
+                true, $"SNES party to ({x},{y})");
+
+        internal SnesEventPackage.StartInfo OpeningMap;
+
         // a warp: what gathered plays, then the PR map change (the package's arrival: map and point); the event goes on
         // once the new room is on the field and its own load script is done
         SnesEventWait Warp(SnesEventVm vm, SnesEventInstr ins)
         {
             if (!vm.Package.TryWarp(ins.Addr, vm.SnesMap, out var w)) { Note($"warp to SNES map {ins.Arg("map")} (no PR arrival)"); return null; }
+            if (OpeningMap is { } opening && opening.Warp == ins.Addr && opening.Map == w.PrMap && opening.Point == w.Point &&
+                opening.SnesMap == w.SnesMap && FieldMaps.Active?.MapId == w.PrMap)
+            {
+                OpeningMap = null;
+                Arrive(vm, ins, w);
+                Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point} (already on the opening map)");
+                return null;
+            }
             int stage = 0, frame = 0, from = -1;
             return new SnesEventWait(() =>
             {
@@ -276,7 +320,7 @@ namespace PrKit.Events
                         if (ep == null) return frame > 600;
                         from = FieldMaps.Active?.Revision ?? -1;
                         var ld = new LoadData();
-                        ld.NextMapData(w.PrMap, w.Point, (ViewType)0);
+                        ld.NextMapData(w.PrMap, w.Point, ViewType.Normal);
                         ep.EventGotoMap(ld, false, false);
                         Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}");
                         stage = 1; frame = 0;
@@ -285,8 +329,7 @@ namespace PrKit.Events
                         var now = FieldMaps.Active;
                         bool there = now != null && now.Value.MapId == w.PrMap && now.Value.Revision != from;
                         if (!there || MapScripts.Busy) return frame > 1800;
-                        Room = vm.Package.ByPrMap(w.PrMap, w.SnesMap)?.Pr;
-                        SnesEventRouter.Arrived(w.PrMap, w.SnesMap);
+                        Arrive(vm, ins, w);
                         return true;
                 }
             });
@@ -302,6 +345,17 @@ namespace PrKit.Events
         void Note(string what)
         {
             if (Missing.Add(what)) Log?.Invoke("missing primitive: " + what);
+        }
+
+        // A scene fades the current track, while the player's BGM category setting stays independent.
+        void FadePlayingBgm(float volume, float seconds)
+        {
+            var audio = AudioManager.Instance;
+            var channels = audio?.bgmChannel?.channels;
+            if (channels == null) return;
+            for (int i = 0; i < channels.Length; i++)
+                if (audio.IsPlaying(audio.bgmChannel, i)) channels[i]?.SetVolume(volume, seconds);
+            Log?.Invoke($"scene BGM volume {volume:P0} over {seconds:0.00} s");
         }
 
         // a wait that plays what gathered, then does `then` once the interpreter is free
