@@ -28,6 +28,8 @@ namespace PrKit.Ff6
         // The PR pays a monster's drop instead of consulting the displayed reward table.
         public bool OverridePrizeDrop;
         public bool KeepWagerOnLoss;
+        // When supplied, show the native reward name as the wager cursor moves.
+        public Func<int, string, string> FormatPreview;
     }
 
     public static class SnesColiseum
@@ -36,6 +38,8 @@ namespace PrKit.Ff6
         [ThreadStatic] static int retainedWager;
         static Func<bool> manualControl;
         static Func<int, int?> prizeForWager;
+        static readonly System.Reflection.MethodInfo RewardName = AccessTools.Method(
+            typeof(ColosseumControllerBase), "GetRewardItemName");
         public static int MatchParty;          // the last match's party ("Win A Coliseum Match")
         public static string Last = "";        // tests: the game's own answer and the mod's
         public static string LastDrop = "";
@@ -67,9 +71,29 @@ namespace PrKit.Ff6
                 hooks.Add(typeof(BattleController), "ResultStateMove", prefix: nameof(BeginResult), finalizer: nameof(EndResult));
                 hooks.Add(typeof(OwnedItemClient), "RemoveOwnedItem", prefix: nameof(RemoveWager), args: new[] { typeof(int), typeof(int) });
             }
+            if (m.FormatPreview != null)
+                hooks.Add(typeof(ColosseumControllerBase), "SetDescriptionText", postfix: nameof(Preview_Postfix));
             var report = hooks.Apply();
             Hooked = report.Installed;
-            Kit.Info($"[{m.Name}] coliseum: {report.Installed} of {(3 + (m.OverridePrizeDrop ? 1 : 0) + (m.KeepWagerOnLoss ? 2 : 0))} hooks installed");
+            Kit.Info($"[{m.Name}] coliseum: {report.Installed} of {(3 + (m.OverridePrizeDrop ? 1 : 0) + (m.KeepWagerOnLoss ? 2 : 0) + (m.FormatPreview != null ? 1 : 0))} hooks installed");
+        }
+
+        public static void Preview_Postfix(ColosseumControllerBase __instance, int index,
+            Il2CppSystem.Collections.Generic.List<ItemListContentData> list, UnityEngine.UI.Text text, bool isParameter)
+        {
+            try
+            {
+                if (mod?.On() != true || isParameter || text == null || list == null || index < 0 || index >= list.Count)
+                    return;
+                var wager = list[index];
+                if (wager == null || Match(wager.contentId) == null) return;
+                var reward = RewardName?.Invoke(__instance, new object[] { wager }) as string ?? "";
+                var icon = IconTextUtility.Parse(reward);
+                if (!string.IsNullOrEmpty(icon)) reward = reward.Replace(icon, "");
+                var preview = mod.FormatPreview?.Invoke(wager.contentId, reward.Trim());
+                if (!string.IsNullOrEmpty(preview)) text.text = $"{preview}\n{text.text}";
+            }
+            catch (Exception e) { Hooks.WarnOnce("coliseum-reward-preview", e); }
         }
 
         // A changed wager pays the mod's listed reward, rather than the monster's ordinary drop.
@@ -134,6 +158,31 @@ namespace PrKit.Ff6
         {
             Harness.Register("coliseumstate", HarnessState,
                 "coliseumstate [content ids]: native wager screen, battle flag and inventory counts");
+            Harness.Register("coliseumfocus", FocusWager, "coliseumfocus <content id>: put an owned wager first in the test menu");
+        }
+
+        static string FocusWager(string[] args)
+        {
+            var window = ColosseumWindowManager.Instance;
+            var controller = window?.controller?.TryCast<Last.UI.KeyInput.ColosseumController>();
+            var contents = controller?.contentDataList;
+            if (args.Length != 1 || !int.TryParse(args[0], out int wager) || window?.IsOpen != true ||
+                controller?.colosseumState != ColosseumControllerBase.ColosseumState.ItemSelect || contents == null)
+                return "error: coliseumfocus needs the keyboard wager screen and an item content id";
+
+            for (int i = 0; i < contents.Count; i++)
+            {
+                var item = contents[i];
+                if (item?.contentId != wager) continue;
+                // The scroll view only creates the visible objects. Keep the test on the first
+                // row so the real cursor and confirm handler use the same list entry.
+                contents.RemoveAt(i);
+                contents.Insert(0, item);
+                var select = AccessTools.Method(typeof(Last.UI.KeyInput.ColosseumController), "SelectContent");
+                select.Invoke(controller, new object[] { 0, (CustomScrollView.WithinRangeType)0 });
+                return $"coliseumfocus: {wager} placed first";
+            }
+            return $"error: no wager {wager} in the arena's item list";
         }
 
         public static void SelectPlayerCommands(ref ActSelect __result)
