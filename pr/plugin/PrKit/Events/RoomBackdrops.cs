@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using HarmonyLib;
+using Last.Entity.Field;
+using Last.Management;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -16,7 +19,7 @@ namespace PrKit.Events
     // An NPC of the SNES map that the port added (package "added": its PR look is only a stand-in) can get a picture
     // too, by its SNES NPC slot: a strip of square frames shown in turn, drawn where the NPC stands while it is shown,
     // its stand-in look hidden.
-    //   RoomBackdrops.AddActor(510, 3, Path.Combine(dataDir, "backdrops", "snes_510_star.png"), 0.2f);
+    //   RoomBackdrops.AddActor(harmony, 510, 3, Path.Combine(dataDir, "backdrops", "snes_510_star.png"), 0.2f);
     // Called every frame by SnesEventHost.Update. Harness: `backdrop` (state), `backdrop off` / `backdrop on`.
     public static class RoomBackdrops
     {
@@ -30,9 +33,12 @@ namespace PrKit.Events
         static int seenRevision = -1, tries;
         static readonly Dictionary<int, List<(int npc, string png, float seconds)>> actorFiles = new Dictionary<int, List<(int, string, float)>>();
         static readonly List<(int entity, SpriteRenderer sr, Sprite[] frames, float seconds)> actors = new List<(int, SpriteRenderer, Sprite[], float)>();
-        // an actor's object's own picture: hidden while the actor is drawn (its stand-in look, often another sprite),
-        // and where its centre stands from the object's position
-        static readonly Dictionary<int, (Renderer look, Vector3 offset)> looks = new Dictionary<int, (Renderer, Vector3)>();
+        // The game's visual controller can re-enable a sprite while updating its animation. Suppress rendering
+        // separately and remember only the renderers we changed, so we can restore them when the backdrop goes away.
+        static readonly HashSet<Renderer> actorLooks = new HashSet<Renderer>();
+        static Camera.CameraCallback beforeRender;
+        static bool actorHook;
+        static int earlyMasks;
         static bool off;
 
         public static void Add(int snesMap, string png)
@@ -52,10 +58,79 @@ namespace PrKit.Events
 
         // a picture (a strip of square frames, shown in turn every `seconds`) on SNES map snesMap's NPC in slot `npc` (one
         // the port added) while the map's backdrop is drawn
-        public static void AddActor(int snesMap, int npc, string png, float seconds)
+        public static void AddActor(int snesMap, int npc, string png, float seconds) =>
+            AddActor(null, snesMap, npc, png, seconds);
+
+        public static void AddActor(Harmony harmony, int snesMap, int npc, string png, float seconds)
         {
             if (!actorFiles.TryGetValue(snesMap, out var list)) actorFiles[snesMap] = list = new List<(int, string, float)>();
             list.Add((npc, png, seconds));
+            if (!actorHook)
+            {
+                actorHook = true;
+                var init = AccessTools.Method(typeof(FieldCharaEntity), "InitInstance");
+                if (init != null) Hooks.Patch(harmony ?? new Harmony("prkit.roombackdrops"), init,
+                    typeof(RoomBackdrops), postfix: nameof(InitActor));
+            }
+            if (beforeRender == null)
+            {
+                beforeRender = new Action<Camera>(BeforeFieldRender);
+                var callbacks = Camera.onPreCull;
+                Camera.onPreCull = callbacks == null ? beforeRender : callbacks + beforeRender;
+            }
+        }
+
+        public static void InitActor(FieldCharaEntity __instance)
+        {
+            if (!off && __instance?.Property is { } property && StandIns() is { } added &&
+                added.Exists(a => a.Entity == property.EntityId && ReplacedActor(a)))
+                MaskActor(__instance);
+        }
+
+        static List<SnesEventPackage.AddedNpc> StandIns()
+        {
+            if (SnesEventRunner.Package is not { } package) return null;
+            int current = UserDataManager.Instance()?.CurrentMapId ?? 0;
+            if (package.Added.TryGetValue(current, out var added) && added.Exists(ReplacedActor)) return added;
+            int loading = FieldMaps.Controller?.GetLoadMapData()?.MapId ?? 0;
+            return package.Added.TryGetValue(loading, out added) ? added : null;
+        }
+
+        static bool ReplacedActor(SnesEventPackage.AddedNpc actor) =>
+            actorFiles.TryGetValue(actor.SnesMap, out var list) && list.Exists(a => a.npc == actor.Npc);
+
+        static void MaskActor(FieldEntity entity)
+        {
+            foreach (var look in entity.GetComponentsInChildren<SpriteRenderer>(true))
+                if (HideLook(look) && shown == null) earlyMasks++;
+        }
+
+        // The field camera can draw while the map controller is still loading. Its destination identifies the
+        // stand-ins before the backdrop's ready-state update can build the replacement sprites.
+        static void BeforeFieldRender(Camera camera)
+        {
+            if (off || !camera.name.StartsWith("CameraTileMap", StringComparison.Ordinal)) return;
+            var entities = FieldMaps.Controller?.entityList;
+            var added = StandIns();
+            if (entities == null || added == null) return;
+            foreach (var npc in added)
+            {
+                if (!ReplacedActor(npc)) continue;
+                foreach (var entity in entities)
+                {
+                    if (entity?.Property == null || entity.Property.EntityId != npc.Entity) continue;
+                    MaskActor(entity);
+                    break;
+                }
+            }
+        }
+
+        static bool HideLook(SpriteRenderer look)
+        {
+            if (look == null || look.forceRenderingOff) return false;
+            look.forceRenderingOff = true;
+            actorLooks.Add(look);
+            return true;
         }
 
         public static void Update()
@@ -90,9 +165,9 @@ namespace PrKit.Events
             foreach (var x in actors)
                 try { if (x.sr != null) Object.Destroy(x.sr.gameObject); } catch (Exception) { }
             actors.Clear();
-            foreach (var l in looks.Values)
-                try { if (l.look != null) l.look.enabled = true; } catch (Exception) { }
-            looks.Clear();
+            foreach (var look in actorLooks)
+                try { if (look != null) look.forceRenderingOff = false; } catch (Exception) { }
+            actorLooks.Clear();
             shown = null;
             State = $"{files.Count} registered, none drawn";
         }
@@ -228,23 +303,19 @@ namespace PrKit.Events
                 foreach (var e in fc.entityList)
                     if (e?.Property != null && e.Property.EntityId == x.entity)
                     {
-                        // where the field draws the object: its picture's centre (characters are drawn up from the
-                        // object's position), or the object's position when it has none
+                        // Read the live visual position. The field can move its sprite separately from the entity
+                        // when the camera scrolls or the sprite is animated.
                         found = e.transform.position;
                         z = e.transform.position.z;
-                        if (!looks.TryGetValue(x.entity, out var l))
+                        SpriteRenderer anchor = null;
+                        foreach (var look in e.GetComponentsInChildren<SpriteRenderer>(true))
                         {
-                            l = (null, Vector3.zero);
-                            foreach (var r in e.GetComponentsInChildren<SpriteRenderer>())
-                                if (r != null && r.enabled && r.sprite != null && r.transform != e.transform)
-                                { l = (r, r.bounds.center - e.transform.position); break; }
-                            if (l.look != null) looks[x.entity] = l;
+                            if (look == null) continue;
+                            if (look.enabled && look.sprite != null && look.gameObject.activeInHierarchy &&
+                                (anchor == null || look.gameObject.name == "VisualInstanceBody")) anchor = look;
+                            HideLook(look);
                         }
-                        if (l.look != null)
-                        {
-                            found = e.transform.position + l.offset;
-                            if (l.look.enabled) l.look.enabled = false;
-                        }
+                        if (anchor != null) found = anchor.bounds.center;
                         on = e.gameObject != null && e.gameObject.activeInHierarchy;
                         break;
                     }
@@ -283,7 +354,7 @@ namespace PrKit.Events
             foreach (var m in Object.FindObjectsOfType<Last.UI.UiMiniMap>()) if (m != null) mm.Add("UiMiniMap " + m.gameObject.name + (m.gameObject.activeInHierarchy ? " shown" : ""));
             foreach (var m in Object.FindObjectsOfType<Last.UI.GpsOverlayController>()) if (m != null) mm.Add("GpsOverlay " + m.gameObject.name + (m.gameObject.activeInHierarchy ? " shown" : ""));
             foreach (var g in minimap) if (g != null) mm.Add("hidden " + g.name);
-            return $"minimap: {(mm.Count == 0 ? "none" : string.Join(", ", mm))}; camera {cam?.name} ortho {cam?.orthographic} rot {cam?.transform.eulerAngles}; " + string.Join(" | ", rows);
+            return $"minimap: {(mm.Count == 0 ? "none" : string.Join(", ", mm))}; camera {cam?.name} ortho {cam?.orthographic} rot {cam?.transform.eulerAngles}; stand-in renderers suppressed before backdrop: {earlyMasks}; " + string.Join(" | ", rows);
         }
 
         static List<Camera> SceneCameras()

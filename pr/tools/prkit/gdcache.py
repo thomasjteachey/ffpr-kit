@@ -8,8 +8,8 @@ reads one game data folder over and over; opening each file is what costs (secon
   - in this process: one build per (folder, name, version);
   - on disk: <folder's parent>/.prkit_cache/<folder's name>/<name>.json, beside the folder and never in it (a bundle
     copies the folder). It holds the folder's stamp: the setup marker (.complete, the manifest id a player's setup
-    wrote last) when the folder has one, else its top-level entries' names and times. A different stamp or version:
-    built again.
+    wrote last) when the folder has one, else its top-level entries' names and times. A cache is rebuilt if the
+    folder moves (some facts contain absolute paths) or its stamp or version changes.
   - a cache that can't be written (a read-only folder) is no error: the build's result is used.
   - PRKIT_NO_CACHE=1 in the environment: always built, nothing kept (a bundle that traces which game files a port
     opens must see every read).
@@ -43,7 +43,8 @@ def path(root, name):
 def memo(root, name, build, version=1):
     if os.environ.get("PRKIT_NO_CACHE"):
         return build()
-    key = (os.path.abspath(root), name, version)
+    root = os.path.abspath(root)
+    key = (root, name, version)
     if key in _mem:
         return _mem[key]
     st = stamp(root)
@@ -52,7 +53,7 @@ def memo(root, name, build, version=1):
         try:
             with open(p, encoding="utf-8") as f:
                 doc = json.load(f)
-            if doc.get("stamp") == st and doc.get("version") == version:
+            if doc.get("root") == root and doc.get("stamp") == st and doc.get("version") == version:
                 _mem[key] = doc["value"]
                 return _mem[key]
         except (OSError, ValueError, KeyError):
@@ -64,7 +65,7 @@ def memo(root, name, build, version=1):
             os.makedirs(os.path.dirname(p), exist_ok=True)
             tmp = p + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"stamp": st, "version": version, "value": value}, f, ensure_ascii=False)
+                json.dump({"root": root, "stamp": st, "version": version, "value": value}, f, ensure_ascii=False)
             os.replace(tmp, p)
         except OSError:
             pass
