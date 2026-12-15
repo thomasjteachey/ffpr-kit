@@ -112,6 +112,46 @@ namespace PrKit
                     typeof(ArtSwap), prefix: nameof(SpriteRendererSetPre));
             Hooks.Patch(h, typeof(UnityEngine.UI.Image), "OnEnable", typeof(ArtSwap), postfix: nameof(ImageEnablePost));
             if (newGroupNames.Count > 0) InstallGroupHooks();
+            foreach (var m in new[] { "UpdateSprite", "LateUpdatePositionToMaterial" })
+                Hooks.Patch(h, typeof(Last.Entity.Field.FieldCharaEntity), m, typeof(ArtSwap), postfix: nameof(FieldCharaPost));
+        }
+
+        // A field character is drawn twice from one frame: its body under the tiles that cover characters and its
+        // head over them (the remaster's VisualInstanceBody and VisualInstanceHead). Their shader splits the frame
+        // between the two by its rows in the texture (_MinV.._MaxV), and the game sets those from the frame it
+        // picked in its own texture. A frame served from our texture sits on other rows, so the split fell outside
+        // it and the whole body drew as head, over a bed or a counter the character stands behind (2026-12-14).
+        // After the game's own update, a renderer showing one of our frames gets that frame's rows.
+        static readonly int MinV = Shader.PropertyToID("_MinV"), MaxV = Shader.PropertyToID("_MaxV");
+        static readonly HashSet<IntPtr> ownTextures = new HashSet<IntPtr>();
+        public static int RowsSet;
+
+        static void FieldCharaPost(Last.Entity.Field.FieldCharaEntity __instance)
+        {
+            if (ownTextures.Count == 0 || __instance == null) return;
+            try
+            {
+                SetRows(__instance.SpriteRenderer);
+                SetRows(__instance.HeadSpriteRenderer);
+            }
+            catch (Exception ex) { Hooks.WarnOnce("art field rows", ex); }
+        }
+
+        static void SetRows(SpriteRenderer r)
+        {
+            if (r == null) return;
+            var s = r.sprite;
+            if (s == null) return;
+            var tex = s.texture;
+            if (tex == null || tex.height <= 0 || !ownTextures.Contains(tex.Pointer)) return;
+            var m = r.sharedMaterial;
+            if (m == null || !m.HasProperty(MinV)) return;
+            var rect = s.textureRect;
+            float lo = rect.y / tex.height, hi = (rect.y + rect.height) / tex.height;
+            if (m.GetFloat(MinV) == lo && m.GetFloat(MaxV) == hi) return;
+            m.SetFloat(MinV, lo);
+            m.SetFloat(MaxV, hi);
+            RowsSet++;
         }
 
         // Serve folder/art.json as the base layer from now on (null or no file: none). Returns a line for the log.
@@ -208,7 +248,12 @@ namespace PrKit
                     foreach (var key in new List<string>(textures.Keys))
                         if (!used.Contains(key))
                         {
-                            if (textures[key] != null) UnityEngine.Object.Destroy(textures[key]);
+                            var texture = textures[key];
+                            if (texture != null)
+                            {
+                                ownTextures.Remove(texture.Pointer);
+                                UnityEngine.Object.Destroy(texture);
+                            }
                             textures.Remove(key);
                         }
                 }
@@ -729,6 +774,7 @@ namespace PrKit
                     tex.filterMode = FilterMode.Point;
                     tex.hideFlags = HideFlags.HideAndDontSave;
                     textures[file] = tex;
+                    ownTextures.Add(tex.Pointer);
                 }
                 // top-down rect in the file -> Unity's bottom-up
                 var r = new Rect(e.Rect.x, tex.height - e.Rect.y - e.Rect.height, e.Rect.width, e.Rect.height);
