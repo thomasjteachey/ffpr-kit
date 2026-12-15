@@ -30,7 +30,13 @@ def key_of(content_id, num):
 
 def scan(root):
     """Every chest entity under a game's data folder: {file (absolute), group (the map's asset group), obj, key,
-    x, y (pixels), script, flag}."""
+    x, y (pixels), script, flag}. Kept per folder (prkit.gdcache: the game's own chests are the same every run)."""
+    from prkit import gdcache
+    out = gdcache.memo(root, "pr_chests", lambda: _scan(root), version=1)
+    return [dict(e, key=tuple(e["key"])) for e in out]
+
+
+def _scan(root):
     out = []
     files = glob.glob(os.path.join(root, "map_*", "**", "entity_default.json"), recursive=True) \
         + glob.glob(os.path.join(root, "map_*", "**", "ev_*.json"), recursive=True)
