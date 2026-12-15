@@ -25,6 +25,22 @@ def parse(data, start):
     return sections[0], sections[1]
 
 
+def morph_slots(data, self_slot):
+    """Yield (outgoing, incoming) slots for consecutive F5 morph commands."""
+    for ops in parse(data, 0):
+        for (before, show), (after, hide) in zip(ops, ops[1:]):
+            if before != "enemies" or after != "enemies" or len(show) != 3 or len(hide) != 3:
+                continue
+            animation, reveal, incoming = show
+            exit_animation, leave, outgoing = hide
+            incoming = incoming or 1 << self_slot
+            outgoing = outgoing or 1 << self_slot
+            if (animation == exit_animation == 0x0E and reveal in (0, 2) and leave in (1, 3)
+                and incoming in (1, 2, 4, 8, 16, 32) and outgoing in (1, 2, 4, 8, 16, 32)
+                and incoming != outgoing):
+                yield outgoing.bit_length() - 1, incoming.bit_length() - 1
+
+
 def script(rom, enemy_id):
     import ff6snes as S        # a mod that moved its AI (the ROM-hack mod): ff6snes.LAYOUT
     d = rom.data

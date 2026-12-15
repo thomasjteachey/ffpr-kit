@@ -201,6 +201,32 @@ namespace PrKit.Ff6
             return pos;
         }
 
+        internal const int MorphAnimation = 0x0E;
+
+        internal static bool IsMorphPair(int enterMode, int incoming, int exitMode, int outgoing)
+        {
+            return (enterMode == 0 || enterMode == 2) && (exitMode == 1 || exitMode == 3) &&
+                incoming > 0 && incoming < 64 && (incoming & (incoming - 1)) == 0 &&
+                outgoing > 0 && outgoing < 64 && (outgoing & (outgoing - 1)) == 0 && incoming != outgoing;
+        }
+
+        // Find the forms worth keeping on the native AI interpreter before their first reveal.
+        // Advance by command size so a literal F5 in an operand cannot be mistaken for an opcode.
+        internal static int MorphReveals(byte[] script, int selfSlot)
+        {
+            int reveals = 0;
+            for (int pos = 0; pos < script.Length;)
+            {
+                int op = script[pos];
+                int size = op >= 0xF0 ? CmdSize[op - 0xF0] : 1;
+                if (pos + size > script.Length) break;
+                if (op == 0xF5 && script[pos + 1] == MorphAnimation && (script[pos + 2] == 0 || script[pos + 2] == 2))
+                    reveals |= script[pos + 3] == 0 ? 1 << selfSlot : script[pos + 3] & 0x3F;
+                pos += size;
+            }
+            return reveals;
+        }
+
         // CheckAITarget: the mask for target code `code` as monster `self` sees it, 0 if nobody valid.
         // filterPresent: actions filter by who can be targeted now (CheckTargetsPresent); conditions don't.
         public static int Target(ISnesAiBattle b, int self, int code, bool filterPresent, SnesAiRules rules = null)

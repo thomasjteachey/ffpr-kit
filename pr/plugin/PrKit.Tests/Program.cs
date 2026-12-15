@@ -39,10 +39,23 @@ static class Program
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
+        Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
+    }
+
+    static void SnesMorphSelectors()
+    {
+        // F5 in the first command's operands, then a self-reveal, a masked reveal, an exit, and a truncated command.
+        byte[] script = { 0xF0, 0xF5, 0x0E, 0x02, 0xF5, 0x0E, 0x02, 0x00, 0xFE,
+            0xF5, 0x0E, 0x00, 0x12, 0xF5, 0x0E, 0x01, 0x08, 0xF5, 0x0E };
+        if (PrKit.Ff6.SnesAi.MorphReveals(script, 2) != 0x16) throw new Exception("unexpected reveal mask");
+        if (!PrKit.Ff6.SnesAi.IsMorphPair(2, 4, 1, 8) || !PrKit.Ff6.SnesAi.IsMorphPair(0, 16, 3, 1))
+            throw new Exception("valid morph was missed");
+        if (PrKit.Ff6.SnesAi.IsMorphPair(2, 4, 1, 4) || PrKit.Ff6.SnesAi.IsMorphPair(2, 3, 1, 8))
+            throw new Exception("invalid morph was accepted");
     }
 
     // PrKit/Ff6/BattleCalcRules.cs: the phase order BattleCalcs applies to one calculator result

@@ -66,6 +66,8 @@ namespace PrKit.Ff6
 
         internal sealed class Fight
         {
+            public readonly List<FormChange> Morphs = new List<FormChange>();
+            public readonly List<EntryAnimation> EntryAnimations = new List<EntryAnimation>();
             public readonly Dictionary<int, SnesAiMonster> Monsters = new Dictionary<int, SnesAiMonster>();  // by UniqueId
             public readonly Dictionary<int, int> Slot = new Dictionary<int, int>();       // UniqueId -> SNES slot 0-5
             public readonly Dictionary<int, int> SnesId = new Dictionary<int, int>();     // UniqueId -> SNES monster id
@@ -103,8 +105,8 @@ namespace PrKit.Ff6
             public readonly List<(BattleEnemyData unit, int slot, int snesId, List<SnesAiAction> entries, double by)> Deferred =
                 new List<(BattleEnemyData, int, int, List<SnesAiAction>, double)>();
             // members coming in, one at a time (InBattleEnemy keeps one pending load: a second call drops the first)
-            public readonly Queue<(int prId, int cell, bool untargetable)> Creating = new Queue<(int, int, bool)>();
-            public int InFlightCell;
+            public readonly Queue<(int prId, int cell, bool untargetable, int animation, int morphFrom)> Creating = new Queue<(int, int, bool, int, int)>();
+            public int InFlightCell, InFlightAnimation, InFlightMorphFrom;
             public bool InFlightUntargetable;
             // the last shown monster leaving while its replacements are still being made: out of sight now,
             // out of the battle once the first of them is on the field (dies: F5's kill, the game's death)
@@ -334,6 +336,8 @@ namespace PrKit.Ff6
             StartHides();
             if (Current == null || fightSerial != battleSerial) return;   // the last battle's fight: nothing of it carries over
             Tick(Time.deltaTime, Mod.BattleClockDt());
+            UpdateFormChanges(Current);
+            UpdateEntryAnimations(Current);
             KeepInvincible(Current);
             StartShows(Current);
             RunDeferred(Current);
