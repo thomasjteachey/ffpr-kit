@@ -173,9 +173,14 @@ MSG_ITEM, MSG_GIL, MSG_MONSTER, MSG_EMPTY = "T0001_01_01", "T0001_03_01", "T0001
 MSG_GIL_GIFT = "PRKIT_GIL_GIFT"
 
 
-def gil_gift_texts():
-    """{MSG_GIL_GIFT: vanilla's "Obtained (NUM) gil!" (story_mes) with (KINGAKU)} for the mod's story_mes_en."""
-    return {MSG_GIL_GIFT: P.messages("story_mes", "en")[MSG_GIL].replace("(NUM)", "(KINGAKU)")}
+def gil_gift_texts(currency="gil"):
+    """The scripted gift text and, for renamed currencies, the normal chest text."""
+    vanilla = P.messages("story_mes", "en")[MSG_GIL]
+    chest = vanilla.replace(" gil!", f" {currency}!")
+    messages = {MSG_GIL_GIFT: chest.replace("(NUM)", "(KINGAKU)")}
+    if chest != vanilla:
+        messages[MSG_GIL] = chest
+    return messages
 
 
 def chest_message(cid, num):

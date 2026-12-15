@@ -1473,7 +1473,7 @@ def _main(profile):
     if getattr(profile, "bnw_rewards", False):
         import port_bnw_rewards
         story.update(port_bnw_rewards.story_lines(messages))
-    gil_gift = port_chests.gil_gift_texts()   # scripted gil gifts' "Obtained (KINGAKU) gil!" (a new key: no speaker)
+    gil_gift = port_chests.gil_gift_texts(messages.get("MSG_SYSTEM_143", "gil"))
     story.update(gil_gift)
     cha = {k: "" for k in list(battle) + list(gil_gift)}
     if getattr(profile, "rom_dialogue", False):
