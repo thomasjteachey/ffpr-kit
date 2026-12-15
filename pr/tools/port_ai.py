@@ -70,7 +70,10 @@ ENTRANCE_SCRIPTS = {"sc_b_2016", "sc_b_2020", "sc_b_2021", "sc_b_2013", "sc_b_20
 #     ghosts back" and his own extra life were dropped: dead ghosts stayed dead, Hidon died at the 0-HP limit.
 #   sc_b_2016 Chadarnook: ChadarnookSwich switches forms by the PR AI's state. The mod's own swap (F5 0E on a timer)
 #     was dropped and the forms never switched.
-READ_ONLY_ROUTINES = {"sc_b_2010", "sc_b_2021", "sc_b_2020", "sc_b_2016"}
+READ_ONLY_ROUTINES = {"sc_b_2010", "sc_b_2021", "sc_b_2020"}
+# FF6 engine callbacks dedicated to morphing. Other battle callbacks may also stage
+# dialogue, enemies, or victory, so the porter leaves them in place.
+NATIVE_MORPH_CALLS = {"チャダルヌーク切り替え処理"}
 # PR abilities whose effect writes variables a battle routine reads
 COUPLING_PROGS = {"IFRIT_SHIVA_BATTLE_VARIABLE_CALC", "VARGAS_BATTLE_VARIABLE_CALC"}
 COUPLED = {"GetEnemyMode", "BattleCondition", "BattleAddEnemy", "BattleSleepEnemy", "BattleForceExit", "BattleEndEnabled"}
@@ -83,10 +86,14 @@ class BossPolicy:
     def __init__(self):
         names = {r["id"]: r["script_name"] for r in P.Table("script")}
         self.risky = {}
+        self.native_morph_calls = {}
         self.adding = set()   # battle scripts that bring monsters in themselves (BattleAddEnemy)
         for f in glob.glob(os.path.join(BATTLE_SCRIPTS, "*.json")):
             doc = json.load(open(f, encoding="utf-8"))
             calls = {m["operands"]["sValues"][0] for m in doc["Mnemonics"] if m["mnemonic"] == "SysCall"}
+            morph_calls = calls & NATIVE_MORPH_CALLS
+            if morph_calls:
+                self.native_morph_calls[os.path.basename(f)[:-5]] = morph_calls
             used = {m["mnemonic"] for m in doc["Mnemonics"]} & COUPLED
             if "BattleAddEnemy" in used:   # brings monsters in itself (the Flans' split, Chaser's Trappers, Opinicus)
                 self.adding.add(os.path.basename(f)[:-5])
@@ -177,7 +184,7 @@ class BossPolicy:
         if staging:
             scripts.add(staging)
         for name in sorted(scripts):
-            if name in SAFE_SCRIPTS or name in ENTRANCE_SCRIPTS or name in INTRO_SCRIPTS or name in hybrid:
+            if name in SAFE_SCRIPTS or name in ENTRANCE_SCRIPTS or name in INTRO_SCRIPTS or name in hybrid or name in self.native_morph_calls:
                 continue
             if name in self.risky:
                 return f"battle event {name} uses " + "/".join(self.risky[name])
@@ -281,23 +288,72 @@ def snes_ai_unsupported(main, counter, events_ok=(), formation_ok=False):
     return None
 
 
-def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters):
+def host_morph_calls(native_calls, script_parties, ai, pr_entrances):
+    """Replace a native morph only when the host owns the swap in every use of that battle script."""
+    host = set(ai["plugin"]) - set(pr_entrances)
+    scripts = ai["scripts"]
+    parties = ai["party_members"]
+    calls = {}
+    for name, callbacks in native_calls.items():
+        by_party = {}
+        for (enemy, script), party_ids in script_parties.items():
+            if script == name:
+                for party in party_ids:
+                    by_party.setdefault(party, set()).add(enemy - 1)
+
+        def host_owns_morph(party, enemies):
+            slots = {slot: member[0] for slot, member in enumerate(parties.get(party, ())) if member}
+            hosted = {slot: enemy for slot, enemy in slots.items() if enemy in host}
+            morphing = set()
+            for self_slot, actor in hosted.items():
+                code = scripts.get(actor)
+                if not code:
+                    continue
+                for outgoing, incoming in A.morph_slots(bytes.fromhex(code), self_slot):
+                    if outgoing in hosted and incoming in hosted:
+                        morphing.update((hosted[outgoing], hosted[incoming]))
+            return enemies <= morphing
+
+        if by_party and all(host_owns_morph(party, enemies) for party, enemies in by_party.items()):
+            calls[name] = callbacks
+    return calls
+
+
+def resolve_host_morphs(native_calls, script_parties, ai, pr_entrances):
+    """Keep native switches and suppress host entries together when a shared form is still native."""
+    while True:
+        calls = host_morph_calls(native_calls, script_parties, ai, pr_entrances)
+        kept = native_calls.keys() - calls.keys()
+        native_forms = {enemy - 1 for enemy, name in script_parties if name in kept}
+        new_native_forms = (native_forms & set(ai["plugin"])) - pr_entrances
+        if not new_native_forms:
+            return calls
+        # Entry ownership is per monster. Deferring a shared form can invalidate another battle script.
+        pr_entrances.update(new_native_forms)
+
+
+def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_calls=None):
     """In fights whose monsters all run the mod's SNES scripts in the plugin, the PR battle script's copy
     of their vanilla AI (ORIGINS) becomes Nops in the port's copy of the script (the copy an earlier
     step wrote, else vanilla's): a forced act and an AI message line always (the mod's script makes its
     own acts and shows its own lines); a battle event's line when a fight monster's vanilla AI calls
-    that event and none of the mod's scripts for them does. Lines of no known origin stay. The copies
-    are listed in battle_script/keys/vanilla_ai_remnants.json. Returns log lines."""
+    that event and none of the mod's scripts for them does. host_entrance_calls lists native routines
+    whose entry/exit behavior the host takes over. Lines of no known origin stay. The copies are
+    listed in battle_script/keys/vanilla_ai_remnants.json. Returns log lines."""
     import port_chests
     import pr_script as Sc
-    if not os.path.exists(ORIGINS):
-        return [f"vanilla AI remnants: no {os.path.basename(ORIGINS)} (tools/pr_battle_origins.py): left in"]
-    origins = json.load(open(ORIGINS, encoding="utf-8"))
+    host_entrance_calls = host_entrance_calls or {}
     plugin_monsters = set(plugin_monsters)
     akeys, keys, out = port_chests.asset_keys(), {}, []
-    for name, s in sorted(origins.items()):
+    if os.path.exists(ORIGINS):
+        origins = json.load(open(ORIGINS, encoding="utf-8"))
+    else:
+        origins = {}
+        out.append(f"vanilla AI remnants: no {os.path.basename(ORIGINS)} (tools/pr_battle_origins.py): left in")
+    for name in sorted(origins.keys() | host_entrance_calls.keys()):
+        s = origins.get(name, {"monsters": (), "events": {}, "ops": ()})
         mons = s["monsters"]
-        if not mons or not all(m in plugin_monsters for m in mons):
+        if name not in host_entrance_calls and (not mons or not all(m in plugin_monsters for m in mons)):
             continue
         called = set()
         for m in mons:
@@ -305,6 +361,8 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters):
             called.update(a[0] for op, a in main + counter if op == "event")
         vanilla_called = {e for es in s["events"].values() for e in es}
         lines, acts, stalls, unknown = set(), set(), [], 0
+        if name in host_entrance_calls:
+            acts.update(host_entrance_calls[name])
         for o in s["ops"]:
             if "act" in o:
                 (stalls.append(o["call"]) if o["act"] in STALLING_ACTS else acts.add(o["call"]))
@@ -387,7 +445,8 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters):
         k = akeys.get((group, value))
         assert k, f"{rel}: no asset key"
         keys.setdefault(group, {})[k] = value
-        out.append(f"vanilla AI remnants dropped from {name} (SNES {', '.join(map(str, mons))}): {len(lines)} lines, "
+        actors = f" (SNES {', '.join(map(str, mons))})" if mons else ""
+        out.append(f"vanilla AI remnants dropped from {name}{actors}: {len(lines)} lines, "
                    f"{len(scenes)} scenes, acts {sorted(acts) or 'none'}" +
                    (f"; {unknown} lines of unknown origin kept" if unknown else ""))
     for group, kv in keys.items():
@@ -624,7 +683,7 @@ def port(van, bnw, tables, out_dir, log, battle_messages=False):
                         for op, args in list(bmain) + list(bcounter))   # F5 other than "everyone dies"
             if why is None and moves:
                 for name in sorted(bosses.party_scripts.get(e + 1, ())):
-                    if SNES_AI_STATUS and name in READ_ONLY_ROUTINES:
+                    if SNES_AI_STATUS and (name in READ_ONLY_ROUTINES or name in bosses.native_morph_calls):
                         continue
                     if name in ENTRANCE_SCRIPTS or name in bosses.adding:
                         if SNES_AI_STATUS:
@@ -805,7 +864,8 @@ def port(van, bnw, tables, out_dir, log, battle_messages=False):
         changed.setdefault("monster_party", set()).update(
             port_encounters.port_encounter_types(van, bnw, tables["monster_party"], sa["formations"], log))
     sa["plugin"] = sorted(e for e in shimmed if e in compiled)
-    for line in drop_vanilla_ai_remnants(out_dir, bnw, sa["plugin"]):
+    entrance_calls = resolve_host_morphs(bosses.native_morph_calls, bosses.script_parties, sa, pr_entrances)
+    for line in drop_vanilla_ai_remnants(out_dir, bnw, sa["plugin"], entrance_calls):
         log("  " + line)
     own_hp = own_low_hp(van, bnw, mo, sa["plugin"], bosses)
     changed["monster"].update(e + 1 for e in own_hp)
