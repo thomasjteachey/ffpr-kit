@@ -104,6 +104,7 @@ namespace PrKit.Ff6
             updateConditionHp = AccessTools.Method(typeof(BattleConditionController), "UpdateConditionHp");
             if (updateConditionHp != null)
                 h.Patch(updateConditionHp, prefix: new HarmonyMethod(typeof(SnesAiHost), nameof(UpdateConditionHp_Prefix)));
+            EnemyLives.Provide(LivesLeft);   // a display's extra-lives count (SnesAiHostLives.cs)
             Log(": monsters' turns, counters and deaths run their SNES scripts" + (mod.Data != null ? $" ({mod.Data.Rules.Name} rules)" : ""));
         }
 
