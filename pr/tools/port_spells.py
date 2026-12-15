@@ -30,6 +30,7 @@ EFFECT_FUNCS = {11, 16, 17, 32, 41, 50, 56, 63, 64, 66, 78}
 MAGIC_DAMAGE_FUNC, PHYSICAL_DAMAGE_FUNC = (3, 1, 0, 0), (2, 0, 0, 0)
 NO_EFFECT = 0xFF  # spell special effect byte: none
 LIFT_FLAG = 0x04  # flags3 bit: spell removes its statuses instead of adding them
+FRACTION_FLAG = 0x80  # flags3 bit: damage is a fraction of the target's HP (Demi); the PR's function 33 with value1 2
 DANCE_TYPE, ENEMY_SKILL_TYPE = "637", "504"  # ability.type_id: Mog's dances, monsters' special skills
 DESPERATION_TYPES = {"620", "621"}  # ability.type_id: desperation attacks (228-240), Interceptor's (226-227)
 # ability.ability_group_id of a command's own list: Bushido (3), Blitz (4), Magitek (6), 218-225 (7); Lores (5) follow
@@ -229,12 +230,17 @@ class SpellPorter:
         # another effect keeps them: which function that effect needs isn't known here, e.g. two blow-away effects)
         effect_gone = (b.effect == NO_EFFECT and tmpl_spell.effect != NO_EFFECT
                        and any(f[0] in EFFECT_FUNCS for f in sig))
-        if tb == bb and tl == bl and not swap and not heal and not fixed_heal and not effect_gone:
+        # the template deals a fraction of HP (Demi's flag) and the mod's spell doesn't: the fraction function goes, so
+        # a power-based spell built on a fraction attack does its own damage (a Blitz on a dance step: no damage at all)
+        fraction_gone = (tmpl_spell.flags3 & FRACTION_FLAG and not b.flags3 & (FRACTION_FLAG | HEAL_FLAG)
+                         and any(f[0] == 33 and f[1] == 2 for f in sig))
+        if tb == bb and tl == bl and not swap and not heal and not fixed_heal and not effect_gone and not fraction_gone:
             return gid
-        funcs = [f for f in sig if f[0] not in STATUS_FUNCS and not (effect_gone and f[0] in EFFECT_FUNCS)]
+        funcs = [f for f in sig if f[0] not in STATUS_FUNCS and not (effect_gone and f[0] in EFFECT_FUNCS)
+                 and not (fraction_gone and f[0] == 33 and f[1] == 2)]
         # a damage spell (power, no heal) left without a damage function: the PR's Physical or Magic one, as
         # the physical bit says (a mod's power-60 Blind spell built on Pearl Wind kept only its heal-by-HP)
-        if (effect_gone and b.power and not b.flags3 & HEAL_FLAG and not fixed_heal
+        if ((effect_gone or fraction_gone) and b.power and not b.flags3 & HEAL_FLAG and not fixed_heal
                 and not any(f[0] in (1, 2, 3) for f in funcs)):
             funcs.insert(0, list(PHYSICAL_DAMAGE_FUNC if b.flags1 & 0x01 else MAGIC_DAMAGE_FUNC))
         if fixed_heal:
