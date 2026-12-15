@@ -71,6 +71,9 @@ ENTRANCE_SCRIPTS = {"sc_b_2016", "sc_b_2020", "sc_b_2021", "sc_b_2013", "sc_b_20
 #   sc_b_2016 Chadarnook: ChadarnookSwich switches forms by the PR AI's state. The mod's own swap (F5 0E on a timer)
 #     was dropped and the forms never switched.
 READ_ONLY_ROUTINES = {"sc_b_2010", "sc_b_2021", "sc_b_2020", "sc_b_2016"}
+# The native Chadarnook switch pauses battle updates while waiting for its own AI's
+# animation. When the host runs both forms' F5 entries, that native routine must not run.
+HOST_ENTRANCE_CALLS = {"sc_b_2016": "チャダルヌーク切り替え処理"}
 # PR abilities whose effect writes variables a battle routine reads
 COUPLING_PROGS = {"IFRIT_SHIVA_BATTLE_VARIABLE_CALC", "VARGAS_BATTLE_VARIABLE_CALC"}
 COUPLED = {"GetEnemyMode", "BattleCondition", "BattleAddEnemy", "BattleSleepEnemy", "BattleForceExit", "BattleEndEnabled"}
@@ -281,23 +284,28 @@ def snes_ai_unsupported(main, counter, events_ok=(), formation_ok=False):
     return None
 
 
-def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters):
+def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_calls=None):
     """In fights whose monsters all run the mod's SNES scripts in the plugin, the PR battle script's copy
     of their vanilla AI (ORIGINS) becomes Nops in the port's copy of the script (the copy an earlier
     step wrote, else vanilla's): a forced act and an AI message line always (the mod's script makes its
     own acts and shows its own lines); a battle event's line when a fight monster's vanilla AI calls
-    that event and none of the mod's scripts for them does. Lines of no known origin stay. The copies
-    are listed in battle_script/keys/vanilla_ai_remnants.json. Returns log lines."""
+    that event and none of the mod's scripts for them does. host_entrance_calls lists native routines
+    whose entry/exit behavior the host takes over. Lines of no known origin stay. The copies are
+    listed in battle_script/keys/vanilla_ai_remnants.json. Returns log lines."""
     import port_chests
     import pr_script as Sc
-    if not os.path.exists(ORIGINS):
-        return [f"vanilla AI remnants: no {os.path.basename(ORIGINS)} (tools/pr_battle_origins.py): left in"]
-    origins = json.load(open(ORIGINS, encoding="utf-8"))
+    host_entrance_calls = host_entrance_calls or {}
     plugin_monsters = set(plugin_monsters)
     akeys, keys, out = port_chests.asset_keys(), {}, []
-    for name, s in sorted(origins.items()):
+    if os.path.exists(ORIGINS):
+        origins = json.load(open(ORIGINS, encoding="utf-8"))
+    else:
+        origins = {}
+        out.append(f"vanilla AI remnants: no {os.path.basename(ORIGINS)} (tools/pr_battle_origins.py): left in")
+    for name in sorted(origins.keys() | host_entrance_calls.keys()):
+        s = origins.get(name, {"monsters": (), "events": {}, "ops": ()})
         mons = s["monsters"]
-        if not mons or not all(m in plugin_monsters for m in mons):
+        if name not in host_entrance_calls and (not mons or not all(m in plugin_monsters for m in mons)):
             continue
         called = set()
         for m in mons:
@@ -305,6 +313,8 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters):
             called.update(a[0] for op, a in main + counter if op == "event")
         vanilla_called = {e for es in s["events"].values() for e in es}
         lines, acts, stalls, unknown = set(), set(), [], 0
+        if name in host_entrance_calls:
+            acts.add(host_entrance_calls[name])
         for o in s["ops"]:
             if "act" in o:
                 (stalls.append(o["call"]) if o["act"] in STALLING_ACTS else acts.add(o["call"]))
@@ -387,7 +397,8 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters):
         k = akeys.get((group, value))
         assert k, f"{rel}: no asset key"
         keys.setdefault(group, {})[k] = value
-        out.append(f"vanilla AI remnants dropped from {name} (SNES {', '.join(map(str, mons))}): {len(lines)} lines, "
+        actors = f" (SNES {', '.join(map(str, mons))})" if mons else ""
+        out.append(f"vanilla AI remnants dropped from {name}{actors}: {len(lines)} lines, "
                    f"{len(scenes)} scenes, acts {sorted(acts) or 'none'}" +
                    (f"; {unknown} lines of unknown origin kept" if unknown else ""))
     for group, kv in keys.items():
@@ -579,6 +590,7 @@ def port(van, bnw, tables, out_dir, log, battle_messages=False):
     # SNES events the plugin answers with a PR monster mode (or nothing: the PR's battle script plays them)
     event_modes = profile_setting("snes_ai_events", {}) if SNES_AI_STATUS else {}
     pr_entrances = set()   # on the plugin, its F5 entries left to the fight's PR battle routine
+    snes_entries = set()   # monsters using non-final F5 entries from their SNES scripts
     # vanilla parties port_events replaced with the mod's line-up (its 7000 + party): not fought any more
     mpt0 = tables.get("monster_party")
     followups = profile_setting("snes_ai_followups", ())
@@ -644,6 +656,8 @@ def port(van, bnw, tables, out_dir, log, battle_messages=False):
                     ops = shim_script(ctx.battle)
                 compiled[e] = (ops, ctx)
                 shimmed.add(e)
+                if moves:
+                    snes_entries.add(e)
                 stats["own script in the plugin"] += 1
                 continue
             reasons[f"plugin can't yet: {why}"] += 1   # its previous AI (compiled, or the PR's own)
@@ -805,7 +819,13 @@ def port(van, bnw, tables, out_dir, log, battle_messages=False):
         changed.setdefault("monster_party", set()).update(
             port_encounters.port_encounter_types(van, bnw, tables["monster_party"], sa["formations"], log))
     sa["plugin"] = sorted(e for e in shimmed if e in compiled)
-    for line in drop_vanilla_ai_remnants(out_dir, bnw, sa["plugin"]):
+    host_entrances = snes_entries.intersection(sa["plugin"]) - pr_entrances
+    entrance_calls = {}
+    for name, call in HOST_ENTRANCE_CALLS.items():
+        members = {m - 1 for m, script in bosses.script_parties if script == name}
+        if members and members <= host_entrances:
+            entrance_calls[name] = call
+    for line in drop_vanilla_ai_remnants(out_dir, bnw, sa["plugin"], entrance_calls):
         log("  " + line)
     own_hp = own_low_hp(van, bnw, mo, sa["plugin"], bosses)
     changed["monster"].update(e + 1 for e in own_hp)
