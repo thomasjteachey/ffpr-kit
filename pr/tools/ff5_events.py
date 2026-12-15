@@ -779,8 +779,13 @@ def _body_bytes(rom, a):
 
 
 def map_events(rom):
-    """{SNES map: {event ids its triggers and NPCs can run}}."""
-    return FE.map_events(rom, Rom.cond_lists, Rom.npc_scripts)
+    """{SNES map: {event ids its triggers and NPCs can run}} (the whole ROM's, worked out once per Rom: a port asks for
+    it per map)."""
+    got = getattr(rom, "_map_events", None)
+    if got is None:
+        got = FE.map_events(rom, Rom.cond_lists, Rom.npc_scripts)
+        rom._map_events = got
+    return got
 
 
 def calls(rom, e, seen=None):

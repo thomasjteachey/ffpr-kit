@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ff5_idmap as M5  # noqa: E402
 import ff5snes as F5  # noqa: E402
 import pr_chests as PC  # noqa: E402
+from prkit import gdcache  # noqa: E402
 from snes_basedata import fact  # noqa: E402
 from snes_port import PR_ROOT, SnesPort, a_an, clean, pr_plain, readable, with_icon  # noqa: E402
 
@@ -150,13 +151,16 @@ class Port(SnesPort):
         # the game's own calls (its crystal scripts) spell a name or two their own way (風水師 for the job's 風水士): one
         # character apart, same length
         if not hasattr(self, "_job_calls"):
-            calls = set()
-            for f in glob.glob(os.path.join(self.gd.root, "map_*", "**", "*.json"), recursive=True):
-                with open(f, encoding="utf-8") as fh:
-                    text = fh.read()
-                if "ジョブ開放" in text:
-                    calls.update(re.findall(r'"ジョブ開放：([^"]+)"', text))
-            self._job_calls = calls
+            def build():
+                calls = set()
+                for f in glob.glob(os.path.join(self.gd.root, "map_*", "**", "*.json"), recursive=True):
+                    with open(f, encoding="utf-8") as fh:
+                        text = fh.read()
+                    if "ジョブ開放" in text:
+                        calls.update(re.findall(r'"ジョブ開放：([^"]+)"', text))
+                return sorted(calls)
+            # every map file read: kept per game data folder (the game's own calls, the same every seed)
+            self._job_calls = set(gdcache.memo(self.gd.root, "ff5_job_calls", build, version=1))
         if name in self._job_calls or not self._job_calls:
             return f"ジョブ開放：{name}"
         near = [c for c in self._job_calls if len(c) == len(name) and sum(a != b for a, b in zip(c, name)) == 1]
