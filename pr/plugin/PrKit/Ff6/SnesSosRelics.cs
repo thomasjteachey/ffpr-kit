@@ -7,11 +7,18 @@ namespace PrKit.Ff6
 {
     public static class SnesSosRelics
     {
-        public static void Apply(Harmony h) => Hooks.Patch(h, typeof(UnableFightConditionFunction), "Start",
-            typeof(SnesSosRelics), postfix: nameof(ResetAfterKo));
+        static Func<bool> active;
+
+        // on: while it answers false the game's own rule stands (null: always on)
+        public static void Apply(Harmony h, Func<bool> on = null)
+        {
+            active = on;
+            Hooks.Patch(h, typeof(UnableFightConditionFunction), "Start", typeof(SnesSosRelics), postfix: nameof(ResetAfterKo));
+        }
 
         public static void ResetAfterKo(UnableFightConditionFunction __instance)
         {
+            if (active != null && !active()) return;
             try
             {
                 var unit = __instance.BattleUnitData;
