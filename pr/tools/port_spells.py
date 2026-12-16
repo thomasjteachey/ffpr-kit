@@ -57,6 +57,18 @@ def spell_record(s):
             "accuracy": s.accuracy, "effect": s.effect, "status": s.status}
 
 
+MAGITEK_DESCRIPTIONS = {
+    218: "Deals fire damage to one enemy.",
+    219: "Deals lightning damage to one enemy.",
+    220: "Deals ice damage to one enemy.",
+    221: "Deals poison-elemental damage to all enemies and may inflict Poison.",
+    222: "Restores one ally's HP.",
+    223: "Confuses enemies.",
+    224: "Attempts to banish one enemy.",
+    225: "Deals non-elemental damage to one enemy and may inflict Sap.",
+}
+
+
 class SpellPorter:
     def __init__(self, van, mod, tables, messages, log, profile=None):
         import profiles
@@ -286,6 +298,7 @@ class SpellPorter:
         self.log(f"ability: {len(self.changed['ability'])} changed; new function groups "
                  f"{len(self.changed['function_group'])}, new status groups rows {len(self.changed['condition_group'])}")
         self.log(f"  spells using their own slot's look (no name match): {', '.join(unmatched)}")
+        self.describe_unchanged_magitek()
         return self.changed
 
     def add_missing(self, k):
@@ -300,7 +313,7 @@ class SpellPorter:
         self.changed["content"].add(cid)
 
     BUSHIDO_NAMES = 0x0F3C40  # 12 bytes x 8, separate from the skill name table
-    LORE_SLOTS = range(139, 151)  # the mod's 12 Lores
+    LORE_SLOTS = range(139, 163)  # the mod's 12 Lores
 
     def display_name(self, slot, name):
         if 85 <= slot <= 92:
@@ -338,9 +351,9 @@ class SpellPorter:
             self._vdescs = {} if self.profile.rename_all else self.profile.vanilla_descriptions()
         d = self._descs
         if not self.profile.rename_all:  # only text the mod changed
-            for key, lo, hi in (("spells", 0, 54), ("lores", 139, 151)):
-                if lo <= slot < hi:
-                    i = slot - lo
+            for key, slots in (("spells", range(54)), ("lores", self.LORE_SLOTS)):
+                if slot in slots:
+                    i = slot - slots.start
                     new, old = d.get(key, []), self._vdescs.get(key, [])
                     return new[i] if i < len(new) and (i >= len(old) or new[i] != old[i]) else None
             return None
@@ -349,13 +362,15 @@ class SpellPorter:
         if slot < 54:
             return d["spells"][slot]
         if 54 <= slot <= 80:
-            return self._esper_descs[slot - 54]
+            return self._esper_descs[slot - 54] if slot - 54 < len(self._esper_descs) else None
         if 85 <= slot <= 92:
             return d["bushido"][slot - 85]
         if 93 <= slot <= 100:
             return d["blitz"][slot - 93]
         if slot in self.LORE_SLOTS:
-            return d["lores"][slot - 139]
+            lores = d.get("lores", [])
+            i = slot - self.LORE_SLOTS.start
+            return lores[i] if i < len(lores) else None
         return None
 
     def set_text(self, k, tmpl_k, name, desc):
@@ -375,6 +390,21 @@ class SpellPorter:
                 row["mes_id_description"] = f"MSG_PORT_ABILITY_INF_{k}"
                 self.changed["content"].add(int(row["id"]))
             self.messages[row["mes_id_description"]] = " ".join(desc.split("\n"))
+
+    def describe_unchanged_magitek(self):
+        """Describe the standard Magitek commands only where the port kept their effects."""
+        for ability_id, description in MAGITEK_DESCRIPTIONS.items():
+            if ability_id not in self.content_by_ability:
+                continue
+            content = self.content_by_ability[ability_id]
+            key = content["mes_id_description"]
+            if self.messages.get(key) or self.msg.get(key):
+                continue
+            ported, original = self.ab[ability_id], self.vab[ability_id]
+            fields = ("ability_group_id", "attribute_id", "attribute_group_id",
+                      "battle_renge_id", "battle_function_group_id")
+            if all(ported[field] == original[field] for field in fields):
+                self.set_text(ability_id, ability_id, None, description)
 
 
 # --- learning: esper spells, natural magic, Blitz/Bushido levels ------------------
