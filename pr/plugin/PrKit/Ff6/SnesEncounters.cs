@@ -83,6 +83,7 @@ namespace PrKit.Ff6
         public static void Patch(Harmony h, SnesEncounterMod mod)
         {
             Mod = mod;
+            RandomEncounterFrequency.MarkSnesCounter();   // the Encounter Frequency setting scales this counter
             // CheckEncount itself can't be patched or called from managed code: its "in
             // List<OwnedCharacterData>" parameter makes Harmony's wrapper an invalid program (the
             // party froze after 4 steps in the 2026-11-11 test) and the type doesn't load for a call.
@@ -201,7 +202,8 @@ namespace PrKit.Ff6
                 before = Math.Clamp(lot.GetMoveCount(), 0, SnesEncounterRules.MaxDanger);
                 bool? half = Mod.HalfRate();
                 planBangleKnown = half.HasValue;
-                planRate = RateHere(fc, mapId, __0, half ?? lastBangle, out planWhere, out planGround, Mod.NoEncounters());
+                planRate = RandomEncounterFrequency.ScaleSnesRate(
+                    RateHere(fc, mapId, __0, half ?? lastBangle, out planWhere, out planGround, Mod.NoEncounters()));
                 planRoll = Roll();
                 battle = Advance(before, planRate, planRoll, out next) && !Paused;
                 if (NextForTest && planRate > 0 && !Paused) { battle = true; NextForTest = false; }   // a test run's shortcut

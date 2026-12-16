@@ -13,7 +13,7 @@ namespace PrKit.Ff6
         public static void Apply(Harmony harmony, System.Func<bool> on = null)
         {
             if (!Game.Require(PrGame.FF6)) return;
-            EquipmentMpCosts.Apply(harmony, typeof(PassiveContentProvider), new EquipmentMpCostRules(62, HalfMp, OneMp), on);
+            EquipmentMpCosts.Apply(harmony, typeof(PassiveContentProvider), new EquipmentMpCostRules(EquipAbilitySlots.FnAddEquipAbility, HalfMp, OneMp), on);
         }
     }
 }
