@@ -1,5 +1,10 @@
 using HarmonyLib;
 using Last.Data.Master;
+using Last.Data.User;
+using KeyWindow = Serial.FF6.UI.KeyInput.AbilityWindowController;
+using KeyEntry = Serial.FF6.UI.KeyInput.AbilityWindowController.AbilityWindowCommandData;
+using TouchWindow = Serial.FF6.UI.Touch.AbilityWindowController;
+using TouchEntry = Serial.FF6.UI.Touch.AbilityWindowController.AbilityWindowCommandData;
 using Serial.FF6.Management;
 
 namespace PrKit.Ff6
@@ -17,6 +22,8 @@ namespace PrKit.Ff6
             return new HookGroup(harmony, typeof(EquipmentSpellLearning), "equipment spell learning")
                 .Add(typeof(EquipmentMagicData), "GetAcquisitionMagnification", postfix: nameof(Rate))
                 .Add(typeof(EquipmentMagicData), "GetAbilityIdByEquipContentId", postfix: nameof(Spell))
+                .Add(typeof(KeyWindow), "CreateCommandList", postfix: nameof(KeyMagic))
+                .Add(typeof(TouchWindow), "CreateCommandList", postfix: nameof(TouchMagic))
                 .Apply().Success;
         }
 
@@ -39,8 +46,45 @@ namespace PrKit.Ff6
         {
             var row = Row(__0);
             if (row == null) return;
-            var content = MasterManager.Instance.GetData<Content>(row.ContentId);
-            __result = row.Value2 > 0 && content?.TypeId == AbilityContent ? content.TypeValue : 0;
+            __result = row.Value2 > 0 ? SpellId(MasterManager.Instance, row) : 0;
+        }
+
+        static int SpellId(MasterManager mm, Learning row)
+        {
+            var content = mm.GetData<Content>(row.ContentId);
+            return content?.TypeId == AbilityContent ? content.TypeValue : 0;
+        }
+        // Someone learning their first spell from equipment has no battle Magic command yet.
+        // Give the Abilities menu its usual Magic page so it can draw the native percentage row.
+        static Command ProgressCommand(OwnedCharacterData character)
+        {
+            var mm = MasterManager.Instance;
+            if (character?.OwnedAbilityList == null || mm == null) return null;
+            foreach (var owned in character.OwnedAbilityList)
+            {
+                if (owned?.Ability == null || owned.SkillLevel <= 0 || owned.SkillLevel >= 100) continue;
+                foreach (var row in mm.GetList<Learning>().Values)
+                    if (row != null && row.TypeId == EquipmentLearning && row.Value2 > 0 &&
+                        SpellId(mm, row) == owned.Ability.Id)
+                        return mm.GetData<Command>(AbilitySort.Magic);
+            }
+            return null;
+        }
+
+        public static void KeyMagic(OwnedCharacterData __0, Il2CppSystem.Collections.Generic.List<KeyEntry> __result)
+        {
+            if (__result == null) return;
+            foreach (var entry in __result) if (entry?.CurrentCommand?.Id == AbilitySort.Magic) return;
+            var command = ProgressCommand(__0);
+            if (command != null) __result.Add(new KeyEntry { CurrentCommand = command, CurrentType = KeyEntry.Type.Command });
+        }
+
+        public static void TouchMagic(OwnedCharacterData __0, Il2CppSystem.Collections.Generic.List<TouchEntry> __result)
+        {
+            if (__result == null) return;
+            foreach (var entry in __result) if (entry?.CurrentCommand?.Id == AbilitySort.Magic) return;
+            var command = ProgressCommand(__0);
+            if (command != null) __result.Add(new TouchEntry { CurrentCommand = command, CurrentType = TouchEntry.Type.Command });
         }
     }
 }
