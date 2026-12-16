@@ -50,7 +50,7 @@ namespace PrKit
             }
         }
 
-        static string ReleaseJob(int job)
+        internal static string ReleaseJob(int job)
         {
             var master = Master.Get<Last.Data.Master.Job>(job);
             if (master == null) return "no such job";

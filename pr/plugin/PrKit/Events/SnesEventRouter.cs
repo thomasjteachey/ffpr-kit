@@ -116,7 +116,7 @@ namespace PrKit.Events
             {
                 var id = e?.Property?.EntityId ?? 0;
                 var a = list.Find(x => x.Entity == id);
-                if (a == null) continue;
+                if (a == null || a.ShowBit < 0) continue;   // cutscene actors are shown and hidden by the event
                 bool show = a.SnesMap == snes && (SnesEventRunner.State == null || SnesEventRunner.State.Bit(a.ShowBit));
                 var go = e.gameObject;
                 if (go != null && go.activeSelf != show) go.SetActive(show);

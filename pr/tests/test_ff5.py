@@ -418,7 +418,7 @@ class HostCommandsTest(unittest.TestCase):
 
     def test_party_and_sound(self):
         """B7 (a character joins or leaves) -> the PR's named party SysCalls; D0 (the sound driver's interrupts) ->
-        SetVolume / StopBGM / StopSE."""
+        per-track volume in the event host, and PR StopBGM / StopSE commands."""
         import ff5_events as EV
         import port_ff5
         mn = port_ff5.script_op
@@ -426,12 +426,9 @@ class HostCommandsTest(unittest.TestCase):
         self.assertEqual(EV.party_ops(bytes([0x80]), mn)[0]["operands"]["sValues"][0], "パーティ離脱：バッツ")
         self.assertEqual(EV.party_ops(bytes([0x0C]), mn)[0]["operands"]["sValues"][0], "パーティ加入：クルル")
         self.assertIsNone(EV.party_ops(bytes([0x07]), mn))
-        quiet = EV.spc_ops(bytes([0x81, 0x80]), mn)[0]
-        self.assertEqual(quiet["mnemonic"], "SetVolume")
-        self.assertEqual(quiet["operands"]["iValues"][:2], [0, 1])
-        self.assertAlmostEqual(quiet["operands"]["rValues"][0], 2.13, places=2)    # 8 x 16 frames
-        self.assertEqual(quiet["operands"]["rValues"][1], 0)
-        self.assertEqual(EV.spc_ops(bytes([0x81, 0x1F]), mn)[0]["operands"]["rValues"][1], 1)
+        self.assertEqual(EV.dialect()["ops"]["D0"]["prim"], "sound_driver")
+        self.assertEqual(EV.spc_ops(bytes([0x81, 0x80]), mn), [])
+        self.assertEqual(EV.spc_ops(bytes([0x80, 0x1F]), mn), [])
         self.assertEqual([o["mnemonic"] for o in EV.spc_ops(bytes([0xF0, 0]), mn)], ["StopBGM", "StopSE"])
         self.assertEqual([o["mnemonic"] for o in EV.spc_ops(bytes([0xF2, 0]), mn)], ["StopSE"])
         self.assertIsNone(EV.spc_ops(bytes([0x86, 0x10]), mn))

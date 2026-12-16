@@ -15,6 +15,7 @@ ports like one with source (whose asm is only a cross-check in tests/test_ff5.py
         type a reward command kept: the reward's "obtained" line.
       - "vehicle_if": rewrites itself as the vehicle command (D2) after its own test (a D2 with a condition).
       - "destination": stores its operand in RAM ("ram"), then steps the event pointer by 2.
+      - "starting_jobs": sets job bits from fixed seed-table entries, then builds the opening party.
       - "size<n>": any other handler that ends by stepping the event pointer by n (IncEventPtrN).
   * reward_slots(mod, van, cmds): the reward table's slots the mod's events use, each with the vanilla reward
     the mod's command took the place of (the same event's vanilla reward commands, in order; a run of one reward
@@ -181,6 +182,15 @@ def own_commands(mod, van, sizes=None):
                      branches={t: _first_call(rom, at) for t, at in shape["types"].items()})
             reward = d
             out[code] = d
+            continue
+        # A seed table's job id is masked to pick its bit, then ORed into the learned job field.
+        # A multi-job mode repeats the same sequence with other table entries.
+        jobs = [i.value for k, i in enumerate(ins[:-1])
+                if i.mn == "LDA" and i.mode == D.LONG
+                and (and_ := ins[k + 1]).mn == "AND" and and_.mode == D.IMM_M and and_.value == 7
+                and any(j.mn == "ORA" and j.mode == D.ABSX and j.value == 0x0840 for j in ins[k + 2:k + 13])]
+        if jobs and _inc_size(_jump_target(ins[-1])) == 1:
+            out[code] = dict(d, kind="starting_jobs", size=1, jobs=list(dict.fromkeys(jobs)))
             continue
         out[code] = d
         al = _alias(ins[:40])

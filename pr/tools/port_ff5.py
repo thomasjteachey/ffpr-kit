@@ -828,9 +828,12 @@ class Port(SnesPort):
             for r in rows:
                 o = SC.npc_object(r["x"], r["y"], r["entity"], r["look"], 4, 0,
                                   f"PrKitNpc_{r['snes_map']}_{r['npc']}")
+                scene_actor = r["show_bit"] < 0
                 for prop in o["properties"]:
-                    if prop["name"] == "action_id":
+                    if prop["name"] == "action_id" and not scene_actor:
                         prop["value"] = 2      # talks: the router answers it (the SNES NPC's event)
+                    elif prop["name"] == "collision" and scene_actor:
+                        prop["value"] = False
                 layer["objects"] = [x for x in layer.get("objects", []) if x.get("id") != r["entity"]] + [o]
             self.mm.asset(group, rel, doc)
             self.log(f"host room {rname}: {len(rows)} NPC objects added")
@@ -1124,6 +1127,8 @@ class Port(SnesPort):
         self.key_items = self.key_items or dict(rw["key_items"])
         missing = Counter()
         last = {}       # the reward the last reward command gave (its line command names it)
+        from ff5_mod_code import own_commands, vanilla_sizes
+        commands = own_commands(mod, van, sizes=vanilla_sizes())
 
         def pr_ops(rom, op, b):
             new = None
@@ -1135,9 +1140,23 @@ class Port(SnesPort):
                 return got
             if op == 0xD0:
                 got = EV.spc_ops(b, script_op)
-                if not got:
+                if got is None:
                     missing["sound_driver"] += 1
                 return got
+            if kind_of == "starting_jobs":
+                jobs, spells = [], []
+                for addr in commands[op]["jobs"]:
+                    offset = EV.hirom(addr)
+                    job = self.idm.job(mod[offset])
+                    if not job:
+                        missing["starting_job"] += 1
+                        return None
+                    jobs.append(job)
+                    if mod[offset + 1] != 0xFF:
+                        spell = self.reward_command("spell", mod[offset + 1], progressive=False)
+                        if spell is not None:
+                            spells.append(spell)
+                return {"ops": spells, "starting_jobs": jobs}
             if kind_of == "reward_line":
                 got = self.reward_line(*last["reward"]) if last.get("reward") else None
                 if not got:
@@ -1195,7 +1214,9 @@ class Port(SnesPort):
             self.added_npcs(pkg["added"])
         if pkg.get("added_points"):
             self.added_points(pkg["added_points"])
-        for m, h in sorted(hosts.items()):
+        # Keep the published IDs of gameplay rooms when adding a hosted opening scene.
+        opening_map = (pkg.get("start") or {}).get("snes_map")
+        for m, h in sorted(hosts.items(), key=lambda pair: (pair[0] == opening_map, pair[0])):
             if h.get("own_map"):
                 self.own_map(pkg, m, h)
         # items whose field use runs a trigger list (port_item_events): by PR content, the kit's KIT:item_event
