@@ -12,13 +12,13 @@ namespace PrKit
     public static class Master
     {
         // The tables are there, not only the manager: at startup isInitialized was true while
-        // GetList<T>() still returned nothing (WC's seeds applied to empty tables, 2026-11).
+        // GetList<T>() still returned nothing (a mod's seeds applied to empty tables, 2026-11).
         public static bool Ready
         {
             get
             {
                 var mm = MasterManager.Instance;
-                if (mm == null || !mm.isInitialized || MessageManager.Instance == null) return false;
+                if (mm == null || MessageManager.Instance == null) return false;
                 try
                 {
                     var monsters = mm.GetList<Monster>();
@@ -32,7 +32,7 @@ namespace PrKit
         public static T Get<T>(int id) where T : MasterBase
         {
             var mm = MasterManager.Instance;
-            if (mm == null || !mm.isInitialized) return null;
+            if (mm == null) return null;
             try { return mm.GetData<T>(id); }
             catch (Exception) { return null; }
         }
@@ -40,7 +40,7 @@ namespace PrKit
         public static Il2CppSystem.Collections.Generic.Dictionary<int, T> All<T>() where T : MasterBase
         {
             var mm = MasterManager.Instance;
-            if (mm == null || !mm.isInitialized) return null;
+            if (mm == null) return null;
             try { return mm.GetList<T>(); }
             catch (Exception) { return null; }
         }

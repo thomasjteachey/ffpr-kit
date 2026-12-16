@@ -16,7 +16,7 @@ namespace PrKit
     // and the others are disabled. Every device is logged once at start and whenever the list
     // changes ([pad]), switch on or off: the log is how a double-press report gets diagnosed.
     // Config [Input] SingleGamepad (default on) decides whether extra pads are disabled.
-    // From WcPlugin's PadFix (2026-11-05); in any mod:  host.Add(new SingleGamepad());
+    // From a mod's own pad fix (2026-11-05); in any mod:  host.Add(new SingleGamepad());
     public sealed class SingleGamepad : Feature
     {
         // no host switch: it always runs (the device log); its own setting gates the disabling

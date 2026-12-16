@@ -1,0 +1,483 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace PrKit.Events
+{
+    // The event VM on the frame loop, and its harness commands (`snesev ...`): load a dialect and a package, then
+    // run an SNES event address on the current PR map and read back its trace (lines, choices, bits, items, gil,
+    // battles, warps, party). tools/event_vm_compare.py compares that trace with the real SNES running the same
+    // event. For players, SnesEventHost loads an installed port's package and turns the trigger router on; the story
+    // state goes with each save (Persist).
+    public static class SnesEventRunner
+    {
+        public static SnesEventDialect Dialect;
+        public static SnesEventPackage Package;
+        public static SnesEventState State;
+        public static SnesEventVm Vm;
+        public static readonly SnesEventPrHost Host = new SnesEventPrHost();
+        static bool finishing;
+
+        public static bool Busy => Vm != null && (Vm.Running || finishing);
+
+        static int updated = -1;
+
+        // each frame (a mod's plugin calls it from its own Update; test runs' harness does too: once a frame either way)
+        public static void Update()
+        {
+            if (UnityEngine.Time.frameCount == updated) return;
+            updated = UnityEngine.Time.frameCount;
+            SnesEventRouter.Update();
+            ItemEvents.Update();
+#if FF6_BUILD
+            PrKit.Ff6.FieldTimers.Update();
+#endif
+            if (Vm == null) return;
+            try
+            {
+                Host.Pump();
+                if (Vm.Running) Vm.Tick();
+                else if (finishing && Host.Idle)
+                {
+                    finishing = false;
+                    if (Host.PositionMarks) Vm.Trace.Add("pos", "end " + Positions());
+                    Kit.Info($"[snesev] done: {Vm.Steps} instructions, {Host.Scripts} PR scripts" + (Vm.Error != null ? $", error {Vm.Error}" : ""));
+                }
+            }
+            catch (Exception e) { Kit.Warn($"[snesev] {e}"); Vm.Stop("exception"); finishing = false; }
+        }
+
+        static string Resolve(string path) => Path.IsPathRooted(path) ? path : Path.Combine(Game.BepInExDir, path);
+
+        public static string Load(string dialectPath, string packagePath)
+        {
+            SnesEventDialect dialect;
+            using (var doc = JsonDocument.Parse(File.ReadAllBytes(Resolve(dialectPath)))) dialect = SnesEventDialect.Parse(doc.RootElement);
+            Install(dialect, SnesEventPackage.Load(Resolve(packagePath)));
+            return $"loaded {Dialect.Game} dialect, package {Package.Name}: {Package.Code.Length} code bytes, {Package.Dialog.Count} lines, " +
+                   $"{Package.Packs.Count} packs, {Package.Maps.Count} maps";
+        }
+
+        // a dialect and package read (Load, or SnesEventHost off the main thread): the VM's state fresh, or a save's
+        // that was read before the package was in
+        public static void Install(SnesEventDialect dialect, SnesEventPackage package)
+        {
+            Dialect = dialect;
+            Package = package;
+            State = Fresh();
+            if (!string.IsNullOrEmpty(pendingSave))
+            {
+                if (!State.Deserialize(pendingSave)) { Kit.Warn("[snesev] a save's event state didn't read: fresh"); State = Fresh(); }
+                else Initial(State, "a save's");
+            }
+            pendingSave = null;
+            Vm = null;
+            EnableScriptCommands(Own);
+        }
+
+        static string pendingSave;   // a save's event state read before any package was in
+
+        // a new game's state: the package's initial bits set (the game's own initial switch table)
+        static SnesEventState Fresh()
+        {
+            var s = new SnesEventState(Dialect.BitCount, Dialect.WordCount);
+            Initial(s, null);
+            return s;
+        }
+
+        // sets the package's initial bits in a fresh state; in a save's (who: "a save's") only when none of them is
+        // set: a game saved by a port that didn't carry them yet (every real game has some set)
+        static void Initial(SnesEventState s, string who)
+        {
+            var init = Package?.InitBits;
+            if (init == null || Package.InitFirst < 0) return;
+            int n = init.Length * 8, set = 0;
+            if (who != null)
+                for (int i = 0; i < n; i++)
+                    if (s.Bit(Package.InitFirst + i)) return;
+            for (int i = 0; i < n; i++)
+                if ((init[i / 8] & (1 << (i % 8))) != 0 && s.SetBit(Package.InitFirst + i, true)) set++;
+            if (who != null) Kit.Info($"[snesev] {who} event state had none of the initial bits {Package.InitFirst:X3}+{n}: {set} set");
+        }
+
+        // an event address: "CC9B71", "CC/9B71" (SNES bank/offset) or the VM's own offset from the dialect's bank
+        public static int Address(string s)
+        {
+            if (s.Contains('/'))
+            {
+                var p = s.Split('/');
+                return ((Convert.ToInt32(p[0], 16) - Dialect.AddressBank) & 0xFF) << 16 | Convert.ToInt32(p[1], 16);
+            }
+            int v = Convert.ToInt32(s, 16);
+            return s.Length == 6 ? ((v >> 16) - Dialect.AddressBank & 0xFF) << 16 | v & 0xFFFF : v;
+        }
+
+        // A mod's start-up: its dialect and package, the router on (its owned rooms run on the VM), and the story state
+        // kept with each save (a save sidecar). Paths from BepInEx/.
+        public static string Enable(HarmonyLib.Harmony h, string dialectPath, string packagePath, bool route = true)
+        {
+            var r = Load(dialectPath, packagePath);
+            Persist(h);
+            if (route) SnesEventRouter.Enable(h);
+            return r;
+        }
+
+        static bool persisted, commands;
+
+        // the kit's own script commands (SysCall "KIT:...") that the package's PR ops use (the porter's translation of
+        // tiles, shops, unequips, timers, level averages), answered while a package is loaded. A timer's expiry event runs on the VM:
+        // the package writes its script as "snesev:<event address>".
+        static void EnableScriptCommands(HarmonyLib.Harmony h)
+        {
+            if (commands) return;
+            commands = true;
+            Func<bool> loaded = () => Package != null;
+            ItemEvents.Enable(h, loaded);      // items whose field use runs an event (package "item_events")
+#if FF5_BUILD || FF6_BUILD
+            FieldShops.Enable(h, loaded);
+#endif
+#if FF6_BUILD
+            PrKit.Ff6.FieldTiles.Enable(h, loaded);
+            PrKit.Ff6.FieldEquip.Enable(h, loaded);
+            PrKit.Ff6.FieldTimers.Enable(h, loaded);
+            PrKit.Ff6.FieldTimers.Starters["snesev"] = TimerEvent;
+            PrKit.Ff6.SnesRecruitLevels.EnableLevelAverage(h, loaded);
+#endif
+            // test runs (snesev positions on): where everyone stands once a waited object queue is done, for the SNES
+            // comparison (tools/event_vm_compare.py); the argument is the SNES address the event goes on at
+            SysCalls.Register(h, PositionMark, (args, mc) =>
+            {
+                Vm?.Trace.Add("pos", (args.Length > 0 ? args[0] : "-") + " " + Positions());
+                return 0;
+            }, loaded);
+            // a PR script's way to the VM's story bits ("<hex bit>=<1|0>" ...): a reward the PR gives (a chest's item)
+            // whose SNES routine also sets flags the mod's own conditions read
+            SysCalls.Register(h, BitsCommand, (args, mc) =>
+            {
+                if (State == null || mc != null && !mc.IsFirstClock()) return 0;
+                foreach (var a in args)
+                {
+                    var kv = a.Split('=');
+                    if (kv.Length != 2 || !int.TryParse(kv[0], System.Globalization.NumberStyles.HexNumber, null, out int bit)) continue;
+                    if (State.SetBit(bit, kv[1] != "0")) Vm?.Trace.Add("bit", (kv[1] != "0" ? "+" : "-") + bit.ToString("X3"));
+                }
+                return 0;
+            }, loaded);
+        }
+
+        public const string PositionMark = "KIT:snesev_pos";
+        public const string BitsCommand = "KIT:snesev_bits";
+
+        // the player's tilemap cell (SetPos's cells, as Positions gives them), or null off the field
+        public static (int X, int Y)? PlayerCell()
+        {
+            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            if (fc?.player == null) return null;
+            var (ox, oy) = Origin(fc);
+            var c = fc.ConvertWorldPositionToCellPosition(fc.player.transform.position);
+            return (UnityEngine.Mathf.FloorToInt(c.x + 0.5f) + ox, UnityEngine.Mathf.FloorToInt(c.y + 0.5f) + oy);
+        }
+
+        // where the field's actors stand, as the map's tilemap cells (the map files' and SetPos's): "p@x,y" the player,
+        // "e<entity id>@x,y" each entity. The game's cells count from the map range's corner.
+        public static string Positions()
+        {
+            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            if (fc?.entityList == null) return "none";
+            var (ox, oy) = Origin(fc);   // FF IV's map data has no range: its cells count from 0, 0
+            string Cell(UnityEngine.Vector3 w)
+            {
+                var c = fc.ConvertWorldPositionToCellPosition(w);
+                return $"{UnityEngine.Mathf.FloorToInt(c.x + 0.5f) + ox},{UnityEngine.Mathf.FloorToInt(c.y + 0.5f) + oy}";
+            }
+            var sb = new System.Text.StringBuilder($"o@{ox},{oy} ");   // the origin added (the map range's corner)
+            if (fc.player != null) sb.Append("p@").Append(Cell(fc.player.transform.position));
+            // the party leader's puppet: a script moves it, not the player, and the game copies it back to the player
+            // only when the script ends (Integrator.InitializePlayerPuppetEntities); "l" while it is shown
+            try
+            {
+                var lead = Last.Interpreter.Integrator.Instance?.entityAccessor?.GetFieldEntity(-1001);
+                if (lead != null && lead.gameObject.activeInHierarchy && lead.Pointer != fc.player?.Pointer)
+                    sb.Append(" l@").Append(Cell(lead.transform.position));
+            }
+            catch (Exception) { }
+            foreach (var e in fc.entityList)
+            {
+                var p = e?.Property;
+                if (p == null || p.EntityId <= 0) continue;
+                sb.Append($" e{p.EntityId}@").Append(Cell(e.transform.position));
+            }
+            // the characters' own puppets (the scripts' -1, -2, ...) while shown
+            try
+            {
+                var acc = Last.Interpreter.Integrator.Instance?.entityAccessor;
+                for (int c = 1; acc != null && c <= 16; c++)
+                {
+                    var ch = acc.GetFieldEntity(-c);
+                    if (ch != null && ch.gameObject.activeInHierarchy && ch.Pointer != fc.player?.Pointer)
+                        sb.Append($" e-{c}@").Append(Cell(ch.transform.position));
+                }
+            }
+            catch (Exception) { }
+            return sb.ToString().Trim();
+        }
+
+        // the map range's corner: the game's cells + this = the tilemap's (the map files' and SetPos's)
+        internal static (int X, int Y) Origin(Last.Map.FieldController fc)
+        {
+            int ox = 0, oy = 0;
+            try
+            {
+#if !FF4_BUILD
+                var data = fc.mapManager?.CurrentMapModel?.AssetData;
+                if (data != null)
+                {
+                    var r = data.mapRange;
+                    if (r.width > 0 && r.height > 0) { ox = r.x; oy = r.y; }
+                }
+#endif
+            }
+            catch (Exception) { }
+            return (ox, oy);
+        }
+
+        // can `who` step into tilemap cell (x, y)? the game's own gate (FieldController.IsCanMoveToDestPosition, which a
+        // plugin's walk table may detour too)
+        public static bool Walkable(Last.Map.FieldController fc, Last.Entity.Field.FieldEntity who, int x, int y)
+        {
+            var o = Origin(fc);
+            var dest = fc.ConvertCellPositionToWorldPosition(new UnityEngine.Vector3(x - o.X, y - o.Y, 0));
+            dest.z = who.transform.position.z;
+            return fc.IsCanMoveToDestPosition(who, ref dest);
+        }
+
+        static string WalkGrid(int x, int y, int r)
+        {
+            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            if (fc?.player == null) return "error: not on the field";
+            var sb = new System.Text.StringBuilder($"walkable around {x},{y} (player {Positions().Split(' ')[1]}):");
+            for (int yy = y - r; yy <= y + r; yy++)
+            {
+                sb.Append(" | ");
+                for (int xx = x - r; xx <= x + r; xx++) sb.Append(Walkable(fc, fc.player, xx, yy) ? '.' : '#');
+            }
+            return sb.ToString();
+        }
+
+        // a timer ran out: its event on the VM, in the SNES map the room stands for now
+        static string TimerEvent(string arg)
+        {
+            if (!int.TryParse(arg, out int addr)) return $"bad event {arg}";
+            var here = SnesEventRouter.Current();
+            var r = Run(addr, here?.SnesMap ?? -1, here?.Pr);
+            return r.StartsWith("error") ? r : null;
+        }
+
+        // the VM's event bits, words and battle bits in the mod's save: written beside each slot, read back with it, fresh
+        // for a new game
+        public static void Persist(HarmonyLib.Harmony h)
+        {
+            if (persisted) return;
+            persisted = true;
+            SaveSidecars.Add(h, "snesev", () => State?.Serialize(),
+                text =>
+                {
+                    if (Dialect == null) { pendingSave = text; return; }
+                    State = Fresh();
+                    if (text == null) return;
+                    if (!State.Deserialize(text)) { Kit.Warn("[snesev] a save's event state didn't read: fresh"); State = Fresh(); }
+                    else Initial(State, "a save's");
+                },
+                () => { if (Dialect != null) State = Fresh(); else pendingSave = null; });
+        }
+
+        static HarmonyLib.Harmony own;
+        static HarmonyLib.Harmony Own => own ??= new HarmonyLib.Harmony("prkit.snesev." + typeof(SnesEventRunner).Assembly.GetName().Name);
+
+        public static string Run(int addr, int snesMap) => Run(addr, snesMap, null);
+
+        public static string Run(int addr, int snesMap, SnesEventPackage.PrRoom room)
+        {
+            if (Dialect == null) return "error: snesev load first";
+            if (Busy) return "error: an event runs";
+            var answers = Vm?.Answers.ToArray() ?? Array.Empty<int>();
+            Host.Reset();
+            Host.Missing.Clear();
+            Host.TestBattles = TestRun.Running;
+            Host.Log = l => Kit.Info("[snesev] " + l);
+#if FF6_BUILD
+            Host.PartyCharacters = () => Last.Management.UserDataManager.Instance()?.GetPartyMemberData()?.ToArray()
+                .Where(m => m != null).Select(m => m.Id) ?? Enumerable.Empty<int>();
+#endif
+            Host.Room = room;
+            if (room == null && (SnesEventRouter.Current() ?? Package.ByPrMap(MapScripts.MapId)) is { } hit && hit.SnesMap == snesMap) Host.Room = hit.Pr;
+            Vm = new SnesEventVm(Dialect, Package, State, Host) { SnesMap = snesMap };
+            foreach (var a in answers) Vm.Answers.Enqueue(a);
+            Vm.Trace.Echo = l => Kit.Info("[snesev] " + l);
+            Vm.Start(addr);
+            if (Host.PositionMarks) Vm.Trace.Add("pos", "start " + Positions());
+            finishing = true;
+            return $"event {addr:X6} started on SNES map {snesMap}";
+        }
+
+        // end the VM's event (a test's hung scene): the VM stops, what gathered is dropped and its PR script ended
+        public static string Stop()
+        {
+            if (Vm == null || !Busy) return "stop: no event runs";
+            bool playing = !Host.Idle;
+            string at = $"{Vm.Pc:X6}";
+            Vm.Stop("stopped");
+            finishing = false;
+            Host.Reset();
+            return $"stop: event stopped at {at}" + (playing ? "; " + InterpreterCores.EndAll() : "");
+        }
+
+        public static string StatusLine()
+        {
+            if (Vm == null) return "idle";
+            if (Busy) return $"running at {Vm.Pc:X6}: {Vm.Steps} instructions, {Host.Scripts} PR scripts" +
+                             (Host.PlayingFrames > 300 ? $"; a PR script plays {Host.PlayingFrames} frames, waits: {InterpreterCores.Describe(true)}" : "") +
+                             (Host.Held is { } held ? "; " + held : "");
+            return (Vm.Error != null ? $"error {Vm.Error}" : "done") + $": {Vm.Steps} instructions, {Host.Scripts} PR scripts" +
+                   (Host.Missing.Count > 0 ? "; missing " + string.Join(", ", Host.Missing) : "");
+        }
+
+        public static void Register()
+        {
+            Harness.Register("snesev", Command,
+                "snesev load <dialect.json> <package.json> | bits <hex> | bit <hex bit> [0|1] | answer <n ...> | run <address> [SNES map] | status | trace | " +
+                "route on|off [own <SNES map ...>] | talk <object id>|e<entity id> | objects | routed | here | stop | cores | state | host | positions [on|off] | items | useitem [content]: the kit's SNES event VM (paths from BepInEx/); " +
+                "run answers when the event starts, status says done or running (and where a PR script waits); route: the trigger router in the package's owned " +
+                "rooms (own adds rooms); here: which SNES map the room on the field stands for and why; stop: end the VM's event and its PR script; cores: the interpreter's running cores; " +
+                "positions: where the field's actors stand (tilemap cells); on: each waited object queue's end and the event's end go into the trace; " +
+                "items: the package's item events (ItemEvents) and the last use; useitem: what the field item menu does for an item that runs a script (one taken, its script run), " +
+                "default the package's first item event; " +
+                "host: the installed port's package the plugins' host loaded (SnesEventHost; another plugin's kit copy that hosts it answers every snesev command)");
+        }
+
+        // the game's own request for a field object's action (what talking to it or stepping on it asks), by the object's
+        // id: the router's path in a test run
+        static string Talk(int objectId, int entityId = -1)
+        {
+            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var ep = UnityEngine.Object.FindObjectOfType<global::MainGame>()?.eventProcedure;
+            if (fc?.entityList == null || ep == null) return "error: not on the field";
+            foreach (var e in fc.entityList)
+            {
+                var p = e?.Property;
+                if (p == null || (entityId >= 0 ? p.EntityId != entityId : p.ObjectId != objectId)) continue;
+                int before = SnesEventRouter.Routed;
+                var act = ep.RequestEntityAction(e);
+                string who = entityId >= 0 ? $"e{entityId}" : objectId.ToString();
+                return SnesEventRouter.Routed > before ? $"talk {who}: routed ({SnesEventRouter.LastRoute})"
+                    : $"talk {who}: the PR's own ({(act == null ? "no action" : "action started")}; {SnesEventRouter.LastRoute})";
+            }
+            return $"error: no object {objectId} on map {MapScripts.MapId}; " + Objects(fc);
+        }
+
+        // the field's objects as the router sees them: object id, entity id, name, cell
+        static string Objects(Last.Map.FieldController fc)
+        {
+            var sb = new System.Text.StringBuilder("objects:");
+            foreach (var e in fc.entityList)
+            {
+                var p = e?.Property;
+                if (p == null) continue;
+                var c = fc.ConvertWorldPositionToCellPosition(e.transform.position);
+                sb.Append($" {p.ObjectId}/{p.EntityId}/{p.ObjectType}@{c.x:0},{c.y:0}{(e.gameObject != null && !e.gameObject.activeInHierarchy ? " hidden" : "")}");
+            }
+            return sb.ToString();
+        }
+
+        internal static string Command(string[] a)
+        {
+            if (SnesEventHost.Other is { } host) return host(a);   // another kit copy hosts the VM: its state is there
+            string sub = a.Length > 0 ? a[0].ToLowerInvariant() : "status";
+            try
+            {
+                switch (sub)
+                {
+                    case "load":
+                        if (a.Length < 3) return "error: snesev load <dialect.json> <package.json>";
+                        return Load(a[1], a[2]);
+                    case "bits":
+                        if (State == null) return "error: snesev load first";
+                        if (a.Length > 1) State.LoadBitsHex(a[1]);
+                        return "bits " + State.BitsHex();
+                    case "bit":
+                        {
+                            if (State == null) return "error: snesev load first";
+                            if (a.Length < 2) return "error: snesev bit <hex bit> [0|1]";
+                            int bit = Convert.ToInt32(a[1], 16);
+                            if (a.Length > 2) State.SetBit(bit, a[2] != "0");
+                            return $"bit {bit:X3} {(State.Bit(bit) ? 1 : 0)}";
+                        }
+                    case "answer":
+                        if (Dialect == null) return "error: snesev load first";
+                        Vm ??= new SnesEventVm(Dialect, Package, State, Host);
+                        Vm.Answers.Clear();
+                        foreach (var x in a.Skip(1)) Vm.Answers.Enqueue(int.Parse(x));
+                        return $"answers {string.Join(" ", Vm.Answers)}";
+                    case "run":
+                        if (a.Length < 2) return "error: snesev run <address> [SNES map]";
+                        return Run(Address(a[1]), a.Length > 2 ? int.Parse(a[2]) : -1);
+                    case "status":
+                        return StatusLine();
+                    case "route":
+                        if (Dialect == null) return "error: snesev load first";
+                        if (a.Length > 1 && a[1] == "off") { SnesEventRouter.On = false; return "routing off"; }
+                        for (int k = 2; k < a.Length; k++)
+                            if (a[k] != "own" && int.TryParse(a[k], out var om)) Package.Owned.Add(om);
+                        Persist(Own);
+                        SnesEventRouter.Enable(Own);
+                        return $"routing on: owned SNES maps {string.Join(" ", Package.Owned.OrderBy(x => x))}";
+                    case "talk":
+                        return a.Length > 1 && a[1].StartsWith("e") ? Talk(-1, int.Parse(a[1].Substring(1))) : Talk(a.Length > 1 ? int.Parse(a[1]) : -1);
+                    case "objects":
+                        {
+                            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+                            return fc?.entityList == null ? "error: not on the field" : Objects(fc);
+                        }
+                    case "routed":
+                        return $"routed {SnesEventRouter.Routed}: {SnesEventRouter.LastRoute}";
+                    case "here":
+                        {
+                            if (Package == null) return "error: snesev load first";
+                            var c = SnesEventRouter.Current();
+                            return c == null ? $"here: map {MapScripts.MapId}: none ({SnesEventRouter.LastChoice})"
+                                : $"here: map {MapScripts.MapId}: SNES map {c.Value.SnesMap}{(Package.Owned.Contains(c.Value.SnesMap) ? " owned" : " not owned")}" +
+                                  $" entrance {c.Value.Room.Entrance:X6}; {SnesEventRouter.LastChoice}";
+                        }
+                    case "stop":
+                        return Stop();
+                    case "cores":
+                        return "cores: " + InterpreterCores.Describe(false);
+                    case "state":
+                        return State == null ? "state: none" : "state " + State.Serialize();
+                    case "walkable":
+                        return a.Length < 3 ? "error: snesev walkable <x> <y> [radius]" : WalkGrid(int.Parse(a[1]), int.Parse(a[2]), a.Length > 3 ? int.Parse(a[3]) : 3);
+                    case "positions":
+                        if (a.Length > 1) { Host.PositionMarks = a[1] == "on"; return "positions " + (Host.PositionMarks ? "on" : "off"); }
+                        return "positions " + Positions();
+                    case "trace":
+                        return Vm == null ? "trace: none" : "trace: " + Vm.Trace;
+                    case "host":
+                        return "host: " + SnesEventHost.State + (Package != null && SnesEventRouter.On ? "; routing on" : "");
+                    case "items":
+                        return ItemEvents.Describe();
+                    case "useitem":
+                        if (a.Length > 1) return ItemEvents.UseLikeMenu(int.Parse(a[1]));
+                        // no content: the package's first item event
+                        return Package == null || Package.ItemEvents.Count == 0 ? "useitem: the package has no item event"
+                            : ItemEvents.UseLikeMenu(Package.ItemEvents.Keys.Min());
+                    case "start":
+                        return "start: " + (Package?.Start is { } st ? $"event {st.Event} on SNES map {st.SnesMap}, PR map {st.Map} point {st.Point}; " : "none; ") + PortStart.State;
+                    default:
+                        return $"error: snesev {sub}?";
+                }
+            }
+            catch (Exception e) { return $"error: {e.GetType().Name}: {e.Message}"; }
+        }
+    }
+}

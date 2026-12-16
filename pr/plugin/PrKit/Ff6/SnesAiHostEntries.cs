@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Last.Battle;
+using UnityEngine;
 
 namespace PrKit.Ff6
 {
@@ -49,7 +50,7 @@ namespace PrKit.Ff6
 
         // the sprite (and its shadow) on or off: the Gone condition keeps a monster out of the battle (no
         // turns, no targeting: entry_exit_probe) but leaves it drawn
-        static void SetVisible(int uniqueId, bool on)
+        static void SetVisible(int uniqueId, bool on, float fadeSeconds = 0f)
         {
             try
             {
@@ -62,7 +63,8 @@ namespace PrKit.Ff6
                 // its renderers back on can still leave it unseen: the game's own show (the fade a hidden
                 // formation member and an escape leave at zero) and its object active again
                 if (!ent.gameObject.activeSelf) ent.gameObject.SetActive(true);
-                ent.Show(0.2f);
+                if (fadeSeconds > 0f) ent.Hide(0f);   // prepare the native tint for the fade-in
+                ent.Show(fadeSeconds);
                 Undissolve(ent);
                 if (visibleLines < 20) { visibleLines++; Log($" entry/exit: unique {uniqueId} shown: before [{before}], after [{BodyState(ent)}]"); }
             }
@@ -121,24 +123,6 @@ namespace PrKit.Ff6
             return string.Join(" | ", parts);
         }
 
-        static void FadePresenterHead(EventCommand ec, int uniqueId, bool show)
-        {
-            try
-            {
-                var entity = ec.GetEnemyEntity(uniqueId);
-                if (entity == null) return;
-                const float duration = 0.4f;
-                if (show) entity.Show(duration);
-                else entity.Hide(duration);
-                if (Verbose) Log($": Presenter head started its {(show ? "return" : "retreat")} animation");
-            }
-            catch (Exception e)
-            {
-                Hooks.WarnOnce("presenter-head-fade", e);
-                SetVisible(uniqueId, show);
-            }
-        }
-
         // "everyone dies like a boss" (F5 xx 01/05 FF): the PR's erase-all, which ends the fight
         static bool EraseAllIn(List<SnesAiAction> entries)
         {
@@ -156,7 +140,7 @@ namespace PrKit.Ff6
         static void EndWithOnlyHidden(Fight f)
         {
             if (f.HiddenKeepingCore.Count == 0 || f.ErasingAll || f.Creating.Count > 0 || f.InFlightCell != 0 ||
-                f.Deferred.Count > 0 || f.AtZero.Count > 0 || !AllGone(f)) { f.OnlyHiddenSince = -1; return; }
+                f.Deferred.Count > 0 || f.AtZero.Count > 0 || f.FollowupParty != 0 || !AllGone(f)) { f.OnlyHiddenSince = -1; return; }
             if (f.OnlyHiddenSince < 0) { f.OnlyHiddenSince = f.Clock; return; }
             if (f.Clock - f.OnlyHiddenSince < 1.0) return;
             var ec = BattlePlugManager.Instance()?.EventCommand;
@@ -193,6 +177,117 @@ namespace PrKit.Ff6
             f.HoldUntil = Math.Max(f.HoldUntil, f.Clock + seconds);
         }
 
+        // Death-triggered F2 00 replaces the enemy wave while the native encounter and its field return stay active.
+        static bool HoldsFormationDeath(Fight f, BattleEnemyData self, int snesId)
+        {
+            if (!D.FormationChanges.ContainsKey(f.Formation)) return false;
+            if (D.FormationFinalOnly.Contains(snesId)) return true;
+            foreach (var enemy in BattlePlugManager.Instance().GetEnemyUnits())
+                if (enemy != null && enemy.UniqueId != self.UniqueId && !IsDead(f, enemy)) return false;
+            return true;
+        }
+
+        static bool QueueFormationChange(Fight f, SnesAiAction action, BattleEnemyData source)
+        {
+            int formation = action.B2 | (action.B3 & 0x7F) << 8;
+            var data = D;
+            if (action.B1 != 0 || source == null || data == null || !data.FormationChanges.TryGetValue(f.Formation, out var routes) ||
+                !routes.TryGetValue(formation, out int party) || !data.PartyMembers.TryGetValue(party, out var members) ||
+                !data.PartySlots.ContainsKey(party) || !Array.Exists(members, member => member != null && member[2] == 1)) return false;
+            if (f.FollowupParty != 0) return true;
+            f.FollowupParty = party;
+            f.FollowupSource = source.UniqueId;
+            f.FollowupAt = f.Clock + 2; // Give the departing enemy's final action time to start.
+            Hold(f, BattlePlugManager.Instance(), 15);
+            if (Verbose) Log($": formation change {f.Formation:x3} -> {formation:x3}, staging party {party}");
+            return true;
+        }
+
+        static void RunFormationChange(Fight f, BattlePlugManager bm)
+        {
+            if (f.FollowupParty == 0 || f.Clock < f.FollowupAt) return;
+            int party = f.FollowupParty;
+            var enemies = bm.GetEnemyUnits();
+            BattleEnemyData source = null;
+            foreach (var enemy in enemies)
+                if (enemy != null && enemy.UniqueId == f.FollowupSource) source = enemy;
+            if (!f.HoldEnd)
+            {
+                f.FollowupParty = 0;
+                if (source != null && f.AtZero.ContainsKey(source.UniqueId)) Kill(f, source, "formation change timed out");
+                if (Verbose) Log($": formation change to party {party} timed out");
+                return;
+            }
+            if (f.FollowupSlots == null)
+            {
+                QueueFormationMembers(f, party, source, bm);
+                return;
+            }
+            if (f.Creating.Count != 0 || f.InFlightCell != 0) return;
+            bool arrived = false;
+            foreach (var enemy in enemies)
+            {
+                if (enemy == null || enemy.UniqueId == f.FollowupSource || IsDead(f, enemy)) continue;
+                int cell = enemy.UniqueId;
+                int slot = cell > 0 && cell < f.FollowupSlots.Length ? f.FollowupSlots[cell] : -1;
+                if (slot >= 0 && enemy.GetMonster()?.Id == PrMonsterOf(D.PartyMembers[party][slot][0])) arrived = true;
+            }
+            if (!arrived) return;
+
+            // Keep the last enemy in the native roster at 1 HP until a member of the next wave is active.
+            // A native battle script can otherwise end its main core and commit victory during the load.
+            if (source != null && f.AtZero.ContainsKey(source.UniqueId)) Kill(f, source, "its formation changed");
+
+            var data = D;
+            var next = new Fight
+            {
+                Formation = data.Formations[party],
+                Members = data.PartyMembers[party],
+                CellSlots = f.FollowupSlots,
+                Clock = f.Clock,
+                BattleTime = f.BattleTime,
+                Rng = f.Rng
+            };
+            Array.Copy(f.Vars, next.Vars, f.Vars.Length);
+            // The native AI can still execute SyncAI while a defeated unit's death animation plays.
+            // The game keeps those units for cleanup, while the SNES interpreter moves on to the new slots.
+            foreach (var enemy in enemies)
+                if (enemy != null && IsDead(f, enemy)) next.RetiredWaveUnits.Add(enemy.Pointer);
+            Current = next;
+            for (int slot = 0; slot < next.Members.Length; slot++)
+            {
+                var member = next.Members[slot];
+                if (member != null && member[2] == 0) next.Hidden.Add(slot);
+            }
+            bm.BattleEndJugment?.SetEnabled(true);
+            if (Verbose) Log($": formation {next.Formation:x3}, party {party} is entering");
+        }
+
+        static void QueueFormationMembers(Fight f, int party, BattleEnemyData source, BattlePlugManager bm)
+        {
+            var data = D;
+            var cells = (int[])data.PartySlots[party].Clone();
+            var members = data.PartyMembers[party];
+            for (int slot = 0; slot < members.Length; slot++)
+            {
+                var member = members[slot];
+                if (member == null || member[2] == 0) continue;
+                int cell = member[1];
+                if (source != null && cell == source.UniqueId)
+                {
+                    // InBattleEnemy cannot replace a living cell. Use an empty cell for an overlapping entrance.
+                    int free = Array.FindIndex(cells, 1, value => value < 0);
+                    if (free < 1) continue;
+                    cells[cell] = -1;
+                    cells[free] = slot;
+                    cell = free;
+                }
+                f.Creating.Enqueue((PrMonsterOf(member[0]), cell, false, 0, 0));
+            }
+            f.FollowupSlots = cells;
+            Hold(f, bm, 15);
+        }
+
         static void RunDeferred(Fight f)
         {
             var bm = BattlePlugManager.Instance();
@@ -220,7 +315,7 @@ namespace PrKit.Ff6
         {
             var p = u?.BattleUnitDataInfo?.Parameter;
             if (p == null) return;
-            // a mod boss's next life, or a held one its script hid and now restores: the PR may have marked it
+            // A mod boss's next life, or a held one its script hid and now restores: the PR may have marked it
             // knocked out at 0 HP meanwhile
             f.AtZero.Remove(u.UniqueId);
             foreach (int c in new[] { 5, 11 })
@@ -242,10 +337,12 @@ namespace PrKit.Ff6
             var bm = BattlePlugManager.Instance();
             var ec = bm?.EventCommand;
             if (ec == null) return;
+            int morphExitIndex = -1, morphOutgoingId = 0;
             for (int i = 0; i < entries.Count; i++)
             {
                 var a = entries[i];
                 int mode = a.B2, mask = a.B3 & 0x3F;
+                int morphFrom = i + 1 < entries.Count ? MorphOutgoing(f, a, entries[i + 1]) : 0;
                 // Presenter's F5 08/09 is a temporary retreat. Escape ends the native AI core and can
                 // prevent the head's final attack. Let the SNES script keep its slot while it is untargetable.
                 bool presenterRetreat = snesId == PresenterHead && (a.B1 == 8 && mode == 3 || a.B1 == 9 && mode == 2);
@@ -268,8 +365,13 @@ namespace PrKit.Ff6
                         {
                             LiftOut(ec, unit);
                             f.HiddenKeepingCore.Remove(unit.UniqueId);
-                            if (presenterRetreat) FadePresenterHead(ec, unit.UniqueId, true);
-                            else SetVisible(unit.UniqueId, true);
+                            if (morphFrom == 0) AnimateEntry(f, ec, unit, a.B1, true);
+                            else
+                            {
+                                BeginFormChange(f, ec, unit.UniqueId, morphFrom);
+                                morphExitIndex = i + 1;
+                                morphOutgoingId = morphFrom;
+                            }
                             if (mode == 0) Refill(f, unit);
                             f.Hidden.Remove(s);
                             // Hiding ends the PR battle AI core. Lifting its out condition only shows the sprite:
@@ -293,22 +395,40 @@ namespace PrKit.Ff6
                             f.HiddenTurnAt[s] = f.Clock + HiddenTurnSeconds;
                             did.Add($"{s}:dormant");
                         }
-                        else did.Add(Bring(f, ec, bm, s, unit, (a.UntargetableEntrySlots & (1 << s)) != 0));
-                        if (f.HoldEnd && f.Creating.Count == 0 && f.InFlightCell == 0) { bm.BattleEndJugment?.SetEnabled(true); f.HoldEnd = false; }
+                        else
+                        {
+                            bool queued = Bring(f, bm, s, unit, (a.UntargetableEntrySlots & (1 << s)) != 0, a.B1, morphFrom, out string result);
+                            did.Add(result);
+                            if (queued && morphFrom != 0)
+                            {
+                                morphExitIndex = i + 1;
+                                morphOutgoingId = morphFrom;
+                            }
+                        }
+                        if (f.HoldEnd && f.Creating.Count == 0 && f.InFlightCell == 0)
+                        {
+                            bm.BattleEndJugment?.SetEnabled(true);
+                            f.HoldEnd = false;
+                        }
                     }
                     else
                     {
                         if (mode != 3 && mode != 4) { f.HiddenByScript.Remove(s); f.Dormant.Remove(s); }
                         if (!alive || f.Hidden.Contains(s)) continue;
+                        // These entries apply in one pass. Hiding the active monster before showing it
+                        // again can dispose the native AI interpreter while it is queuing this counter.
+                        if (s == self && (mode == 3 || mode == 4) && ShownNext(entries, i, s)) continue;
                         // The game ends the battle as soon as its last enemy is out, before any replacement this
                         // pass asked for exists: the leaving one is only hidden until one arrives (within a second).
                         // Not made untargetable: its own act this pass (its lines) aims at itself, and the game's
                         // act set-up throws on an untargetable self-target.
-                        if (!presenterRetreat && (f.Creating.Count > 0 || f.InFlightCell != 0) && !OthersShown(f, unit))
+                        bool morphing = i == morphExitIndex && unit.UniqueId == morphOutgoingId;
+                        bool selfExit = false;
+                        if (!morphing && !presenterRetreat && (f.Creating.Count > 0 || f.InFlightCell != 0) && !OthersShown(f, unit))
                             f.GoneOnArrival.Add((unit.UniqueId, mode == 1 || mode == 5));
-                        else if (presenterRetreat || s != self)
+                        else if (presenterRetreat || s != self || morphing)
                         {
-                            // a monster another one hides (or a retreat) leaves the party's targets but keeps its PR AI
+                            // A temporarily hidden monster leaves the party's targets but keeps its PR AI
                             // core: Escape ends that core, and the one re-entered when it is shown again took no turns
                             // and never ran its death (2026-12-12: a returned part's death left it drawn while the rest
                             // dissolved). Its turns out of sight are the host's idle ones; the battle still ends when
@@ -316,9 +436,17 @@ namespace PrKit.Ff6
                             ec.AddConditionEnemy(unit.UniqueId, NotTargetingCondition);
                             if (!presenterRetreat) f.HiddenKeepingCore.Add(unit.UniqueId);
                         }
-                        else ec.AddConditionEnemy(unit.UniqueId, GoneCondition);
-                        if (presenterRetreat) FadePresenterHead(ec, unit.UniqueId, false);
-                        else SetVisible(unit.UniqueId, false);
+                        else selfExit = true;
+                        if (!morphing)
+                        {
+                            bool animated = BeginEntryAnimation(f, ec, unit, a.B1, false, escapeAfter: selfExit);
+                            if (selfExit) ec.AddConditionEnemy(unit.UniqueId, animated ? NotTargetingCondition : GoneCondition);
+                            if (!animated)
+                            {
+                                CancelEntryAnimation(f, unit.UniqueId);
+                                SetVisible(unit.UniqueId, false);
+                            }
+                        }
                         f.Hidden.Add(s);
                         f.AtZero.Remove(unit.UniqueId);
                         if (mode == 3 || mode == 4)
@@ -353,7 +481,7 @@ namespace PrKit.Ff6
         }
 
         // kept out by one of the PR's own ways (a PR party's member it hides itself: Chadarnook's other form under
-        // NoSelectChad, batch mod-hybrids): a script's show brings it in from there too
+        // NoSelectChad, a QA batch): a script's show brings it in from there too
         static bool OutByPr(BattleEnemyData unit)
         {
             foreach (int c in OutConditions) if (HasCondition(unit, c)) return true;
@@ -361,6 +489,17 @@ namespace PrKit.Ff6
         }
 
         // a later entry of the same list hides slot s (F5 mode 3/4)
+        static bool ShownNext(List<SnesAiAction> entries, int i, int slot)
+        {
+            int mask = 1 << slot;
+            for (int j = i + 1; j < entries.Count; j++)
+            {
+                if ((entries[j].B3 & mask) == 0) continue;
+                return entries[j].B2 == 0 || entries[j].B2 == 2;
+            }
+            return false;
+        }
+
         static bool HiddenLater(List<SnesAiAction> entries, int i, int s)
         {
             for (int j = i + 1; j < entries.Count; j++)
@@ -369,9 +508,9 @@ namespace PrKit.Ff6
         }
 
         // A member its script hid (F5 hide) keeps running its script out of sight, as the SNES's hidden monsters do:
-        // their timers and AI go on, and what they pick can't act. Number 128's arms (vanilla's and the mod's) bring
+        // their timers and AI go on, and what they pick can't act. Number 128's arms (vanilla's and a mod's) bring
         // themselves back that way ("if I'm gone and the timer has passed: restore me"); the host gave hidden members
-        // no turns, so a hidden arm never came back (mod, the user's Deck, 2026-11-29). Its attacks are dropped; its
+        // no turns, so a hidden arm never came back (the user's Deck, 2026-11-29). Its attacks are dropped; its
         // variables, timers, entries and misc effects apply. A turn every HiddenTurnSeconds of the host's clock.
         internal const double HiddenTurnSeconds = 2.5;
         public static int HiddenTurnsRun;   // self-tests and the log
@@ -412,26 +551,33 @@ namespace PrKit.Ff6
 
         // a member brought in the PR's way: into its cell, a dead one's data there cleared first (AddEnemy's
         // CreateEnemy does the same); the new unit joins the fight as that slot when it appears
-        static string Bring(Fight f, EventCommand ec, BattlePlugManager bm, int s, BattleEnemyData dead, bool untargetable)
+        static bool Bring(Fight f, BattlePlugManager bm, int s, BattleEnemyData dead, bool untargetable,
+            int animation, int morphFrom, out string result)
         {
             var m = f.Members != null && s < f.Members.Length ? f.Members[s] : null;
             int cell = m != null ? m[1] : dead?.UniqueId ?? 0;
             int id = m != null ? m[0] : dead != null && f.SnesId.TryGetValue(dead.UniqueId, out int sid) ? sid : -1;
-            if (cell <= 0 || id < 0) return $"{s}:unknown";
+            if (cell <= 0 || id < 0)
+            {
+                result = $"{s}:unknown";
+                return false;
+            }
+            CancelEntryAnimation(f, cell);
             f.Slot.Remove(cell);
             f.SnesId.Remove(cell);
             if (f.CellSlots != null && cell < f.CellSlots.Length) f.CellSlots[cell] = s;
             int prId = PrMonsterOf(id);
-            f.Creating.Enqueue((prId, cell, untargetable));
+            f.Creating.Enqueue((prId, cell, untargetable, animation, morphFrom));
             // The old unit can leave this pass, before the game's asynchronous replacement exists.
             Hold(f, bm, 15);
             f.Hidden.Remove(s);
-            return $"{s}:in({prId}@{cell})";
+            result = $"{s}:in({prId}@{cell})";
+            return true;
         }
 
         // the PR monster for an SNES monster brought in: e + 1, or for one past the SNES's 384 (a mod's grown table:
-        // T-Edition 1000 + e, EX 1512-1539) the PR row the data's copies {PR id: SNES id} name for it. Copies of a
-        // monster under 384 are the PR's own copies of a regular (the Coliseum's), so they never decide (ted-ex, 2026-11-20).
+        // A mod 1000 + e, EX 1512-1539) the PR row the data's copies {PR id: SNES id} name for it. Copies of a
+        // monster under 384 are the PR's own copies of a regular (the Coliseum's), so they never decide (2026-11-20).
         static int PrMonsterOf(int snes)
         {
             int best = 0;
@@ -456,6 +602,13 @@ namespace PrKit.Ff6
                     if (ed != null && ed.UniqueId == f.InFlightCell && !IsDead(ed)) arrived = ed;
                 }
                 if (arrived == null && f.Clock - f.InFlightSince < 3) return;
+                if (arrived != null && f.InFlightAnimation != 0)
+                {
+                    if (ec.GetEnemyEntity(arrived.UniqueId)?.CharacterSR == null && f.Clock - f.InFlightSince < 3) return;
+                    if (f.InFlightMorphFrom != 0) BeginFormChange(f, ec, arrived.UniqueId, f.InFlightMorphFrom);
+                    else BeginEntryAnimation(f, ec, arrived, f.InFlightAnimation, true);
+                }
+                else if (arrived == null && f.InFlightMorphFrom != 0) SetVisible(f.InFlightMorphFrom, false);
                 if (arrived != null && f.InFlightUntargetable)
                     ec.AddConditionEnemy(arrived.UniqueId, NotTargetingCondition);
                 f.InFlightCell = 0;
@@ -482,25 +635,34 @@ namespace PrKit.Ff6
                 }
                 if (Verbose && f.GoneOnArrival.Count > 0) Log($" entry/exit: unique {string.Join(", ", f.GoneOnArrival.ConvertAll(x => x.uid))} out (a replacement arrived)");
                 f.GoneOnArrival.Clear();
-                if (f.Creating.Count == 0 && f.HoldEnd) { bm.BattleEndJugment?.SetEnabled(true); f.HoldEnd = false; }
+                if (f.Creating.Count == 0 && f.HoldEnd && f.FollowupParty == 0)
+                {
+                    bm.BattleEndJugment?.SetEnabled(true);
+                    f.HoldEnd = false;
+                }
             }
             if (f.Creating.Count == 0) return;
-            var (prId, cell, untargetable) = f.Creating.Dequeue();
-            try { bm.BattleStatusControl?.BattleStatusControlInfo?.RemoveEnemyData(cell); }   // a dead one there (AddEnemy does it)
-            catch (Exception e) { Hooks.WarnOnce("enemy-ai-remove", e); }
+            var (prId, cell, untargetable, animation, morphFrom) = f.Creating.Dequeue();
+            if (f.FollowupParty == 0)
+            {
+                try { bm.BattleStatusControl?.BattleStatusControlInfo?.RemoveEnemyData(cell); }
+                catch (Exception e) { Hooks.WarnOnce("enemy-ai-remove", e); }
+            }
             ec.InBattleEnemy(prId, cell);
             f.InFlightCell = cell;
             f.InFlightUntargetable = untargetable;
+            f.InFlightAnimation = animation;
+            f.InFlightMorphFrom = morphFrom;
             f.InFlightSince = f.Clock;
         }
 
         // the battle's opening, the other way round: a member the mod's formation shows from the start that the
-        // PR's battle script hides (sc_b_2009 puts NoSelect on Shiva, who comes in later in vanilla; the mod's
+        // PR's battle script hides (sc_b_2009 puts NoSelect on Shiva, who comes in later in vanilla; a mod's
         // Ifrit and Shiva fight together): lifted for the battle's first 4 seconds (the script's own
         // BattleCondition may come a few frames in). The PR's NotTargeting stays (the mod's AI decides it: FB 06).
         // CombatIneffective (669) goes too: the PR keeps Ifrit and Shiva at it all fight (its routine ends the
         // battle, the win check skips them), so the game never killed them at 0 HP: Ifrit's "I sense a kindred
-        // spirit..." / FB 02 left him standing at 0 HP and the battle went on (the user, 2026-11-29, mod)
+        // spirit..." / FB 02 left him standing at 0 HP and the battle went on (the user, 2026-11-29)
         static readonly int[] HideConditions = { 416, 625, 669, 673, 675 };
 
         static void StartShows(Fight f)
@@ -536,16 +698,26 @@ namespace PrKit.Ff6
             if (f.Members == null || bm.EventCommand == null || f.PrEntrances) return;
             // only where the mod's scripts run the fight (a fight on the PR's own AI expects its members)
             var plugin = D?.Plugin;
+            int morphForms = 0;
             for (int s = 0; s < f.Members.Length; s++)
-                if (f.Members[s] != null && (plugin == null || !plugin.Contains(f.Members[s][0]))) return;
+            {
+                var member = f.Members[s];
+                if (member == null) continue;
+                if (plugin == null || !plugin.Contains(member[0])) return;
+                if (D.Scripts.TryGetValue(member[0], out var script))
+                    morphForms |= SnesAi.MorphReveals(script, s);
+            }
             for (int s = 0; s < f.Members.Length; s++)
             {
                 var m = f.Members[s];
                 if (m == null || m[2] != 0 || m[3] != 1) continue;
                 var unit = UnitAt(f, s);
                 if (unit == null) continue;
-                bm.EventCommand.AddConditionEnemy(unit.UniqueId, GoneCondition);
-                bm.EventCommand.AddConditionEnemy(unit.UniqueId, NotTargetingCondition);   // out of the party's targets too
+                if ((morphForms & (1 << s)) != 0)
+                    f.HiddenKeepingCore.Add(unit.UniqueId);
+                else
+                    bm.EventCommand.AddConditionEnemy(unit.UniqueId, GoneCondition);
+                bm.EventCommand.AddConditionEnemy(unit.UniqueId, NotTargetingCondition);
                 SetVisible(unit.UniqueId, false);
                 if (Verbose) Log($": slot {s} (monster {m[0]}, cell {m[1]}) hidden from the start");
             }

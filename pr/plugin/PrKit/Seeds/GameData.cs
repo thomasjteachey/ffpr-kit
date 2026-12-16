@@ -12,8 +12,8 @@ namespace PrKit.Seeds
     // machine"). generator/gamedata.json lists them; the setup writes generator/vanilla/.complete (that
     // manifest's id) last. Call EnsureSetUp from the plugin's Load before anything reads them: a mod plugin
     // that loads before Magicite (BepInEx orders independent plugins by GUID) gets its Magicite folder made on
-    // the same start, no restart. Worlds Collide's WcGameData (2026-11-12), in the kit since 2026-11-20 for
-    // Beyond Chaos (WC keeps its own copy).
+    // the same start, no restart. Taken from a mod's own game-data code (2026-11-12), in the kit since 2026-11-20.
+    // A mod may keep its own copy.
     public sealed class GameData
     {
         public string Tag = "[mod]";               // log prefix

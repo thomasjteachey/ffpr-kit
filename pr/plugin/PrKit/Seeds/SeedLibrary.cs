@@ -8,7 +8,7 @@ using Last.Management;
 
 namespace PrKit.Seeds
 {
-    // What every seed has (a mod's seed class adds its own data: Worlds Collide's checks, objectives...)
+    // What every seed has (a mod's seed class adds its own data: a mod's checks, objectives...)
     public class SeedInfo
     {
         public string Id, Dir, SeedText = "", Flags = "", Preset = "", Hash = "", Created = "", Version = "";
@@ -26,7 +26,7 @@ namespace PrKit.Seeds
     // seed back. State: seeds/state.json {active, activeFiles, slots: {slot: id}}. With SavesPerSeed
     // each seed has a save list of its own instead (ModSaves lists), and the slot map only sorts the
     // one-list saves into them once.
-    // Worlds Collide's WcSeeds (2026-11-05..19), in the kit since 2026-11-20; the mod keeps what is
+    // Taken from a mod's own seed library (2026-11-05..19), in the kit since 2026-11-20; the mod keeps what is
     // its own (its seed's contents, what a New Game gets, its own rules on saving) as callbacks.
     public sealed class SeedLibrary
     {
@@ -37,7 +37,7 @@ namespace PrKit.Seeds
         public Func<bool> ModOn = () => true;                      // the mod's data is installed (else seeds are off)
         public Func<bool> TestRunning = () => TestRun.Running;     // a headless self-test: no saves
         public Func<int, bool> AllowsSave = _ => false;            // ... except the slots the test writes itself
-        public Func<bool> RefuseSaves = () => false;               // the seed's own no-saving rule (WC's -nosaves)
+        public Func<bool> RefuseSaves = () => false;               // the seed's own no-saving rule (the seed flag -nosaves)
         public string RefuseNote = "no saving";                    // its name in the log
         public Action<SeedInfo> BeforeApply;                       // repairs to a seed's files before it's applied
         public Action<SeedInfo> AfterApply;                        // the seed (null: none) is now the game's
@@ -292,7 +292,7 @@ namespace PrKit.Seeds
                 var k = key.Replace('\\', '/');
                 var last = k.Split('/').Last();
                 var parent = k.Split('/').Reverse().Skip(1).FirstOrDefault() ?? "";
-                if (last.StartsWith("sc_ai_mod_") && stems.Contains(last)) drop.Add(key);
+                if (last.StartsWith("sc_ai_bnw_") && stems.Contains(last)) drop.Add(key);
                 else if (last == "entity_default" && maps.Contains(parent)) drop.Add(key);
                 else if (stems.Contains(last) && EvictAlso(last)) drop.Add(key);
             }

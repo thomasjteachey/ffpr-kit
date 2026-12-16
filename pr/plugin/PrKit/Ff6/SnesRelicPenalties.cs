@@ -21,14 +21,14 @@ namespace PrKit.Ff6
     // formula a special effect sets afterwards (GP Rain) isn't touched. The Genji Glove's flag: the
     // equipment check sets $11CF bit 4 only for weapon/weapon (C2/0F6F) and the battle setup strips it
     // from the relic flags (C2/28BB LDA $CF : TRB $D8), so the quarter comes off a wearer who is NOT
-    // dual wielding, and two weapons lose nothing: vanilla's bug (the mod's Assassin fixed it).
+    // dual wielding, and two weapons lose nothing: vanilla's bug (a mod's Assassin fixed it).
     // The PR (decompiled PhysicalExecution): CalcExecuteCorrection.GetAccessoryPhysicalCorrectionValue type 0
     // (Offering x0.5) and type 1 (Genji x0.75 while IsSecondlyAttack, two weapons) on Attack (ability type 4)
     // only. A mod using this turns those two off where its own rule replaces them, and its rule applies to
     // every character's physical result (CalcControllerProvider.GetFightStatus: Attack, Jump, Mug through its
     // unique function, Blitz/Bushido physicals, monster physicals used by a character, tools; GetThrowStatus:
     // Throw), on the game's value.
-    // SnesBugPlainFight (T-Edition, C2/2C06 -> C2/65E0): the SNES bug's -25% only on a plain physical hit
+    // SnesBugPlainFight (C2/2C06 -> C2/65E0): the SNES bug's -25% only on a plain physical hit
     // ($11A2 == 1 exactly): the PR's Attack (ability type 4), not Mug, Jump, Throw or physical skills
     public enum GenjiRule { Pr, SnesBug, None, SnesBugPlainFight }
 

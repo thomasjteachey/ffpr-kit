@@ -12,7 +12,7 @@ namespace PrKit.Seeds
     // (Utility.TryResolveDllAssembly) lists every folder under BepInEx/plugins and tests each for the
     // DLL, and its plugin scan (TypeLoader.FindPluginTypes) lists every file there. Il2CppInterop asks
     // for a missing Il2CppSystem.Private.CoreLib at every class registration (each mod's runner), so
-    // with Worlds Collide's ~13,700 data folders under plugins every registration, and the first
+    // with a mod's ~13,700 data folders under plugins every registration, and the first
     // battle, took ~6.5 s on the Deck (Wine looks each name up case-insensitively, folder by folder;
     // ~0.6 s on the PC).
     //
@@ -20,7 +20,7 @@ namespace PrKit.Seeds
     // Where both exist this folder's copy is the one just installed: it stays, taking from the old copy
     // only the parts made on the player's machine that it lacks, and the old copy goes. Seeds are merged
     // (a seed already here keeps its copy; the other goes to BepInEx/<backups>).
-    // Worlds Collide's WcDataDir (0.6.4), in the kit since 2026-11-20.
+    // Taken from a mod's own data-folder code (0.6.4), in the kit since 2026-11-20.
     public sealed class ModDataDir
     {
         public readonly string Root, Tag;

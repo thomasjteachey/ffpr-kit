@@ -16,9 +16,9 @@ namespace PrKit.Seeds
     //  and from there close   Left on a row without a value: the page list   L1/R1 (PageUp/
     //  PageDown): previous/next page   text: type, Ctrl+V pastes (Deck: Steam+X)
     // Drawn with IMGUI: the game's build keeps GUI.Box/Label/Button, not GUILayout's fields, and
-    // strips GUI.DrawTexture, so the rows, cursor and text editing are our own. Worlds Collide's
-    // WcScreen (2026-11-05..19), in the kit since 2026-11-20; a mod subclasses it for its own rows,
-    // seed rules and words (Beyond Chaos: BcScreen).
+    // strips GUI.DrawTexture, so the rows, cursor and text editing are our own. A mod's
+    // own screen (2026-11-05..19), in the kit since 2026-11-20; a mod subclasses it for its own rows,
+    // seed rules and words.
     public class SeedScreen
     {
         public bool Open;
@@ -82,23 +82,76 @@ namespace PrKit.Seeds
         public virtual bool SeedChar(char c) => char.IsLetterOrDigit(c) || c == '-' || c == '_';
         public virtual string SeedRule => "Seeds use letters, digits, - and _.";
         public virtual bool LooksLikeFlags(string text) => text.Contains("-");
-        // the generator's extra arguments (Beyond Chaos: its mode)
+        // the generator's extra arguments (e.g. its mode)
         public virtual (string Name, string Value)[] ExtraArgs() => Array.Empty<(string, string)>();
-        // rows a mod adds to the first page after Seed (Beyond Chaos: its mode)
+        // what the player is told once a seed is applied (fresh: just made; else one brought back from the list): a mod
+        // whose seed needs a restart to take hold says so here
+        public virtual string AppliedText(SeedInfo s, bool fresh) => fresh
+            ? $"Seed {Lib.Describe(s)} is ready: start a New Game."
+            : $"Seed {Lib.Describe(s)} is back. Start a New Game or load one of its saves.";
+        // rows a mod adds to the first page after Seed (e.g. its mode)
         protected virtual IEnumerable<Row> MoreMainRows() => Enumerable.Empty<Row>();
-        // what a seed shows in the lists: its seed text, and beside it (WC: its hash)
+        // what a seed shows in the lists: its seed text, and beside it (e.g. its hash)
         protected virtual string SeedLabel(SeedInfo s) => s.SeedText;
         protected virtual string SeedValue(SeedInfo s) => s.Hash;
         protected virtual string SeedDetails(SeedInfo s) => $"Flags: {s.Flags}";
         // the flags the mode forces on, or forbids (a dimmed row says why)
         protected virtual string Blocked(FlagDef d) => null;
-        // more pages than the flags' (WC's Track: a page set of its own)
+        // more pages than the flags' (a mod's Track: a page set of its own)
         protected virtual int PageCount => ModOn() ? Defs.Sections.Count + 1 : 1;
         protected virtual string PageTitle(int i) => i == 0 ? "Seed" : Defs.Sections[i - 1].Title + (Defs.Sections[i - 1].Port == "partly" ? " *" : "");
         protected virtual string PagePort(int i) => i == 0 ? "yes" : Defs.Sections[i - 1].Port;
         protected virtual List<Row> PageRows(int i) => i == 0 ? MainRows() : FlagRows(Defs.Sections[i - 1]);
         // the flag section a page shows (its count of flags on, in the page list), or null
         protected virtual Section PageSection(int i) => i > 0 && i <= Defs.Sections.Count ? Defs.Sections[i - 1] : null;
+
+        // --- or a list of pages (a mod's Track, opened from the field menu: FieldMenuEntry) --------------
+        public sealed class ListPage
+        {
+            public string Title;
+            public Func<List<Row>> Rows;    // read each frame: rows show the game as it is now
+        }
+        protected IList<ListPage> listPages;   // set while the screen shows a list (closing drops it)
+        string listTitle = "";
+        public bool Listing => listPages != null;
+
+        // open on these pages: read-only rows (a Disabled row dims; A on a row says its Help)
+        public void ShowPages(string title, IList<ListPage> pages)
+        {
+            listPages = pages;
+            listTitle = title ?? "";
+            page = 0; cursor = 0; scroll = 0; slot = 0;
+            Show(true);
+            var rows = Rows();
+            if (rows.Count > 0 && rows[0].Header) Move(rows, +1);
+        }
+
+        // the pages shown: the list's while listing, else the mod's (PageCount...)
+        int Pages => listPages != null ? Math.Max(1, listPages.Count) : PageCount;
+        string PTitle(int i) => listPages != null ? (i < listPages.Count ? listPages[i].Title : "") : PageTitle(i);
+        string PPort(int i) => listPages != null ? "yes" : PagePort(i);
+        Section PSection(int i) => listPages != null ? null : PageSection(i);
+        List<Row> PRows(int i)
+        {
+            if (listPages == null) return PageRows(i);
+            if (i >= listPages.Count) return new List<Row>();
+            try { return listPages[i].Rows?.Invoke() ?? new List<Row>(); }
+            catch (Exception e) { Hooks.WarnOnce("list-page " + listPages[i].Title, e); return new List<Row>(); }
+        }
+
+        // tests: the list's pages as text (each page's rows; a Disabled row marked "-")
+        public string ListText()
+        {
+            if (listPages == null) return "not listing";
+            var parts = new List<string>();
+            for (int i = 0; i < listPages.Count; i++)
+            {
+                var rows = PRows(i);
+                parts.Add($"[{listPages[i].Title}] " + string.Join("; ", rows.Select(r =>
+                    (r.Header ? "# " : r.Disabled ? "- " : "") + r.Label + (r.Value != "" ? ": " + r.Value : ""))));
+            }
+            return string.Join(" | ", parts);
+        }
 
         // --- setting up -----------------------------------------------------------------------
 
@@ -124,7 +177,7 @@ namespace PrKit.Seeds
             if (modeName == "" && Defs.Modes.Count > 0) modeName = Defs.Modes[0].Name;
         }
 
-        // the current seed's own settings into the fields (a mod reads more of it: BC's mode)
+        // the current seed's own settings into the fields (a mod reads more of it, e.g. its mode)
         protected virtual void OnActiveSeed(SeedInfo s) { }
 
         protected void Say(string text, float seconds = 6)
@@ -157,8 +210,9 @@ namespace PrKit.Seeds
             if (show)
             {
                 Active = true;
-                Init();
+                if (Defs != null && Lib != null) Init();
             }
+            else listPages = null;
             if (show == Open) return;
             Open = show;
             editing = null;
@@ -291,7 +345,7 @@ namespace PrKit.Seeds
 
         void Page(int dir)
         {
-            int pages = PageCount;
+            int pages = Pages;
             page = (page + dir + pages) % pages;
             cursor = 0;
             scroll = 0;
@@ -318,7 +372,7 @@ namespace PrKit.Seeds
 
         // --- rows -------------------------------------------------------------------------
 
-        List<Row> Rows() => PageRows(Math.Min(page, PageCount - 1));
+        List<Row> Rows() => PRows(Math.Min(page, Pages - 1));
 
         protected List<Row> MainRows()
         {
@@ -438,7 +492,7 @@ namespace PrKit.Seeds
                                 return;
                             }
                             var err = Lib.Apply(s);
-                            Say(err == null ? $"Seed {Lib.Describe(s)} is back. Start a New Game or load one of its saves." : "Couldn't apply: " + err, 8);
+                            Say(err == null ? AppliedText(s, false) : "Couldn't apply: " + err, 8);
                         },
                     });
                 }
@@ -476,7 +530,7 @@ namespace PrKit.Seeds
             if (!onTitle) { Say($"Seed {Lib.Describe(s)} is ready; return to the title screen to play it (Earlier seeds).", 12); return; }
             var err = Lib.Apply(s);
             Lib.Prune();
-            Say(err == null ? $"Seed {Lib.Describe(s)} is ready: start a New Game." : "Couldn't apply the seed: " + err, 12);
+            Say(err == null ? AppliedText(s, true) : "Couldn't apply the seed: " + err, 12);
         }
 
         protected List<Row> FlagRows(Section sec)
@@ -815,21 +869,21 @@ namespace PrKit.Seeds
             GUI.Box(R(0, 0, w, h), C(""), sBg);
             float px = (w - 1250) / 2, py = (h - 700) / 2;
             GUI.Box(R(px, py, 1250, 700), C(""), sPanel);
-            Label(px + 20, py + 8, 800, 36, ModOn() ? Title : "Mods", sTitle);
-            var status = Gen.Running ? $"Generating: {Gen.Status} ({Gen.Seconds:0} s)"
-                       : Lib.Active != null ? $"Seed: {Lib.Describe(Lib.Active)}" : "No seed";
+            Label(px + 20, py + 8, 800, 36, Listing ? listTitle : ModOn() ? Title : "Mods", sTitle);
+            var status = Gen != null && Gen.Running ? $"Generating: {Gen.Status} ({Gen.Seconds:0} s)"
+                       : Lib?.Active != null ? $"Seed: {Lib.Describe(Lib.Active)}" : Listing ? "" : "No seed";
             if (ModOn()) Label(px + 600, py + 8, 630, 36, status, LeftValue());
 
             // pages
-            int pages = PageCount;
+            int pages = Pages;
             float lx = px + 14, ly = py + 52, lh = Mathf.Min(21, 630f / pages);
             for (int i = 0; i < pages; i++)
             {
-                var port = PagePort(i);
-                var title = PageTitle(i);
+                var port = PPort(i);
+                var title = PTitle(i);
                 var r = new Rect(lx, ly + i * lh, 236, lh);
                 if (i == page) GUI.Box(R(r), C(""), onPages ? sSel : sSelDim);
-                var sec = PageSection(i);
+                var sec = PSection(i);
                 int on = sec == null ? 0 : CountOn(sec);
                 Shadowed(R(r.x + 10, r.y, r.width - 12, r.height), title + (on > 0 ? $"  ({on})" : ""), i == page ? sPageSel : port == "no" ? sPageDim : sPage);
                 if (GUI.Button(R(r), C(""), sClick)) { page = i; cursor = 0; scroll = 0; slot = 0; onPages = false; }
@@ -879,7 +933,7 @@ namespace PrKit.Seeds
             // help + keys + notes
             float hy = py + 588;
             var help = cursor < rows.Count ? rows[cursor].Help : "";
-            help = PortHelp(PagePort(Math.Min(page, pages - 1))) + help;
+            help = PortHelp(PPort(Math.Min(page, pages - 1))) + help;
             Label(rx, hy, rw, 72, help, sHelp);
             var keys = onPages ? "Up/Down: choose a page   A / Right: go to its options   L1/R1: pages   B: close"
                      : page == 0 ? "Up/Down: choose   Left/Right: change   A: select   B: page list   L1/R1: pages"

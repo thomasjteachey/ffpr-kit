@@ -8,7 +8,7 @@ namespace PrKit.Seeds
 {
     // What a player has done with a seed (seed text + flags), kept apart from the seed and its saves:
     // deleting a seed's saves, or the seed, and making it again doesn't make it look unplayed (an async
-    // race's honesty; WC issue 13, 2026-12-11). One json beside the mod's saves (SeedLibrary sets the
+    // race's honesty, 2026-12-11). One json beside the mod's saves (SeedLibrary sets the
     // path): first and last New Game, how many New Games, how many finishes and the best time.
     // Test runs never write it.
     public sealed class SeedRuns

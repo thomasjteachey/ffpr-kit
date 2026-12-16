@@ -14,7 +14,7 @@ namespace PrKit.Seeds
     //  data folder (its bundle tool), else the project's pr/.venv (a development PC: ProjectDir).
     //  InProcess (2026-11-29): the bundle's python3XX.dll runs the scripts inside the game instead
     //  (EmbeddedPython), so the player zip needs no python.exe; a config Python still runs as a process.
-    // Worlds Collide's WcGenerator (2026-11-05), in the kit since 2026-11-20 (Beyond Chaos uses it too).
+    // A mod's own generator code (2026-11-05), in the kit since 2026-11-20 (other mods use it too).
     public sealed class SeedGenerator
     {
         public string Tag = "seed";                 // progress lines start "[tag] "

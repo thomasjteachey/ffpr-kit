@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace PrKit.Ff6
 {
-    // the mod's Quickfill (ef.asm EF/FBC8 from C2/112C BattleFrameLoop; readme: "the ATB fills twice as
+    // A mod's Quickfill (ef.asm EF/FBC8 from C2/112C BattleFrameLoop; readme: "the ATB fills twice as
     // fast while no one's turn is up"): the SNES's battle loop runs every frame instead of every second one while
     // no character holds a battle-menu slot, so everything on the battle clock goes x2: ATB gauges (monsters'
     // too), the chosen acts' waits, the status timers, running away's charge. Off unless a mod turns it on.

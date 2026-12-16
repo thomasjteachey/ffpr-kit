@@ -12,15 +12,15 @@ namespace PrKit.Seeds
 {
     // A mod's Python scripts (seed generator, game-data setup) run inside the game process: the
     // bundle's python3XX.dll is loaded here and its scripts run on one worker thread, so the player
-    // zip carries no python.exe (2026-11-29: Nexus quarantined every Worlds Collide file that had one).
+    // zip carries no python.exe (2026-11-29: Nexus quarantined every mod file that had one).
     //  - One interpreter per game session (CPython can't be restarted reliably); a job's scripts get
     //    fresh modules: everything outside the Python folder is dropped from sys.modules before and
-    //    after a run, as a new process would start (WC's seeds match the website's that way).
+    //    after a run, as a new process would start (a mod's seeds match the website's that way).
     //  - Each job also gets back sys.argv/path/meta_path/path_hooks, the working folder, os.environ,
-    //    the recursion limit and the logging root's handlers (WC's log/ calls logging.basicConfig).
+    //    the recursion limit and the logging root's handlers (a mod's log/ calls logging.basicConfig).
     //  - sys._prkit_embedded = True; sys._prkit_sandbox(script, args, env, cwd) -> exit code runs a
     //    script the same way from Python: tools/pyproc.py uses it where a script started another
-    //    Python (wc_seed.py's wc_run.py).
+    //    Python (a mod's seed tool starting its runner).
     //  - Home = the bundle's python folder; the player's own Python (PYTHONPATH, PYTHONHOME, user
     //    site-packages) is ignored (Py_IsolatedFlag etc.). Only 3.12-era embedding calls are used
     //    (Py_SetPythonHome was removed in 3.13): the bundle copies 3.12.
@@ -278,11 +278,11 @@ def _prkit_out(p):
     return not os.path.normcase(os.path.abspath(p)).startswith(_prkit_home)
 
 def _prkit_ours(name, m):
-    # a module the run made (WC, the porter): anything not from the Python folder or built in
+    # a module the run made (a randomizer, the porter): anything not from the Python folder or built in
     if name == '__main__' or name in sys.builtin_module_names or m is None:
         return False
     if not isinstance(m, type(sys)):
-        return True     # an object a script put there (WC's objectives/__init__.py: sys.modules[__name__] = Objectives())
+        return True     # an object a script put there (a randomizer's objectives/__init__.py: sys.modules[__name__] = Objectives())
     try:
         f = getattr(m, '__file__', None)
         if f:

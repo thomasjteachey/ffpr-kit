@@ -6,16 +6,16 @@ using Last.Battle;
 namespace PrKit.Ff6
 {
     // MP damage and MP healing in colours of their own (SNES hacks: SilentEnigma's "Decoupled Color-Coded MP Digits",
-    // C2/63A8, in Beyond Chaos's `magicnumbers`; T-Edition's MP digits). The PR shows MP like HP: BattleBasicFunction.
+    // C2/63A8, in a mod's `magicnumbers`; a mod's MP digits). The PR shows MP like HP: BattleBasicFunction.
     // CreateDamageView(unit, value, hitType, isRecovery) passes hit type 5 (MPHit) as damage and 6 (MPRecovery) as
     // healing to BattleUtility.CreateDamageView(unit, value, isRecovery, isMiss), whose ViewDamageEntity has no MP
     // style. The hit type is caught on the first, the popup the second makes is remembered, and Update() tints its
     // digits' materials (_Color: the font shader ignores the Images' colour) every frame for Seconds after it shows.
     // Off unless a mod calls Apply; one mod's colours at a time (each plugin compiles its own kit copy). Every FF6 mod
-    // calls it (the user, 2026-11-28): WC, mod and BC with these defaults, T-Edition with its pink / blue.
+    // calls it (the user, 2026-11-28): some mods with these defaults, a mod with its pink / blue.
     //
-    //   SnesMpNumbers.Apply(harmony, new SnesMpNumbersMod { Name = "T-Edition", MpDamage = pink, MpHeal = blue,
-    //                                                       Enabled = () => TedMode });
+    //   SnesMpNumbers.Apply(harmony, new SnesMpNumbersMod { Name = "a mod", MpDamage = pink, MpHeal = blue,
+    //                                                       Enabled = () => MyModOn });
     //   SnesMpNumbers.Update();   // every frame (the plugin's runner)
     public sealed class SnesMpNumbersMod
     {
@@ -54,7 +54,7 @@ namespace PrKit.Ff6
         // harness: the popups made the way BattleBasicFunction makes MP ones (its hit type, then BattleUtility's view)
         static string Probe(string[] a) => a.Length > 0 && a[0] == "make" ? Make() : Report();
 
-        // a mod's own test (WC's WcTest check=mp_numbers): Make in a battle, Report a moment later
+        // A mod's own headless test (mp_numbers): Make in a battle, Report a moment later
         public static string Make()
         {
             {

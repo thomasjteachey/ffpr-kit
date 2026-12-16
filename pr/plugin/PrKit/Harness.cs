@@ -21,7 +21,7 @@ namespace PrKit
 {
     // Play the game headless by commands: one line in, one line back, over 127.0.0.1:47811 (the
     // client is tools/game_harness.py). Started by a test run's request (harness=1; TestRun.cs),
-    // so saves are blocked and the sound is off. Generalised from the mod's GameHarness (2026-11-07).
+    // so saves are blocked and the sound is off. Generalised from a mod's GameHarness (2026-11-07).
     //
     // Built in (any PR):
     //   ping | help | state | press <key> [hold frames] | wait <frames> | skipmsg on|off | newgame
@@ -49,6 +49,7 @@ namespace PrKit
         public static bool Active { get; private set; }
         public static int Port { get; private set; } = DefaultPort;
         public static bool SkipMessages;   // a script's message box completes at once (skipmsg on)
+        static bool logScriptMessages;
         public static readonly List<Func<string>> StateParts = new List<Func<string>>();
 
         public delegate string Handler(string[] args, int tick);
@@ -82,26 +83,106 @@ namespace PrKit
         static IntPtr pressKey = IntPtr.Zero;
         static int pressFrom, pressUntil, quietUntil, waitUntil;
 
-        static readonly Dictionary<string, Func<Key>> Keys = new Dictionary<string, Func<Key>>(StringComparer.OrdinalIgnoreCase)
+        // in a class of its own: the game's Key type loads on the first press, not with Harness, so code that only
+        // registers commands (Harness.Register) runs without the game's assemblies (the kit's offline tests)
+        static class KeyNames
         {
-            ["action"] = () => Key.Action, ["cancel"] = () => Key.Cancel, ["menu"] = () => Key.Menu,
-            ["up"] = () => Key.Up, ["down"] = () => Key.Down, ["left"] = () => Key.Left, ["right"] = () => Key.Right,
-            ["pageup"] = () => Key.PageUp, ["pagedown"] = () => Key.PageDown, ["switchleft"] = () => Key.SwitchLeft,
-            ["switchright"] = () => Key.SwitchRight, ["start"] = () => Key.Start, ["select"] = () => Key.Select,
-            ["shortcut"] = () => Key.Shortcut,
-        };
+            internal static readonly Dictionary<string, Func<Key>> All = new Dictionary<string, Func<Key>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["action"] = () => Key.Action, ["cancel"] = () => Key.Cancel, ["menu"] = () => Key.Menu,
+                ["up"] = () => Key.Up, ["down"] = () => Key.Down, ["left"] = () => Key.Left, ["right"] = () => Key.Right,
+                ["pageup"] = () => Key.PageUp, ["pagedown"] = () => Key.PageDown, ["switchleft"] = () => Key.SwitchLeft,
+                ["switchright"] = () => Key.SwitchRight, ["start"] = () => Key.Start, ["select"] = () => Key.Select,
+                ["shortcut"] = () => Key.Shortcut,
+            };
+        }
 
         public static void Register(string name, Func<string[], string> run, string help) =>
-            commands[name] = ((args, tick) => tick == 0 ? run(args) ?? "" : "", help);
+            Register(name, (args, tick) => tick == 0 ? run(args) ?? "" : "", help);
 
-        public static void Register(string name, Handler run, string help) => commands[name] = (run, help);
+        public static void Register(string name, Handler run, string help)
+        {
+            commands[name] = (run, help);
+            Publish(name, run, help);
+        }
+
+        // Every plugin's commands, process-wide (2026-12-10). Each plugin compiles its own copy of the kit, so the
+        // command tables are apart, and only the harness whose request started the run listens: a plugin beside it
+        // answered "unknown command" for its own commands. Register also publishes each command in AppDomain data as
+        // framework types (Func<string[], int, string>: args, tick -> the reply, or null to be called again next
+        // frame); the listening harness answers a name it doesn't know with another copy's command, on the main
+        // thread like its own. Its own commands always win. "help" names the others.
+        public const string SharedPrefix = "prkit.harness.shared.";
+        const string SharedNamesKey = "prkit.harness.sharednames";
+
+        static void Publish(string name, Handler run, string help)
+        {
+            try
+            {
+                var d = AppDomain.CurrentDomain;
+                Func<string[], int, string> f = (args, tick) => run(args, tick);
+                d.SetData(SharedPrefix + name, f);
+                d.SetData(SharedPrefix + name + ".help", help);
+                lock (d)
+                {
+                    if (!(d.GetData(SharedNamesKey) is List<string> names)) d.SetData(SharedNamesKey, names = new List<string>());
+                    if (!names.Contains(name)) names.Add(name);
+                }
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-publish", e); }
+        }
+
+        // a command another plugin published (a kit copy older than the registry shares with Share: tick 0 only)
+        static bool SharedCommand(string name, out (Handler Run, string Help) cmd)
+        {
+            var d = AppDomain.CurrentDomain;
+            string help = d.GetData(SharedPrefix + name + ".help") as string ?? name + ": another plugin's command";
+            switch (d.GetData(SharedPrefix + name))
+            {
+                case Func<string[], int, string> f: cmd = ((args, tick) => f(args, tick), help); return true;
+                case Func<string[], string> old: cmd = ((args, tick) => tick == 0 ? old(args) ?? "" : "", help); return true;
+                default: cmd = default; return false;
+            }
+        }
+
+        static IEnumerable<string> SharedNames()
+        {
+            var d = AppDomain.CurrentDomain;
+            lock (d)
+                return d.GetData(SharedNamesKey) is List<string> names ? names.Where(n => !commands.ContainsKey(n)).ToList() : new List<string>();
+        }
+
+        // (kept for plugins that call it: Register publishes every command now)
+        public static void Share(string name, Func<string[], string> run) =>
+            Publish(name, (args, tick) => tick == 0 ? run(args) ?? "" : "", name + ": another plugin's command");
+
+        static Harmony harmony;   // the plugin's, for hooks a command installs on first use
 
         public static void Start(Harmony h, int port = DefaultPort)
         {
             if (Active) return;
             Active = true;
             Port = port;
+            harmony = h;
+            TestRun.Publish(TestRun.Settings);   // other plugins' kit copies join the run (TestRun.JoinIfRunning)
             RegisterBuiltIns();
+            int n = HookInput(h);
+            HookMessages(h);
+            HookBattleLog(h);
+            SkipLogosInTestRun(h);
+            HookSystemCalls(h);
+            HookWorldMapTexture(h);
+            thread = new Thread(Listen) { IsBackground = true, Name = "prkit-harness" };
+            thread.Start();
+            Kit.Info($"[harness] listening on 127.0.0.1:{Port}; {n} input checks hooked");
+        }
+
+        // The game's input checks answered by Press (Start does it; a mod's own test plan without the
+        // harness's listener can call it alone). Once per process copy of the kit; -> how many hooked.
+        static int inputHooked = -1;
+        public static int HookInput(Harmony h)
+        {
+            if (inputHooked >= 0) return inputHooked;
             int n = 0;
             foreach (var m in typeof(InputListener).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                          .Where(m => m.ReturnType == typeof(bool)))
@@ -116,14 +197,13 @@ namespace PrKit
                 try { h.Patch(m, prefix: new HarmonyMethod(typeof(Harness), name)); n++; }
                 catch (Exception e) { Kit.Warn($"[harness] {m.Name} not hooked: {e.Message}"); }
             }
-            HookMessages(h);
-            HookBattleLog(h);
-            SkipLogosInTestRun(h);
-            HookSystemCalls(h);
-            thread = new Thread(Listen) { IsBackground = true, Name = "prkit-harness" };
-            thread.Start();
-            Kit.Info($"[harness] listening on 127.0.0.1:{Port}; {n} input checks hooked");
+            inputHooked = n;
+            return n;
         }
+
+        // A key held for `hold` frames from the next frame, as the harness's "press" (after HookInput);
+        // null, or the error naming the keys.
+        public static string Press(string key, int hold = 3) => StartPress(new[] { "press", key, hold.ToString() }, Time.frameCount);
 
         // --- the network side (its own thread): a line in, the main thread's reply out ----------------
 
@@ -226,8 +306,13 @@ namespace PrKit
         public static void Update()
         {
             if (!Active) return;
+#if PRKIT_PORTS
+            Events.SnesEventRunner.Update();
+#endif
+            KeepResolution();
             IdleCheck();
             MeasureClock();
+            KeepAliveTick();
             int f = Time.frameCount;
             if (pending != null)
             {
@@ -241,7 +326,8 @@ namespace PrKit
                     if (f < quietUntil || f < waitUntil) return;
                     Answer(pending, pending.Line.StartsWith("wait", StringComparison.OrdinalIgnoreCase) ? $"waited (frame {f})" : $"pressed (frame {f})");
                     pending = null;
-                    pressKey = IntPtr.Zero;
+                    // a wait during a `hold` leaves the key down until the hold's own end
+                    if (f >= pressUntil) pressKey = IntPtr.Zero;
                 }
             }
             while (pending == null && calls.TryDequeue(out var c))
@@ -251,7 +337,7 @@ namespace PrKit
                 var name = c.Args[0].ToLowerInvariant();
                 if (name == "press" && BattleOpening())
                 {
-                    // a press in a battle's opening reaches the field too (the mod's dream-fight door runs pressed action while
+                    // a press in a battle's opening reaches the field too (a mod's dream-fight door runs pressed action while
                     // the battle opened and stalled; runs that only waited played): held until Play like other commands
                     c.Handler = (args, tick) =>
                     {
@@ -272,7 +358,7 @@ namespace PrKit
                     else pending = c;
                     continue;
                 }
-                if (!commands.TryGetValue(name, out var cmd))
+                if (!commands.TryGetValue(name, out var cmd) && !SharedCommand(name, out cmd))
                 {
                     Answer(c, $"error: unknown command '{c.Args[0]}' (help lists them)");
                     continue;
@@ -284,7 +370,7 @@ namespace PrKit
         }
 
         // A battle's opening (set-up phases and the Preemptive!/Back attack! messages) isn't a place for commands: in
-        // two tests (2026-11-21, T-Edition's battle 72 and the mod's dream fight) commands run in it (shot, damage and steal
+        // two tests (2026-11-21, a mod's battle 72 and a mod's dream fight) commands run in it (shot, damage and steal
         // simulations, enemy HP) and by the preemptive message the field's map script held the script slot in place of
         // the battle's own, so the battle never left its opening. Runs that waited for Play went through. So a command
         // sent then waits for the battle's Play phase (60 s at most), except the read-only ones below.
@@ -307,7 +393,7 @@ namespace PrKit
         // a battle in its set-up phases or opening messages (the phases tools/test_batch.py waits out too)
         static bool BattleOpening()
         {
-            if (!InBattle) return false;
+            if (!InBattle || StaleBattle()) return false;
             try
             {
                 var phase = Object.FindObjectOfType<BattleController>()?.stateMachine?.Current.ToString() ?? "";
@@ -336,9 +422,14 @@ namespace PrKit
             c.Done.Set();
         }
 
+        // a key held from the next frame for that many frames, as the "hold" command does (for a kit command's own
+        // input: HarnessFixture's pace); null, or an error
+        internal static string HoldKey(string key, int frames) =>
+            StartPress(new[] { "hold", key, frames.ToString() }, Time.frameCount);
+
         static string StartPress(string[] parts, int frame)
         {
-            if (parts.Length < 2 || !Keys.TryGetValue(parts[1], out var key)) return $"error: keys are {string.Join(" ", Keys.Keys)}";
+            if (parts.Length < 2 || !KeyNames.All.TryGetValue(parts[1], out var key)) return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}";
             int hold = parts.Length > 2 && int.TryParse(parts[2], out var hv) ? Math.Max(1, hv) : 3;
             pressKey = key().Pointer;
             pressFrom = frame + 1;
@@ -353,7 +444,8 @@ namespace PrKit
             int n = parts.Length > 1 && int.TryParse(parts[1], out var wv) ? Math.Max(1, wv) : 30;
             waitUntil = frame + n;
             quietUntil = 0;
-            pressKey = IntPtr.Zero;
+            // a `hold` under way stays held through the wait (12-11: a world map walk's frames, shot between waits)
+            if (frame >= pressUntil) pressKey = IntPtr.Zero;
             return null;
         }
 
@@ -370,8 +462,24 @@ namespace PrKit
                 if (!commands.ContainsKey(name)) Register(name, run, help);
             }
             Add("ping", _ => "pong", "ping: pong");
-            Add("help", _ => "press <key> [hold] | wait <frames> | " + string.Join(" | ", commands.Values.Select(c => c.Help)), "help: this list");
+            Add("help", _ =>
+            {
+                var others = SharedNames().ToList();
+                return "press <key> [hold] | wait <frames> | " + string.Join(" | ", commands.Values.Select(c => c.Help)) +
+                       (others.Count > 0 ? " | other plugins' commands: " + string.Join(", ", others) : "");
+            }, "help: this list");
+            Add("resolution", Resolution, "resolution <width> <height>: the game's screen size (headless test runs only; " +
+                "the Steam Deck's is 1280 800), kept for the run: a size the game sets from its own config is undone");
+            Add("hold", a =>
+            {
+                var error = StartPress(new[] { "hold" }.Concat(a).ToArray(), Time.frameCount);
+                return error ?? $"holding {a[0]} for {pressUntil - pressFrom} frames";
+            }, "hold <key> <frames>: start a timed key hold and allow other commands while the key is down");
             Add("state", _ => State(), "state: scene, map, battle, script");
+#if FF6_BUILD
+            Add("eventstate", Ff6.HarnessStory.ReadEventState,
+                "eventstate [CATEGORY:INDEX|item:CONTENT_ID ...]: read the active party, gil, flags and item counts");
+#endif
             Add("fieldmaps", _ => FieldMaps.Report(), "fieldmaps: the kit's cached field lookup against FindObjectOfType<FieldMap>, and each one's time");
             Add("rosterstate", _ => SaveRoster.Report(), "rosterstate: field and owned roster readiness with the save restore revision");
             Add("skipmsg", a =>
@@ -379,8 +487,16 @@ namespace PrKit
                 SkipMessages = a.Length > 0 && a[0].Equals("on", StringComparison.OrdinalIgnoreCase);
                 return $"messages {(SkipMessages ? "skipped" : "shown")}";
             }, "skipmsg on|off: scripts' message boxes complete at once");
+            Add("scriptmessages", a =>
+            {
+                if (a.Length != 1 || (a[0] != "on" && a[0] != "off"))
+                    return "error: scriptmessages on|off";
+                logScriptMessages = a[0] == "on";
+                return "script message log: " + a[0];
+            }, "scriptmessages on|off: log message keys seen by skipmsg");
             AddTick("newgame", NewGame, "newgame: New Game on the title screen, chosen again every 1.5 s until the title takes it " +
-                    "(it ignores it during its intro); answers once the title window is gone (100 s at most)");
+                    "(it ignores it during its intro); a party window of the title's own (names, classes) gets its suggested names and is " +
+                    "started; answers once the title window is gone (100 s at most)");
             AddTick("title", Title, "title: back to the title screen (MainGame.GotoTitle, the game's own way back; time scale 1); " +
                     "answers once the title window is up (60 s at most). Not in battle");
             Add("fast", Fast, "fast on|off: a test run's quick game: Active battles, the fastest battle speed and battle " +
@@ -396,6 +512,8 @@ namespace PrKit
             Add("load", Load, "load [slot|party] [goto]: the latest save, a slot, or the newest with 3+ in its party (at the title the title's load; goto: the in-game load)");
             AddTick("warp", Warp, "warp <map> [point] [nofade]: to a map's entrance, as ChangeMap does (nofade: EventGotoMap's skipFade), " +
                                   "once the field has settled (no script or map change on its way; 20 s at most)");
+            AddTick("mapload", MapLoad, "mapload [pump] [seconds]: whether the map load (MapLoadProcessor) has finished, and the field's state; " +
+                                        "pump: run its tasks every frame until it finishes and the field leaves ChangeMap (30 s at most)");
             Add("script", RunScript, "script <name>: an event script of the current map");
             Add("speed", a =>
             {
@@ -407,11 +525,46 @@ namespace PrKit
                 "of game time (Unity's Time.captureDeltaTime; k 1-10, default 1; with speed x, x*k/60 of scaled time) and the " +
                 "frame cap is off, so the game runs as fast as the CPU allows. No argument: on or off, and the measured clock. " +
                 "Never for timing checks");
-            Add("clock", _ => ClockText(), "clock: frames a second and game seconds per real second, measured over the last 2 s");
-            AddTick("battle", BattleTick, "battle <party>: a real battle with any monster party, as EncountBoss; answers once the " +
+            HarnessHookTime.Register();
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD
+            HarnessFixture.Register();
+            WeaponProcProbe.Register();
+#endif
+            Add("autobattle", a => a.Length > 0 && a[0] == "off" ? AutoBattleOff() : AutoBattle(), "autobattle [off]: this battle in Active mode on " +
+                "auto battle (a headless battle in Wait mode waits for party menus nobody answers); the monsters keep their HP. off: the " +
+                "party's menus again (the battle mode stays)");
+            Add("clock", _ => ClockText(), "clock: frames a second and game seconds per real second, measured over the last 2 s, and the longest frame since the last clock (a hitch)");
+            AddTick("battle", (a, t) =>
+            {
+                var r = BattleTick(a, t);
+#if FF6_BUILD
+                if (r != null && openingAsked != null)
+                {
+                    // answered: say which opening the battle got; a forced opening no battle took is dropped
+                    if (!r.StartsWith("error", StringComparison.Ordinal))
+                    {
+                        string got = BattlePlugManager.Instance()?.BattlePopPlug?.fixedPreeMptiveState.ToString() ?? "?";
+                        r += $"; opening {got} (asked {openingAsked}, by {Ff6.BattleOpening.TypeDecidedBy})";
+                    }
+                    forcedOpening = int.MinValue;
+                    openingAsked = null;
+                }
+#endif
+                return r;
+            }, "battle <party> [normal|preemptive|back|side|ambush]: a real battle with any monster " +
+                "party, as EncountBoss (FF VI: the opening forced, not rolled); answers once the " +
                 "battle's own script (sc_b_...) runs, or an error if none does (the game would call that battle won at once)");
             Add("encount", Encount, "encount <party>: a random-encounter style battle");
             Add("log", _ => TakeLog(), "log: battle actions since the last log");
+            Add("keepalive", KeepAlive, "keepalive [on|off]: every living party member's HP and MP held at full in every battle " +
+                "(any game; a sweep's fight ends by its finish step, not by a wipe); no args: the setting");
+#if !FF6_BUILD
+            // FF VI's endfight is the AI host's (Ff6/HarnessBattle); elsewhere the game's own KO condition
+            Add("endfight", _ => EndFight(), "endfight: every enemy left is knocked out (HP 0 and the KO condition), so the battle ends");
+#endif
+#if PRKIT_PORTS
+            if (!commands.ContainsKey("snesev")) Events.SnesEventRunner.Register();
+#endif
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
             Add("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras " +
                 "('layers': each off-screen layer too) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
@@ -419,7 +572,7 @@ namespace PrKit
             Add("quit", _ => { TestRun.Quit("harness: quit"); return "quitting"; }, "quit: end the run");
         }
 
-        // newgame: the title's own New Game command (TitleWindowController.SetCommand, as WcTest and the mod's probe
+        // newgame: the title's own New Game command (TitleWindowController.SetCommand, as a mod's own tests and probes
         // choose it), asked again every 1.5 s while the title stays up (during its intro it's ignored: the test
         // runner used to wait a fixed 25 s first) and not while its state machine already says NewGame; the
         // reply comes once the title window is gone (2026-11-20: the runner's boot polls instead of sleeping)
@@ -437,6 +590,9 @@ namespace PrKit
                 ngStart = now;
                 ngLast = -100f;
                 ngNewSince = -1f;
+                ngPartyStep = null;
+                ngPartyLast = -100f;
+                ngPartyTries = 0;
             }
             if (tw == null) return $"new game chosen (the title took it: {ngTries} {(ngTries == 1 ? "try" : "tries")}, {now - ngStart:0.0} s)";
             string st = TitleState(tw);
@@ -447,18 +603,142 @@ namespace PrKit
             if (st == "NewGame" && ngNewSince < 0) ngNewSince = now;
             if (st != "NewGame") ngNewSince = -1f;
             bool stuck = st == "NewGame" && now - ngNewSince >= 4f;
-            if ((st != "NewGame" || stuck) && now - ngLast >= 1.5f)
+            // a title whose New Game opens a party window of its own (names, and classes in some games) stays up
+            // behind it: the party is named and started there, through that window's own calls
+            if (stuck && NewPartyWindow(tw) is object party)
+            {
+                string err = NameNewParty(party, now);
+                if (err != null) return err;
+            }
+            else if ((st != "NewGame" || stuck) && now - ngLast >= 1.5f)
             {
                 var set = typeof(Last.UI.KeyInput.TitleWindowController).GetMethod("SetCommand",
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 if (set == null) return "error: no TitleWindowController.SetCommand";
                 var ps = set.GetParameters();
-                set.Invoke(tw, new object[] { Last.Defaine.TitleCommandId.NewGame, Enum.ToObject(ps[1].ParameterType, 2), false, true });
+                // previousState by name: the enum's numbers differ between the games (some have AndroidLvl and
+                // Infomation before Select), and 2 is Select only where they don't
+                var prevType = ps[1].ParameterType;
+                object prev = Enum.IsDefined(prevType, "Select") ? Enum.Parse(prevType, "Select") : Enum.ToObject(prevType, 2);
+                // asked in the title's first frames, a game's New Game window can throw while opening; the title has
+                // still changed state, and the next tries carry on from there (the log line names no exception type:
+                // test batches fail on that word)
+                try { set.Invoke(tw, new object[] { Last.Defaine.TitleCommandId.NewGame, prev, false, true }); }
+                catch (TargetInvocationException) { Kit.Info("[harness] newgame: the title's New Game call threw while its window opened; going on from the title's state"); }
                 ngTries++;
                 ngLast = now;
             }
-            if (now - ngStart > 100f) return $"error: the title didn't take New Game ({ngTries} tries, title state {st})";
+            if (now - ngStart > 100f) return $"error: the title didn't take New Game ({ngTries} tries, title state {st}" +
+                (ngPartyStep != null ? $", party window: {ngPartyStep}" : "") + ")";
             return null;
+        }
+
+        // The title's New Game window (TitleWindowController.newGameController) as its own game's type, when it is up
+        // and holds a party to name (a SelectedDataList); null for a window without one, so a title that leaves by
+        // itself never gets here.
+        static object NewPartyWindow(Last.UI.KeyInput.TitleWindowController tw)
+        {
+            try
+            {
+                var baseWin = tw.newGameController;
+                if (baseWin == null || !baseWin.gameObject.activeInHierarchy) return null;
+                var type = typeof(Last.UI.KeyInput.TitleWindowController).Assembly.GetType(baseWin.GetIl2CppType().FullName);
+                if (type?.GetProperty("SelectedDataList") == null || type.GetProperty("stateMachine") == null) return null;
+                return Activator.CreateInstance(type, baseWin.Pointer);
+            }
+            catch (Exception e)
+            {
+                Kit.Info($"[harness] newgame: party window: {e.InnerException?.Message ?? e.Message}");
+                return null;
+            }
+        }
+
+        static string ngPartyStep;
+        static int ngPartyTries;
+        static float ngPartyLast = -100f;
+
+        // A party window's own way through: every unnamed member gets the window's first suggested name for them
+        // (GetAutoName(GetStartIndex(their status id)), what its "Suggested Names" key fills in), classes stay as the
+        // window chose them, then its start popup, answered with the popup's own positive action. A step every 1 s
+        // (each state change runs the window's own exit/init calls in between); the title leaving ends it.
+        static string NameNewParty(object win, float now)
+        {
+            if (now - ngPartyLast < 1f) return null;
+            ngPartyLast = now;
+            var t = win.GetType();
+            const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            try
+            {
+                var sm = t.GetProperty("stateMachine").GetValue(win);
+                var stateType = t.GetNestedType("State");
+                string ws = sm.GetType().GetProperty("Current").GetValue(sm).ToString();
+                var change = sm.GetType().GetMethod("Change");
+                if (stateType == null || change == null || !Enum.IsDefined(stateType, "StartPopup"))
+                    return $"error: the party window ({t.FullName}) has no StartPopup state to start from";
+                if (ws == "StartPopup")
+                {
+                    // the popup the window opened for the start question: its positive answer
+                    object popup = t.GetProperty("isCommonPopup")?.GetValue(win) is true
+                        ? t.GetProperty("commonPopup")?.GetValue(win)
+                        : t.GetProperty("popup")?.GetValue(win);
+                    var yes = popup?.GetType().GetProperty("OnPositiveAction")?.GetValue(popup) as Il2CppSystem.Action;
+                    if (yes == null) { ngPartyStep = "start popup without a positive action"; return null; }
+                    ngPartyStep = "start popup answered";
+                    Kit.Info("[harness] newgame: party window: start popup answered");
+                    yes.Invoke();
+                    return null;
+                }
+                if (ws == "StartWait") { ngPartyStep = "starting"; return null; }
+                var list = t.GetProperty("SelectedDataList").GetValue(win) as Il2CppSystem.Collections.Generic.List<Last.Data.NewGameSelectData>;
+                if (list == null || list.Count == 0) { ngPartyStep = $"state {ws}, no party yet"; return null; }
+                var autoName = t.GetMethod("GetAutoName", all);
+                var startIndex = t.GetMethod("GetStartIndex", all);
+                var nextIndex = t.GetMethod("GetNextAutoNameIndex", all);
+                var names = new List<string>();
+                var used = new HashSet<string>();
+                for (int i = 0; i < list.Count; i++)
+                    if (!string.IsNullOrEmpty(list[i].CharacterName)) used.Add(list[i].CharacterName);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var d = list[i];
+                    if (string.IsNullOrEmpty(d.CharacterName))
+                    {
+                        string name = null;
+                        try
+                        {
+                            // the member's first suggestion, or the next one not taken yet
+                            int at = startIndex != null ? (int)startIndex.Invoke(win, new object[] { d.CharacterStatusId }) : 0;
+                            name = autoName?.Invoke(win, new object[] { at }) as string;
+                            for (int n = 0; n < 32 && nextIndex != null && name != null && used.Contains(name); n++)
+                            {
+                                at = (int)nextIndex.Invoke(win, new object[] { at });
+                                name = autoName.Invoke(win, new object[] { at }) as string;
+                            }
+                        }
+                        catch (Exception e) { Kit.Info($"[harness] newgame: suggested name {i}: {e.InnerException?.Message ?? e.Message}"); }
+                        d.CharacterName = string.IsNullOrEmpty(name) || used.Contains(name) ? $"Test{i + 1}" : name;
+                        used.Add(d.CharacterName);
+                    }
+                    names.Add($"{d.CharacterName}/{d.CharacterStatusId}");
+                }
+                try { t.GetMethod("CharacterContentUpdate", all)?.Invoke(win, null); }
+                catch (Exception e) { Kit.Info($"[harness] newgame: CharacterContentUpdate: {e.InnerException?.Message ?? e.Message}"); }
+                // the window's own state change (SetNextState) where it has one, the bare state machine's otherwise
+                var startPopup = Enum.Parse(stateType, "StartPopup");
+                var setNext = t.GetMethod("SetNextState", all);
+                if (setNext != null && ngPartyTries % 2 == 0) setNext.Invoke(win, new[] { startPopup });
+                else change.Invoke(sm, new[] { startPopup });
+                ngPartyTries++;
+                ngPartyStep = $"named from {ws}: {string.Join(", ", names)}; now {sm.GetType().GetProperty("Current").GetValue(sm)} ({ngPartyTries} tries)";
+                Kit.Info($"[harness] newgame: party window: {ngPartyStep}");
+                return null;
+            }
+            catch (Exception e)
+            {
+                ngPartyStep = "error " + (e.InnerException?.Message ?? e.Message);
+                Kit.Info($"[harness] newgame: party window: {ngPartyStep}");
+                return null;
+            }
         }
 
         // the title window's state (its StateMachine<State>.Current: Select, NewGame, ...), by reflection: the same
@@ -524,17 +804,22 @@ namespace PrKit
 
         static string Slots()
         {
-            var list = SaveSlotManager.Instance()?.SaveSlotDataList;
+            var mgr = SaveSlotManager.Instance();
+            var list = mgr?.SaveSlotDataList;
             if (list == null) return "error: no slot list";
             var outs = new List<string>();
-            foreach (var sd in list)
+            foreach (var sd in list) AddSlot(sd);
+            AddSlot(mgr.AutoSlot);
+            AddSlot(mgr.SuspendedSlot);
+            return outs.Count == 0 ? "no saves" : string.Join(" | ", outs);
+
+            void AddSlot(SaveSlotData sd)
             {
-                if (sd == null || string.IsNullOrEmpty(sd.TimeStamp)) continue;
+                if (sd == null || string.IsNullOrEmpty(sd.TimeStamp)) return;
                 var who = new List<string>();
                 if (sd.PartyList != null) foreach (var pc in sd.PartyList) if (pc != null) who.Add($"{pc.Name} {pc.Parameter?.BaseLevel}");
                 outs.Add($"{sd.Id}: {sd.TimeStamp} {sd.CurrentArea}/{sd.CurrentLocation} [{string.Join(", ", who)}]");
             }
-            return outs.Count == 0 ? "no saves" : string.Join(" | ", outs);
         }
 
         static string Load(string[] a)
@@ -546,7 +831,12 @@ namespace PrKit
             var mgr = SaveSlotManager.Instance();
             if (mgr == null) return "error: no save manager";
             SaveSlotData slot = null;
-            if (a.Length > 0 && int.TryParse(a[0], out var sid)) slot = mgr.GetTargetSaveSlotData(sid);
+            if (a.Length > 0 && int.TryParse(a[0], out var sid))
+            {
+                if (mgr.AutoSlot?.Id == sid) slot = mgr.AutoSlot;
+                else if (mgr.SuspendedSlot?.Id == sid) slot = mgr.SuspendedSlot;
+                else slot = mgr.GetTargetSaveSlotData(sid);
+            }
             else if (a.Length > 0 && a[0] == "party")
             {
                 slot = ModSaves.NewestWithParty(3);
@@ -565,8 +855,8 @@ namespace PrKit
         }
 
         // warp, polled: the game's own map change first. A warp sent while one is on its way (a script's ChangeMap after
-        // its last line: BC's New Game opening, sc_e_0001's ChangeMap 3, warped at the hand-off) raced it, and the
-        // game's change never finished (bc-10, 2026-11-21); runs that waited reached map 3. So the warp waits while a map
+        // its last line: a mod's New Game opening, sc_e_0001's ChangeMap 3, warped at the hand-off) raced it, and the
+        // game's change never finished (a QA run, 2026-11-21); runs that waited reached map 3. So the warp waits while a map
         // change is in flight (no battle, a field map, the sub-scene not ChangeMap / FieldReady / Init, for 0.1 s; see
         // FieldBusy: a running event doesn't wait); after 20 s it warps anyway and says what was still going on.
         static float warpAsked, warpSettled;
@@ -576,7 +866,7 @@ namespace PrKit
             int map = a.Length > 0 && int.TryParse(a[0], out var mv) ? mv : -1;
             int point = a.Length > 1 && int.TryParse(a[1], out var pv) ? pv : 1;
             // nofade: no fade out/in. A warp from the harness has no event around it to finish a fade; in a graphics run
-            // (the mod's dream test, PC 2026-11-21) the field stayed without player control after one, and scripts were refused
+            // (a mod's dream test, PC 2026-11-21) the field stayed without player control after one, and scripts were refused
             bool skipFade = a.Any(x => x.Equals("nofade", StringComparison.OrdinalIgnoreCase));
             float now = Time.realtimeSinceStartup;
             if (tick == 0) { warpAsked = now; warpSettled = -1; }
@@ -603,15 +893,51 @@ namespace PrKit
                    (note != "" ? note : waited > 0.4f ? $" (after {waited:0.0} s for the field to settle)" : "");
         }
 
+        static float mapLoadAsked;
+
+        // the field's map load: a load that stalls leaves the field in ChangeMap (a probe for the title's load of a save)
+        static string MapLoad(string[] a, int tick)
+        {
+            bool pump = a.Any(x => x.Equals("pump", StringComparison.OrdinalIgnoreCase));
+            float secs = a.Select(x => float.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : -1f)
+                          .FirstOrDefault(v => v > 0);
+            if (secs <= 0) secs = 30f;
+            float now = Time.realtimeSinceStartup;
+            if (tick == 0) mapLoadAsked = now;
+            var mlp = Last.Map.MapLoadProcessor.Instance;
+            bool fin = mlp == null || mlp.IsFinished();
+            var st = FieldState();
+            string tasks = "";
+            try
+            {
+                var tm = mlp?.taskMachine;
+                if (tm != null && !fin)
+                {
+                    var names = new List<string>();
+                    foreach (var t in tm.runningTaskList) names.Add(t == null ? "?" : new Il2CppSystem.Object(t.Pointer).GetIl2CppType().Name);
+                    tasks = $" ({tm.GetRunningTaskCount()} tasks: {string.Join(", ", names)})";
+                }
+            }
+            catch (Exception e) { tasks = $" (tasks: {e.Message})"; }
+            string desc = $"map load {(mlp == null ? "none" : fin ? "finished" : "running")}{tasks}; field state {st}";
+            if (!pump) return desc;
+            if (!fin)
+                try { mlp.Update(); }
+                catch (Exception e) { return $"error: the map load: {e.Message} ({desc})"; }
+            if ((fin && st != SubSceneManagerMainGame.State.ChangeMap) || now - mapLoadAsked > secs)
+                return $"pumped {tick + 1} frames: {desc}";
+            return null;
+        }
+
         // why the field isn't ready for a harness warp (null: it is). A map's own script (sc_map_*) can stay alive the
-        // whole time the player walks it (map 112's sc_map_20160: every state for 40 s, the mod's atb-configcheck,
+        // whole time the player walks it (map 112's sc_map_20160: every state for 40 s, a mod's atb-configcheck,
         // 2026-11-21), so a script counts only when it isn't one; the main game's sub-scene state says the rest.
         static string FieldBusy()
         {
-            // Only a map change in flight waits (the BC race). Waiting out a running event or message did harm: the mod's
+            // Only a map change in flight waits (a map-change race). Waiting out a running event or message did harm: a mod's
             // warps sent in its opening then fired at the 20 s cap, mid-scene, and map 112's own script never let go
-            // (QA, mod-final, 2026-11-21), where a warp sent at once had always come up clean. So those warp at once.
-            if (InBattle) return "a battle";
+            // (a QA run, 2026-11-21), where a warp sent at once had always come up clean. So those warp at once.
+            if (InBattle && !StaleBattle()) return "a battle";
             if (Object.FindObjectOfType<global::FieldMap>() == null) return "no field map";
             var st = FieldState();
             if (st == SubSceneManagerMainGame.State.ChangeMap || st == SubSceneManagerMainGame.State.FieldReady ||
@@ -632,11 +958,77 @@ namespace PrKit
             catch (Exception e) { Hooks.WarnOnce("harness-field-state", e); return null; }
         }
 
+        // resolution: a launch's -screen-width/-height doesn't hold (the game sets its window from its own config as it
+        // starts, 2026-12-10), so the size asked is set again whenever the game's differs (every half second at most)
+        static int wantWidth, wantHeight;
+        static float resolutionCheckedAt;
+
+        static string Resolution(string[] a)
+        {
+            if (!TestRun.Headless) return "error: resolution is for headless test runs only";
+            if (a.Length < 2 || !int.TryParse(a[0], out int w) || !int.TryParse(a[1], out int h) || w < 160 || h < 120)
+                return "error: resolution <width> <height> (e.g. 1280 800)";
+            wantWidth = w;
+            wantHeight = h;
+            Screen.SetResolution(w, h, FullScreenMode.Windowed);
+            resolutionCheckedAt = Time.realtimeSinceStartup;
+            return $"resolution {w}x{h} asked (was {Screen.width}x{Screen.height}); kept for the run";
+        }
+
+        static void KeepResolution()
+        {
+            if (wantWidth <= 0 || Time.realtimeSinceStartup - resolutionCheckedAt < 0.5f) return;
+            resolutionCheckedAt = Time.realtimeSinceStartup;
+            try
+            {
+                if (Screen.width != wantWidth || Screen.height != wantHeight)
+                    Screen.SetResolution(wantWidth, wantHeight, FullScreenMode.Windowed);
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-resolution", e); }
+        }
+
         static string RunScript(string[] a)
         {
             if (a.Length < 1) return "error: script <name>";
             var why = MapScripts.Start(a[0], cancelReserved: true);
             return why == null ? $"script {a[0]} started" : $"error: {why}";
+        }
+
+        // a battle with a monster party as the battle command starts it (the event VM's battles)
+        public static string StartBattle(int party) => Battle(new[] { party.ToString() });
+
+        // test runs: the battle's monsters at 1 HP, auto battle in Active mode, so a scene's battle ends in a win
+        public static void TestBattleTurn()
+        {
+            if (!InBattle) return;
+            try
+            {
+                foreach (var e in BattlePlugManager.Instance().GetEnemyUnits() ?? new BattleEnemyData[0])
+                {
+                    var p = e?.BattleUnitDataInfo?.Parameter;
+                    if (p != null && p.CurrentHP > 1) p.CurrentHP = 1;
+                }
+                var cfg = UserDataManager.Instance()?.Config;
+                if (cfg != null) cfg.BattleModeIndex = 0;
+                Last.UI.BattleUIManager.Instance?.SetIsAuto(true);
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-testbattle", e); }
+        }
+
+        static string AutoBattle()
+        {
+            if (!InBattle) return "error: not in battle";
+            var cfg = UserDataManager.Instance()?.Config;
+            if (cfg != null) cfg.BattleModeIndex = 0;
+            Last.UI.BattleUIManager.Instance?.SetIsAuto(true);
+            return "auto battle on (Active mode)";
+        }
+
+        static string AutoBattleOff()
+        {
+            if (!InBattle) return "error: not in battle";
+            Last.UI.BattleUIManager.Instance?.SetIsAuto(false);
+            return "auto battle off";
         }
 
         static string Battle(string[] a)
@@ -646,8 +1038,19 @@ namespace PrKit
             if (Object.FindObjectOfType<FieldMap>()?.fieldController == null) return "error: not on the field";
             var integ = Last.Interpreter.Integrator.Instance;
             // a map's own script (sc_map_*) can live as long as the map (map 112's sc_map_20160): not an event in the way
-            if (integ != null && integ.IsMainCoreAlive() && !(integ.scriptName ?? "").StartsWith("sc_map_", StringComparison.Ordinal))
+            if (MapScripts.MainCoreAlive(integ) && !(integ.scriptName ?? "").StartsWith("sc_map_", StringComparison.Ordinal))
                 return $"error: a script runs ({integ.scriptName})";
+            string opening = "";
+            if (a.Length > 1)
+            {
+#if FF6_BUILD
+                var why = ForceOpening(a[1]);
+                if (why.StartsWith("error", StringComparison.Ordinal)) return why;
+                opening = ", " + why;
+#else
+                return "error: a forced opening is FF VI only";
+#endif
+            }
             var mc = new Last.Interpreter.MainCore();
             var op = new Last.Interpreter.Instructions.Format.Operands();
             op.iValues = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int>(8);
@@ -658,15 +1061,59 @@ namespace PrKit
             var mn = new Last.Interpreter.Instructions.Format.Mnemonic { mnemonic = "EncountBoss", operands = op };
             mc.currentInstruction = mn;
             Last.Interpreter.Instructions.External.Misc.EncountBoss(mc);
-            return $"battle {pid} started";
+            return $"battle {pid} started{opening}";
         }
+
+#if FF6_BUILD
+        // battle <party> <opening>: the encounter type of the next battle, forced instead of rolled, so a test's start is
+        // the same every run (a rolled preemptive strike or back attack changes the opening a case waits through, and
+        // which side acts first). Taken once, by the next battle's roll, at the highest priority; a formation's own
+        // forced side attack (battle flag 27) still applies afterwards.
+        static int forcedOpening = int.MinValue;
+        static bool openingHooked;
+        static string openingAsked;
+
+        static string ForceOpening(string name)
+        {
+            var names = Enum.GetNames(typeof(BattlePopPlug.PreeMptiveState)).Where(n => n != "Non").ToArray();
+            string want = name.ToLowerInvariant() switch
+            {
+                "back" => "BackAttack",
+                "side" => "SideAttack",
+                "preemptive" or "first" => "PreeMptive",
+                "enemyfirst" or "ambush" => "EnemyPreeMptive",
+                _ => name,
+            };
+            var hit = names.FirstOrDefault(n => n.Equals(want, StringComparison.OrdinalIgnoreCase));
+            if (hit == null)
+                return $"error: no opening {name} (normal, preemptive, back, side, ambush, or one of {string.Join(" ", names)})";
+            if (!openingHooked)
+                openingHooked = Ff6.BattleOpening.RegisterType(harmony, "harness opening", _ => TakeOpening(), int.MaxValue);
+            if (!openingHooked) return "error: the battle opening hook isn't installed";
+            forcedOpening = (int)Enum.Parse(typeof(BattlePopPlug.PreeMptiveState), hit);
+            openingAsked = hit;
+            return $"opening {hit}";
+        }
+
+        static BattlePopPlug.PreeMptiveState? TakeOpening()
+        {
+            if (forcedOpening == int.MinValue) return null;
+            var s = (BattlePopPlug.PreeMptiveState)forcedOpening;
+            forcedOpening = int.MinValue;
+            return s;
+        }
+#endif
 
         // battle, polled: started as above, then the reply waits for the battle's own script. A battle whose script never
         // ran is judged won at once by the game (BattleEndJugment: a win whenever no battle script runs), with nothing
-        // defeated. Seen 2026-11-20/21 (mod boss 446 at speed 3; BC's battle 25 after a single warp; T-Edition's battle 72
+        // defeated. Seen 2026-11-20/21 (boss 446 at speed 3; a mod's battle 25 after a single warp; a mod's battle 72
         // stuck in its opening): `state` right after showed no "script sc_b_..." where good runs showed sc_b_none. Players'
         // battles start from the field's own encounters and events; this is the harness's way in, so it says so loudly
         // (an error a runner can retry from a settled field) instead of a fake win.
+        // Since 2026-12-10 the error is for that outcome, not for the missing script alone: a battle can run without
+        // one (a mod's party 7404 under another plugin's harness: no sc_b_ script, still in Play with every monster up
+        // after 20 s, the party taking hits). With no battle script after 5 s, the reply says the battle runs, unless
+        // the game has judged it over (end judgment Win or Lose, or the battle gone).
         static int btPid;
         static float btStart, btInBattle;
 
@@ -684,22 +1131,71 @@ namespace PrKit
             }
             var bm = BattlePlugManager.Instance();
             if (bm == null || !bm.IsBattle())
+            {
+                if (btInBattle >= 0f)
+                    return $"error: battle {btPid} ended at once with no battle script (the game judged it over, nothing defeated); " +
+                           "start it again from a settled field";
                 return now - btStart > 30f ? $"error: battle {btPid} didn't start in 30 s" : null;
+            }
             if (btInBattle < 0f) btInBattle = now;
             var integ = Last.Interpreter.Integrator.Instance;
-            string script = integ != null && integ.IsMainCoreAlive() ? integ.scriptName ?? "" : "";
+            string script = MapScripts.MainCoreAlive(integ) ? integ.scriptName ?? "" : "";
             if (script.StartsWith("sc_b_", StringComparison.Ordinal))
                 return $"battle {btPid} started (script {script})";
-            if (now - btInBattle > 5f)
+            if (now - btInBattle <= 5f) return null;
+            string end = "?", phase = "?";
+            try { end = bm.BattleEndJugment?.GetEndJugment().ToString() ?? "?"; } catch (Exception) { }
+            try { phase = Object.FindObjectOfType<BattleController>()?.stateMachine?.Current.ToString() ?? "?"; } catch (Exception) { }
+            if (end == "Win" || end == "Lose" || phase.StartsWith("Win", StringComparison.Ordinal) || phase.StartsWith("Lose", StringComparison.Ordinal))
                 return $"error: battle {btPid} started without its battle script (none like sc_b_ ran in 5 s; running: " +
-                       $"{(script.Length > 0 ? script : "none")}): the game calls such a battle won at once; start it again from a settled field";
-            return null;
+                       $"{(script.Length > 0 ? script : "none")}) and the game judged it over ({end}, phase {phase}); start it again from a settled field";
+            return $"battle {btPid} started (no battle script ran in 5 s, running: {(script.Length > 0 ? script : "none")}; " +
+                   $"the battle runs: phase {phase}, end judgment {end})";
         }
 
         // test runs: each script's system calls, once per script and call, so an ErrorFactorBase out of Misc.SystemCall
-        // ("Invalid System Call": a fight started bare that its story setup should have prepared, BC's and the mod's Vargas
+        // ("Invalid System Call": a fight started bare that its story setup should have prepared, two mods' Vargas
         // via `battle 436`, 2026-11-21) is named by the last line before it. A prefix only: the game's call runs as ever.
         static readonly HashSet<string> sysCallsSeen = new HashSet<string>();
+
+        // A windowless game never hands the world map mesh its map texture (BirdViewMesh.mapRenderTexture stays null),
+        // and BirdViewController.ChangeAllTextureFilterMode throws on that. The game calls it from
+        // FrontRenderTarget.SetMainRenderTex (through PostProcessLite.SetFakeCRT) whenever the screen changes target, so
+        // in a windowless run the throw cut short the switch to a battle: the battle played with the field cameras on
+        // and the battle camera off, and every picture of it was black (FF V, 2026-12-10). Boarding a chocobo throws
+        // the same way. Test runs only: the world map's pre-render camera target stands in, as a window's run gets one.
+        static bool worldMapTextureNoted;
+
+        static void HookWorldMapTexture(Harmony h)
+        {
+            try
+            {
+                var m = AccessTools.Method(typeof(Last.Map.BirdViewController), "ChangeAllTextureFilterMode");
+                if (m != null) Hooks.Patch(h, m, typeof(Harness), prefix: nameof(WorldMapTexture_Prefix));
+            }
+            catch (Exception e) { Kit.Warn($"[harness] world map texture guard not hooked: {e.Message}"); }
+        }
+
+        public static void WorldMapTexture_Prefix(Last.Map.BirdViewController __instance)
+        {
+            try
+            {
+                var mesh = __instance?.birdView?.birdViewMeshCmp;
+                if (mesh == null || mesh.mapRenderTexture != null) return;
+                foreach (var cam in Resources.FindObjectsOfTypeAll<Camera>())
+                    if (cam != null && cam.name == "CameraBirdViewRT" && cam.targetTexture != null)
+                    {
+                        mesh.mapRenderTexture = cam.targetTexture;
+                        if (!worldMapTextureNoted)
+                        {
+                            worldMapTextureNoted = true;
+                            Kit.Info($"[harness] world map mesh had no map texture (a windowless run): {cam.targetTexture.name} stands in");
+                        }
+                        return;
+                    }
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-world-map-texture", e); }
+        }
 
         static void HookSystemCalls(Harmony h)
         {
@@ -714,7 +1210,7 @@ namespace PrKit
                 var sv = __0?.currentInstruction?.operands?.sValues;
                 string call = sv != null && sv.Length > 0 ? sv[0] : "?";
                 var integ = Last.Interpreter.Integrator.Instance;
-                string script = integ != null && integ.IsMainCoreAlive() ? integ.scriptName : "?";
+                string script = MapScripts.MainCoreAlive(integ) ? integ.scriptName : "?";
                 if (sysCallsSeen.Count < 2000 && sysCallsSeen.Add(script + "|" + call))
                     Kit.Info($"[harness] system call {call} in {script}");
             }
@@ -752,12 +1248,12 @@ namespace PrKit
         }
 
         // --- test runs only: the opening logos ------------------------------------------------------------
-        // ~13 s of a ~32 s start to the title (PORTING.md "WC startup time"): SceneSplash goes to the title when its
+        // ~13 s of a ~32 s start to the title (PORTING.md "startup time"): SceneSplash goes to the title when its
         // Update sees loadFinished, messageIsReady and animFinished; OnSplashAnimationFinished sets the last one and
         // asks for the title. Here it's called as soon as the game has loaded, and the logos' own later call dropped.
         // The user had the PLAYER-facing skip removed (2026-11-12: "remove the skip logo stuff"): this one runs only
         // in a headless test run (Application.isBatchMode: tools/probe_headless.ps1, kit.py run), never in a player's
-        // game, and only from a test run's start (Harness.Start, the mod probe's). One kit copy does it per process.
+        // game, and only from a test run's start (Harness.Start, a mod probe's). One kit copy does it per process.
         static int splashStep;   // 0 waiting for the load, 1 asked for the title, 2 done
 
         public static void SkipLogosInTestRun(Harmony h)
@@ -802,7 +1298,7 @@ namespace PrKit
         // CPU allows. k 1 is the plain frame clock (a scene running 150 frames a second plays 2.5x; the same frames in
         // the same order, so a run is also more repeatable); k > 1 makes each frame stand for k (a real frame skip:
         // a step k times as long). Below 60 frames a second, k 1 runs the game slower than real time: "clock" tells.
-        // Never for timing checks (WC's atb/turn_cycle/status_timers, the mod's formula probe, real-time comparisons).
+        // Never for timing checks (a mod's atb/turn_cycle/status_timers, a mod's formula probe, real-time comparisons).
         static int turboK;   // 0: off
         static readonly HashSet<string> uncapOwners = new HashSet<string>();
         static int[] capSaved;   // targetFrameRate, vSyncCount before the first owner
@@ -858,9 +1354,22 @@ namespace PrKit
             clockText = "not measured yet (2 s)";
         }
 
+        // the longest single frame (real time) since the last "clock": a hitch, such as a menu's first open
+        static float frameAt = -1f, longestFrame;
+        static int longestFrameNo;
+
+        static string LongestFrame()
+        {
+            var text = longestFrame > 0f ? $"longest frame {longestFrame * 1000f:0} ms (frame {longestFrameNo}, {Time.frameCount - longestFrameNo} ago)" : "longest frame n/a";
+            longestFrame = 0f;
+            return text;
+        }
+
         static void MeasureClock()
         {
             float now = Time.realtimeSinceStartup;
+            if (frameAt >= 0f && now - frameAt > longestFrame) { longestFrame = now - frameAt; longestFrameNo = Time.frameCount; }
+            frameAt = now;
             if (clockAt < 0f)
             {
                 clockAt = now;
@@ -880,7 +1389,7 @@ namespace PrKit
         }
 
         static string ClockText() =>
-            $"clock: {clockText}; turbo {(turboK > 0 ? turboK.ToString() : "off")}, time scale {Time.timeScale:0.##}, " +
+            $"clock: {clockText}; {LongestFrame()}; turbo {(turboK > 0 ? turboK.ToString() : "off")}, time scale {Time.timeScale:0.##}, " +
             $"frame cap {Application.targetFrameRate}, vSync {QualitySettings.vSyncCount}";
 
         // --- fast on|off: a test run's quick game ---------------------------------------------------------
@@ -976,7 +1485,7 @@ namespace PrKit
         //      only their layers (far from the map, so no world object gets in);
         //   4. scaled to the size asked for (a width alone keeps the screen's shape), then the PNG.
         // 'layers' also writes each layer as <name>_layer<i>_<layer>.png (with its alpha).
-        // The user, 2026-11-20: "use the PC to take screenshots" (of the mod's dialogue; never the desktop),
+        // The user, 2026-11-20: "use the PC to take screenshots" (of a mod's dialogue; never the desktop),
         // then "finish the screenshot command; we'll need that for later".
         static string Shot(string[] a)
         {
@@ -1178,6 +1687,52 @@ namespace PrKit
             return done.Count == 0 ? "no enemy changed" : "enemy HP: " + string.Join(", ", done);
         }
 
+        // keepalive: a test's party doesn't wipe (a strong monster party against a test save's party: a sweep's Lose
+        // flakes); checked every 15 frames, living members only (a KO stays a KO)
+        static bool keepAlive;
+
+        static string KeepAlive(string[] a)
+        {
+            if (a.Length > 0) keepAlive = a[0].Equals("on", StringComparison.OrdinalIgnoreCase);
+            return $"keepalive {(keepAlive ? "on" : "off")}";
+        }
+
+        static void KeepAliveTick()
+        {
+            if (!keepAlive || Time.frameCount % 15 != 0 || !InBattle) return;
+            try
+            {
+                foreach (var u in BattlePlugManager.Instance().GetPlayerUnits() ?? new BattlePlayerData[0])
+                {
+                    var p = u?.BattleUnitDataInfo?.Parameter;
+                    if (p == null || p.CurrentHP <= 0) continue;
+                    p.CurrentHP = p.ConfirmedMaxHp();
+                    p.CurrentMP = p.ConfirmedMaxMp();
+                }
+            }
+            catch (Exception e) { Hooks.WarnOnce("harness-keepalive", e); }
+        }
+#if !FF6_BUILD
+
+        static string EndFight()
+        {
+            if (!InBattle) return "error: not in battle";
+            var battle = BattlePlugManager.Instance();
+            var cc = battle.BattleConditionController;
+            if (cc == null) return "error: no condition controller";
+            var done = new List<string>();
+            foreach (var e in battle.GetEnemyUnits() ?? new BattleEnemyData[0])
+            {
+                var p = e?.BattleUnitDataInfo?.Parameter;
+                if (p == null || p.CurrentHP <= 0) continue;
+                p.CurrentHP = 0;
+                cc.InterruptAddCondition(e, Last.Defaine.ConditionType.UnableFight);
+                done.Add($"{Who(e)} (unique {e.UniqueId})");
+            }
+            return done.Count == 0 ? "no enemy left" : "knocked out: " + string.Join(", ", done);
+        }
+#endif
+
         static string State()
         {
             var sb = new StringBuilder();
@@ -1214,7 +1769,15 @@ namespace PrKit
                 catch (Exception) { }
             }
             var script = Last.Interpreter.Integrator.Instance;
-            if (script != null && script.IsMainCoreAlive()) sb.Append($"; script {script.scriptName}");
+            if (MapScripts.MainCoreAlive(script))
+            {
+                // a map's own script can run as long as the map with the player in control (map 112's sc_map_20160,
+                // map 119's sc_map_20170): "map script", so a wait for a free field (`(?!.*; script )`) isn't held by it
+                string name = script.scriptName ?? "";
+                bool mapLong = name.StartsWith("sc_map_", StringComparison.Ordinal) && Scene() == "field" &&
+                               FieldState() == SubSceneManagerMainGame.State.Player;
+                sb.Append(mapLong ? $"; map script {name}" : $"; script {name}");
+            }
             sb.Append($"; messages {(SkipMessages ? "skipped" : "shown")}");
             // the main game's sub-scene (Player: the player has the field); after "messages" so older patterns still match
             if (Scene() == "field") { var fs = FieldState(); if (fs != null) sb.Append($"; field state {fs}"); }
@@ -1243,6 +1806,7 @@ namespace PrKit
             var p = u?.BattleUnitDataInfo?.Parameter;
             if (p == null) return "?";
             var text = $"{p.CurrentHP}/{p.ConfirmedMaxHp()}";
+#if FF6_BUILD
             try
             {
                 var list = u.BattleUnitDataInfo.GetConfirmedConditionType();
@@ -1254,6 +1818,7 @@ namespace PrKit
                 }
             }
             catch (Exception) { }
+#endif
             return text;
         }
 
@@ -1268,9 +1833,11 @@ namespace PrKit
             catch (Exception e) { Kit.Warn($"[harness] Message.Msg not hooked: {e.Message}"); }
         }
 
-        public static bool Msg_Prefix(ref int __result)
+        public static bool Msg_Prefix(Last.Interpreter.Core __0, ref int __result)
         {
             if (!SkipMessages) return true;
+            if (logScriptMessages && __0?.op?.sValues is { Length: > 0 } values)
+                Kit.Info("[script message] " + values[0]);
             __result = 0;
             return false;
         }
@@ -1327,19 +1894,27 @@ namespace PrKit
                 var targets = new List<string>();
                 if (battleActData.TargetUnitDatas != null)
                     foreach (var t in battleActData.TargetUnitDatas) if (t != null) targets.Add($"{Who(t)} {Hp(t)}");
-                Note($"{Who(battleActData.AttackUnitData)} {(battleActData.isCounter ? "counters with" : "uses")} ability [{string.Join(" ", ids)}] " +
+                Note($"{Who(battleActData.AttackUnitData)} uses ability [{string.Join(" ", ids)}] " +
                      $"(command {battleActData.Command?.Id}) on [{string.Join(", ", targets)}]");
             }
             catch (Exception e) { Note($"act: {e.GetType().Name}"); }
         }
 
+#if FF6_BUILD
         public static void ActEnd_Postfix(BattleUnitData battleUnitData, bool isCounter)
+#else
+        public static void ActEnd_Postfix(BattleUnitData battleUnitData)
+#endif
         {
             if (!Active) return;
             try
             {
                 var battle = BattlePlugManager.Instance();
+#if FF6_BUILD
                 Note($"  after {Who(battleUnitData)}'s {(isCounter ? "counter" : "act")}: players [" +
+#else
+                Note($"  after {Who(battleUnitData)}'s act: players [" +
+#endif
                      string.Join(", ", (battle?.GetPlayerUnits() ?? new BattlePlayerData[0]).Select(u => $"{Who(u)} {Hp(u)}")) + "]; enemies [" +
                      string.Join(", ", (battle?.GetEnemyUnits() ?? new BattleEnemyData[0]).Select(u => $"{Who(u)} {Hp(u)}")) + "]");
             }
@@ -1357,10 +1932,15 @@ namespace PrKit
             return false;
         }
 
-        public static bool Key_Prefix(Key key, ref bool __result)
+        internal static bool IsHeld(Key key)
         {
             int f = Time.frameCount;
-            if (!Is(key) || f < pressFrom || f >= pressUntil) return true;
+            return Is(key) && f >= pressFrom && f < pressUntil;
+        }
+
+        public static bool Key_Prefix(Key key, ref bool __result)
+        {
+            if (!IsHeld(key)) return true;
             __result = true;
             return false;
         }

@@ -1,0 +1,579 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Last.Interpreter;
+using Last.Battle;
+using Last.Management;
+using Last.Map;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace PrKit.Events
+{
+    // The event VM's host on the Pixel Remaster (FF IV, V and VI alike: Last.* only). Primitives become the PR's own
+    // script instructions (PrScriptBuilder) and the game's interpreter plays them; story state (event bits, words)
+    // stays in the VM. Instructions gather while the VM runs and are played at a sync point: a choice (its answer
+    // is read back from the interpreter), a battle (started as EncountBoss once the script before it has played),
+    // and the end of the event. Each game's numbers come from the package (dialogue keys, items, songs, sounds,
+    // monster parties, a map's actors) and the dialect (which objects are characters, party slots, the camera).
+    public sealed class SnesEventPrHost : ISnesEventHost, ISnesEventMirror, ISnesEventQuantities
+    {
+        public SnesEventPackage.PrRoom Room;                 // the PR room the event runs in (its actors), when known
+        readonly PrScriptBuilder script = new PrScriptBuilder("snes_event_vm");
+        readonly Dictionary<int, SnesEventPackage.Ops> afterWarp = new Dictionary<int, SnesEventPackage.Ops>();
+        readonly Dictionary<int, List<PrScriptBuilder.Op>> idle = new Dictionary<int, List<PrScriptBuilder.Op>>();
+        bool playing;
+        int playedFrame;
+        public int Scripts { get; private set; }            // scripts played so far
+        public string LastScript = "";                       // the last script's ops (Dump), for the trace
+        public bool TestBattles;                             // test runs: monsters at 1 HP and auto battle, so a scene goes on
+        public bool PositionMarks;                           // test runs: where everyone stands after each waited object queue
+        public readonly SortedSet<string> Missing = new SortedSet<string>();   // primitives this host doesn't do yet
+        public Action<string> Log;
+        string battleError;
+
+        // nothing gathered and nothing playing
+        public bool Idle => !playing && script.Empty;
+        // why a gathered PR script hasn't started (status lines)
+        public string Held => playing || script.Empty ? null
+            : Integrator.Instance == null ? "a PR script waits: no interpreter on this scene"
+            : MapScripts.Busy ? "a PR script waits: the interpreter is busy (" + InterpreterCores.Describe(true) + ")" : null;
+        // how long the PR script now playing has played (0: none)
+        public int PlayingFrames => playing ? Time.frameCount - playedFrame : 0;
+
+        // each frame: play what gathered once the interpreter is free; see when it is done
+        public void Pump()
+        {
+            var integ = Integrator.Instance;
+            if (playing)
+            {
+                if (Time.frameCount - playedFrame < 2 || MapScripts.MainCoreAlive(integ)) return;
+                playing = false;
+            }
+            if (script.Empty || integ == null || MapScripts.Busy) return;
+            string json;
+            try { json = script.ToJson(); }
+            catch (Exception e) { Log?.Invoke($"error building the PR script: {e.Message}"); script.Clear(); return; }
+            LastScript = script.Dump();
+            script.Clear();
+            Scripts++;
+            Log?.Invoke($"pr script {Scripts}: {LastScript}");
+            ICallbacks cb = null;
+            try { cb = new Last.Battle.EventCallBacks().Cast<ICallbacks>(); }
+            catch (Exception) { }
+            integ.SetScriptName($"snes_event_vm_{Scripts}");
+            integ.Execute(json, cb, true);
+            playing = true;
+            playedFrame = Time.frameCount;
+        }
+
+        public void Reset()
+        {
+            script.Clear();
+            OpeningMap = null;
+            afterWarp.Clear();
+            playing = false;
+            battleError = null;
+        }
+
+        // --- primitives ---------------------------------------------------------------------------------------
+
+        public SnesEventWait Run(SnesEventVm vm, SnesEventInstr ins)
+        {
+            var p = vm.Package;
+            string n = ins.Name;
+            switch (ins.Prim)
+            {
+                case "message":
+                    {
+                        int dlg = ins.Arg("dlg") & vm.Dialect.DialogMask;
+                        p.Dialog.TryGetValue(dlg, out var line);
+                        string key = line?.Key;
+                        if (string.IsNullOrEmpty(key))
+                        {
+                            // no PR line: the SNES text itself, under a key of the VM's own
+                            key = $"SNESEV_DLG_{dlg:D4}";
+                            GameText.Set(key, line?.Text ?? $"(SNES dialogue {dlg})");
+                        }
+                        foreach (var k in line?.Keys != null && line.Keys.Length > 1 ? line.Keys : new[] { key })
+                        {
+                            script.Add("Msg", s: new[] { k }, comment: $"SNES dialogue {dlg}");
+                            // which text the line shows (a PR key's own, the package's, or a placeholder)
+                            string shown = GameText.Get(k) ?? "";
+                            vm.Trace.Add("msg", $"{k}={(shown.Length > 40 ? shown.Substring(0, 40) : shown)}");
+                        }
+                        if (line?.ChoiceKeys != null && line.ChoiceKeys.Length > 0) script.Add("Select", s: line.ChoiceKeys);
+                        // a PR whose choice menu isn't part of the line (a yes/no window): Select with no keys
+                        else if (line?.ChoiceKeys != null && line.Choices > 0) script.Add("Select");
+                        return null;
+                    }
+                case "message_close": script.Add("MsgClose"); return null;
+                case "message_wait": return null;
+                case "choice":
+                    {
+                        SnesEventWait w = null;
+                        w = new SnesEventWait(() =>
+                        {
+                            Pump();
+                            if (!Idle) return false;
+                            w.Value = DataStorage.Instance?.GetMessageSelection() ?? 0;
+                            return true;
+                        });
+                        return w;
+                    }
+                case "actor":
+                    Actor(vm, ins);
+                    if (ins.Wait) Mark(ins);
+                    return null;
+                case "actor_wait": script.Add("FinishPuppet"); Mark(ins); return null;
+                case "actor_show":
+                case "actor_hide":
+                    {
+                        int e = Entity(vm, ins.Arg("obj"));
+                        if (e != NoEntity && OnField(e)) script.Puppet(e, new List<PrScriptBuilder.Op> { PrScriptBuilder.Make(ins.Prim == "actor_show" ? "Show" : "Hide") }, true);
+                        return null;
+                    }
+                case "wait":
+                    {
+                        int frames = n.StartsWith("wait_") && int.TryParse(n.Substring(5), out var f) ? f
+                            : n == "wait_frames" ? ins.Arg("frames") : ins.Arg("quarters") * 15;
+                        script.Add("Wait", r: new[] { Math.Round(frames / vm.Dialect.FrameRate, 3) });
+                        return null;
+                    }
+                case "fade":
+                    {
+                        bool fadeIn = n.Contains("in");
+                        double secs = ins.Args.ContainsKey("speed") ? Math.Round(Math.Min(2.0, Math.Max(0.2, 256.0 / Math.Max(ins.Arg("speed"), 1) / 60)), 2) : 0.7;
+                        script.Add(fadeIn ? "FadeIn" : "FadeOut", new object[] { 0, 0, 0, 255 }, r: new[] { secs });
+                        return null;
+                    }
+                case "fade_wait": return null;
+                case "item":
+                    {
+                        if (!p.Items.TryGetValue(ins.Arg("item"), out var cid)) { Note("item " + ins.Arg("item") + " (no PR item)"); return null; }
+                        script.Add(n.EndsWith("remove") ? "RemoveItem" : "GetItem", new object[] { cid, 1 }, comment: $"SNES item {ins.Arg("item")}");
+                        return null;
+                    }
+                case "gil":
+                    {
+                        // at its place in the scene: what gathered plays first
+                        int amount = ins.Arg("gil");
+                        bool add = !n.EndsWith("remove");
+                        return SyncThen(() =>
+                        {
+                            var c = new OwnedItemClient();
+                            if (add) c.AddGil(amount); else c.RemoveGil(amount);
+                        });
+                    }
+                case "song":
+                    {
+                        int song = ins.Arg("song");
+                        if (n == "song") song &= 0x7F;
+                        if (song == 0) { script.Add("StopBGM", r: new[] { 0.0 }); return null; }
+                        if (p.Songs.TryGetValue(song, out var bgm)) script.Add("PlayBGM", new object[] { bgm, 1 }, comment: $"SNES song {song}");
+                        else Note($"song {song} (no PR song)");
+                        return null;
+                    }
+                case "song_stop": script.Add("StopBGM", r: new[] { 0.7 }); return null;
+                case "song_resume": script.Add("ReplayBgm"); return null;
+                case "sound_driver":
+                    if (p.Game == "ff5" && ins.Arg("cmd") is 0x80 or 0x81)
+                    {
+                        int value = ins.Arg("value");
+                        return SyncThen(() => FadePlayingBgm((value & 15) / 15f, (value >> 4) * 16f / (float)vm.Dialect.FrameRate));
+                    }
+                    if (!Splice(vm, ins)) Note(ins.Prim);
+                    return null;
+                case "starting_jobs":
+#if FF5_BUILD
+                    if (p.TryOps(ins.Addr, Room?.Id ?? -1, out var setup) && setup.StartingJobs.Length > 0)
+                    {
+                        Splice(vm, ins);
+                        return SyncThen(() => Ff5.StartingJobs.Apply(setup.StartingJobs, Log));
+                    }
+#endif
+                    Note(ins.Prim);
+                    return null;
+                case "sound":
+                    if (p.Sounds.TryGetValue(ins.Arg("sound"), out var se)) script.Add("PlaySE", new object[] { se, 1 }, comment: $"SNES sound {ins.Arg("sound"):X2}");
+                    else Note($"sound {ins.Arg("sound"):X2} (no PR sound)");
+                    return null;
+                case "restore":
+                    if (n == "hp_restore") script.Add("RecoveryHP", new object[] { 9999, 1, 1 });
+                    else if (n == "mp_restore") script.Add("RecoveryMP", new object[] { 9999, 1, 1, 1 });
+                    else Note(n);
+                    return null;
+                case "shake": script.Add("Shake", new object[] { (ins.Arg("mode") & 3) != 0 ? 1 : 0, 1 }); return null;
+                case "flash": script.Add("Flash", new object[] { 255, 255, 255, 255 }, r: new[] { 0.2 }); return null;
+                case "actor_event":
+                    // an object's talk event changes until the room loads again (the SNES keeps it in the map's RAM copy):
+                    // the router runs the new event when that object is talked to
+                    SnesEventRouter.SetEvent(vm.SnesMap, ins.Arg("obj"), ins.Arg("event"));
+                    vm.Trace.Add("actor", $"event {ins.Arg("obj"):X2} -> {ins.Arg("event"):X6}");
+                    return null;
+                case "party_pos":
+                    {
+                        // the party to an SNES cell of the room: the leader's SetPos at that cell plus the room's offset
+                        if (Room == null) { Note("party_pos (no PR room)"); return null; }
+                        PlaceParty(ins.Arg("x") + Room.Dx, ins.Arg("y") + Room.Dy);
+                        return null;
+                    }
+                case "object_pos":
+                    {
+                        // an object to an SNES cell of the room (the room's offset added), or with "rel" to a step from the
+                        // player's own cell; "dir" (when the command has one) the way it then faces
+                        int obj = ins.Arg("obj"), e = Entity(vm, obj);
+                        if (e == NoEntity || !OnField(e)) return null;
+                        int x = ins.Arg("x"), y = ins.Arg("y");
+                        if (ins.Args.ContainsKey("rel"))
+                        {
+                            var pc = SnesEventRunner.PlayerCell();
+                            if (pc == null) { Note("object_pos (no player)"); return null; }
+                            x += pc.Value.X; y += pc.Value.Y;
+                        }
+                        else if (Room == null) { Note("object_pos (no PR room)"); return null; }
+                        else { x += Room.Dx; y += Room.Dy; }
+                        vm.Trace.Add("pos", $"e{e}@{x},{y}");
+                        var body = new List<PrScriptBuilder.Op> { PrScriptBuilder.Make("SetPos", new object[] { x, y }) };
+                        if (ins.Args.TryGetValue("dir", out var dir)) body.Add(PrScriptBuilder.Make("LookAt", new object[] { dir }));
+                        script.Puppet(e, body, true, $"SNES object {obj:X2} to ({ins.Arg("x")},{ins.Arg("y")}){(ins.Args.ContainsKey("rel") ? " from the player" : "")}");
+                        return null;
+                    }
+                case "battle": return Battle(vm, ins);
+                case "warp": return Warp(vm, ins);
+                default:
+                    // party, shop, tiles, tints, naming, party menu ...: the package's PR ops for this command (the porter's
+                    // translation), else nothing yet
+                    if (!Splice(vm, ins)) Note(ins.Prim);
+                    return null;
+            }
+        }
+
+        // the package's PR ops for this command, if it has some
+        bool Splice(SnesEventVm vm, SnesEventInstr ins)
+        {
+            if (!vm.Package.TryOps(ins.Addr, Room?.Id ?? -1, out var ops)) return false;
+            if (ops.AfterWarp >= 0) afterWarp[ops.AfterWarp] = ops;
+            else if (ops.Main.Count > 0 || ops.Blocks.Count > 0)
+                script.AddRaw(ops.Main, ops.Blocks, $"SNES {ins.Name} {ins.Addr:X6}");
+            foreach (var (bit, on) in ops.Bits)
+                if (vm.State.SetBit(bit, on)) vm.Trace.Add("bit", (on ? "+" : "-") + bit.ToString("X3"));
+            return true;
+        }
+
+        void Arrive(SnesEventVm vm, SnesEventInstr ins, (int PrMap, int Point, int SnesMap) warp)
+        {
+            Room = vm.Package.ByPrMap(warp.PrMap, warp.SnesMap)?.Pr;
+            SnesEventRouter.Arrived(warp.PrMap, warp.SnesMap);
+            if (afterWarp.Remove(ins.Addr, out var ops))
+                script.AddRaw(ops.Main, ops.Blocks, $"SNES arrival {ins.Addr:X6}");
+        }
+
+        // story state the VM keeps that the PR's own systems read too: a learned flag tie, a character joining or leaving,
+        // an event word the PR keeps (the package's ops); an NPC's show bit shows or hides its actor in this room
+        public bool Mirror(SnesEventVm vm, SnesEventInstr ins)
+        {
+            bool done = Splice(vm, ins);
+            if (ins.Prim == "event_bit" && Room != null && vm.SnesMap >= 0 && vm.Package.Maps.TryGetValue(vm.SnesMap, out var m))
+            {
+                int bit = ins.Arg("bit");
+                bool on = !ins.Name.EndsWith("clear", StringComparison.Ordinal);
+                foreach (var npc in m.Npcs)
+                {
+                    if (npc.ShowBit != bit || !Room.Entities.TryGetValue(vm.Dialect.NpcFirst + npc.Index, out var e) || !OnField(e)) continue;
+                    script.Puppet(e, new List<PrScriptBuilder.Op> { PrScriptBuilder.Make(on ? "Show" : "Hide") }, true, $"SNES NPC {npc.Index} show bit {bit:X3}");
+                    done = true;
+                }
+            }
+            return done;
+        }
+
+        void PlaceParty(int x, int y) =>
+            script.Puppet(-1001, new List<PrScriptBuilder.Op> { PrScriptBuilder.Make("SetPos", new object[] { x, y }) },
+                true, $"SNES party to ({x},{y})");
+
+        internal SnesEventPackage.StartInfo OpeningMap;
+
+        // a warp: what gathered plays, then the PR map change (the package's arrival: map and point); the event goes on
+        // once the new room is on the field and its own load script is done
+        SnesEventWait Warp(SnesEventVm vm, SnesEventInstr ins)
+        {
+            if (!vm.Package.TryWarp(ins.Addr, vm.SnesMap, out var w)) { Note($"warp to SNES map {ins.Arg("map")} (no PR arrival)"); return null; }
+            if (OpeningMap is { } opening && opening.Warp == ins.Addr && opening.Map == w.PrMap && opening.Point == w.Point &&
+                opening.SnesMap == w.SnesMap && FieldMaps.Active?.MapId == w.PrMap)
+            {
+                OpeningMap = null;
+                Arrive(vm, ins, w);
+                Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point} (already on the opening map)");
+                return null;
+            }
+            int stage = 0, frame = 0, from = -1;
+            return new SnesEventWait(() =>
+            {
+                frame++;
+                switch (stage)
+                {
+                    case 0:
+                        Pump();
+                        if (!Idle) return false;
+                        var ep = Object.FindObjectOfType<MainGame>()?.eventProcedure;
+                        if (ep == null) return frame > 600;
+                        from = FieldMaps.Active?.Revision ?? -1;
+                        var ld = new LoadData();
+                        ld.NextMapData(w.PrMap, w.Point, ViewType.Normal);
+                        ep.EventGotoMap(ld, false, false);
+                        Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}");
+                        stage = 1; frame = 0;
+                        return false;
+                    default:
+                        var now = FieldMaps.Active;
+                        bool there = now != null && now.Value.MapId == w.PrMap && now.Value.Revision != from;
+                        if (!there || MapScripts.Busy) return frame > 1800;
+                        Arrive(vm, ins, w);
+                        return true;
+                }
+            });
+        }
+
+        // test runs: a SysCall that records where everyone stands once the script gets past it (SnesEventRunner.Positions),
+        // tagged with the SNES address the event goes on at, as the SNES comparison tags its own
+        void Mark(SnesEventInstr ins)
+        {
+            if (PositionMarks) script.Add("SysCall", s: new[] { $"{SnesEventRunner.PositionMark} {ins.Addr + ins.Size:X6}" });
+        }
+
+        void Note(string what)
+        {
+            if (Missing.Add(what)) Log?.Invoke("missing primitive: " + what);
+        }
+
+        // A scene fades the current track, while the player's BGM category setting stays independent.
+        void FadePlayingBgm(float volume, float seconds)
+        {
+            var audio = AudioManager.Instance;
+            var channels = audio?.bgmChannel?.channels;
+            if (channels == null) return;
+            for (int i = 0; i < channels.Length; i++)
+                if (audio.IsPlaying(audio.bgmChannel, i)) channels[i]?.SetVolume(volume, seconds);
+            Log?.Invoke($"scene BGM volume {volume:P0} over {seconds:0.00} s");
+        }
+
+        // a wait that plays what gathered, then does `then` once the interpreter is free
+        SnesEventWait SyncThen(Action then)
+        {
+            bool done = false;
+            return new SnesEventWait(() =>
+            {
+                if (done) return true;
+                Pump();
+                if (!Idle) return false;
+                try { then(); }
+                catch (Exception e) { Log?.Invoke($"error: {e.Message}"); }
+                done = true;
+                return true;
+            });
+        }
+
+        const int NoEntity = int.MinValue;
+
+        // a room's own entity (a positive PR entity id) is on the field only on the story layer its load script shows: a
+        // puppet for one that isn't there would hold the script for good. The scripts' own ids for characters and party
+        // slots (negative) are always there.
+        bool OnField(int e)
+        {
+            if (e < 0) return true;
+            var ids = SnesEventRouter.OnField();
+            if (ids == null || ids.Contains(e)) return true;
+            Note($"entity {e} not on the field (another story layer)");
+            return false;
+        }
+
+        // an SNES object -> the PR entity: characters and party slots by the dialect, a map's NPCs by the package
+        int Entity(SnesEventVm vm, int obj)
+        {
+            var d = vm.Dialect;
+            if (Room != null && Room.Entities.TryGetValue(obj, out var re)) return re;
+            if (vm.SnesMap >= 0 && vm.Package.Maps.TryGetValue(vm.SnesMap, out var room) && room.Entities.TryGetValue(obj, out var e)) return e;
+            if (obj == d.Camera) return NoEntity;
+            if (d.PartyFirst >= 0 && obj >= d.PartyFirst && obj < d.PartyFirst + 4) return -1001 - (obj - d.PartyFirst);
+            if (d.NpcFirst >= 0 && obj < d.NpcFirst)
+                return vm.Package.Characters.TryGetValue(obj, out var c) ? -c : -(obj + 1);
+            Note($"object {obj:X2} on SNES map {vm.SnesMap} (no PR entity)");
+            return NoEntity;
+        }
+
+        void Actor(SnesEventVm vm, SnesEventInstr ins)
+        {
+            int e = Entity(vm, ins.Object);
+            if (e == NoEntity || ins.Actions == null || !OnField(e)) return;
+            var body = new List<PrScriptBuilder.Op>();
+            foreach (var a in ins.Actions)
+            {
+                if (a.Name == "move") body.Add(PrScriptBuilder.Make("Move", new object[] { a.Args[0], a.Args[1], -1 }));
+                else if (a.Name == "diag" && a.Args.Length > 0 && vm.Dialect.Diagonals.TryGetValue(a.Args[0], out var dg))
+                    foreach (var (dir, n) in DiagonalSteps(dg.Dx, dg.Dy)) body.Add(PrScriptBuilder.Make("Move", new object[] { dir, n, -1 }));
+                else if (a.Name.StartsWith("face_"))
+                {
+                    int dir = Array.IndexOf(vm.Dialect.Dirs, a.Name.Substring(5));
+                    if (dir >= 0) body.Add(PrScriptBuilder.Make("LookAt", new object[] { dir }));
+                }
+                else if (a.Name == "wait" && a.Args.Length > 0)
+                    body.Add(PrScriptBuilder.Make("Wait", r: new[] { Math.Round(a.Args[0] * 4 / vm.Dialect.FrameRate, 3) }));
+                else if (a.Name == "show") body.Add(PrScriptBuilder.Make("Show"));
+                else if (a.Name == "hide") body.Add(PrScriptBuilder.Make("Hide"));
+                else if (a.Name == "pos" && a.Args.Length >= 2 && Room != null)
+                    body.Add(PrScriptBuilder.Make("SetPos", new object[] { a.Args[0] + Room.Dx, a.Args[1] + Room.Dy }));
+                // poses, speeds, jumps: later
+            }
+            script.Puppet(e, body, ins.Wait, $"SNES object {ins.Object:X2}");
+        }
+
+        // a diagonal as straight steps that keep close to it (the PR walks the four directions: 0 up, 1 right, 2 down,
+        // 3 left): the longer way first, then turns; a run of one direction is one step of n cells
+        static List<(int Dir, int Cells)> DiagonalSteps(int dx, int dy)
+        {
+            var steps = new List<(int, int)>();
+            bool lastX = false;
+            while (dx != 0 || dy != 0)
+            {
+                int dir;
+                if (Math.Abs(dy) > Math.Abs(dx) || (Math.Abs(dy) == Math.Abs(dx) && lastX)) { dir = dy > 0 ? 2 : 0; dy -= Math.Sign(dy); lastX = false; }
+                else { dir = dx > 0 ? 1 : 3; dx -= Math.Sign(dx); lastX = true; }
+                if (steps.Count > 0 && steps[steps.Count - 1].Item1 == dir) steps[steps.Count - 1] = (dir, steps[steps.Count - 1].Item2 + 1);
+                else steps.Add((dir, 1));
+            }
+            return steps;
+        }
+
+        // --- battle: the scene so far plays, then EncountBoss with the pack's PR monster party; back on the field
+        // the wait's Value says lost (1) or won (0) for the VM's battle-lost bit
+        SnesEventWait Battle(SnesEventVm vm, SnesEventInstr ins)
+        {
+            int pack = ins.Arg("pack");
+            if (!vm.Package.Packs.TryGetValue(pack, out var pp) || pp.Party <= 0)
+            {
+                Note($"battle pack {pack} (no PR party)");
+                return null;
+            }
+            int stage = 0, frame = 0;
+            bool lost = false;
+            SnesEventWait w = null;
+            w = new SnesEventWait(() =>
+            {
+                frame++;
+                switch (stage)
+                {
+                    case 0:
+                        Pump();
+                        if (!Idle || MapScripts.Busy) return false;
+                        var r = Harness.StartBattle(pp.Party);
+                        if (r.StartsWith("error")) { battleError = r; Log?.Invoke($"battle {pp.Party}: {r}"); return frame > 600; }
+                        Log?.Invoke($"battle: pack {pack} -> PR party {pp.Party}: {r}");
+                        stage = 1; frame = 0;
+                        return false;
+                    case 1:
+                        if (Harness.InBattle) { stage = 2; frame = 0; }
+                        else if (frame > 1800) { Log?.Invoke($"battle {pp.Party} didn't start"); return true; }
+                        return false;
+                    case 2:
+                        if (Harness.InBattle)
+                        {
+                            try
+                            {
+                                var end = BattlePlugManager.Instance()?.BattleEndJugment?.GetEndJugment().ToString();
+                                if (end == "Lose") lost = true;
+                            }
+                            catch (Exception) { }
+                            if (TestBattles && frame % 30 == 1) Harness.TestBattleTurn();
+                            return false;
+                        }
+                        stage = 3; frame = 0;
+                        return false;
+                    default:
+                        // back on the field and its scripts settled
+                        if (Object.FindObjectOfType<FieldMap>()?.fieldController == null || MapScripts.Busy) return frame > 1800;
+                        w.Value = lost ? 1 : 0;
+                        return true;
+                }
+            });
+            return w;
+        }
+
+        public string Status() => battleError;
+
+        // the package's state compares (SnesEventPackage.Compare), read from the PR's own data:
+        //   gil                 the party's gil
+        //   riding              the transportation the player rides (transportation.csv id; 0 on foot or dashing)
+        //   vehicle_x:<id>      a transportation's cell on its map (OwnedTransportationList), x or y; null while the
+        //   vehicle_y:<id>      player has none of it
+        //   facing              the way the player faces, in the SNES games' order (0 up, 1 right, 2 down, 3 left)
+        public int? Quantity(SnesEventVm vm, string name)
+        {
+            try
+            {
+                if (name == "gil") return UserDataManager.Instance()?.OwendGil;
+                if (name == "facing")
+                {
+                    var pl = Object.FindObjectOfType<FieldMap>()?.fieldController?.player;
+                    if (pl == null) return null;
+                    var v = pl.GetNormalizedDirectionVector();
+                    if (Mathf.Abs(v.x) > Mathf.Abs(v.y)) return v.x > 0 ? 1 : 3;
+                    return v.y >= 0 ? 0 : 2;
+                }
+                if (name == "riding")
+                {
+                    var fc = Object.FindObjectOfType<FieldMap>()?.fieldController;
+                    if (fc?.player == null) return null;
+                    // the controller's current transportation stays the last one ridden: the player's move state says
+                    // whether it is ridden now
+                    var ms = fc.player.moveState;
+                    if (ms == Last.Entity.Field.FieldPlayerConstants.MoveState.Walk
+                        || ms == Last.Entity.Field.FieldPlayerConstants.MoveState.Dush) return 0;
+                    return fc.transportation?.CurrentTransportation?.id ?? 0;
+                }
+                if (name.StartsWith("vehicle_", StringComparison.Ordinal) && name.Length > 10 && name[9] == ':'
+                    && int.TryParse(name.Substring(10), out int id))
+                {
+                    var list = UserDataManager.Instance()?.OwnedTransportationList;
+                    if (list == null) return null;
+                    foreach (var t in list.ToArray())
+                    {
+                        if (t == null || t.Id != id) continue;
+                        var pos = t.Position;
+                        return Mathf.RoundToInt(name[8] == 'x' ? pos.x : pos.y);
+                    }
+                    return null;
+                }
+            }
+            catch (Exception e) { Log?.Invoke($"quantity {name}: {e.Message}"); }
+            Note($"quantity {name}");
+            return null;
+        }
+
+        // the PR character ids the case word reads: the party where a game module supplies it (FF6's live party),
+        // else every character the player owns (all three games keep OwnedCharacterList)
+        public Func<IEnumerable<int>> PartyCharacters;
+
+        // DE-E4: bit c set when the package's character c is in the party (phase 1: created, recruited and available
+        // read the same)
+        public int CaseWord(SnesEventVm vm, SnesEventInstr ins)
+        {
+            int word = 0;
+            try
+            {
+                var ids = new HashSet<int>();
+                if (PartyCharacters != null) ids.UnionWith(PartyCharacters());
+                else
+                {
+                    var owned = UserDataManager.Instance()?.OwnedCharacterList;
+                    if (owned != null) foreach (var m in owned.ToArray()) if (m != null) ids.Add(m.Id);
+                }
+                foreach (var kv in vm.Package.Characters)
+                    if (kv.Key < 16 && ids.Contains(kv.Value)) word |= 1 << kv.Key;
+            }
+            catch (Exception e) { Log?.Invoke($"case word: {e.Message}"); }
+            if (ins.Name != "case_party") Note($"{ins.Name} (read as case_party)");
+            return word;
+        }
+    }
+}

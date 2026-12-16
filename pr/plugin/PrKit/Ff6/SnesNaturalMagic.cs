@@ -8,12 +8,12 @@ using Last.Management;
 namespace PrKit.Ff6
 {
     // Natural magic when a mod moves it. In the SNES a character learns spells from its natural-magic list as it joins
-    // and levels; a randomizer that gives the lists to others (Worlds Collide -nm1/-nm2, Beyond Chaos) has the kit's
+    // and levels; a randomizer that gives the lists to others (a randomizer's natural-magic flags) has the kit's
     // port write them as type-1 learning rows on each learner's job (port_spells). But the PR also builds spells into
     // its characters outside that table: Terra is created knowing Cure and Fire, Celes Blizzard (BuiltIn). Recruit
     // (a first recruit, at its final level) leaves a character knowing its natural magic up to that level and what the
     // mod grants everyone, nothing else; RepairBuiltIns un-learns a built-in spell nothing in the seed teaches (saves
-    // recruited before a fix). From Worlds Collide's WcSpells (2026-11-21).
+    // recruited before a fix). Moved into the kit from a mod's spell code (2026-11-21).
     public static class SnesNaturalMagic
     {
         public const int First = 31, Last = 84;   // the PR's spells (white 31-39, black 40-63, gray 64-84)

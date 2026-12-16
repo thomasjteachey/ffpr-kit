@@ -11,10 +11,14 @@ namespace PrKit.Snes
     //   {"tracks":      {"<PR bgm id>": slot, ...},           the game's track -> the pack's slot (pr_to_slot too)
     //    "songs":       {"<slot hex>": {"name": "...", "title": "...", "pr_bgm": id or null}, ...}
     //                   pr_bgm: this slot holds a song the game has itself: the game plays its own track id
-    //    "maps":        {"<PR map id>": {"from": [PR bgm ids], "slot": s}, ...}   an area's own song (s -1: none)
+    //    "maps":        {"<PR map id>": {"from": [PR bgm ids], "slot": s,
+    //                    "variants": [{"category": "ScenarioFlag2", "index": 41, "value": 0, "slot": s}]}, ...}
+    //                   An area's default song, with optional overrides in the order given.
     //    "battles":     {"<monster party id>": {"slot": s}, ...}  s -1: keep the field song (formations too)
     //    "fanfares":    {"<monster party id>": {"slot": s}, ...}  that battle's victory fanfare (the game's
     //                                                             "fanfare_track", default 7) -> s; -1: none
+    //    "keep_battle_music": {"<PR map id>": map-local variable, ...}  keep the event song through fights
+    //                                                                 and victories while the variable is set
     //    "jumps":       [[PR bgm id, slot], ...]   asked for while that slot plays: its next part (the song's
     //                                              conditional jumps; FF6's Dancing Mad parts 2 and 3)
     //    "carrier":     PR bgm id the game plays (silent) behind a song whose own PR id has no track,
@@ -26,7 +30,20 @@ namespace PrKit.Snes
     // song -> PR track table), any numbers for new songs.
     public sealed class BgmRules
     {
-        public sealed class MapRule { public HashSet<int> From = new HashSet<int>(); public int Slot = -1; }
+        public sealed class MapRule
+        {
+            public readonly HashSet<int> From = new HashSet<int>();
+            public readonly List<(string Category, int Index, int Value, int Slot)> Variants = new();
+            public int Slot = -1;
+
+            public int SelectSlot(Func<string, int, int?> eventValue)
+            {
+                if (eventValue != null)
+                    foreach (var variant in Variants)
+                        if (eventValue(variant.Category, variant.Index) == variant.Value) return variant.Slot;
+                return Slot;
+            }
+        }
         public sealed class Song { public string Name, Title; public int? GameTrack; }
 
         public readonly Dictionary<int, int> Tracks = new Dictionary<int, int>();
@@ -34,6 +51,7 @@ namespace PrKit.Snes
         public readonly Dictionary<int, MapRule> Maps = new Dictionary<int, MapRule>();
         public readonly Dictionary<int, int> Battles = new Dictionary<int, int>();
         public readonly Dictionary<int, int> Fanfares = new Dictionary<int, int>();
+        public readonly Dictionary<int, int> KeepBattleMusic = new Dictionary<int, int>();
         public int FanfareTrack = 7;
         public readonly HashSet<(int pr, int slot)> Jumps = new HashSet<(int, int)>();
         public int Carrier = -1;
@@ -56,7 +74,8 @@ namespace PrKit.Snes
         // battleSlot: the battle's own song when this is a battle's request (int.MinValue: none); playing:
         // the slot the player is on for this channel (-1 none); party: the last battle's monster party (-1 none)
         // for its victory fanfare.
-        public Choice Resolve(int prBgm, int channel, int mapId, int battleSlot, int playing, Func<int, bool> hasSong, int party = -1)
+        public Choice Resolve(int prBgm, int channel, int mapId, int battleSlot, int playing, Func<int, bool> hasSong,
+                              int party = -1, Func<string, int, int?> eventValue = null)
         {
             int slot;
             string why;
@@ -66,7 +85,8 @@ namespace PrKit.Snes
                 why = $"party {party}'s fanfare";
                 if (slot < 0) return new Choice { Kind = Kind.Silent, Slot = -1, PrBgm = prBgm, Why = why + ": none" };
             }
-            else if (Maps.TryGetValue(mapId, out var mr) && mr.From.Contains(prBgm) && mr.Slot >= 0) { slot = mr.Slot; why = $"map {mapId}"; }
+            else if (Maps.TryGetValue(mapId, out var mr) && mr.From.Contains(prBgm) && (slot = mr.SelectSlot(eventValue)) >= 0)
+                why = $"map {mapId}";
             else if (Tracks.TryGetValue(prBgm, out slot)) why = "track";
             else return new Choice { Kind = Kind.Game, Slot = -1, PrBgm = prBgm, Why = "no song for it" };
             if (Jumps.Contains((prBgm, slot)) && playing == slot)
@@ -101,6 +121,10 @@ namespace PrKit.Snes
                 {
                     var m = new MapRule { Slot = e.Value.GetProperty("slot").GetInt32() };
                     foreach (var f in e.Value.GetProperty("from").EnumerateArray()) m.From.Add(f.GetInt32());
+                    if (e.Value.TryGetProperty("variants", out var variants))
+                        foreach (var v in variants.EnumerateArray())
+                            m.Variants.Add((v.GetProperty("category").GetString(), v.GetProperty("index").GetInt32(),
+                                            v.GetProperty("value").GetInt32(), v.GetProperty("slot").GetInt32()));
                     r.Maps[int.Parse(e.Name, CultureInfo.InvariantCulture)] = m;
                 }
             foreach (var name in new[] { "battles", "formations", "fanfares" })
@@ -108,6 +132,9 @@ namespace PrKit.Snes
                     foreach (var e in b.EnumerateObject())
                         (name == "fanfares" ? r.Fanfares : r.Battles)[int.Parse(e.Name, CultureInfo.InvariantCulture)] =
                             e.Value.ValueKind == JsonValueKind.Number ? e.Value.GetInt32() : e.Value.GetProperty("slot").GetInt32();
+            if (root.TryGetProperty("keep_battle_music", out var keep))
+                foreach (var e in keep.EnumerateObject())
+                    r.KeepBattleMusic[int.Parse(e.Name, CultureInfo.InvariantCulture)] = e.Value.GetInt32();
             if (root.TryGetProperty("fanfare_track", out var ft) && ft.ValueKind == JsonValueKind.Number) r.FanfareTrack = ft.GetInt32();
             if (root.TryGetProperty("jumps", out var j))
                 foreach (var e in j.EnumerateArray()) r.Jumps.Add((e[0].GetInt32(), e[1].GetInt32()));

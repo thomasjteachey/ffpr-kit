@@ -6,7 +6,7 @@ namespace PrKit
 {
     // Flash limiter (photosensitivity): keeps the light out of the Pixel Remaster's screen flashes and leaves
     // their timing alone. Mods choose the level; the rules for what a flash is live here (decompiled 2026-12-09,
-    // tools/decomp/wc_flash3, pattern pr/tools/ghidra/wc_flash3.txt):
+    // tools/decomp, pattern under pr/tools/ghidra):
     //  * battle effects: an ability's effect prefab runs EffectReactions. Those aimed at the battle background
     //    (EffectProperty.targetType Background) colour its material, the PR's form of the SNES's background
     //    palette flashes: EffectReactionAddColor (_TintColor = TintColor gradient at time, weighted by the
@@ -14,12 +14,12 @@ namespace PrKit
     //    inverted-colour flash) and EffectReactionMultiplicationColor (darkening). Skipping their UpdateReaction
     //    keeps the weight 0 while the reaction runs its time; StartReaction/EndReaction still save and restore.
     //    Reactions on the monsters and characters (a boss's death flash on the boss, a hit's white body) stay,
-    //    like the SNES WC's -frw/-frm, which turn background flashes off and boss death's into a monster flash.
+    //    like a SNES randomizer's reduced-flash options, which turn background flashes off and boss death's into a monster flash.
     //  * the critical-hit flash: ActFunctionBase.Flash (async void, nothing waits on it) fades the whole screen
     //    to BattleExtraDesc.critical_effect_info's colour and back.
     //  * event scripts: External.Fader.Flash (iValues RGBA 0-255, rValues[0] seconds) flashes the screen
     //    (through PrKit.EventFlashes, which sets the opacity the instruction reads and restores it).
-    //  * screen fills in the effect prefabs (found 2026-12-09 with WcTest flashes_scan + pr/tools/flash_scan.py:
+    //  * screen fills in the effect prefabs (found 2026-12-09 with a mod's flashes_scan test + pr/tools/flash_scan.py:
     //    the Pixel Remaster's white-outs, Ultima's "Screen", Force Field's "screen_white", 92% white pictures):
     //    a particle layer textured with a plain fill (EF_Square*) whose particles, once it has some, are at least
     //    as big as the effect camera's view (FillSize: the effect cameras are orthographic, 256 units high; fills
@@ -37,7 +37,7 @@ namespace PrKit
     {
         public enum Level { Off = 0, Worst = 1, Most = 2 }
 
-        // what the mod sets: its current level (WC: -frw / -frm of the active seed; Extra Options: its setting)
+        // what the mod sets: its current level (a seed mod: its reduced-flash flags; another mod: its setting)
         public static Func<Level> Current = () => Level.Off;
         public static float WorstBrightness = 0.45f;   // max(r,g,b) * alpha of the gradient's brightest sample
         public static string Tag = "[kit]";

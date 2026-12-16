@@ -9,22 +9,22 @@ namespace PrKit.Ff6
     //   Steal -> Mug, Attack -> Jump, Sketch -> Control, Slot -> Gil Toss,
     //   Magic -> Dualcast.
     // Its autobattle replay therefore accepts the right-hand command only when an
-    // equipped item currently produces it. WC can assign every one of those commands
+    // equipped item currently produces it. a mod can assign every one of those commands
     // directly, so a perfectly valid previous action otherwise becomes Fight.
     public static class SnesAutobattle
     {
-        // what the mod sets (Worlds Collide: WcParity.cs; Beyond Chaos: its Plugin.cs)
+        // what the mod sets (the mod's own parity or plugin code)
         public static Func<bool> On = () => false;                  // the mod's rules are on (a seed of its own is active)
         public static Func<bool> Testing = () => TestRun.Running;   // a headless self-test (extra logs)
         public static string Tag = "[kit]";
-        public static Func<long> PerfNow = () => 0;                 // per-frame timing (WC's WcPerf)
+        public static Func<long> PerfNow = () => 0;                 // per-frame timing (a mod's own profiler)
         public static Action<int, string, long> PerfLap = (slot, name, since) => { };
 
         static readonly int[] SubstitutionCommands = { 10, 11, 1, 30, 18, 19, 20, 21, 7, 31 };
         // the right-hand side: commands PR knows only as an equipment's replacement (Mug, Jump,
-        // Control, Gil Toss, Dualcast), which WC can deal a character outright
+        // Control, Gil Toss, Dualcast), which a mod can deal a character outright
         static readonly int[] ReplacementCommands = { 11, 30, 19, 21, 31 };
-        // Commands that stand in for Fight when WC deals one into the first slot (the user, 2026-11-12:
+        // Commands that stand in for Fight when a mod deals one into the first slot (the user, 2026-11-12:
         // "fix this for all things that might replace Fight"): like Fight, one ability at the enemy and
         // no submenu (command.csv list_type 0, the ability from its ability_id): Steal, Mug, Sketch, Gil
         // Toss, Shock, Possess, Jump. Left to the game's default (Defend): Control (its next turns need
@@ -33,7 +33,7 @@ namespace PrKit.Ff6
         public static readonly int[] FightLikeCommands = { 10, 11, 18, 21, 28, 29, 30 };
         static readonly int[] AllEnemiesCommands = { 21, 28 };     // Gil Toss, Shock: every monster
         static readonly HashSet<string> Logged = new HashSet<string>();
-        // test only (WcTest mug_auto, request mug=old): the earlier replay, the remembered act as it was
+        // test only (a mod's headless test mug_auto, request mug=old): the earlier replay, the remembered act as it was
         public static bool ReplayAsBefore;
 
         public static void Patch(Harmony h)
@@ -90,7 +90,7 @@ namespace PrKit.Ff6
         }
 
         // Command 26 is PR's hidden Magitek placeholder. It sits between Attack and the
-        // character command in ordinary rows and becomes raw slot 1 when WC removes Attack;
+        // character command in ordinary rows and becomes raw slot 1 when a mod removes Attack;
         // it is not the first command the player can actually select.
         static int FirstVisibleCommand(global::Last.Data.Master.CharacterStatus row)
         {
@@ -163,7 +163,7 @@ namespace PrKit.Ff6
 
         // Before it reaches IsUseCommand/IsUseAbility, PR drops a replay whose ability SystemId
         // is 3 or 5 (Mug is 3) when IsNotTargetALL holds, and the unit waits. The earlier patch
-        // let WC's Mug past that every time. Decompiled (2026-11-12), IsNotTargetALL is "every
+        // let a mod's Mug past that every time. Decompiled (2026-11-12), IsNotTargetALL is "every
         // monster of the fight has a condition that makes it unattackable" (Wound, hidden: the
         // Condition table's attack_target 1 or 3), so the bypass now applies only while some
         // monster can still be mugged; otherwise Gau waits as the game's own replays do.
@@ -188,7 +188,7 @@ namespace PrKit.Ff6
 
         // PR applies battle-state forced substitutions before its autobattle validators. That
         // path knows Mug only as Steal's equipment replacement and can discard/replace a Mug
-        // that WC assigned as the character's real command. Preserve that recorded act; the
+        // that a mod assigned as the character's real command. Preserve that recorded act; the
         // normal command, ability, ownership and target validation immediately afterward still
         // decides whether it can execute.
         public static bool CheckAndForceChangeActData_Prefix(global::Last.Battle.BattleActData __0,
@@ -215,7 +215,7 @@ namespace PrKit.Ff6
 
         // The private overload is the final step after IsUseCommand and IsUseAbility have both
         // accepted the replay; it is where the game picks the replay's targets (ActUtility
-        // .GetDefaultTarget) and builds a fresh act. The patch builds WC's Mug here itself, as the
+        // .GetDefaultTarget) and builds a fresh act. The patch builds a mod's Mug here itself, as the
         // game does, but never at a stale target.
         public static bool CreateActDataAuto_Prefix(global::Last.Battle.ActSelectAuto __instance,
                                                      global::Last.Battle.BattleActData __0,
@@ -314,7 +314,7 @@ namespace PrKit.Ff6
         }
 
         // With no remembered action, PR always creates Fight and only checks its built-in
-        // equipment substitutions. WC replaces the character's first/Fight slot outright, so
+        // equipment substitutions. a mod replaces the character's first/Fight slot outright, so
         // Gau with Mug there must default to Mug even before a Mug has ever been selected.
         // The Mug is built from the game's own default Fight (__0: Attack at a random enemy,
         // ActSelectAuto.CreateFightActData), never from what the game made of it: a character
@@ -374,7 +374,7 @@ namespace PrKit.Ff6
         }
 
         // Empty history is checked for "no target" before PR creates its default Fight act, and
-        // the earlier patch saw it turn WC's first-slot Mug away. It reads the status info's
+        // the earlier patch saw it turn a mod's first-slot Mug away. It reads the status info's
         // monster list (BattleStatusControlInfo.BattleEnemyDatas); the override stays, but only
         // while a monster of the fight (BattlePlugManager's list) can be mugged: with every
         // monster down or hidden the character waits, as the game's own replays do.
@@ -398,7 +398,7 @@ namespace PrKit.Ff6
 
         // --- the stall watch ---------------------------------------------------------------
         // The user (2026-11-12, Gau with Mug on auto): "he just sits there with a full ATB bar
-        // (sometimes it works)". Not reproduced headless (WcTest mug_auto: the old replay kept
+        // (sometimes it works)". Not reproduced headless (a mod's headless test mug_auto: the old replay kept
         // mugging across battles and after its targets died), so the plugin watches for it: a party
         // member on auto whose gauge has stayed full for 4 s with no act queued or playing gets one
         // log line per battle with where it waits and what the auto-battle last did for it.

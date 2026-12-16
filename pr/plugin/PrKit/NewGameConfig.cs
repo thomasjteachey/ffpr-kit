@@ -6,11 +6,11 @@ namespace PrKit
 {
     // Config values a mod gives a new game: the PR's Config menu opens only once a game runs, so a mod whose
     // games start from its own screen (a seed) can set the values its players want from the first battle.
-    // First used for Worlds Collide (a player, 2026-12-09: "have starting a new seed set them to reasonable
+    // First used for a mod (a player, 2026-12-09: "have starting a new seed set them to reasonable
     // values (BS Fast, BTS Very Fast, DMS Run, CM On)"). Each value the mod leaves null stays as the game has it.
     // Speeds are the Config menu's indexes, 0 = Very Slow .. 4 = Very Fast (MSG_CFG_INF_48..52); auto-dash is
     // the field's "run without holding the button" (Config.IsAutoDash, nonzero = on: FieldMap's toggle,
-    // decompiled tools/decomp/wc_autodash).
+    // decompiled by a mod).
     public static class NewGameConfig
     {
         public static readonly string[] SpeedNames = { "Very Slow", "Slow", "Normal", "Fast", "Very Fast" };

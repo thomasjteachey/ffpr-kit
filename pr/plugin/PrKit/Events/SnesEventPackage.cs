@@ -1,0 +1,418 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace PrKit.Events
+{
+    // What one VM run needs besides the dialect (tools/event_vm_data.py "package"): the event code, the dialogue
+    // (the SNES text and the PR's own key where it has one), choice counts, and id maps from the SNES's numbers to
+    // the PR's (items, packs -> PR monster parties, songs, sounds, characters, maps and their NPCs -> PR entities).
+    // A mod's package carries the mod's own bytes, as its AI data does; players never need a ROM.
+    public sealed class SnesEventPackage
+    {
+        public sealed class Line { public string Text, Key; public string[] Keys; public int Choices; public string[] ChoiceKeys; }
+        // where a New Game of the port starts (package "start"; PortStart): the event it runs first, on the SNES map it
+        // stands on, and the PR map and arrival point the game starts on (the port's initialize_data rows say the same)
+        public sealed class StartInfo { public int Event, SnesMap = -1, Map = -1, Point = -1, Warp = -1; }
+        public StartInfo Start;
+        // the story bits a new game starts with (package "init_bits": the game's own initial switch table as the mod
+        // left it, e.g. NPC switches): bit InitFirst + i is bit i of InitBits
+        public int InitFirst = -1;
+        public byte[] InitBits;
+        // items whose use from the field item menu runs a trigger (package "item_events"; ItemEvents): by the PR content
+        // the port made for the item, the VM entry, the SNES maps where the item is refused and whether it stays owned
+        public sealed class ItemEvent { public int Content, Entry = -1, SnesItem = -1; public bool Keep; public readonly HashSet<int> Deny = new HashSet<int>(); }
+        public readonly Dictionary<int, ItemEvent> ItemEvents = new Dictionary<int, ItemEvent>();
+        // NPC objects the port added to a host room (package "added", by PR map): a map no PR room stands for borrows
+        // another's room; its NPCs show only while that room stands for their SNES map and their show bit is set
+        public sealed class AddedNpc { public int SnesMap, Npc, ShowBit, Entity; }
+        public readonly Dictionary<int, List<AddedNpc>> Added = new Dictionary<int, List<AddedNpc>>();
+        public bool IsAdded(int prMap, int entity) => Added.TryGetValue(prMap, out var l) && l.Exists(a => a.Entity == entity);
+        // one PR room an SNES map is drawn as: PR cell = SNES cell + (Dx, Dy); Entities: SNES object -> PR entity
+        public sealed class PrRoom
+        {
+            public int Id = -1, Dx, Dy; public string Name; public readonly Dictionary<int, int> Entities = new Dictionary<int, int>();
+            // another place's lookalike or the other world's copy of this SNES map (snes_maps' match): the room's own map wins
+            public bool Copy;
+            // the PR objects that stand for the SNES map's tile and NPC triggers in this room
+            public readonly List<Trigger> Triggers = new List<Trigger>();
+        }
+        // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties)
+        public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; }
+        public sealed class Npc { public int Index, X, Y, Event, ShowBit; }
+        // an SNES map: its first PR room (PrMap, PrName, Entities: phase 1's form), all its PR rooms, and its own
+        // triggers from the ROM's tables (entrance event, tile events, NPC talk events)
+        public sealed class Room
+        {
+            public int PrMap = -1; public string PrName; public readonly Dictionary<int, int> Entities = new Dictionary<int, int>();
+            public int Entrance = -1;
+            public readonly List<PrRoom> PrRooms = new List<PrRoom>();
+            public readonly Dictionary<(int X, int Y), int> Tiles = new Dictionary<(int, int), int>();
+            public readonly List<Npc> Npcs = new List<Npc>();
+        }
+        // A trigger that names a case list instead of an event (a game whose trigger and NPC tables point at short lists:
+        // each case is event bits that must all hold, then the event id to run; the first case that holds runs, id 0 =
+        // nothing). NpcList: the talking NPC's own texts, which its events' NPC-line commands index (SnesEventArg.NpcList).
+        public sealed class Entry
+        {
+            public readonly List<((int Bit, bool Set)[] Conds, int Event)> Cases = new List<((int, bool)[], int)>();
+            // each case's state compares (beside its bits; empty for most): game state the VM doesn't keep, which the
+            // host reads (ISnesEventQuantities: gil, the vehicle ridden ...); a compare the host can't read is unmet
+            public readonly List<Compare[]> Compares = new List<Compare[]>();
+            // a bit-case entry's writes per case ("sets"; bit_cases): the bits the first holding case sets or clears
+            public readonly List<(int Bit, bool Set)[]> Sets = new List<(int, bool)[]>();
+            public int[] NpcList = Array.Empty<int>();
+        }
+        // a quantity the host reads, an operator ("==": any of the values, ">=", "<": the first) and the values
+        public sealed class Compare
+        {
+            public string Quantity = "";
+            public string Op = "==";
+            public int[] Values = Array.Empty<int>();
+            public bool Holds(int v)
+            {
+                if (Values.Length == 0) return false;
+                switch (Op)
+                {
+                    case ">=": return v >= Values[0];
+                    case "<": return v < Values[0];
+                    default: return Array.IndexOf(Values, v) >= 0;
+                }
+            }
+            public override string ToString() => $"{Quantity} {Op} {string.Join("|", Values)}";
+        }
+        public readonly Dictionary<int, Entry> Entries = new Dictionary<int, Entry>();   // entry address -> its cases
+        public readonly Dictionary<int, int> Events = new Dictionary<int, int>();         // event id -> its address
+
+        // the PR's own ops for one command the host has no primitive of its own for (the porter's translation)
+        // a command's PR ops, and the VM bits it sets or clears too ("bits": [[bit, 1|0], ...]: a mod command whose
+        // effect is story flags the VM's own conditions read, beside what the PR shows)
+        public sealed class Ops
+        {
+            public int AfterWarp = -1; // run the PR instructions after this warp if the VM executes both commands
+            public int[] StartingJobs = Array.Empty<int>();
+            public List<PrScriptBuilder.Op> Main = new List<PrScriptBuilder.Op>();
+            public List<(string Label, List<PrScriptBuilder.Op> Ops)> Blocks = new List<(string, List<PrScriptBuilder.Op>)>();
+            public List<(int Bit, bool On)> Bits = new List<(int, bool)>();
+        }
+
+        public string Name = "", Game = "";
+        public string Dialect = "";   // the dialect's file beside the package (a port's: event_dialect.json; SnesEventHost)
+        public int CodeBase;
+        public byte[] Code = Array.Empty<byte>();
+        public readonly Dictionary<int, Line> Dialog = new Dictionary<int, Line>();
+        public readonly Dictionary<int, int> Items = new Dictionary<int, int>(), Songs = new Dictionary<int, int>(),
+            Sounds = new Dictionary<int, int>(), Characters = new Dictionary<int, int>();
+        public readonly Dictionary<int, (int Formation, int Party)> Packs = new Dictionary<int, (int, int)>();
+        public readonly Dictionary<int, Room> Maps = new Dictionary<int, Room>();
+        public readonly HashSet<int> Owned = new HashSet<int>();                 // SNES maps whose triggers the VM runs
+        public readonly Dictionary<int, Ops> PrOps = new Dictionary<int, Ops>(); // command address -> PR ops
+        // command address -> a bit-case entry (bit_cases): a mod's own command whose whole effect is "by these
+        // conditions, set or clear these bits" (the VM runs the entry's first holding case's sets, then goes on)
+        public readonly Dictionary<int, int> BitCases = new Dictionary<int, int>();
+        public readonly Dictionary<(int Addr, int PrRoom), Ops> PrOpsRoom = new Dictionary<(int, int), Ops>();   // a room's own
+        public readonly Dictionary<int, (int PrMap, int Point, int SnesMap)> Warps = new Dictionary<int, (int, int, int)>();
+        // warps back to the parent map (their addresses) land by the SNES map the event runs in: that map's parent arrival
+        public readonly HashSet<int> ParentWarps = new HashSet<int>();
+        public readonly Dictionary<int, (int PrMap, int Point, int SnesMap)> Parents = new Dictionary<int, (int, int, int)>();
+
+        public bool TryWarp(int addr, int snesMap, out (int PrMap, int Point, int SnesMap) w)
+        {
+            if (ParentWarps.Contains(addr)) return Parents.TryGetValue(snesMap, out w);
+            return Warps.TryGetValue(addr, out w);
+        }
+        // SNES map -> the SNES maps its own exits lead to (the ROM's exit tables): which story copy of a shared PR room
+        // the party walked into from the room before
+        public readonly Dictionary<int, HashSet<int>> Exits = new Dictionary<int, HashSet<int>>();
+
+        // every SNES map drawn as this PR room
+        public IEnumerable<(int SnesMap, Room Room, PrRoom Pr)> Candidates(int prMap)
+        {
+            foreach (var kv in Maps)
+                foreach (var r in kv.Value.PrRooms)
+                    if (r.Id == prMap) yield return (kv.Key, kv.Value, r);
+        }
+
+        // how likely a candidate is the room, by its tables alone: the SNES map a warp named (0), an owned map whose own
+        // room this is (1), an owned lookalike or the other world's copy (2), any (3)
+        public int Rank((int SnesMap, Room Room, PrRoom Pr) c, int prefer = -1)
+        {
+            bool owned = Owned.Contains(c.SnesMap);
+            return c.SnesMap == prefer ? 0 : owned && !c.Pr.Copy ? 1 : owned ? 2 : 3;
+        }
+
+        // the SNES map a PR room stands for, by the tables alone (the router also reads the field: SnesEventRouter.Choose).
+        // Several SNES maps can share one PR room (story copies, lookalikes, the other world's twin): the best Rank
+        public (int SnesMap, Room Room, PrRoom Pr)? ByPrMap(int prMap, int prefer = -1)
+        {
+            (int, Room, PrRoom)? best = null;
+            int bestRank = int.MaxValue;
+            foreach (var c in Candidates(prMap))
+            {
+                int rank = Rank(c, prefer);
+                if (rank < bestRank) { best = c; bestRank = rank; }
+            }
+            return best;
+        }
+
+        // the byte at an event address, or -1 past the code
+        public int Byte(int addr)
+        {
+            int i = addr - CodeBase;
+            return i >= 0 && i < Code.Length ? Code[i] : -1;
+        }
+
+        public static SnesEventPackage Load(string path)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            return Parse(doc.RootElement);
+        }
+
+        static void Ints(JsonElement o, string key, Dictionary<int, int> into)
+        {
+            if (o.TryGetProperty(key, out var m) && m.ValueKind == JsonValueKind.Object)
+                foreach (var p in m.EnumerateObject())
+                    if (p.Value.ValueKind == JsonValueKind.Number) into[int.Parse(p.Name)] = p.Value.GetInt32();
+        }
+
+        public static SnesEventPackage Parse(JsonElement e)
+        {
+            var p = new SnesEventPackage
+            {
+                Name = e.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
+                Game = e.TryGetProperty("game", out var g) ? g.GetString() ?? "" : "",
+                Dialect = e.TryGetProperty("dialect", out var dn) && dn.ValueKind == JsonValueKind.String ? dn.GetString() ?? "" : "",
+                CodeBase = e.TryGetProperty("code_base", out var cb) ? cb.GetInt32() : 0,
+                Code = Convert.FromBase64String(e.GetProperty("code").GetString() ?? ""),
+            };
+            if (e.TryGetProperty("dialog", out var dl))
+                foreach (var x in dl.EnumerateObject())
+                {
+                    var v = x.Value;
+                    var line = new Line
+                    {
+                        // a port may write its own lines in the message files' form (line breaks as a literal \n, which
+                        // the game's loader turns into line breaks); the VM sets them straight into the game's text
+                        Text = (v.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "").Replace("\\n", "\n"),
+                        Key = v.TryGetProperty("key", out var k) ? k.GetString() : null,
+                        Choices = v.TryGetProperty("choices", out var c) ? c.GetInt32() : 0,
+                    };
+                    if (v.TryGetProperty("keys", out var ks))
+                    {
+                        var l = new List<string>();
+                        foreach (var s in ks.EnumerateArray()) l.Add(s.GetString());
+                        line.Keys = l.ToArray();
+                    }
+                    if (v.TryGetProperty("choice_keys", out var ck))
+                    {
+                        var l = new List<string>();
+                        foreach (var s in ck.EnumerateArray()) l.Add(s.GetString());
+                        line.ChoiceKeys = l.ToArray();
+                    }
+                    p.Dialog[int.Parse(x.Name)] = line;
+                }
+            Ints(e, "items", p.Items);
+            Ints(e, "songs", p.Songs);
+            Ints(e, "sounds", p.Sounds);
+            Ints(e, "characters", p.Characters);
+            if (e.TryGetProperty("packs", out var pk))
+                foreach (var x in pk.EnumerateObject())
+                {
+                    int party = x.Value.TryGetProperty("party", out var pp) && pp.ValueKind == JsonValueKind.Number ? pp.GetInt32() : -1;
+                    p.Packs[int.Parse(x.Name)] = (x.Value.GetProperty("formation").GetInt32(), party);
+                }
+            if (e.TryGetProperty("maps", out var mp))
+                foreach (var x in mp.EnumerateObject())
+                {
+                    var room = new Room();
+                    if (x.Value.TryGetProperty("pr", out var pr) && pr.ValueKind == JsonValueKind.Object)
+                    {
+                        if (pr.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number) room.PrMap = id.GetInt32();
+                        if (pr.TryGetProperty("name", out var nm)) room.PrName = nm.GetString();
+                    }
+                    if (x.Value.TryGetProperty("entities", out var ents))
+                        foreach (var en in ents.EnumerateObject()) room.Entities[Convert.ToInt32(en.Name, 16)] = en.Value.GetInt32();
+                    if (x.Value.TryGetProperty("entrance", out var ent) && ent.ValueKind == JsonValueKind.Number) room.Entrance = ent.GetInt32();
+                    if (x.Value.TryGetProperty("tiles", out var tl))
+                        foreach (var t in tl.EnumerateArray()) room.Tiles[(t[0].GetInt32(), t[1].GetInt32())] = t[2].GetInt32();
+                    if (x.Value.TryGetProperty("npcs", out var np))
+                        foreach (var t in np.EnumerateArray())
+                            room.Npcs.Add(new Npc { Index = t[0].GetInt32(), X = t[1].GetInt32(), Y = t[2].GetInt32(), Event = t[3].GetInt32(), ShowBit = t[4].GetInt32() });
+                    if (x.Value.TryGetProperty("rooms", out var rs))
+                        foreach (var r in rs.EnumerateArray())
+                        {
+                            var pr2 = new PrRoom
+                            {
+                                Id = r.TryGetProperty("id", out var rid) && rid.ValueKind == JsonValueKind.Number ? rid.GetInt32() : -1,
+                                Name = r.TryGetProperty("name", out var rn) ? rn.GetString() : null,
+                                Dx = r.GetProperty("dx").GetInt32(), Dy = r.GetProperty("dy").GetInt32(),
+                                Copy = r.TryGetProperty("copy", out var rc) && rc.ValueKind == JsonValueKind.True,
+                            };
+                            if (r.TryGetProperty("entities", out var re))
+                                foreach (var en in re.EnumerateObject()) pr2.Entities[Convert.ToInt32(en.Name, 16)] = en.Value.GetInt32();
+                            if (r.TryGetProperty("triggers", out var tr))
+                                foreach (var t in tr.EnumerateArray())
+                                    pr2.Triggers.Add(new Trigger
+                                    {
+                                        Kind = t[0].GetString(), X = t[1].GetInt32(), Y = t[2].GetInt32(), Event = t[3].GetInt32(),
+                                        ObjectId = t[4].GetInt32(), PropObjectId = t[5].GetInt32(), EntityId = t[6].GetInt32(),
+                                    });
+                            room.PrRooms.Add(pr2);
+                        }
+                    p.Maps[int.Parse(x.Name)] = room;
+                }
+            if (e.TryGetProperty("owned", out var ow))
+                foreach (var v in ow.EnumerateArray()) p.Owned.Add(v.GetInt32());
+            if (e.TryGetProperty("exits", out var ex))
+                foreach (var x in ex.EnumerateObject())
+                {
+                    var to = new HashSet<int>();
+                    foreach (var v in x.Value.EnumerateArray()) to.Add(v.GetInt32());
+                    p.Exits[int.Parse(x.Name)] = to;
+                }
+            if (e.TryGetProperty("warps", out var wp))
+                foreach (var x in wp.EnumerateObject())
+                    p.Warps[int.Parse(x.Name)] = (x.Value[0].GetInt32(), x.Value[1].GetInt32(), x.Value[2].GetInt32());
+            if (e.TryGetProperty("parents", out var pa) && pa.ValueKind == JsonValueKind.Object)
+            {
+                if (pa.TryGetProperty("warps", out var pw))
+                    foreach (var v in pw.EnumerateArray()) p.ParentWarps.Add(v.GetInt32());
+                if (pa.TryGetProperty("maps", out var pm))
+                    foreach (var x in pm.EnumerateObject())
+                        p.Parents[int.Parse(x.Name)] = (x.Value[0].GetInt32(), x.Value[1].GetInt32(), x.Value[2].GetInt32());
+            }
+            if (e.TryGetProperty("start", out var st) && st.ValueKind == JsonValueKind.Object && st.TryGetProperty("event", out var se))
+            {
+                int Int(string k) => st.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : -1;
+                p.Start = new StartInfo { Event = se.GetInt32(), SnesMap = Int("snes_map"), Map = Int("map"), Point = Int("point"), Warp = Int("warp") };
+            }
+            if (e.TryGetProperty("init_bits", out var ib) && ib.ValueKind == JsonValueKind.Object &&
+                ib.TryGetProperty("first", out var ibf) && ib.TryGetProperty("hex", out var ibh))
+            {
+                var hex = ibh.GetString() ?? "";
+                p.InitFirst = ibf.GetInt32();
+                p.InitBits = new byte[hex.Length / 2];
+                for (int i = 0; i < p.InitBits.Length; i++) p.InitBits[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+            }
+            if (e.TryGetProperty("added", out var ad) && ad.ValueKind == JsonValueKind.Object)
+                foreach (var x in ad.EnumerateObject())
+                {
+                    var l = new List<AddedNpc>();
+                    foreach (var v in x.Value.EnumerateArray())
+                        l.Add(new AddedNpc { SnesMap = v.GetProperty("snes_map").GetInt32(), Npc = v.GetProperty("npc").GetInt32(),
+                                             ShowBit = v.GetProperty("show_bit").GetInt32(), Entity = v.GetProperty("entity").GetInt32() });
+                    p.Added[int.Parse(x.Name)] = l;
+                }
+            if (e.TryGetProperty("item_events", out var ie) && ie.ValueKind == JsonValueKind.Object)
+                foreach (var x in ie.EnumerateObject())
+                {
+                    var it = new ItemEvent { Content = int.Parse(x.Name) };
+                    if (x.Value.TryGetProperty("entry", out var en)) it.Entry = en.GetInt32();
+                    if (x.Value.TryGetProperty("snes_item", out var si)) it.SnesItem = si.GetInt32();
+                    if (x.Value.TryGetProperty("keep", out var kp)) it.Keep = kp.ValueKind == JsonValueKind.True;
+                    if (x.Value.TryGetProperty("deny_snes_maps", out var deny))
+                        foreach (var v in deny.EnumerateArray()) it.Deny.Add(v.GetInt32());
+                    p.ItemEvents[it.Content] = it;
+                }
+            if (e.TryGetProperty("events", out var evs) && evs.ValueKind == JsonValueKind.Array)
+            {
+                int id = 0;
+                foreach (var v in evs.EnumerateArray()) { if (v.ValueKind == JsonValueKind.Number && v.GetInt32() >= 0) p.Events[id] = v.GetInt32(); id++; }
+            }
+            if (e.TryGetProperty("entries", out var ens))
+                foreach (var x in ens.EnumerateObject())
+                {
+                    var en = new Entry();
+                    foreach (var c in x.Value.GetProperty("cases").EnumerateArray())
+                    {
+                        var conds = new List<(int, bool)>();
+                        var cmps = new List<Compare>();
+                        foreach (var b in c[0].EnumerateArray())
+                        {
+                            // [bit, 1|0], or a state compare [quantity, op, [values]]
+                            if (b[0].ValueKind == JsonValueKind.String)
+                            {
+                                var vals = new List<int>();
+                                foreach (var v in b[2].EnumerateArray()) vals.Add(v.GetInt32());
+                                cmps.Add(new Compare { Quantity = b[0].GetString(), Op = b[1].GetString(), Values = vals.ToArray() });
+                            }
+                            else conds.Add((b[0].GetInt32(), b[1].GetInt32() != 0));
+                        }
+                        en.Cases.Add((conds.ToArray(), c[1].GetInt32()));
+                        en.Compares.Add(cmps.ToArray());
+                    }
+                    if (x.Value.TryGetProperty("sets", out var setsEl))
+                        foreach (var c in setsEl.EnumerateArray())
+                        {
+                            var w = new List<(int, bool)>();
+                            foreach (var b in c.EnumerateArray()) w.Add((b[0].GetInt32(), b[1].GetInt32() != 0));
+                            en.Sets.Add(w.ToArray());
+                        }
+                    if (x.Value.TryGetProperty("npc_list", out var nl))
+                    {
+                        var l = new List<int>();
+                        foreach (var v in nl.EnumerateArray()) l.Add(v.GetInt32());
+                        en.NpcList = l.ToArray();
+                    }
+                    p.Entries[int.Parse(x.Name)] = en;
+                }
+            if (e.TryGetProperty("bit_cases", out var bc))
+                foreach (var x in bc.EnumerateObject()) p.BitCases[int.Parse(x.Name)] = x.Value.GetInt32();
+            if (e.TryGetProperty("pr_ops", out var po))
+                foreach (var x in po.EnumerateObject()) p.PrOps[int.Parse(x.Name)] = ReadOps(x.Value);
+            if (e.TryGetProperty("pr_ops_room", out var pr3))
+                foreach (var x in pr3.EnumerateObject())
+                    foreach (var r in x.Value.EnumerateObject())
+                        p.PrOpsRoom[(int.Parse(x.Name), int.Parse(r.Name))] = ReadOps(r.Value);
+            return p;
+        }
+
+        // one command's PR ops: {"ops": [...], "blocks": [[label, [ops]]]}; no ops = done, nothing for the PR to do
+        static Ops ReadOps(JsonElement v)
+        {
+            var ops = new Ops();
+            if (v.TryGetProperty("after_warp", out var warp)) ops.AfterWarp = warp.GetInt32();
+            if (v.TryGetProperty("starting_jobs", out var jobs))
+                ops.StartingJobs = jobs.EnumerateArray().Select(j => j.GetInt32()).ToArray();
+            foreach (var o in v.GetProperty("ops").EnumerateArray()) ops.Main.Add(ReadOp(o));
+            if (v.TryGetProperty("blocks", out var bl))
+                foreach (var b in bl.EnumerateArray())
+                {
+                    var l = new List<PrScriptBuilder.Op>();
+                    foreach (var o in b[1].EnumerateArray()) l.Add(ReadOp(o));
+                    ops.Blocks.Add((b[0].GetString(), l));
+                }
+            if (v.TryGetProperty("bits", out var bits))
+                foreach (var b in bits.EnumerateArray()) ops.Bits.Add((b[0].GetInt32(), b[1].GetInt32() != 0));
+            return ops;
+        }
+
+        // a command's PR ops in the PR room the event runs in: the room's own (pr_ops_room), else the command's
+        public bool TryOps(int addr, int prRoom, out Ops ops) =>
+            prRoom >= 0 && PrOpsRoom.TryGetValue((addr, prRoom), out ops) || PrOps.TryGetValue(addr, out ops);
+
+        // one op in the PR's script format (tools/pr_script.py): label, mnemonic, operands {iValues, rValues, sValues}, type
+        public static PrScriptBuilder.Op ReadOp(JsonElement o)
+        {
+            var op = new PrScriptBuilder.Op
+            {
+                Label = o.TryGetProperty("label", out var l) ? l.GetString() ?? "" : "",
+                Mnemonic = o.GetProperty("mnemonic").GetString(),
+                Comment = o.TryGetProperty("comment", out var c) ? c.GetString() ?? "" : "",
+                Kind = o.TryGetProperty("type", out var t) ? t.GetInt32() : 1,
+            };
+            var opr = o.GetProperty("operands");
+            var iv = new List<object>();
+            foreach (var v in opr.GetProperty("iValues").EnumerateArray())
+                iv.Add(v.ValueKind == JsonValueKind.String ? (object)v.GetString() : v.ValueKind == JsonValueKind.Number ? (object)(int)v.GetDouble() : 0);
+            var sv = new List<string>();
+            foreach (var v in opr.GetProperty("sValues").EnumerateArray()) sv.Add(v.GetString() ?? "");
+            var rv = new List<double>();
+            foreach (var v in opr.GetProperty("rValues").EnumerateArray()) rv.Add(v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0);
+            op.I = iv.ToArray(); op.S = sv.ToArray(); op.R = rv.ToArray();
+            return op;
+        }
+    }
+}

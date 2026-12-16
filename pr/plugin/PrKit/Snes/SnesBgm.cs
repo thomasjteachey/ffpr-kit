@@ -197,6 +197,16 @@ namespace PrKit.Snes
         static bool IsBgm(AudioManager m, StaticChannelController c) =>
             m != null && c != null && m.bgmChannel != null && m.bgmChannel.Pointer == c.Pointer;
 
+        static bool KeepBattleMusic() => Rules.KeepBattleMusic.Count != 0 &&
+            Rules.KeepBattleMusic.TryGetValue(MapScripts.MapId, out int index) &&
+            Last.Interpreter.DataStorage.Instance?.Get(Last.Interpreter.DataStorage.Category.kMapLocalVariable, index) == 1;
+
+        static int? EventValue(string category, int index)
+        {
+            if (!Enum.TryParse<Last.Interpreter.DataStorage.Category>("k" + category, out var key)) return null;
+            return Last.Interpreter.DataStorage.Instance?.Get(key, index);
+        }
+
         // the battle's own song (rules.Battles by monster party): keep the field's, or play one where the
         // game keeps the field's
         public static void BattleBgm_Prefix(ref int __0)
@@ -225,16 +235,25 @@ namespace PrKit.Snes
             return CarrierId();
         }
 
-        public static bool Play_Prefix(AudioManager __instance, AudioType __0, ref int __1, int __2, float __3, ref int __result)
+        public static bool Play_Prefix(AudioManager __instance, AudioType __0, ref int __1, int __2, float __3, ref int __result, out bool __state)
         {
+            __state = false;
             if (__0 != AudioType.BGM) return true;
             try
             {
                 am = __instance;
                 if (!Active || __2 < 0 || __2 > 1) { pendingBattleSlot = int.MinValue; return true; }
                 int pr = __1;
+                if ((__2 == 1 || pr == Rules.FanfareTrack) && KeepBattleMusic())
+                {
+                    Note($"{(pr == Rules.FanfareTrack ? "victory" : "battle music")} PR {pr}: keeps the event song");
+                    pendingBattleSlot = int.MinValue;
+                    __result = 0;
+                    __state = true;
+                    return false;
+                }
                 var ch = Rules.Resolve(pr, __2, MapScripts.MapId, __2 == 1 ? pendingBattleSlot : int.MinValue,
-                                       chans.PlayingSlot(__2), s => Pack.Songs.ContainsKey(s), battleParty);
+                                       chans.PlayingSlot(__2), s => Pack.Songs.ContainsKey(s), battleParty, EventValue);
                 pendingBattleSlot = int.MinValue;
                 if (__2 == 0 && pr != Rules.FanfareTrack) battleParty = -1;   // back on the field: no battle's fanfare
                 __1 = chans.Play(__2, pr, __3, ch);
@@ -246,9 +265,9 @@ namespace PrKit.Snes
             catch (Exception e) { Hooks.WarnOnce("snes-bgm-play", e); return true; }
         }
 
-        public static void Play_Postfix(AudioManager __instance, AudioType __0, int __2, int __result)
+        public static void Play_Postfix(AudioManager __instance, AudioType __0, int __2, int __result, bool __state)
         {
-            if (__0 != AudioType.BGM || __2 < 0 || __2 > 1) return;
+            if (__state || __0 != AudioType.BGM || __2 < 0 || __2 > 1) return;
             chans.Chans[__2].Serial = __result;
             if (chans.Ours(__2)) MuteNow(__instance, __2);
         }
@@ -265,14 +284,16 @@ namespace PrKit.Snes
 
         public static void StopId_Prefix(int __0, float __1) => chans.StopSerial(__0, __1);
 
-        public static void Suspend_Prefix(AudioManager __instance, StaticChannelController __0, int __1, float __2)
+        public static bool Suspend_Prefix(AudioManager __instance, StaticChannelController __0, int __1, float __2)
         {
             try
             {
-                if (!IsBgm(__instance, __0) || __1 < 0 || __1 > 1) return;
+                if (!IsBgm(__instance, __0) || __1 < 0 || __1 > 1) return true;
+                if (__1 == 0 && Active && KeepBattleMusic()) return false;
                 chans.Suspend(__1, __2);
             }
             catch (Exception e) { Hooks.WarnOnce("snes-bgm-suspend", e); }
+            return true;
         }
 
         public static void Resume_Prefix(AudioManager __instance, StaticChannelController __0, int __1, float __2)

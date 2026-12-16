@@ -7,8 +7,8 @@ using HarmonyLib;
 
 namespace PrKit
 {
-    // A mod's own saves, apart from the game's and other mods' (the user, 2026-11-19: "wc/mod need to be
-    // using different save directories than the vanilla ones"). The game keeps every file in one folder,
+    // A mod's own saves, apart from the game's and other mods' (2026-11-19: seed mods must be
+    // using different save directories than the vanilla ones). The game keeps every file in one folder,
     // Documents/My Games/FINAL FANTASY <n> PR/Steam/<Steam id> (SaveSlotManager.GetSavePath), each named
     // base64(sha256(name + ".sav")) with '/' as '=' (FileOperationUtility.ConvertSha256): slot1..slot20,
     // slot21 (autosave), slot22 (suspend), system_slot (which slots exist), PictureBook (the bestiary),
@@ -18,9 +18,9 @@ namespace PrKit
     // stay shared. On a mod's first start its save list begins as a copy of the shared one (nothing is
     // moved or deleted: the game's own files stay as they are); from then on each list is its own.
     //
-    //   ModSaves.Apply(harmony, "WorldsCollide");   in the plugin's Load
+    //   ModSaves.Apply(harmony, "MyMod");   in the plugin's Load
     //
-    // Lists in folders (a seed mod's saves per seed; WC issue 13, 2026-12-11): with ListFolder set, the
+    // Lists in folders (a seed mod's saves per seed, 2026-12-11): with ListFolder set, the
     // slots, autosave, quick save and system_slot (which slots exist) live in "<Tag>/<list>/" under the
     // save folder, by the game's own hashed names; the game shows only the current list. Steam Cloud
     // doesn't reach these (the user chose per-seed lists over cloud sync for them). The bestiary stays
@@ -44,7 +44,7 @@ namespace PrKit
         // tests: the game's save folder is this one instead (a copy of the player's), so a test run can do a
         // mod's first start for real (the copy, then loading through the mod's names) without touching
         // the player's folder or Steam Cloud; set before the game first looks for a save: by a mod's own
-        // request (the mod's probe: savesandbox=<dir>) or the kit's (prkit_test.request savesandbox=<dir>, read
+        // request (a mod's probe: savesandbox=<dir>) or the kit's (prkit_test.request savesandbox=<dir>, read
         // here). The test runner's sandbox: pr/build/save_sandbox/<name> (copies of the Deck's saves, 2026-11-20)
         public static string Sandbox;
         static bool sandboxAsked;
@@ -137,7 +137,7 @@ namespace PrKit
         }
 
         // the newest save with at least `members` in its party (test runs: a real party, not the opening's), not
-        // on a world map when another will do: a mod probe battle started on the world map right after loading
+        // on a world map when another will do: a mod's probe battle started on the world map right after loading
         // (the PC's slot 11, map 1) ended with a second game process, twice on 2026-11-20 (cause still open)
         public static Last.Management.SaveSlotData NewestWithParty(int members = 3)
         {
@@ -166,12 +166,12 @@ namespace PrKit
         // FF6's world maps (map.csv: Map_10010 the World of Balance, Map_10020 the World of Ruin, Map_10010_1)
         public static bool IsWorldMap(int mapId) => Game.Current == PrGame.FF6 && (mapId == 1 || mapId == 2 || mapId == 575);
 
-        // --- loading a save at the title (headless test runs: the kit harness's "load", the mod's probe) ----------
+        // --- loading a save at the title (headless test runs: the kit harness's "load", a mod's probe) ----------
         // As the title's Load window does it (LoadGameWindowController's confirm, decompiled in tools/decomp/load
         // and tools/decomp/titleload): a fade-out, the slot read (SaveSlotManager.LoadAsync), LoadData
         // .RestoreSaveData, MapLoadProcessor.Start, then the title's SubSceneLoadingWait(false), which loads the
         // field's scene and switches to it only once the screen has faded out (FadeManager.IsStateFadeOut: with
-        // useFade false the caller fades). The harness and WcTest left the fade out, so the switch never came:
+        // useFade false the caller fades). The harness and a mod's test left the fade out, so the switch never came:
         // "the title's load reads the save and stalls" (2026-11-07..20), and the title's idle demo (map 609) later
         // passed for a loaded field. The in-game load (GotoLoadSaveData) does nothing at the title.
         // The rest of the Load window's part, also missing until then: its slot read (SaveListController

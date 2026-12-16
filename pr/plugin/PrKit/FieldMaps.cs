@@ -11,8 +11,8 @@ namespace PrKit
     // The field (FieldMap and its fieldController) without searching every loaded object.
     //
     // Object.FindObjectOfType<FieldMap>() walks every object in the scene. On the Steam Deck that takes
-    // ~40 ms a call: the mod's recovery points, Gau's rages and its stray-magic check made field walking
-    // freeze for ~3 frames twice a second (the user, 2026-11-29; measured with Battle Options' walk log).
+    // ~40 ms a call: a mod's recovery points, Gau's rages and its stray-magic check made field walking
+    // freeze for ~3 frames twice a second (the user, 2026-11-29; measured with a mod's walk log).
     // Current reads the field from the game's scene manager instead (its loaded sub-scenes: a short
     // list), keeps it while that object lives, and answers the way FindObjectOfType did: the field map
     // while it's loaded and its GameObject active (not during a battle or the title), else null.

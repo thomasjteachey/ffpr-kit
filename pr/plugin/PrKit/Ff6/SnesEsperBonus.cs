@@ -9,10 +9,10 @@ namespace PrKit.Ff6
     // esper_bonus: vanilla's and the seed's by PR magicite content id). The PR builds its bonuses in code
     // (Serial.FF6.Management.MagicStoneData: type, value, text by magicite content id), so an esper whose
     // bonus changed answers as a vanilla esper with that bonus does (its "donor"). Four codes no vanilla
-    // esper has: Speed +2 (Speed +1's, doubled), HP +100% (HP +10%'s, x10), and BC's LV -1
-    // and LV +50% (half of the next level's EXP requirement). No bonus: an esper without one. Written for Worlds Collide
-    // (WcEspers, -ebs/-ebr), in the kit
-    // since 2026-11-20 for Beyond Chaos (its `e`).
+    // esper has: Speed +2 (Speed +1's, doubled), HP +100% (HP +10%'s, x10), and a mod's LV -1
+    // and LV +50% (half of the next level's EXP requirement). No bonus: an esper without one. Written for a mod
+    // (its -ebs/-ebr seed flags), in the kit
+    // since 2026-11-20 for a second mod.
     public static class SnesEsperBonus
     {
         public static Func<IReadOnlyDictionary<int, int>> Seed = () => null;      // the seed's codes where they differ
@@ -138,7 +138,7 @@ namespace PrKit.Ff6
             finally { busy = false; }
         }
 
-        // BC's code 8 (randomizer.py: manage_esper_boosts) adds half of the EXP needed
+        // A mod's code 8 (randomizer.py: manage_esper_boosts) adds half of the EXP needed
         // from the new level to the following one. Apply it before the PR's level-up pass
         // so that the provider persists the extra EXP with its resulting character data.
         public static void Level_Prefix(Last.Data.User.OwnedCharacterData target, out int __state)
@@ -172,7 +172,7 @@ namespace PrKit.Ff6
             catch (Exception e) { Hooks.WarnOnce("esper-level50", e); }
         }
 
-        // BC's code 7 (manage_esper_boosts) cancels the gained level and takes one more,
+        // A mod's code 7 (manage_esper_boosts) cancels the gained level and takes one more,
         // resets EXP to the lower level's threshold, and lowers two random stats by one.
         // Its SNES routine leaves a gain to level 2 alone.
         public static void Level_Postfix(Last.Data.User.OwnedCharacterData target,

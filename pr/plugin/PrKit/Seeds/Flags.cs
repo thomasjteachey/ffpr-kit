@@ -8,21 +8,21 @@ using System.Text.Json;
 namespace PrKit.Seeds
 {
     // A randomizer's flags as an options screen sees them, plus the state the player edits. Read from a
-    // flags JSON a mod's exporter writes from the randomizer's own definitions (Worlds Collide:
-    // tools/wc_flags_export.py, its argparse; Beyond Chaos: tools/bc_flags_export.py, its options.py):
+    // flags JSON a mod's exporter writes from the randomizer's own definitions (a mod:
+    // tools/<mod>_flags_export.py, reading the randomizer's argparse or options module):
     //   {"style": "space" | "colon", "version", "flags": {flag: {label, help, type: bool/int/float/str,
     //    nargs, metavar, min, max, choices, default, code, port, special, conflicts, requires, children}},
     //    "sections": [{title, port, rows: [{kind: "flag", flag, indent} | {kind: "choice", label, options}]}],
     //    "presets": {name: flags}, "modes": [{name, label, help, forced, prohibited, ported}]}
-    // Flag strings: "space" (WC) = `-flag value value`; "colon" (BC) = `name` for a switch, `name:value`
+    // Flag strings: "space" = `-flag value value`; "colon" = `name` for a switch, `name:value`
     // otherwise. No Unity here: a mod's offline tests check parsing and serializing against the
-    // randomizer itself (plugin/Wc.Tests, plugin/Bc.Tests). Moved here from WC's WcFlags.cs (2026-11-20).
+    // randomizer itself (each mod's own test project). Moved here from a mod's own flags code (2026-11-20).
     public enum FlagType { Bool, Int, Float, Str }
 
     public sealed class FlagDef
     {
         public string Flag, Label, Help, Section;
-        public string Code;              // what the randomizer calls it, when the label isn't that (BC: "b", "expboost")
+        public string Code;              // what the randomizer calls it, when the label isn't that (e.g. "b", "expboost")
         public string Port = "yes";      // does the Pixel Remaster port carry its effect: yes / partly / no / na
         public FlagType Type;
         public int Nargs = 1;          // 0 switch, 1 value, 2 two values (MIN MAX), -1 optional value ('?')
@@ -30,7 +30,7 @@ namespace PrKit.Seeds
         public double? Min, Max;
         public string[] Choices;       // allowed values (strings as the randomizer prints them)
         public string Default;
-        public string Special;         // a value besides the range (BC: "random")
+        public string Special;         // a value besides the range (e.g. "random")
         public string[] Conflicts = Array.Empty<string>();          // turning this on turns these off
         public List<Dictionary<string, string>> Requires = new List<Dictionary<string, string>>();  // any of these sets: flag -> value, "*" or "true"/"false"
         public string[] Children = Array.Empty<string>();           // flags shown under this one while it's on
@@ -70,7 +70,7 @@ namespace PrKit.Seeds
         public readonly List<Mode> Modes = new List<Mode>();
         public FlagStyle Style = FlagStyle.Space;
         public string Version = "";
-        public string WcVersion { get => Version; set => Version = value; }   // WC's name for it
+        public string WcVersion { get => Version; set => Version = value; }   // A mod's name for it
 
         public static FlagSet Load(string json)
         {
@@ -190,8 +190,8 @@ namespace PrKit.Seeds
 
         public static List<string> Defaults(FlagDef d)
         {
-            // the default when it's a real value (WC's -sc1 defaults to "", not one of its choices); a
-            // number as the flag string writes it (BC's expboost default "1.00" -> "1.0")
+            // the default when it's a real value (the seed flag -sc1 defaults to "", not one of its choices); a
+            // number as the flag string writes it (a mod's expboost default "1.00" -> "1.0")
             var def = d.Default != null && d.Default != "" && (d.Choices == null || d.Choices.Contains(d.Default)) ? d.Default : null;
             if (def != null && d.Code != null && (d.Type == FlagType.Float || d.Type == FlagType.Int) &&
                 double.TryParse(def, NumberStyles.Float, CultureInfo.InvariantCulture, out var x)) def = Num(d, x);
@@ -211,7 +211,7 @@ namespace PrKit.Seeds
             var tokens = Tokens.Split(text ?? "");
             if (Defs.Style == FlagStyle.Colon)
             {
-                // BC: `name` or `name:value`, one flag a token
+                // A mod: `name` or `name:value`, one flag a token
                 foreach (var t in tokens)
                 {
                     int colon = t.IndexOf(':');
@@ -335,7 +335,7 @@ namespace PrKit.Seeds
             }
             else if (d.Type == FlagType.Float || d.Type == FlagType.Int)
             {
-                // a special value (BC's "random") sits below the range: min -> special -> off
+                // a special value (a mod's "random") sits below the range: min -> special -> off
                 if (d.Special != null && cur == d.Special)
                 {
                     if (dir > 0) values[slot] = Num(d, d.Min ?? 0);
@@ -396,7 +396,7 @@ namespace PrKit.Seeds
     }
 
     // shlex-like splitting/quoting for flag strings (the randomizers' own strings never need quotes,
-    // but a value can be empty: WC's -nm1 "")
+    // but a value can be empty: the seed flag -nm1 "")
     public static class Tokens
     {
         public static List<string> Split(string s)

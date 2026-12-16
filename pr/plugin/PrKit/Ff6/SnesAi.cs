@@ -5,8 +5,8 @@ namespace PrKit.Ff6
 {
     // FF6's monster AI script interpreter, ported from the SNES game's own code (bank C2 1A2F-2065:
     // everything8215/ff6 src/battle/ai_cmd.asm, ExecMonsterAction/ExecAIRetal in action_1/action_2.asm),
-    // so a monster runs its SNES script exactly as the SNES does. Written for Worlds Collide (the user,
-    // 2026-11-12: "please make all enemies/bosses behave like WC SNES"; WcPlugin/WcEnemyAi*.cs run it
+    // so a monster runs its SNES script exactly as the SNES does. Written for a mod (the user,
+    // 2026-11-12: "please make all enemies/bosses behave like the SNES"; the mod's own enemy-AI code runs it
     // in the PR's battles); in the modding kit since 2026-11-19 so any FF6 mod's plugin can run its
     // ROM's scripts (the mod next; compiled into FF6 plugins only: PrKit.props, Ff6/). Pure logic: the battle comes in through
     // ISnesAiBattle and the result is the list of actions the monster queues, in order (attacks with their
@@ -149,6 +149,9 @@ namespace PrKit.Ff6
             m.CounterLoop = m.CounterStart < 0 ? 0 : m.CounterStart;
             return m;
         }
+
+        // its state as of now, to run ahead on without changing it (the script is shared, read only)
+        public SnesAiMonster Copy() => (SnesAiMonster)MemberwiseClone();
     }
 
     public static class SnesAi
@@ -196,6 +199,32 @@ namespace PrKit.Ff6
             }
             term = 0xFF;
             return pos;
+        }
+
+        internal const int MorphAnimation = 0x0E;
+
+        internal static bool IsMorphPair(int enterMode, int incoming, int exitMode, int outgoing)
+        {
+            return (enterMode == 0 || enterMode == 2) && (exitMode == 1 || exitMode == 3) &&
+                incoming > 0 && incoming < 64 && (incoming & (incoming - 1)) == 0 &&
+                outgoing > 0 && outgoing < 64 && (outgoing & (outgoing - 1)) == 0 && incoming != outgoing;
+        }
+
+        // Find the forms worth keeping on the native AI interpreter before their first reveal.
+        // Advance by command size so a literal F5 in an operand cannot be mistaken for an opcode.
+        internal static int MorphReveals(byte[] script, int selfSlot)
+        {
+            int reveals = 0;
+            for (int pos = 0; pos < script.Length;)
+            {
+                int op = script[pos];
+                int size = op >= 0xF0 ? CmdSize[op - 0xF0] : 1;
+                if (pos + size > script.Length) break;
+                if (op == 0xF5 && script[pos + 1] == MorphAnimation && (script[pos + 2] == 0 || script[pos + 2] == 2))
+                    reveals |= script[pos + 3] == 0 ? 1 << selfSlot : script[pos + 3] & 0x3F;
+                pos += size;
+            }
+            return reveals;
         }
 
         // CheckAITarget: the mask for target code `code` as monster `self` sees it, 0 if nobody valid.

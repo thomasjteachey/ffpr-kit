@@ -7,7 +7,7 @@ using Last.Defaine;
 
 namespace PrKit.Ff6
 {
-    // A mod's own Blitz inputs, for any FF6 mod (2026-11-20, for Beyond Chaos's `l`, random Blitz inputs).
+    // A mod's own Blitz inputs, for any FF6 mod (2026-11-20, for a randomizer's random Blitz inputs).
     // SNES: C4/7A40, 12 bytes a Blitz (Pummel .. Bum Rush), up to 11 button codes then $01, the last byte
     // the length x 2; codes 3 X, 4 Y, 5 L, 6 R, 7 down-left, 8 down, 9 down-right, A right, B up-right,
     // C up, D up-left, E left. PR: the Blitz is picked from a list, then its input is asked for and shown;
@@ -17,7 +17,7 @@ namespace PrKit.Ff6
     // each SNES button is learned from the game's own lists for vanilla's eight Blitzes (position by
     // position where a list is as long as the SNES's), so a mod's sequence asks for what the PR asks for the
     // same buttons. A sequence equal to a vanilla Blitz's gets the PR's own list for that Blitz. Opt-in: the mod
-    // sets Seed and calls Patch once (BC's `l`; BNW's fixed table since 2026-12-03, BnwPlugin/BlitzInputs.cs).
+    // sets Seed and calls Patch once (a randomizer's random inputs; a mod's fixed table).
     public static class SnesBlitzInputs
     {
         public static Func<IReadOnlyDictionary<int, int[]>> Seed = () => null;   // PR ability id -> SNES codes (no $01)
@@ -101,7 +101,7 @@ namespace PrKit.Ff6
                 var seed = Seed();
                 if (seed == null || !seed.TryGetValue(abilityId, out var codes) || codes == null || codes.Length == 0) return;
                 if (map == null) Learn(__instance);
-                // a vanilla Blitz's buttons (BNW moved Suplex's and Air Blade's to other slots): the PR's own list for
+                // a vanilla Blitz's buttons (a mod moved Suplex's and Air Blade's to other slots): the PR's own list for
                 // that Blitz, exactly as the game asks for it; the Blitz's own slot keeps the game's answer
                 int same = Array.FindIndex(VanillaSnes, v => v.SequenceEqual(codes));
                 if (same >= 0)

@@ -1,0 +1,227 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using Last.Management;
+using Last.Map;
+
+namespace PrKit.Events
+{
+    // The trigger router (docs/one-button-porting.md, phase 2): in a room the VM owns (the package's "owned" SNES maps:
+    // rooms the mod changed), the ROM's own trigger tables decide what runs, not the PR's scenes.
+    //  - Talking to an NPC or stepping on a trigger object: the game asks EventProcedure.RequestEntityAction(entity) for
+    //    both. The router matches the entity to the package's triggers for this PR room (the PR object that stands for an
+    //    SNES tile or NPC trigger), runs that SNES event on the VM, and the PR's own scene doesn't start.
+    //  - Entering the room: once the room is on the field and its own load script is done, the SNES map's entrance event.
+    // Rooms the VM doesn't own keep the PR's own events. Last.* only: every PR's field asks the same way.
+    //
+    // Several SNES maps can share one PR room (story copies of a place, lookalikes, the other world's twin). Which one
+    // the room is now (Choose), in order: the SNES map the VM's own warp named; else the maps the room before's SNES
+    // exits lead to (the package's exits), when any of them is drawn here; then, among those, the map with the most
+    // trigger objects on the field that no other candidate has (the PR's load script shows the story layer that fits
+    // the story state), then the most on the field; then the package's Rank (own over copy).
+    public static class SnesEventRouter
+    {
+        public static bool On;
+        static bool patched;
+        static int lastRevision = -1, arrivedPr = -1, arrivedSnes = -1, choiceRevision = -1, prevSnes = -1;
+        static bool entranceDue;
+        static int changedFrame;
+        static (int SnesMap, SnesEventPackage.Room Room, SnesEventPackage.PrRoom Pr)? choice;
+        public static string LastRoute = "", LastChoice = "";
+        public static int Routed;
+        // talk events an event changed in this room visit: (SNES map, SNES object) -> event address (actor_event)
+        static readonly Dictionary<(int, int), int> events = new Dictionary<(int, int), int>();
+
+        public static void SetEvent(int snesMap, int obj, int ev) => events[(snesMap, obj)] = ev;
+
+        public static void Enable(Harmony h)
+        {
+            On = true;
+            if (patched) return;
+            patched = true;
+            var m = AccessTools.Method(typeof(EventProcedure), "RequestEntityAction");
+            if (m == null) { Kit.Warn("[snesev] EventProcedure.RequestEntityAction not found: no trigger routing"); return; }
+            h.Patch(m, prefix: new HarmonyMethod(typeof(SnesEventRouter), nameof(RequestEntityAction_Prefix)));
+        }
+
+        // the room the field shows, if the package knows it and the VM owns the SNES map it stands for now
+        public static (int SnesMap, SnesEventPackage.Room Room, SnesEventPackage.PrRoom Pr)? Here()
+        {
+            var c = Current();
+            return c != null && SnesEventRunner.Package.Owned.Contains(c.Value.SnesMap) ? c : null;
+        }
+
+        // the SNES map the room on the field stands for (owned or not), chosen once per room visit
+        public static (int SnesMap, SnesEventPackage.Room Room, SnesEventPackage.PrRoom Pr)? Current()
+        {
+            var p = SnesEventRunner.Package;
+            var f = FieldMaps.Active;
+            if (p == null || f == null) return null;
+            if (f.Value.Revision != choiceRevision)
+            {
+                choiceRevision = f.Value.Revision;
+                choice = Choose(p, f.Value.MapId);
+            }
+            return choice;
+        }
+
+        static (int SnesMap, SnesEventPackage.Room Room, SnesEventPackage.PrRoom Pr)? Choose(SnesEventPackage p, int pr)
+        {
+            var all = p.Candidates(pr).ToList();
+            if (all.Count == 0) { LastChoice = $"map {pr}: no SNES map"; return null; }
+            int prefer = pr == arrivedPr ? arrivedSnes : -1;
+            var warped = all.Where(c => c.SnesMap == prefer).ToList();
+            if (warped.Count > 0) { LastChoice = $"map {pr}: SNES map {prefer} (the VM's warp)"; return warped[0]; }
+            if (all.Count == 1) { LastChoice = $"map {pr}: SNES map {all[0].SnesMap} (the only one)"; return all[0]; }
+            var set = all;
+            string why = "";
+            if (prevSnes >= 0 && p.Exits.TryGetValue(prevSnes, out var to))
+            {
+                var near = all.Where(c => to.Contains(c.SnesMap)).ToList();
+                if (near.Count > 0) { set = near; why = $"exits of SNES map {prevSnes}; "; }
+            }
+            // the field's evidence: each candidate's trigger objects that are on the field, first those no other candidate
+            // has (an object several share says nothing). An object that isn't there counts for nothing: an NPC can be
+            // hidden by the story within one SNES map too.
+            var present = OnField() ?? new HashSet<int>();
+            // (NPC objects the port added to a host room stand there whatever the room stands for: no evidence)
+            var ents = set.ToDictionary(c => c.SnesMap, c => new HashSet<int>(c.Pr.Triggers.Where(t => t.EntityId > 0 && !p.IsAdded(pr, t.EntityId)).Select(t => t.EntityId)));
+            var scored = set.Select(c =>
+            {
+                var mine = ents[c.SnesMap];
+                int own = mine.Count(e => present.Contains(e) && !ents.Any(o => o.Key != c.SnesMap && o.Value.Contains(e)));
+                return (c, own, shown: mine.Count(present.Contains), rank: p.Rank(c));
+            }).ToList();
+            var best = scored.OrderByDescending(x => x.own).ThenByDescending(x => x.shown).ThenBy(x => x.rank).ThenBy(x => x.c.SnesMap).First();
+            LastChoice = $"map {pr}: SNES map {best.c.SnesMap} ({why}objects on the field, its own/all: " +
+                         string.Join(", ", scored.Select(x => $"{x.c.SnesMap}{(p.Owned.Contains(x.c.SnesMap) ? "" : " not owned")}{(x.c.Pr.Copy ? " copy" : "")} " +
+                                                              $"{x.own}/{x.shown} of {ents[x.c.SnesMap].Count}")) + ")";
+            return best.c;
+        }
+
+        // the port's added NPC objects in this room: shown while the room stands for their SNES map and their show bit
+        // is set (the VM's state), hidden otherwise; checked every few frames
+        static int addedFrame;
+        static void ShowAdded(int prMap)
+        {
+            var p = SnesEventRunner.Package;
+            if (!p.Added.TryGetValue(prMap, out var list) || UnityEngine.Time.frameCount - addedFrame < 10) return;
+            addedFrame = UnityEngine.Time.frameCount;
+            if (MapScripts.Busy && !SnesEventRunner.Busy) return;     // the room's own load script places its objects first
+            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            if (fc?.entityList == null) return;
+            int snes = Current()?.SnesMap ?? -1;
+            foreach (var e in fc.entityList)
+            {
+                var id = e?.Property?.EntityId ?? 0;
+                var a = list.Find(x => x.Entity == id);
+                if (a == null || a.ShowBit < 0) continue;   // cutscene actors are shown and hidden by the event
+                bool show = a.SnesMap == snes && (SnesEventRunner.State == null || SnesEventRunner.State.Bit(a.ShowBit));
+                var go = e.gameObject;
+                if (go != null && go.activeSelf != show) go.SetActive(show);
+            }
+        }
+
+        // the PR entity ids of the objects on the field now, or null off the field
+        public static HashSet<int> OnField()
+        {
+            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            if (fc?.entityList == null) return null;
+            var ids = new HashSet<int>();
+            foreach (var e in fc.entityList)
+            {
+                var prop = e?.Property;
+                if (prop != null) ids.Add(prop.EntityId);
+            }
+            return ids;
+        }
+
+        // the VM's own warp named the SNES map it went to: that PR room stands for it until the party leaves
+        public static void Arrived(int prMap, int snesMap)
+        {
+            arrivedPr = prMap; arrivedSnes = snesMap;
+            choiceRevision = -1;    // chosen again: the warp's map wins
+        }
+
+        public static bool RequestEntityAction_Prefix(Last.Entity.Field.FieldEntity __0)
+        {
+            if (!On || __0 == null) return true;
+            try
+            {
+                var prop = __0.Property;
+                if (prop == null) return true;
+                int oid = prop.ObjectId, eid = prop.EntityId;
+                if (SnesEventRunner.Busy)
+                {
+                    // the VM runs one event at a time (as the SNES does): the PR's own action goes on
+                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} while the VM's event {SnesEventRunner.StatusLine()}: the PR's own";
+                    return true;
+                }
+                var here = Here();
+                if (here == null) return true;
+                // the PR entity's EntityId (the room's own numbering, the same at runtime); a runtime ObjectId is a layer index,
+                // not the tiled object id, so only an explicit object_id property matches it
+                var hits = here.Value.Pr.Triggers.Where(t => (t.PropObjectId > 0 && t.PropObjectId == oid) ||
+                                                             (t.EntityId > 0 && t.EntityId == eid)).ToList();
+                if (hits.Count == 0)
+                {
+                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} has no SNES trigger: the PR's own";
+                    return true;
+                }
+                // story variants of one PR NPC: the SNES NPC whose show bit is set
+                var pick = hits.FirstOrDefault(t => t.Kind != "npc" || Shown(here.Value.Room, t)) ?? hits[0];
+                int ev = pick.Event;
+                // an event earlier in this room visit gave the NPC another talk event
+                var npc = pick.Kind == "npc" ? here.Value.Room.Npcs.FirstOrDefault(n => n.X == pick.X && n.Y == pick.Y && n.Event == pick.Event) : null;
+                if (npc != null && SnesEventRunner.Dialect != null &&
+                    events.TryGetValue((here.Value.SnesMap, SnesEventRunner.Dialect.NpcFirst + npc.Index), out var changed)) ev = changed;
+                Routed++;
+                LastRoute = $"map {MapScripts.MapId}: {pick.Kind} ({pick.X},{pick.Y}) object {oid} entity {eid} -> SNES map {here.Value.SnesMap} event {ev:X6}" +
+                            (ev != pick.Event ? $" (changed from {pick.Event:X6})" : "");
+                Kit.Info("[snesev] route " + LastRoute);
+                SnesEventRunner.Run(ev, here.Value.SnesMap, here.Value.Pr);
+                return false;
+            }
+            catch (Exception e) { Hooks.WarnOnce("snesev-route", e); return true; }
+        }
+
+        static bool Shown(SnesEventPackage.Room room, SnesEventPackage.Trigger t)
+        {
+            var s = SnesEventRunner.State;
+            var npc = room.Npcs.FirstOrDefault(n => n.X == t.X && n.Y == t.Y && n.Event == t.Event);
+            return npc == null || s == null || npc.ShowBit < 0x300 || s.Bit(npc.ShowBit);
+        }
+
+        // each frame: a new room on the field -> its SNES entrance event, once the room's own load script is done
+        public static void Update()
+        {
+            if (!On || SnesEventRunner.Package == null) return;
+            var f = FieldMaps.Active;
+            if (f == null) return;
+            ShowAdded(f.Value.MapId);
+            if (f.Value.Revision != lastRevision)
+            {
+                // the room left: its SNES map is where the next room's exits are read from
+                prevSnes = choiceRevision == lastRevision && choice != null ? choice.Value.SnesMap : -1;
+                if (f.Value.MapId != arrivedPr) arrivedPr = arrivedSnes = -1;
+                lastRevision = f.Value.Revision;
+                events.Clear();     // a room load reads the NPCs' events from the map again
+                // a room the running scene warped into: the scene goes on there; its entrance event isn't started over it
+                // (the SNES calls it from inside the warp when the warp's flags ask; not modelled yet)
+                entranceDue = !SnesEventRunner.Busy;
+                changedFrame = UnityEngine.Time.frameCount;
+            }
+            // the choice reads the field's objects: only once the room's own load script has placed them
+            if (!entranceDue || UnityEngine.Time.frameCount - changedFrame < 3 || MapScripts.Busy || SnesEventRunner.Busy) return;
+            entranceDue = false;
+            var h = Here();
+            if (h == null || h.Value.Room.Entrance <= 0) return;
+            int ev = h.Value.Room.Entrance;
+            Routed++;
+            LastRoute = $"map {MapScripts.MapId}: entrance -> SNES map {h.Value.SnesMap} event {ev:X6}";
+            Kit.Info("[snesev] route " + LastRoute + " (" + LastChoice + ")");
+            SnesEventRunner.Run(ev, h.Value.SnesMap, h.Value.Pr);
+        }
+    }
+}

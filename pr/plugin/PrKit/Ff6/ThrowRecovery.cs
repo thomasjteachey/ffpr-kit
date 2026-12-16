@@ -10,7 +10,7 @@ namespace PrKit.Ff6
     // the target's sprite (TargetSpriteEntity, set by FightActFunctionFF6.StartEffect from the act's first target)
     // and that sprite's renderer. If any of them is missing the game throws a NullReferenceException and keeps
     // the state, so it throws again every frame and the battle waits on that action forever (2026-12-07 Deck,
-    // BNW: Celes's auto Boomerang at a raging Gau, re-aimed at a monster; decompile tools/decomp/throw_target).
+    // e.g. Celes's auto Boomerang at a raging Gau, re-aimed at a monster; decompile tools/decomp/throw_target).
     // When the throw cannot start, play its hit and send the thrower back to its place instead.
     public static class ThrowRecovery
     {

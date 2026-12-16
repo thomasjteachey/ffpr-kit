@@ -77,9 +77,11 @@ namespace PrKit
         // perf: ticks spent and the worst single call, per feature and pass ("EnemyAtb", "EnemyAtb gui")
         readonly Dictionary<string, (long Total, long Worst)> cost = new Dictionary<string, (long, long)>();
         readonly bool perfLog;
+        readonly bool padWithoutFocus;
         readonly Stopwatch clock = Stopwatch.StartNew();
         long perfSince, frames, lastFrameAt, worstFrame;
         int frame;
+        bool padApplied;
 
         public FeatureHost(ConfigFile config, Harmony harmony)
         {
@@ -87,6 +89,12 @@ namespace PrKit
             Harmony = harmony;
             perfLog = config.Bind("Kit", "PerfLog", false,
                 "Log what the plugin's features cost per frame, every 2 minutes ([perf] lines).").Value;
+            padWithoutFocus = config.Bind("Input", "PadWithoutFocus", true,
+                "Keep the controller working when the game's window loses focus (Steam Deck / Proton: a helper window " +
+                "can take focus while the game is on screen, and the controller stops until the game is focused again).").Value;
+#if PRKIT_PORTS
+            if (PortData.Present) CombatRules.Bind(config);
+#endif
         }
 
         public T Add<T>(T feature) where T : Feature
@@ -128,12 +136,98 @@ namespace PrKit
             Kit.Info($"[kit] features on: {List(on)}; off in the config: {List(off)}" +
                      (failed.Count > 0 ? $"; failed: {List(failed)}" : "") +
                      (ms.Count > 0 ? $" (ms: {string.Join(", ", ms)})" : ""));
+#if PRKIT_PORTS
+            if (PortData.Present) StartPortHosts();
+            else Kit.Info("[kit] port hosts off: no port package installed");
+#endif
             if (TestRuns)
             {
                 try { TestRun.StartIfRequested(Harmony); }
                 catch (Exception e) { Kit.Error($"[test] request: {e}"); }
             }
+            else
+            {
+                // no runs of its own: still part of another plugin's (no saves, its harness commands answered)
+                try { TestRun.JoinIfRunning(Harmony); }
+                catch (Exception e) { Kit.Error($"[test] join: {e}"); }
+            }
         }
+
+#if PRKIT_PORTS
+        // the kit's port hosts, only when an installed mod's data has a port package (PortData): off for every other plugin
+        bool portHostsStarted;
+
+        // A port's Magicite folder changed while the game runs (a new seed's port copied in, between games; Magicite's
+        // registry and the tables are the caller's: MagiciteLive, LiveData): the hosts look again. Ones that found no
+        // port at load start now, the event VM reads its package again, combat.json is read again. An AI or engine
+        // package a host already runs stays the one it read at load (a changed one needs a restart). Null: done.
+        public string ReloadPort()
+        {
+            PortData.Rescan();
+            if (!PortData.Present) return "no port package installed";
+            CombatRules.Bind(Config);
+            CombatRules.Reread();
+            if (!portHostsStarted)
+            {
+                StartPortHosts();
+                return Events.SnesEventHost.Hosting || Events.SnesEventHost.Other != null ? null : Events.SnesEventHost.State;
+            }
+            string error = null;
+            try { error = Events.SnesEventHost.Reload(); }
+            catch (Exception e) { error = e.Message; Kit.Error($"[snesev] reload: {e}"); }
+            try { Ai.SnesAiPort.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[snesai] host: {e}"); }
+            try { Engine.SnesEnginePort.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[snesengine] host: {e}"); }
+#if FF5_BUILD
+            try { Ff5.OriginalAtb.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
+#endif
+            return error;
+        }
+
+        void StartPortHosts()
+        {
+            portHostsStarted = true;
+            Kit.Info("[kit] port hosts on: " + PortData.Found);
+            // an installed port's SNES events on the kit's VM (one plugin hosts it per process)
+            try { Events.SnesEventHost.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[snesev] host: {e}"); }
+            // the kit's script commands any port may write, whatever runs its events (a reward's KIT:learn)
+            try { LearnAbility.Enable(Harmony); }
+            catch (Exception e) { Kit.Error($"[kit] {LearnAbility.Command}: {e}"); }
+            try { GiveFirst.Enable(Harmony); }
+            catch (Exception e) { Kit.Error($"[kit] {GiveFirst.Command}: {e}"); }
+            try { ShopRewards.Enable(Harmony); }
+            catch (Exception e) { Kit.Error($"[kit] {ShopRewards.Command}: {e}"); }
+            // an installed port's SNES monster AI (each game's dialect registers itself; nothing installed: idle)
+            try
+            {
+#if FF4_BUILD
+                Ff4.SnesAiFf4.Register();
+#endif
+#if FF6_BUILD
+                Ff6.SnesAiPortFf6.Register();
+#endif
+                Ai.SnesAiPort.Start(Harmony);
+            }
+            catch (Exception e) { Kit.Error($"[snesai] host: {e}"); }
+            // an installed port's own battle-engine routines on the kit's 65816 core (each game binds its hooks)
+            try
+            {
+#if FF6_BUILD
+                Ff6.SnesEngineFf6.Register();
+#endif
+                Engine.SnesEnginePort.Start(Harmony);
+            }
+            catch (Exception e) { Kit.Error($"[snesengine] host: {e}"); }
+#if FF5_BUILD
+            // FF V's SNES ATB for an installed port that names it in its combat.json (one plugin hooks it per process)
+            try { Ff5.OriginalAtb.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
+#endif
+        }
+#endif
 
         static string List(List<string> names) => names.Count == 0 ? "none" : string.Join(", ", names);
 
@@ -141,7 +235,15 @@ namespace PrKit
         public void Update()
         {
             frame++;
-            if (TestRuns) Safe("test run", TestRun.Update);
+            if (!padApplied) padApplied = PadFocus.Apply(padWithoutFocus);
+            if (TestRuns || TestRun.Running) Safe("test run", TestRun.Update);
+#if PRKIT_PORTS
+            if (PortData.Present)
+            {
+                Safe("event host", Events.SnesEventHost.Update);
+                Safe("ai host", Ai.SnesAiPort.Update);
+            }
+#endif
             foreach (var f in features)
             {
                 if (!f.Enabled) continue;

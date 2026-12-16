@@ -26,8 +26,10 @@ namespace PrKit.Ff6
     // CF/5800 World of Balance, CF/5840 World of Ruin; a zone's groups at bits 7-6 .. 1-0) normal $C0,
     // low $60, high $180, none 0.
     //
-    // Parse reads encounter rates and the random roll interval from the mod's exported data.
-    // Where available, the rules also map each place's code (world zone codes, PR ground -> SNES
+    // A mod's rules are this class with its numbers: vanilla's below (a mod keeps them); another mod's
+    // from its ROM (tools/port_encounter_rates.py: its codes, and a battle roll of
+    // 4 + random x 233 / 256, its "at least about 10 steps between battles"), read by Parse from the mod's
+    // data. Where it has them, the rules also say each place's code (world zone codes, PR ground -> SNES
     // terrain group, PR monster set -> code); a mod may instead say it itself (SnesEncounterMod.RateCode).
     public sealed class SnesEncounterRules
     {

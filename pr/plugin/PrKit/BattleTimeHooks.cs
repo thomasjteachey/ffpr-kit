@@ -13,6 +13,24 @@ namespace PrKit
         public const string HeldFrameKey = "pr.battle.timeHeldFrame";
         public static bool IsHeldFrame(int frame) => AppDomain.CurrentDomain.GetData(HeldFrameKey) is int held && held == frame;
 
+        // The installing plugin's hold test, shared in the AppDomain so another plugin's own battle clock (a turn-start
+        // delay, a status clock) can ask whether time is held now. Every plugin compiles its own copy of this class.
+        public const string HoldKey = "pr.battle.timeHold";
+
+        // Time is held this frame: the hold test when a plugin installed one, else whether the last frame or this one was
+        // held (a plugin built before HoldKey existed writes only HeldFrameKey).
+        public static bool TimeHeld()
+        {
+            var d = AppDomain.CurrentDomain;
+            if (d.GetData(HoldKey) is Func<bool> test)
+            {
+                try { return test(); }
+                catch (Exception e) { Hooks.WarnOnce("battle-time.hold", e); return false; }
+            }
+            int f = Time.frameCount;
+            return IsHeldFrame(f) || IsHeldFrame(f - 1);
+        }
+
         static Func<bool> hold;
         static Action<BattleTimePart> onHeld;
 
@@ -22,6 +40,7 @@ namespace PrKit
         {
             hold = shouldHold ?? throw new ArgumentNullException(nameof(shouldHold));
             onHeld = count;
+            AppDomain.CurrentDomain.SetData(HoldKey, shouldHold);
             var ff6 = Hooks.TypeByName("Last.Battle.BattleProgressATBFF6");
             int gauges = PatchGauge(h, ff6);
             if (sharedProgress)

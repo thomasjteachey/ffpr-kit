@@ -8,8 +8,8 @@ using Last.Battle.Function;
 
 namespace PrKit.Ff6
 {
-    // Umaro as the SNES has him, for any FF6 mod (moved here from the mod's UmaroRules,
-    // 2026-11-20, for Worlds Collide: pr/SNES_PR_DISCREPANCIES.md).
+    // Umaro as the SNES has him, for any FF6 mod (moved here from a mod's UmaroRules,
+    // 2026-11-20, for a mod: pr/SNES_PR_DISCREPANCIES.md).
     //
     // His attack odds (C2/5269): per relic set (none, Rage Ring, Blizzard Orb, both) a weight of
     // 255 for each of Fight, Tackle, Snowstorm and the ally toss ($FF: not offered). Vanilla:

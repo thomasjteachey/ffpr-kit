@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Last.Management;
 using UnityEngine;
 using UnityEngine.U2D;
@@ -16,7 +17,7 @@ namespace PrKit
         public static void Register(string name = "art", string whose = "the mod's")
         {
             mine = whose;
-            Harness.Register(name, Run, $"{name} [load GROUP KEY | atlas GROUP ATLAS FRAME | keys TEXT | ui TEXT]: the art ArtSwap serves; inspect loaded resources and live UI images");
+            Harness.Register(name, Run, $"{name} [load GROUP KEY | atlas GROUP ATLAS FRAME | atlasframes GROUP ATLAS | keys TEXT | ui TEXT]: the art ArtSwap serves; inspect loaded resources and live UI images");
         }
 
         static string group, key, frame, mine = "the mod's";
@@ -54,15 +55,15 @@ namespace PrKit
             }
             if (tick == 0)
             {
-                atlas = a[0] == "atlas";
-                if ((a[0] == "load" && a.Length >= 3) || (atlas && a.Length >= 4))
+                atlas = a[0] == "atlas" || a[0] == "atlasframes";
+                if ((a[0] == "load" && a.Length >= 3) || (atlas && a.Length >= (a[0] == "atlas" ? 4 : 3)))
                 {
-                    group = a[1]; key = a[2]; frame = atlas ? a[3] : null;
+                    group = a[1]; key = a[2]; frame = a[0] == "atlas" ? a[3] : null;
                     if (atlas) rm.RequestLoadAssetBundle<SpriteAtlas>(group, key, false);
                     else rm.RequestLoadAssetBundle<Sprite>(group, key, false);
                     return null;
                 }
-                return "error: [load GROUP KEY | atlas GROUP ATLAS FRAME]";
+                return "error: [load GROUP KEY | atlas GROUP ATLAS FRAME | atlasframes GROUP ATLAS]";
             }
             bool done = rm.CheckLoadAssetCompleted(group, key);
             if (!done && tick < 600) return null;
@@ -73,6 +74,16 @@ namespace PrKit
                 {
                     var at = rm.GetAssetData<SpriteAtlas>(group, key);
                     if (at == null) return $"{group}/{key} loaded, no atlas";
+                    if (frame == null)
+                    {
+                        int count = at.spriteCount;
+                        var all = new Il2CppReferenceArray<Sprite>(count);
+                        int got = at.GetSprites(all);
+                        int ours = 0;
+                        for (int i = 0; i < got && i < all.Length; i++)
+                            if (all[i]?.texture?.name?.EndsWith(".png", StringComparison.OrdinalIgnoreCase) == true) ours++;
+                        return $"{group}/{key} atlas {at.name}: spriteCount {count}, GetSprites {got}, {ours} {mine} frames";
+                    }
                     var sp = at.GetSprite(frame);
                     if (sp == null) return $"{group}/{key}: atlas {at.name} ({at.spriteCount} sprites) has no {frame}";
                     return $"{group}/{key} atlas {at.name} ({at.spriteCount} sprites): {Describe(sp)}";
