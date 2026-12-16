@@ -455,6 +455,12 @@ table offsets produce misaligned records. Use `--ranges` for extra event-code ba
 tables or new commands, register a loader in a mod-owned adapter and
 run `event_port.py loader_name --module my_mod_events --base us --json event-inventory.json`.
 
+The inventory follows calls into extra code banks that it can identify and shows added callees
+with their addresses and opening commands. Review those calls before classifying a scene as
+shortened. For example, BNW moved its Ebot's Rock chest logic into bank E6. The FFVI porter reads
+the coral threshold and reset rule from that routine and applies them to Pixel Remaster's native
+chest, which shares a counter with the native coral pickups.
+
 When the layout preflight fails, scan the ROM and review the proposed offsets before inventorying
 its events. Run these commands from `pr/`.
 

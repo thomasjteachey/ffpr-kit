@@ -1,0 +1,48 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import port_coral as C  # noqa: E402
+import pr_script as Sc  # noqa: E402
+import snes_events as E  # noqa: E402
+
+
+class TestCoralPort(unittest.TestCase):
+    def rom(self, threshold=22, *, relocated=False, reset=True, switch=True):
+        rom = E.Rom.__new__(E.Rom)
+        rom.data = bytearray(0x300000)
+        rom.size = len(rom.data)
+        rom.tables = E.Tables(code_ranges=[(0, 0x360000)])
+        rom.dialect = E.US_DIALECT
+        body = bytes((0xEB, 7, threshold - 1, 0))
+        body += bytes.fromhex("BE 03 27 71 21 27 71 01 41 71 11") if switch else b"\xFE"
+        body += bytes.fromhex("E8 07 00 00") if reset else b""
+        body += b"\xFE"
+        at = C.FEED
+        if relocated:
+            start = E.event_file(at, rom.size)
+            rom.data[start:start + 5] = bytes.fromhex("B2 44 CD 1C FE")
+            at = 0x1CCD44
+            body = bytes.fromhex("C0 D8 01 1B 71 01") + body
+        start = E.event_file(at, rom.size)
+        rom.data[start:start + len(body)] = body
+        return rom
+
+    def test_reads_stock_and_relocated_rules(self):
+        self.assertEqual(C.rule(self.rom()), (22, False))
+        self.assertEqual(C.rule(self.rom(relocated=True, reset=False)), (22, True))
+        self.assertEqual(C.rule(self.rom(15, relocated=True)), (15, False))
+        self.assertIsNone(C.rule(self.rom(relocated=True, switch=False)))
+
+    def test_keeps_counter_on_partial_feeding_and_resets_on_success(self):
+        ops = [Sc.op("Nop") for _ in range(42)]
+        ops[11] = Sc.op("Branch", i=[7, 22, 36], s=["ScenarioVariable", "＜", "imm"])
+        ops[30] = ops[39] = Sc.op("Calc", i=[7, 0], s=["ScenarioVariable", "←", "imm"])
+        ops[40] = Sc.op("RemoveItem", i=[47, 99])
+        C.apply({"Mnemonics": ops}, 15, True)
+        self.assertEqual(ops[11]["operands"]["iValues"][:3], [7, 15, 36])
+        self.assertEqual(ops[39]["mnemonic"], "Nop")
+        self.assertEqual(ops[30]["mnemonic"], "Calc")
+        self.assertEqual(ops[40]["mnemonic"], "RemoveItem")
