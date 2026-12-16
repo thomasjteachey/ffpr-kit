@@ -14,7 +14,7 @@ import ff6snes as S
 TABLES = {
     "items": (0xED6400, 0xED7AA0, 255),
     "spells": (0xD8C9A0, 0xD8CF80, 54),
-    "lores": (0xED77A0, 0xED7A70, 12),
+    "lores": (0xED77A0, 0xED7A70, 24),
 }
 
 
