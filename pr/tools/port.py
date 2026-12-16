@@ -1483,8 +1483,8 @@ def _main(profile):
     if getattr(profile, "rom_dialogue", False):
         story_lines(bnw, van, profile, story, cha)
     write_messages(messages, extra={"story_mes_en": story, "story_cha_en": cha})
-    import port_coral
-    bind_events(profile, port_coral.port(profile.rom, OUT, log))
+    import port_native_counters
+    bind_events(profile, port_native_counters.port(profile.rom, OUT, log))
     with open(os.path.join(OUT, "port_report.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(report) + "\n")
     # the made parties' monsters' SNES feet (add-ons drawing SNES battle backgrounds read them)

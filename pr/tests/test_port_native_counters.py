@@ -4,9 +4,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-import port_coral as C  # noqa: E402
+import port_native_counters as C  # noqa: E402
 import pr_script as Sc  # noqa: E402
 import snes_events as E  # noqa: E402
+
+
+CORAL = next(r for r in C.rules("ff6") if "coral" in r["name"])
 
 
 class TestCoralPort(unittest.TestCase):
@@ -20,7 +23,7 @@ class TestCoralPort(unittest.TestCase):
         body += bytes.fromhex("BE 03 27 71 21 27 71 01 41 71 11") if switch else b"\xFE"
         body += bytes.fromhex("E8 07 00 00") if reset else b""
         body += b"\xFE"
-        at = C.FEED
+        at = int(CORAL["feed"], 16)
         if relocated:
             start = E.event_file(at, rom.size)
             rom.data[start:start + 5] = bytes.fromhex("B2 44 CD 1C FE")
@@ -31,18 +34,30 @@ class TestCoralPort(unittest.TestCase):
         return rom
 
     def test_reads_stock_and_relocated_rules(self):
-        self.assertEqual(C.rule(self.rom()), (22, False))
-        self.assertEqual(C.rule(self.rom(relocated=True, reset=False)), (22, True))
-        self.assertEqual(C.rule(self.rom(15, relocated=True)), (15, False))
-        self.assertIsNone(C.rule(self.rom(relocated=True, switch=False)))
+        self.assertEqual(C.rule(self.rom(), CORAL), (22, False))
+        self.assertEqual(C.rule(self.rom(relocated=True, reset=False), CORAL), (22, True))
+        self.assertEqual(C.rule(self.rom(15, relocated=True), CORAL), (15, False))
+        self.assertIsNone(C.rule(self.rom(relocated=True, switch=False), CORAL))
 
     def test_keeps_counter_on_partial_feeding_and_resets_on_success(self):
         ops = [Sc.op("Nop") for _ in range(42)]
         ops[11] = Sc.op("Branch", i=[7, 22, 36], s=["ScenarioVariable", "＜", "imm"])
         ops[30] = ops[39] = Sc.op("Calc", i=[7, 0], s=["ScenarioVariable", "←", "imm"])
         ops[40] = Sc.op("RemoveItem", i=[47, 99])
-        C.apply({"Mnemonics": ops}, 15, True)
+        ops[35] = ops[41] = Sc.op("Jump", i=[44])
+        self.assertIsNotNone(C.apply({"Mnemonics": ops}, 7, 15, True))
         self.assertEqual(ops[11]["operands"]["iValues"][:3], [7, 15, 36])
         self.assertEqual(ops[39]["mnemonic"], "Nop")
         self.assertEqual(ops[30]["mnemonic"], "Calc")
         self.assertEqual(ops[40]["mnemonic"], "RemoveItem")
+
+    def test_a_changed_native_script_is_logged_not_raised(self):
+        ops = [Sc.op("Nop") for _ in range(42)]
+        ops[11] = Sc.op("Branch", i=[7, 22, 36], s=["ScenarioVariable", "＜", "imm"])
+        ops[37] = Sc.op("Jump", i=[44])
+        ops[39] = Sc.op("Calc", i=[7, 0], s=["ScenarioVariable", "←", "imm"])   # past the path's end
+        seen = []
+        self.assertIsNone(C.apply({"Mnemonics": ops}, 7, 15, True, log=seen.append))
+        self.assertEqual(ops[11]["operands"]["iValues"][1], 22)
+        self.assertEqual(len(seen), 1)
+        self.assertIsNone(C.apply({"Mnemonics": [Sc.op("Nop")]}, 7, 15, True, log=seen.append))
