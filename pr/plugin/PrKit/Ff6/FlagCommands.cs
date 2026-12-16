@@ -111,22 +111,9 @@ namespace PrKit.Ff6
 
         static bool WornSwap(OwnedCharacterData c, Swap s)
         {
-            var eq = c.EquipmentData;
-            var mm = MasterManager.Instance;
-            if (eq == null || mm == null) return false;
-            for (int slot = 1; slot <= 6; slot++)
-            {
-                var key = (EquipSlotType)slot;
-                if (!eq.ContainsKey(key)) continue;
-                var item = eq[key];
-                int gid = item?.Weapon?.WearFunctionGroupId ?? item?.Armor?.WearFunctionGroupId ?? 0;
-                var g = gid > 0 ? mm.GetData<FunctionGroup>(gid) : null;
-                if (g == null) continue;
-                if (g.Function1Id == FnCommandChange && g.Function1Value1 == s.From && g.Function1Value2 == s.To ||
-                    g.Function2Id == FnCommandChange && g.Function2Value1 == s.From && g.Function2Value2 == s.To ||
-                    g.Function3Id == FnCommandChange && g.Function3Value1 == s.From && g.Function3Value2 == s.To)
+            foreach (var (function, from, to, _) in EquipmentEffects.WornFunctions(c))
+                if (function == FnCommandChange && from == s.From && to == s.To)
                     return true;
-            }
             return false;
         }
 
