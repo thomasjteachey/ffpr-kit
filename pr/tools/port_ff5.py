@@ -301,11 +301,30 @@ class Port(SnesPort):
                     continue
                 of = self.content_of_spell if (mt & 7) == 0 else self.content_of_item      # a magic shop sells spells
                 changed.append((k, lambda of=of, mi=mi: [of(i) for i in mi], mi))
-        self.port_shop_lists(changed)
+        # The SNES prices belong to the new stock. PR adjustments belong to the original stock.
+        self.port_shop_lists(changed, reset_price_adjustments=True)
+        self.clear_repriced_shop_adjustments()
         if self.shop_redeems:
             n = sum(len(v) for v in self.shop_redeems.values())
             self.report["ability_shops"] = {"shops": len(self.shop_redeems), "rewards": n}
             self.log(f"ability shops: {len(self.shop_redeems)} shops, {n} abilities and jobs as stand-in items")
+
+    def clear_repriced_shop_adjustments(self):
+        """Use the seed's buy price for unchanged stock when the seed reprices the underlying item."""
+        products = self.mm.table("product")
+        contents = self.gd.table("content").rows
+        kinds = {"1": "item", "2": "weapon", "3": "armor"}
+        for pid, product in products.rows.items():
+            if product["group_id"] == "0" or product["coefficient"] == "0":
+                continue
+            stock = contents.get(int(product["content_id"]))
+            kind = kinds.get(stock["type_id"]) if stock else None
+            if kind is None:
+                continue
+            item_id = int(stock["type_value"])
+            old_item = self.gd.table(kind).rows[item_id]
+            if self.mm.table(kind).rows[item_id]["buy"] != old_item["buy"]:
+                products.set(pid, "coefficient", 0)
 
     def ability_shops(self):
         """The mod's shops that sell abilities and jobs (ff5_mod_code.ability_shops), or {}."""
@@ -329,7 +348,16 @@ class Port(SnesPort):
         if sid < jf:
             c = self.content_of_ability(sid)
             if c and c in content:
-                name_key, desc_key, line = content[c]["mes_id_name"], content[c]["mes_id_description"], ("learn", c)
+                reward = content[c]
+                original_name = reward["mes_id_name"]
+                desc_key = reward["mes_id_description"]
+                if reward["type_id"] == "7":
+                    # Active commands keep their help text in command.csv, outside the content row.
+                    command = self.gd.table("command").rows[int(reward["type_value"])]
+                    desc_key = command["mes_id_description"]
+                name_key = f"MSG_ITEM_NAME_PRKIT_ABILITY_{sid:02X}"
+                self.mm.text("system_en")[name_key] = "!" + self.gd.messages("system")[original_name]
+                line = ("learn", c)
             else:
                 c = None
         else:

@@ -138,6 +138,32 @@ class PortTest(unittest.TestCase):
         cls.p = port_ff5.Port(bytes(mod), "Ff5Synth", van, gd=cls.gd, out=cls.tmp)
         cls.rep = cls.p.run(write=False)
 
+    def test_free_shop_rewards_keep_their_help(self):
+        import port_ff5
+
+        van = self.p.van.data
+        port = port_ff5.Port(van, "Ff5Shop", van, gd=self.gd, out=self.tmp)
+        shops = list(port.van.shops())
+        shops[49] = (7, [7])   # Lix's shop sells Focus
+        port.mod.shops = lambda: shops
+        port._ability_shops = {"types": [7], "prices": None}
+
+        product_rows = port.mm.table("product").rows
+        unchanged_stock = product_rows[92]
+        armor = self.gd.table("content").rows[int(unchanged_stock["content_id"])]
+        self.assertLess(int(unchanged_stock["coefficient"]), 0)
+        port.mm.table("armor").set(int(armor["type_value"]), "buy", 0)
+
+        port.port_shops()
+
+        focus = product_rows[166]
+        content = port.mm.table("content").rows[int(focus["content_id"])]
+        item = port.mm.table("item").rows[int(content["type_value"])]
+        self.assertEqual((item["buy"], focus["coefficient"], unchanged_stock["coefficient"]), ("0", "0", "0"))
+        self.assertEqual(port.mm.text("system_en")[content["mes_id_name"]], "!Focus")
+        self.assertEqual(content["mes_id_description"], "MSG_SCMD_INF_07")
+        self.assertTrue(self.gd.messages("system")[content["mes_id_description"]])
+
     def test_values_land_on_their_rows(self):
         import ff5_idmap as M5
         m = M5.load()

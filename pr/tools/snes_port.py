@@ -428,7 +428,7 @@ class SnesPort:
             groups.setdefault(int(r["group_id"]), []).append(int(r["id"]))
         return groups
 
-    def write_shop(self, gid, contents, groups=None):
+    def write_shop(self, gid, contents, groups=None, *, reset_price_adjustments=False):
         """A PR product group sells exactly `contents` (content ids, in order): its rows are reused,
         rows added past them, and rows left over taken out of every shop."""
         t = self.mm.table("product")
@@ -436,13 +436,15 @@ class SnesPort:
         for j, c in enumerate(contents):
             if j < len(rows):
                 t.set(rows[j], "content_id", c)
+                if reset_price_adjustments:
+                    t.set(rows[j], "coefficient", 0)
             else:
                 t.add({"content_id": c, "group_id": gid, "coefficient": 0, "purchase_limit": 0})
         for rid in rows[len(contents):]:
             t.set(rid, "group_id", 0)
 
 
-    def port_shop_lists(self, changed, what=""):
+    def port_shop_lists(self, changed, what="", *, reset_price_adjustments=False):
         """changed: [(shop index, fn() -> [content id or None per SNES id], SNES ids)] for the shops the mod changed:
         each onto its PR product group (the id map's shops)."""
         groups = self.product_groups()
@@ -456,7 +458,7 @@ class SnesPort:
             if None in cs:
                 self.skip(f"shop {k}: {what}{[i for i, c in zip(ids, cs) if c is None]} have no PR row")
                 cs = [c for c in cs if c]
-            self.write_shop(gid, cs, groups)
+            self.write_shop(gid, cs, groups, reset_price_adjustments=reset_price_adjustments)
             n += 1
         self.report["tables"]["product"] = n
         self.log(f"product: {n} shops")
