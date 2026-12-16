@@ -1,0 +1,2651 @@
+{
+ "version": 1,
+ "patches": [
+  {
+   "id": "community/n-blush-disease-novalia-spirit",
+   "name": "[n]blush_disease (Novalia Spirit)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "data",
+   "source": "ips: [n]blush_disease (Novalia Spirit).ips",
+   "sites": [
+    {
+     "at": "CB/2069",
+     "bytes": "60 0E 00 43 06 06 ?? ?? ?? ?? 66 66"
+    },
+    {
+     "at": "CB/2089",
+     "bytes": "B0 0D 53 2F 66 66 B1 43 06 00 60 0E 06"
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: a graphics/palette fix; ported with the art tools (snes_art, ArtSwap), not PrKit"
+   }
+  },
+  {
+   "id": "community/n-bridge-correction-gi-nattak",
+   "name": "[n]bridge_correction (Gi Nattak)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "data",
+   "source": "ips: [n]bridge_correction (Gi Nattak).ips",
+   "sites": [
+    {
+     "at": "E8/B1F3",
+     "bytes": "BD"
+    },
+    {
+     "at": "E8/B2B8",
+     "bytes": "2B"
+    },
+    {
+     "at": "E8/B2BF",
+     "bytes": "65"
+    },
+    {
+     "at": "E8/B2C7",
+     "head": "EB ?? ?? 90 08 D0 71 00 A3 FF ?? FE 58 10 B2 87 7C 12 FA 05 5C F7 2B C0 3F 90 08 00 FF 79 ?? E7",
+     "tail": "99 07 0C 75 0C FF EF FA FA CD FD 3A ?? A8 EF A8 E7 E0 0F 4D 03 10 FF 05 0E 37 03 05 FF 57 31 15",
+     "len": 1513
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: a graphics/palette fix; ported with the art tools (snes_art, ArtSwap), not PrKit"
+   }
+  },
+  {
+   "id": "community/n-cafe-to-pub",
+   "name": "[n]cafe_to_pub",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "code",
+   "source": "ips: [n]cafe_to_pub.ips",
+   "sites": [
+    {
+     "at": "C0/FFDC",
+     "bytes": "B1 95 4E 6A"
+    },
+    {
+     "at": "E0/64E0",
+     "bytes": "5D FF ?? F5 1D DD 51 FF 00 E0"
+    },
+    {
+     "at": "E0/64F0",
+     "bytes": "BF 62 BF 4A BF 62 BF 6E BF 5F ?? 78 ?? ?? ?? 38 58 FF 5C 5F 54 57 DC FF 00 03"
+    },
+    {
+     "at": "E0/6510",
+     "bytes": "FD A6 FD A2 FD AA FD 22 FD FE ?? 0E ?? ?? ?? 0D"
+    },
+    {
+     "at": "E0/A0A0",
+     "bytes": "62 80 6A ?? 62 ?? 6E ?? 26"
+    },
+    {
+     "at": "E0/A0B0",
+     "bytes": "9D 3F 95 15 9D 1D 91 19 91 39"
+    },
+    {
+     "at": "E0/A0C0",
+     "bytes": "A6 00 AA ?? A6 00 AA ?? 20 02"
+    },
+    {
+     "at": "E0/A0D0",
+     "bytes": "58 FC 54 54 58 5C 54 D4 DC FC"
+    },
+    {
+     "at": "E3/4F80",
+     "bytes": "44 99 6A 95 66 99 6E 91 46 91"
+    },
+    {
+     "at": "E3/4F90",
+     "bytes": "BF 7F 95 7F 9D ?? 91 7F B9 7F"
+    },
+    {
+     "at": "E3/4FA1",
+     "bytes": "DD AA 55 A2 5D 2A D5 02 BD"
+    },
+    {
+     "at": "E3/4FB0",
+     "bytes": "79 FE 55 FE 59 FE 55 FE D9 FE"
+    },
+    {
+     "at": "E3/8040",
+     "bytes": "62 80 6A 80 62 ?? 6E ?? 26 C0"
+    },
+    {
+     "at": "E3/8050",
+     "bytes": "9D 3F 95 15 9D 1D 91 19 91 39"
+    },
+    {
+     "at": "E3/8060",
+     "bytes": "A6 00 AA ?? A6 ?? AA ?? 20"
+    },
+    {
+     "at": "E3/8070",
+     "bytes": "58 FC 54 54 58 5C 54 D4 DC"
+    },
+    {
+     "at": "ED/D480",
+     "bytes": "00 00"
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: a graphics/palette fix; ported with the art tools (snes_art, ArtSwap), not PrKit"
+   }
+  },
+  {
+   "id": "community/n-castle-party-leet-sketcher",
+   "name": "[n]castle_party (Leet Sketcher)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "data",
+   "source": "ips: [n]castle_party (Leet Sketcher).ips",
+   "sites": [
+    {
+     "at": "CB/0BC7",
+     "bytes": "CC ?? ?? ?? ?? 3D 05 3E 02 46 01 47 45 5C 91 6B 75 20 24 02 C0 59 08 31 82 82 FF 3A FE FE FE FE FE FE FE"
+    },
+    {
+     "at": "CB/1318",
+     "bytes": "88 ?? ?? 81 81 81 80 80 FF 39 DA 12 DB 11 DB 0B DA 01 D0 32 42 31 C0 F3 02 37 13 01 3D ?? 45"
+    },
+    {
+     "at": "CB/133E",
+     "bytes": "46 01 47 45"
+    },
+    {
+     "at": "CB/9AAE",
+     "bytes": "40 02 02 37 02 02 43 ?? 04 3D ?? 3F 02 ?? D4 E2 3E 03 3E 05 46 02 B2 C9 9A 01 FE"
+    },
+    {
+     "at": "CB/A0EC",
+     "bytes": "3D 02 46 02 47 3E 03 3E 05 45 B2 FE A0 01 FE FE FE FE"
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: an event/map fix; ported with the event and map tools (snes_events, snes_maps), not PrKit"
+   }
+  },
+  {
+   "id": "community/n-drained-pool-tile-gi-nattak",
+   "name": "[n]drained_pool_tile (Gi Nattak)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "code",
+   "source": "ips: [n]drained_pool_tile (Gi Nattak).ips",
+   "sites": [
+    {
+     "at": "CA/8AD5",
+     "bytes": "F7"
+    },
+    {
+     "at": "CA/EE83",
+     "bytes": "B2 A0 F1 1C FE FF FF"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "E6/F1A0",
+     "bytes": "74 31 6A 01 01 01 74 2D A7 01 02 00 00 75 FE"
+    }
+   ],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: an event/map fix; ported with the event and map tools (snes_events, snes_maps), not PrKit"
+   }
+  },
+  {
+   "id": "community/n-eddie-bg-gens",
+   "name": "[n]eddie_bg (Gens)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "code",
+   "source": "ips: [n]eddie_bg (Gens).ips",
+   "sites": [
+    {
+     "at": "C0/FFDC",
+     "bytes": "53 D5 AC 2A"
+    },
+    {
+     "at": "D7/44E8",
+     "bytes": "34"
+    },
+    {
+     "at": "D7/44F8",
+     "bytes": "38 F8"
+    },
+    {
+     "at": "D7/AB83",
+     "bytes": "0F ?? 0E 1B 0E 1F 06"
+    },
+    {
+     "at": "D7/AB93",
+     "bytes": "0F ?? 06 ?? 0E ?? 06"
+    },
+    {
+     "at": "E6/8000",
+     "bytes": "00 00"
+    },
+    {
+     "at": "E6/8021",
+     "bytes": "00"
+    },
+    {
+     "at": "E6/8081",
+     "bytes": "00"
+    },
+    {
+     "at": "E7/1862",
+     "head": "53 ?? A0 ?? A7 ?? 32 ?? 6D ?? FE 4E C8 ?? 29 ?? 32 ?? D7 ?? BD ?? 58 ?? 26 ?? 2D ?? 35 ?? 8A ??",
+     "tail": "?? 40 ?? 9F ?? 60 ?? 9C ?? 1E ?? 77 ?? 78 ?? A7 ?? 4E ?? A5 ?? C2 ?? 77 ?? B7 ?? 5F ?? 9B ?? 19",
+     "len": 71
+    },
+    {
+     "at": "E7/39CA",
+     "bytes": "89"
+    },
+    {
+     "at": "E7/3A3A",
+     "bytes": "18"
+    },
+    {
+     "at": "E7/3A61",
+     "bytes": "41"
+    },
+    {
+     "at": "E7/3A81",
+     "head": "5D ?? ?? ?? ?? ?? EE 58 08 A5 18 A6 6D 00 A7 58 A6 FF ?? A5 ?? A4 ?? A3 ?? A2 FF D8 B1 58 A0 ??",
+     "tail": "FE 54 FE 00 76 FE 98 FE BA FE DC FE ?? FE 20 FF 42 FF 64 FF 00 86 FF A8 FF BC 7F FF A8 ?? BC 7F",
+     "len": 28509
+    },
+    {
+     "at": "E9/35D6",
+     "bytes": "75 0F"
+    },
+    {
+     "at": "E9/35E4",
+     "bytes": "E8"
+    },
+    {
+     "at": "E9/3651",
+     "bytes": "FB"
+    },
+    {
+     "at": "E9/3678",
+     "bytes": "EA"
+    },
+    {
+     "at": "E9/367F",
+     "head": "2D ?? EB ?? ?? 00 EC 27 EF E7 37 E6 2F FC E6 AF AA 08 20 DF 01 FE 03 FC BF 43 BD DF 1B 4F 80 B4",
+     "tail": "3F FC 94 0F A0 03 FC FC FE FA FC 88 1E 22 06 38 F7 08 38 A2 03 CF 07 B3 03 1B ?? 18 5B 02 00 FF",
+     "len": 3788
+    },
+    {
+     "at": "E9/461E",
+     "bytes": "CC 0F"
+    },
+    {
+     "at": "E9/4752",
+     "bytes": "79"
+    },
+    {
+     "at": "E9/4776",
+     "bytes": "1D 83 EF ?? ?? 04 01 ?? ?? ?? 09 EC ?? CF 4C C7 ?? ?? ?? ?? ?? E6 FD E2 ?? ?? ?? ?? ?? FD 83 ?? ?? EA ?? 17 30 B1 68 70 ?? 98 ?? ?? 46 28 12"
+    },
+    {
+     "at": "E9/47AC",
+     "bytes": "CE 39 8F 78 E7 ?? F9 ?? ?? FD"
+    },
+    {
+     "at": "E9/47BC",
+     "head": "DF ?? 80 E0 ?? 00 60 01 1C 00 FF 1C 00 A0 80 43 80 00 1F FF E0 FF 00 DF 20 E2 01 E3 FF 00 5F 00",
+     "tail": "70 FF 72 FF 3D F5 19 A4 44 52 9D 3C FF 23 65 1A C1 3A 1E 65 CF CB ?? EE 77 ?? EF D9 05 D7 0F FB",
+     "len": 3629
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: a graphics/palette fix; ported with the art tools (snes_art, ArtSwap), not PrKit"
+   }
+  },
+  {
+   "id": "community/n-figaro-guard-fix-drakeyc",
+   "name": "[n]figaro_guard_fix (DrakeyC)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "data",
+   "source": "ips: [n]figaro_guard_fix (DrakeyC).ips",
+   "sites": [
+    {
+     "at": "CA/7584",
+     "bytes": "FC 42 01"
+    },
+    {
+     "at": "CB/42FC",
+     "bytes": "D6 0E B2 96 CF 00 FE FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF"
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: an event/map fix; ported with the event and map tools (snes_events, snes_maps), not PrKit"
+   }
+  },
+  {
+   "id": "community/n-more-walkable-beach-f-anor",
+   "name": "[n]more_walkable_beach (Fëanor)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "data",
+   "source": "ips: [n]more_walkable_beach (Fëanor).ips",
+   "sites": [
+    {
+     "at": "D9/CA1A",
+     "bytes": "BE"
+    },
+    {
+     "at": "D9/CA27",
+     "bytes": "E9 ?? ?? ?? ?? 04 00 ?? F9 ?? ?? FD"
+    },
+    {
+     "at": "D9/CA39",
+     "bytes": "12 ?? FC ?? 1D ?? ?? ?? 32 ?? ?? ?? ?? ?? 3C"
+    },
+    {
+     "at": "D9/CA4E",
+     "bytes": "6D ?? ?? ?? 7A ?? 29"
+    },
+    {
+     "at": "D9/CA5B",
+     "bytes": "2A"
+    },
+    {
+     "at": "D9/CA64",
+     "bytes": "A5 ?? 93 ?? B7 ?? ?? ?? ?? 8D 10 81 ?? 7E ?? ?? ?? D4 00"
+    },
+    {
+     "at": "D9/CA7E",
+     "bytes": "7B 18 ?? ?? ?? ?? 04 01 ?? F9 ?? 31 ?? FD"
+    },
+    {
+     "at": "D9/CA93",
+     "head": "0C 11 00 09 0E 1D 09 00 0F 8F 1D 19 32 29 2C 61 3A 11 B0 3C ?? ?? ?? ?? ?? 6D ?? 8F 8A 12 19 00",
+     "tail": "F5 18 00 46 29 EE 28 5E 69 06 D1 ?? 51 02 59 46 31 3B 19 60 FA 18 38 11 EE 08 C8 21 6F 31 8F 8F",
+     "len": 443
+    },
+    {
+     "at": "D9/CD5E",
+     "bytes": "D8 ?? 3C ?? BA"
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: an event/map fix; ported with the event and map tools (snes_events, snes_maps), not PrKit"
+   }
+  },
+  {
+   "id": "community/n-solar-wind-leet-sketcher",
+   "name": "[n]solar_wind (Leet Sketcher)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "data",
+   "source": "ips: [n]solar_wind (Leet Sketcher).ips",
+   "sites": [
+    {
+     "at": "D0/3188",
+     "head": "89 36 80 50 00 00 8A F7 A0 AD 85 80 24 FF FF FF 00 20 80 2E ?? 4C 89 70 1F 8A 84 02 8B 1C 00 8C",
+     "tail": "A3 16 44 A4 16 34 00 8A 89 0F CF E2 B4 ?? A3 16 44 A4 16 34 00 8A 89 0F B6 F1 00 8A F7 A0 80 25",
+     "len": 120
+    },
+    {
+     "at": "D1/EE16",
+     "bytes": "98 ?? A9"
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "pr-native",
+    "evidence": "pr/tools/bc_palettes.py docstring: PR spell effects are its own art (particles/meshes); pr/docs/porter.md 'Spell port design': animation from PR templates"
+   },
+   "notes": "Fixes the SNES Quasar/W Wind tornado graphics glitch (animation data D0/D1). The PR never draws SNES animation tiles."
+  },
+  {
+   "id": "community/n-train-chests-dark-mage",
+   "name": "[n]train_chests (Dark Mage)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "code",
+   "source": "ips: [n]train_chests (Dark Mage).ips",
+   "sites": [
+    {
+     "at": "C0/FFDC",
+     "bytes": "2E F4 D1 0B"
+    },
+    {
+     "at": "CB/A5C2",
+     "bytes": "B2 D6 A5 01 FE FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF"
+    },
+    {
+     "at": "D9/CE5C",
+     "head": "6B ?? ?? B4 ?? ?? 97 ?? ?? 77 ?? ?? 2F ?? ?? DB ?? ?? A7 ?? ?? 82 ?? ?? 17 ?? ?? 8C ?? ?? 2C ??",
+     "tail": "?? 70 26 ?? 3E 27 ?? 65 27 ?? 0B ?? ?? D3 29 ?? 74 2A ?? 87 2A ?? 9C 2A ?? B6 2B ?? CD 2C ?? 70",
+     "len": 847
+    },
+    {
+     "at": "DB/247C",
+     "bytes": "9F"
+    },
+    {
+     "at": "DB/2486",
+     "bytes": "44"
+    },
+    {
+     "at": "DB/2490",
+     "bytes": "5A"
+    },
+    {
+     "at": "DB/24A2",
+     "bytes": "7A"
+    },
+    {
+     "at": "DB/24C5",
+     "bytes": "A8 38 13"
+    },
+    {
+     "at": "DB/24CE",
+     "bytes": "B8"
+    },
+    {
+     "at": "DB/24D8",
+     "head": "38 8B DA DA 5F ?? 75 5F D8 38 EB C3 60 8B DA 6F 13 01 52 F8 ?? ?? E3 68 14 09 6F 18 39 A8 03 11",
+     "tail": "BF B0 FF B1 B2 B3 B4 B5 B6 B7 B8 BF B9 BA BB BC BD 46 2E 61 47 00 3E F9 60 F9 82 F9 A4 F9 BC A1",
+     "len": 186952
+    },
+    {
+     "at": "ED/885D",
+     "bytes": "80 0A"
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: an event/map fix; ported with the event and map tools (snes_events, snes_maps), not PrKit"
+   }
+  },
+  {
+   "id": "community/n-tube-job-gi-nattak",
+   "name": "[n]tube_job (Gi Nattak)",
+   "base": "us",
+   "from": [
+    "community"
+   ],
+   "kind": "data",
+   "source": "ips: [n]tube_job (Gi Nattak).ips",
+   "sites": [
+    {
+     "at": "E6/C300",
+     "head": "03 ?? 0B ?? 0C DF B7 00 F9 FF F9 ?? F9 FF F9 FF FE F9 7F 0E 00 1E 02 7E ?? ?? F7 06 ?? ?? F9 6F",
+     "tail": "38 ?? A1 ?? A1 ?? A1 ?? ?? B9 ?? DB ?? FD ?? 1F FF 41 ?? 63 ?? 85 ?? A7 ?? ?? C9 ?? EB ?? 0D 78",
+     "len": 771
+    }
+   ],
+   "bodies": [],
+   "pr": {
+    "status": "data",
+    "evidence": "misc.ips content/readme.txt: a graphics/palette fix; ported with the art tools (snes_art, ArtSwap), not PrKit"
+   }
+  },
+  {
+   "id": "wc/battle/animations",
+   "name": "Health animation JSR",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/animations.py",
+   "sites": [
+    {
+     "at": "D0/784B",
+     "bytes": "A7"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C1/FFEE",
+     "bytes": "EE C0 62 20 35 BC 60"
+    }
+   ],
+   "about": "Health animation JSR; Health animation fix; Flash tool position",
+   "pr": {
+    "status": "unreviewed"
+   }
+  },
+  {
+   "id": "wc/battle/auto_status",
+   "name": "Only keep Dog Block and Float",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/auto_status.py",
+   "sites": [
+    {
+     "at": "C2/2823",
+     "bytes": "C4"
+    },
+    {
+     "at": "C2/28BF",
+     "bytes": "22 ?? ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "F0/55E9",
+     "bytes": "60 5A C2 10 BC ?? ?? B9 14 16 09 01 99 14 16 E2 10 7A 60"
+    },
+    {
+     "from": "F0/55FC",
+     "bytes": "60 5A C2 10 BC ?? ?? B9 14 16 09 10 99 14 16 E2 10 7A 60"
+    },
+    {
+     "from": "F0/560F",
+     "bytes": "60 5A C2 10 BC ?? ?? B9 14 16 09 20 99 14 16 E2 10 7A 60"
+    },
+    {
+     "from": "F0/5622",
+     "bytes": "60 BD ?? ?? 09 01 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/562C",
+     "bytes": "60 BD ?? ?? 09 04 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/5636",
+     "bytes": "60 BD ?? ?? 09 08 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/5640",
+     "bytes": "60 BD ?? ?? 09 10 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/564A",
+     "bytes": "60 BD ?? ?? ?? ?? 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/5654",
+     "bytes": "60 BD ?? ?? ?? ?? 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/565E",
+     "bytes": "60 BD ?? ?? 09 80 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/5668",
+     "bytes": "60 BD ?? ?? 09 01 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/5672",
+     "bytes": "60 BD ?? ?? 09 02 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/567C",
+     "bytes": "60 BD ?? ?? 09 04 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/5686",
+     "bytes": "60 BD ?? ?? 09 08 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/5690",
+     "bytes": "60 BD ?? ?? ?? ?? 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/569A",
+     "bytes": "60 BD ?? ?? ?? ?? 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/56A4",
+     "bytes": "60 BD ?? ?? 09 80 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/56AE",
+     "bytes": "60 5A C2 10 BC ?? ?? B9 15 16 09 04 99 15 16 E2 10 7A 60"
+    },
+    {
+     "from": "F0/56C1",
+     "bytes": "60 5A C2 10 BC ?? ?? B9 15 16 09 40 99 15 16 E2 10 7A 60"
+    },
+    {
+     "from": "F0/56D4",
+     "bytes": "60 BD ?? ?? 09 02 9D ?? ?? 60"
+    },
+    {
+     "from": "F0/56DE",
+     "head": "A5 BC 9D ?? ?? A5 D4 9D ?? ?? ?? ?? ?? 20 ?? ?? ?? ?? ?? 20 ?? ?? 20 ?? ?? ?? ?? ?? 20 ?? ?? 20",
+     "tail": "?? 20 ?? ?? 20 ?? ?? 20 ?? ?? ?? ?? ?? 20 ?? ?? 20 ?? ?? 20 ?? ?? 20 ?? ?? ?? ?? ?? 20 ?? ?? 6B",
+     "len": 71
+    }
+   ],
+   "about": "Only keep Dog Block and Float; equipment status effects; Auto Dark; Auto Clear; Auto Imp; Auto Condemned; Auto Image; Auto Mute; Auto Berserk; Auto Muddle; Auto Seizure; Auto Sleep; Auto Float; Auto Regen; Auto Slow; Auto Haste; Auto Shell; Auto Safe; Auto Reflect; Auto Life 3; Auto Dog Block; Auto Overcast",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcObjectives.cs AutoStatus table ('Auto <status>' results); pr/docs/wc.md P1 Objective results (Auto Dog Block/Life 3/Seizure/Overcast)",
+    "feature": "WcPlugin.WcObjectives"
+   },
+   "notes": "Party starts battles with objective-granted statuses; site C2/2823 keeps Life 3 at battle start."
+  },
+  {
+   "id": "wc/battle/check_dragon_boss",
+   "name": "update boss/dragon count/bit",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/check_dragon_boss.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "F0/5725",
+     "head": "08 C2 30 AD E4 11 89 02 00 D0 67 AD ?? ?? A2 00 00 DF 77 11 F0 F0 09 E8 E8 E0 10 00 90 F3 80 21",
+     "tail": "4A 18 69 00 00 A2 08 00 20 EC ?? ?? 20 11 11 FA 3C ?? ?? D0 09 1D ?? ?? 9D ?? ?? EE F8 1F 28 6B",
+     "len": 116
+    }
+   ],
+   "about": "update boss/dragon count/bit",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcTrack.cs DragonsDefeated (ScenarioFlag2) + battle-won hook setting TreasureFlag4 boss bits, BossesDefeated",
+    "feature": "WcPlugin.WcTrack"
+   },
+   "notes": "After a won battle (not on the Veldt), counts dragons/bosses defeated for objectives and scaling."
+  },
+  {
+   "id": "wc/battle/check_objectives",
+   "name": "battle check objectives",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/check_objectives.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C2/FC5B",
+     "bytes": "08 E2 30 28 60"
+    }
+   ],
+   "about": "battle check objectives",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcObjectives.cs: per-second completion check, result applied once, WcScreen.Toast 'Objective X complete'",
+    "feature": "WcPlugin.WcObjectives"
+   },
+   "notes": "SNES checks objectives at battle end and shows the complete message; the port checks continuously outside events."
+  },
+  {
+   "id": "wc/battle/end_checks",
+   "name": "call battle end checks",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/end_checks.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C2/6522",
+     "bytes": "20 36 49 A9 01 2C BC 3E D0 07 22 ?? ?? ?? 20 ?? ?? 60"
+    }
+   ],
+   "about": "call battle end checks",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcTrack.cs battle-won hook (quests, Coliseum, bosses, WcRages.BattleWon) + WcObjectives completion checks",
+    "feature": "WcPlugin.WcTrack"
+   },
+   "notes": "Hook after battle (skipped on annihilation) calling check_dragon_boss + check_objectives."
+  },
+  {
+   "id": "wc/battle/formation_flags",
+   "name": "load formation data",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/formation_flags.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C2/FB06",
+     "head": "20 E8 30 08 E2 30 9C CB 3E C2 20 AD D4 3E A2 00 DF 27 11 F0 D0 09 E2 20 A9 01 0C CB 3E 80 36 E8",
+     "tail": "08 E8 E8 E0 08 90 EB E2 20 A9 02 2C CB 3E D0 09 A9 04 2C CB 3E D0 02 80 05 A9 08 0C CB 3E 28 60",
+     "len": 108
+    }
+   ],
+   "about": "load formation data; initialize formation flags",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcScaling.cs: Dragons/Finals/boss party sets, -sed/-sfb skip scaling (header cites formation_flags.py)",
+    "feature": "WcPlugin.WcScaling"
+   },
+   "notes": "Flags each formation as boss/dragon/final and sets skip-scaling for dragons/finals unless -sed/-sfb."
+  },
+  {
+   "id": "wc/battle/load_enemy_level",
+   "name": "call load enemy level",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/load_enemy_level.py",
+   "sites": [
+    {
+     "at": "C2/2D1E",
+     "bytes": "20 ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C2/650A",
+     "bytes": "BF 10 00 CF 99 18 3B 22 ?? ?? ?? 22 ?? ?? ?? 22 ?? ?? ?? 22 ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/559D",
+     "bytes": "A9 07 2C ?? ?? F0 01 6B 6B"
+    },
+    {
+     "from": "F0/55A6",
+     "bytes": "A9 01 2C ?? ?? D0 01 6B 6B"
+    },
+    {
+     "from": "F0/55AF",
+     "bytes": "A9 02 2C ?? ?? D0 01 6B 6B"
+    },
+    {
+     "from": "F0/55B8",
+     "bytes": "A9 04 2C ?? ?? D0 01 6B 6B"
+    }
+   ],
+   "about": "call load enemy level; Add Enemy Levels objectives; Add Boss Levels objectives; Add Dragon Levels objectives; Add Final Levels objectives",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcScaling.cs (header cites load_enemy_level.py): scaled level + WcObjectives.LevelBonus 'Add Enemy/Boss/Dragon/Final Levels'",
+    "feature": "WcPlugin.WcScaling"
+   },
+   "notes": "Replaces the enemy level load with the scaled level plus objective level bonuses."
+  },
+  {
+   "id": "wc/battle/magitek_upgrade",
+   "name": "build magitek menu jsl",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/magitek_upgrade.py",
+   "sites": [
+    {
+     "at": "C1/4D42",
+     "bytes": "22 ?? ?? ??"
+    },
+    {
+     "at": "C1/866A",
+     "bytes": "22 ?? ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "F0/5799",
+     "bytes": "00 01 02 FF 04 FF FF FF"
+    },
+    {
+     "from": "F0/57A1",
+     "bytes": "00 01 02 03 04 05 06 07"
+    },
+    {
+     "from": "F0/57A9",
+     "bytes": "BF ?? ?? ?? 8D ?? ?? BF ?? ?? ?? 8D ?? ?? 6B BF ?? ?? ?? 8D ?? ?? BF ?? ?? ?? 8D ?? ?? 6B"
+    },
+    {
+     "from": "F0/57C7",
+     "bytes": "BF ?? ?? ?? 6B BF ?? ?? ?? 6B"
+    }
+   ],
+   "about": "build magitek menu jsl; select from magitek menu jsl; magitek default table; magitek upgraded table",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcObjectives.cs MagitekUpgrade(): 'Magitek Upgrade' result teaches Terra's 4 moves to holders; pr/docs/wc.md P1 Objective results",
+    "feature": "WcPlugin.WcObjectives"
+   },
+   "notes": "1/5 match in BNW/BC/RotDS/TED is coincidence: body '00 01..07' (upgraded table) occurs 20x in vanilla US ROM, incl. C1/9109 vanilla Magitek table."
+  },
+  {
+   "id": "wc/battle/multipliers",
+   "name": "c2 multiply_max_100, a = low a * high a",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/multipliers.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C2/A7E0",
+     "bytes": "08 C2 20 20 81 47 C9 65 00 90 03 A9 64 00 28 60"
+    },
+    {
+     "from": "C2/A7F0",
+     "bytes": "08 C2 20 20 81 47 C9 00 01 90 03 A9 ?? 00 28 60"
+    },
+    {
+     "from": "C2/FB72",
+     "bytes": "08 C2 20 20 B7 47 A5 E9 29 00 ?? C9 00 00 D0 04 A5 E8 28 60 A9 ?? ?? 28 60"
+    }
+   ],
+   "about": "c2 multiply_max_100, a = low a * high a; c2 multiply_max_255, a = low a * high a; c2 multiply_max_65535, a = e8 * a",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcRewards.cs: -xpm/-gpm/-mpm reward multipliers (header cites battle/multipliers.py); WcScaling for the scale math",
+    "feature": "WcPlugin.WcRewards"
+   },
+   "notes": "Entry's bodies are C2 multiply_max_100/255/65535 helpers, used by WC's EXP/GP/MP multipliers and scaling."
+  },
+  {
+   "id": "wc/battle/scaling",
+   "name": "c2 scale value",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/scaling.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C2/6469",
+     "bytes": "8A 18 65 E8 85 E8 A9 08 00 2C CB 3E D0 24 BF 10 00 CF 29 ?? 00 C7 E8 B0 19 DA 5A A8 A7 E8 BB 20 92 47 AA 7A B9 18 3B 29 ?? 00 85 E8 8A 20 ?? ?? FA 60 A7 E8 60"
+    },
+    {
+     "from": "C2/649E",
+     "bytes": "E2 20 AD CD 3E 99 18 3B C2 20 A9 0A 00 85 E8 A9 CF 00 85 EA 20 ?? ?? 99 08 3C 99 30 3C A9 08 00 85 E8 A9 CF 00 85 EA 4C ?? ??"
+    },
+    {
+     "from": "C2/64C8",
+     "bytes": "E2 20 AD CE 3E 99 18 3B C2 20 A9 0C 00 85 E8 A9 CF 00 85 EA 20 ?? ?? 99 84 3D A9 0E 00 85 E8 A9 CF 00 85 EA 4C ?? ??"
+    },
+    {
+     "from": "C2/64EF",
+     "bytes": "A9 08 2C CB 3E D0 13 A9 04 20 65 4B 3A 18 6D CC 3E C9 03 B0 02 A9 03 99 18 3B 60"
+    },
+    {
+     "from": "C2/FC50",
+     "bytes": "20 0C 58 A9 08 2C CB 3E D0 00 60"
+    }
+   ],
+   "about": "c2 scale value; scale hp/mp; scale and distort level; c2 load scale levels",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcScaling.cs (header cites battle/scaling.py): level, HP/MP and EXP/gil scaling per battle",
+    "feature": "WcPlugin.WcScaling"
+   },
+   "notes": "Scale value, HP/MP by scale level, level +random(-1..2) distortion, load scale levels."
+  },
+  {
+   "id": "wc/battle/scaling_functions",
+   "name": "c2 min max bound",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/scaling_functions.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C2/FB8B",
+     "bytes": "C9 03 00 B0 05 A9 03 00 80 08 C9 63 00 90 03 A9 63 00 60"
+    },
+    {
+     "from": "C2/FB9E",
+     "bytes": "08 C2 30 A2 00 00 8E EA 00 8E E8 00 BD 10 30 C9 ?? ?? F0 10 A8 B9 08 16 29 ?? 00 6D EA 00 8D EA 00 EE E8 00 E8 E8 E0 08 00 90 E1 AE E8 00 AD EA 00 20 92 47 28 60"
+    },
+    {
+     "from": "C2/FBD4",
+     "bytes": "08 C2 30 A2 00 00 8E E8 00 BD 10 30 C9 ?? ?? F0 0F A8 B9 08 16 29 ?? 00 CD E8 00 90 03 8D E8 00 E8 E8 E0 08 00 90 E2 AD E8 00 28 60"
+    },
+    {
+     "from": "C2/FC00",
+     "bytes": "08 C2 30 AD DC 1E 18 20 0E 52 8A 29 ?? 00 18 6D C8 1F 28 60"
+    },
+    {
+     "from": "C2/FC14",
+     "bytes": "08 C2 30 20 ?? ?? 18 6D CE 1F 28 60"
+    },
+    {
+     "from": "C2/FC20",
+     "bytes": "08 C2 30 AD CA 1F 28 60"
+    },
+    {
+     "from": "C2/FC28",
+     "bytes": "08 C2 30 AD 1C 02 29 ?? 00 85 EA AD 1B 02 29 ?? 00 09 00 3C 20 81 47 18 65 EA 28 60"
+    },
+    {
+     "from": "C2/FC44",
+     "bytes": "08 C2 30 AD F8 1F 18 6D CE 1F 28 60"
+    }
+   ],
+   "about": "c2 min max bound; scaling function party average level; scaling function party highest level; scaling function ce; scaling function ced; scaling function checks; scaling function time; scaling function bosses",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcScaling.cs: counts a/h/ce/ced/c/t/bd (party avg/highest, chars+espers, dragons, checks, time, bosses), clamp [3,-msl]",
+    "feature": "WcPlugin.WcScaling"
+   },
+   "notes": "WC's scaling-count functions and min/max bound."
+  },
+  {
+   "id": "wc/battle/suplex_train_check",
+   "name": "if successful blitz, check if suplexing train",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: battle/suplex_train_check.py",
+   "sites": [
+    {
+     "at": "C2/15B0",
+     "bytes": "22 ?? ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "F0/55C1",
+     "bytes": "C2 20 48 E2 20 C9 5F D0 14 C2 20 AD ?? ?? C9 B5 01 D0 0A E2 20 AD ?? ?? 09 01 8D ?? ?? C2 20 68 E2 20 A9 08 8D ?? ?? 6B"
+    }
+   ],
+   "about": "if successful blitz, check if suplexing train; blitz suplex a train check",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcBattles.cs 'Suplex A Train': Suplex (ability 134) on Phantom Train (263) -> WcTrack.SetQuest",
+    "feature": "WcPlugin.WcBattles"
+   },
+   "notes": "Sets WC's Suplex A Train quest bit after a successful Blitz on the train."
+  },
+  {
+   "id": "wc/bug_fixes/capture",
+   "name": "Multisteal Fix: avoid item return buffer overrun",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: bug_fixes/capture.py",
+   "sites": [
+    {
+     "at": "C1/12D6",
+     "bytes": "50"
+    },
+    {
+     "at": "C1/5F06",
+     "bytes": "20 C1 FC"
+    },
+    {
+     "at": "C1/FCC1",
+     "bytes": "C2 20 B2 76 C9 02 03 E2 20 F0 04 AD 35 2F 60 E2 10 AE 3B 2F BD 35 2F C2 10 EE 3B 2F 60"
+    },
+    {
+     "at": "C2/13FA",
+     "bytes": "20 ?? ??"
+    },
+    {
+     "at": "C2/3185",
+     "bytes": "20 ?? ??"
+    },
+    {
+     "at": "C2/31B1",
+     "bytes": "3D 2F"
+    },
+    {
+     "at": "C2/39E9",
+     "bytes": "EB BD 18 30 20 ?? ??"
+    },
+    {
+     "at": "C2/41D9",
+     "bytes": "20 ?? ?? 60"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C2/6549",
+     "bytes": "8D 83 3A 9C 3D 2F 60"
+    },
+    {
+     "from": "C2/6550",
+     "bytes": "08 E2 20 AD A9 11 48 20 7E 38 AD 3D 2F C3 01 F0 06 8D A9 11 20 7E 38 68 8D A9 11 28 60"
+    },
+    {
+     "from": "C2/656D",
+     "bytes": "E2 20 A5 B5 C9 00 F0 04 C9 06 D0 04 A9 26 85 B5 60"
+    },
+    {
+     "from": "C2/657E",
+     "bytes": "20 29 14 9C 3B 2F 60"
+    },
+    {
+     "from": "C2/6585",
+     "bytes": "A5 B5 0A 9C 3B 2F 60"
+    },
+    {
+     "from": "C2/658C",
+     "bytes": "0C 8C 3A BD F4 32 48 EB 9D F4 32 DA AE 3B 2F 9D 35 2F EE 3B 2F FA DA 20 C7 62 FA 68 9D F4 32 60"
+    }
+   ],
+   "about": "Multisteal Fix: avoid item return buffer overrun; Multisteal Fix: call new C1 subroutine to load stolen item into A; Multisteal Fix: steal <item> text; Multisteal Fix: reset stolen item index; Capture Fix: call new null dog block subroutine; Capture Fix: Save Special Effect to new byte; Capture Fix: call new special effect function",
+   "pr": {
+    "status": "pr-native",
+    "evidence": "pr/docs/wc.md P2 'N/A in the PR': SNES bug fixes -fc (PR's own engine); pr/docs/engine.md Mug: BattleFunction23, 2nd strike copies the act"
+   },
+   "notes": "Multi-steal (Genji/Offering Capture) item buffer + text, Capture keeping weapon special effect: SNES RAM bugs. Not probed in game."
+  },
+  {
+   "id": "wc/bug_fixes/enemy_damage_counter",
+   "name": "enemy damage counter bug fix",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: bug_fixes/enemy_damage_counter.py",
+   "sites": [
+    {
+     "at": "C2/1C76",
+     "bytes": "A9 FF 9D 7C 32 80 D8"
+    }
+   ],
+   "bodies": [],
+   "about": "enemy damage counter bug fix",
+   "pr": {
+    "status": "unreviewed"
+   }
+  },
+  {
+   "id": "wc/bug_fixes/evade",
+   "name": "evade bug branch if not image status",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: bug_fixes/evade.py",
+   "sites": [
+    {
+     "at": "C2/232D",
+     "bytes": "17"
+    },
+    {
+     "at": "C2/2340",
+     "bytes": "55 ?? 48 80 43 B9 54 3B 48 EA"
+    }
+   ],
+   "bodies": [],
+   "about": "evade bug branch if not image status; evade bug fix",
+   "pr": {
+    "status": "pr-native",
+    "evidence": "pr/docs/engine.md 'Evade works in the PR' (GBA fix; Evade/MBlock/Blind)"
+   }
+  },
+  {
+   "id": "wc/bug_fixes/jump",
+   "name": "call jump super ball launcher bug fix",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: bug_fixes/jump.py",
+   "sites": [
+    {
+     "at": "C2/3515",
+     "bytes": "20 ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C2/FC60",
+     "bytes": "C8 8C 05 34 A9 10 00 60"
+    }
+   ],
+   "about": "call jump super ball launcher bug fix",
+   "pr": {
+    "status": "pr-native",
+    "evidence": "pr/docs/wc.md P2 'N/A in the PR (no work)': SNES bug fixes -fj (PR's own engine)"
+   },
+   "notes": "Assassin's fix: reset $3405 hit counter when Jump/Super Ball Launcher finds no target. Not probed in game."
+  },
+  {
+   "id": "wc/bug_fixes/retort",
+   "name": "call retort bug fix when removing zombie",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: bug_fixes/retort.py",
+   "sites": [
+    {
+     "at": "C2/45ED",
+     "bytes": "20 ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C2/6534",
+     "bytes": "20 9C 46 B9 18 30 1C 56 3A 60"
+    },
+    {
+     "from": "C2/653E",
+     "bytes": "FE 30 2F BB 5E 4C 3E 1E 4C 3E 60"
+    }
+   ],
+   "about": "call retort bug fix when removing zombie; call imp retort bug fix when setting/clearing imp status; call retort bug fix when removing petrify/death",
+   "pr": {
+    "status": "pr-native",
+    "evidence": "pr/docs/wc.md P2 'N/A in the PR (no work)': SNES bug fixes -fr (PR's own engine)"
+   },
+   "notes": "Clears $3A56 dead bit on revive/unzombie/unpetrify and the retort bit on Imp, so Cyan's Retort doesn't misfire. Not probed in game."
+  },
+  {
+   "id": "wc/bug_fixes/sketch",
+   "name": "sketch bug fix reuse code at c2f592",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: bug_fixes/sketch.py",
+   "sites": [
+    {
+     "at": "C2/F5C6",
+     "bytes": "80 CA"
+    },
+    {
+     "at": "C2/F5D0",
+     "bytes": "09 F8"
+    },
+    {
+     "at": "C2/F5D9",
+     "bytes": "A9 01 1C 8D 89 A0 03 00 B1 76 0A AA C2 20 BD 01 ?? 90 02 7B 3A AA 7B E2 20 22 D1 24 C1 80 D7"
+    }
+   ],
+   "bodies": [],
+   "about": "sketch bug fix reuse code at c2f592; sketch bug fix c2f809 jmp; sketch bug fix monster sprite data lookup",
+   "pr": {
+    "status": "pr-native",
+    "evidence": "pr/docs/bc-audit.md 'Sketch fix'/'sketch': the PR has no Sketch memory bug; pr/docs/wc.md P2 N/A list (-fs, PR's own engine)"
+   },
+   "notes": "Assassin/MasterZed fix: a missed Sketch loaded $FF and read sprite data from 7E20FF (glitch/crash). PR Sketch is C# (ActSelectSketch)."
+  },
+  {
+   "id": "wc/bug_fixes/vanish_doom",
+   "name": "vanish/doom bug fix death check",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: bug_fixes/vanish_doom.py",
+   "sites": [
+    {
+     "at": "C2/2215",
+     "bytes": "AD A2 11 89 02 F0 07 B9 A1 3A 89 04 D0 6E"
+    },
+    {
+     "at": "C2/2223",
+     "bytes": "A5 B3 10 1C B9 E4 3E 89 10 F0 15 AD A4 11 0A 30 07 AD A2 11 4A 4C B3 22 B9 FC 3D 09 ?? 99 FC 3D AD A3 11 89 02 D0 0F B9 F8 3E 10 0A C2 20 B9 18 30 04 A6 4C E5 22"
+    }
+   ],
+   "bodies": [],
+   "about": "vanish/doom bug fix death check; vanish/doom bug fix normal checks",
+   "pr": {
+    "status": "pr-native",
+    "evidence": "pr/docs/engine.md: in the PR Vanish + Doom no longer works (Game8)"
+   }
+  },
+  {
+   "id": "wc/menus/checks",
+   "name": "menu checks line color function 0x1edb 0x5",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: menus/checks.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "F0/1D8B",
+     "bytes": "AD ?? ?? 29 20 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1D98",
+     "bytes": "AD ?? ?? 29 80 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1DA5",
+     "bytes": "AD ?? ?? ?? 10 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1DB2",
+     "bytes": "AD ?? ?? ?? 20 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1DBF",
+     "bytes": "AD ?? ?? 29 80 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1DCC",
+     "bytes": "AD ?? ?? 29 01 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1DD9",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1DE6",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1DF3",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E00",
+     "bytes": "AD ?? ?? 29 01 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E0D",
+     "bytes": "AD ?? ?? 29 08 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E1A",
+     "bytes": "AD ?? ?? 29 01 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E27",
+     "bytes": "AD ?? ?? 29 10 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E34",
+     "bytes": "AD ?? ?? 29 20 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E41",
+     "bytes": "AD ?? ?? 29 02 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E4E",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E5B",
+     "bytes": "AD ?? ?? 29 08 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E68",
+     "bytes": "AD ?? ?? 29 40 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E75",
+     "bytes": "AD ?? ?? 29 10 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E82",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E8F",
+     "bytes": "AD ?? ?? 29 02 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1E9C",
+     "bytes": "AD ?? ?? 29 20 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1EA9",
+     "bytes": "AD ?? ?? ?? 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1EB6",
+     "bytes": "AD ?? ?? 29 80 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1EC3",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1ED0",
+     "bytes": "AD ?? ?? 29 20 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1EDD",
+     "bytes": "AD ?? ?? 29 40 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1EEA",
+     "bytes": "AD ?? ?? 29 40 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1EF7",
+     "bytes": "AD ?? ?? 29 80 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F04",
+     "bytes": "AD ?? ?? 29 80 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F11",
+     "bytes": "AD ?? ?? 29 02 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F1E",
+     "bytes": "AD ?? ?? ?? 08 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F2B",
+     "bytes": "AD ?? ?? 29 80 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F38",
+     "bytes": "AD ?? ?? 29 02 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F45",
+     "bytes": "AD ?? ?? 29 80 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F52",
+     "bytes": "AD ?? ?? 29 01 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F5F",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F6C",
+     "bytes": "AD ?? ?? 29 08 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F79",
+     "bytes": "AD ?? ?? 29 40 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F86",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1F93",
+     "bytes": "AD ?? ?? 29 40 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1FA0",
+     "bytes": "AD ?? ?? 29 40 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1FAD",
+     "bytes": "AD ?? ?? 29 80 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1FBA",
+     "bytes": "AD ?? ?? 29 08 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1FC7",
+     "bytes": "AD ?? ?? 29 10 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1FD4",
+     "bytes": "AD ?? ?? 29 08 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1FE1",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1FEE",
+     "bytes": "AD ?? ?? 29 80 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/1FFB",
+     "bytes": "AD ?? ?? 29 01 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/2008",
+     "bytes": "AD ?? ?? 29 02 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/2015",
+     "bytes": "AD ?? ?? 29 02 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/2022",
+     "bytes": "AD ?? ?? 29 01 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/202F",
+     "bytes": "AD ?? ?? 29 02 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/203C",
+     "bytes": "AD ?? ?? 29 20 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/2049",
+     "bytes": "AD ?? ?? 29 40 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/2056",
+     "bytes": "AD ?? ?? 29 10 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/2063",
+     "bytes": "AD ?? ?? 29 40 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/2070",
+     "bytes": "AD ?? ?? 29 10 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/207D",
+     "bytes": "AD ?? ?? 29 02 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/208A",
+     "bytes": "AD ?? ?? 29 20 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/2097",
+     "bytes": "AD ?? ?? 29 10 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/20A4",
+     "bytes": "AD ?? ?? 29 04 F0 03 4C 22 11 4C 18 11"
+    },
+    {
+     "from": "F0/2174",
+     "head": "02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12",
+     "tail": "12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02 02 12 02",
+     "len": 186
+    },
+    {
+     "from": "F0/222E",
+     "head": "7B A0 00 00 84 E5 A5 E6 C2 20 AA BF ?? ?? ?? AA 7B E2 20 B5 00 E6 E6 E6 E6 A6 00 E2 10 A6 E6 C2",
+     "tail": "BB 9F 00 20 7E C8 E6 E5 E6 E6 A5 E5 C9 3E 90 CD A9 FF BB E0 3E 00 B0 07 9F 00 20 7E E8 80 F4 6B",
+     "len": 73
+    },
+    {
+     "from": "F0/2282",
+     "bytes": "A2 03 00 22 5B F1 03 7B A5 E5 AA BF 00 20 7E A8 C9 FF F0 03 20 ?? ?? 6B"
+    }
+   ],
+   "about": "menu checks line color function 0x1edb 0x5; menu checks line color function 0x1ea3 0x7; menu checks line color function 0x1ead 0x4; menu checks line color function 0x1ead 0x5; menu checks line color function 0x1e87 0x7; menu checks line color function 0x1e92 0x0; menu checks line color function 0x1ed1 0x2",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcTrack.cs TrackChecks(): WC's 62 checks by gating character, done dimmed (baseline/wc_track.json)",
+    "feature": "WcPlugin.WcTrack"
+   },
+   "notes": "SNES Track > Checks list line colours by event bits; port draws it in the WC screen."
+  },
+  {
+   "id": "wc/menus/magic",
+   "name": "MP Hundreds non-zero BNE offset",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: menus/magic.py",
+   "sites": [
+    {
+     "at": "C1/057B",
+     "bytes": "14"
+    },
+    {
+     "at": "C3/51CD",
+     "bytes": "BD"
+    },
+    {
+     "at": "C3/51E9",
+     "bytes": "22 ?? ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "F0/5592",
+     "bytes": "A5 F7 8D ?? ?? A5 F8 8D ?? ?? 6B"
+    }
+   ],
+   "about": "MP Hundreds non-zero BNE offset; MP String location; Call create_string; Create MP Cost string",
+   "pr": {
+    "status": "unreviewed"
+   }
+  },
+  {
+   "id": "wc/menus/menus",
+   "name": "menus scrollbar bugfix",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: menus/menus.py",
+   "sites": [
+    {
+     "at": "C3/09B1",
+     "bytes": "7D 4A 35"
+    }
+   ],
+   "bodies": [],
+   "about": "menus scrollbar bugfix",
+   "pr": {
+    "status": "unreviewed"
+   }
+  },
+  {
+   "id": "wc/menus/pregame",
+   "name": "load pregame menu if no saves else invoke load menu",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: menus/pregame.py",
+   "sites": [
+    {
+     "at": "C3/017C",
+     "bytes": "A9 01 8D 01 13 ?? 10 ?? 00 ?? ?? 80 ?? 02 ?? 22 04 00 C5 20 23 70 90 0B ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? A9 2F 85 26 80 15"
+    },
+    {
+     "at": "C3/0239",
+     "bytes": "7F F5"
+    },
+    {
+     "at": "C3/023B",
+     "bytes": "E2 F5"
+    },
+    {
+     "at": "C3/1C7D",
+     "bytes": "22 ?? ?? ??"
+    },
+    {
+     "at": "C3/230C",
+     "bytes": "4C ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C3/F53A",
+     "bytes": "8F 79 8D 9E B0 ?? 86 9A A6 9E 00 0F 7A 8E 9B A3 9E 9C AD A2 AF 9E AC 00 8F 7A 85 A5 9A A0 AC 00 0F 7B 82 A8 A7 9F A2 A0 00"
+    },
+    {
+     "from": "C3/F563",
+     "bytes": "20 F2 C2 A0 3A F5 20 F9 02 A0 45 F5 20 F9 02 A0 52 F5 20 F9 02 A0 5A F5 20 F9 02 60"
+    },
+    {
+     "from": "C3/F57F",
+     "bytes": "22 ?? ?? ?? 20 ?? ?? 22 ?? ?? ?? A9 09 8D 00 02 A9 30 85 27 A9 31 85 26 4C 41 35"
+    },
+    {
+     "from": "C3/F59A",
+     "bytes": "20 3C 6A 4C ?? ??"
+    },
+    {
+     "from": "C3/F5A0",
+     "bytes": "20 3C 6A 4C ?? ??"
+    },
+    {
+     "from": "C3/F5A6",
+     "bytes": "20 3C 6A 4C ?? ??"
+    },
+    {
+     "from": "C3/F5AC",
+     "bytes": "20 3C 6A 4C ?? ??"
+    },
+    {
+     "from": "C3/F5B2",
+     "bytes": "20 21 2A A9 01 8D 24 02 9C 1F 02 9C 05 02 9C 4E 02 9C 4F 02 A9 ?? 85 27 A9 32 85 26 60"
+    },
+    {
+     "from": "C3/F5CF",
+     "bytes": "64 5F A9 0D 85 27 A9 32 85 26 60"
+    },
+    {
+     "from": "C3/F5DA",
+     "bytes": "B2 F5 9A F5 A0 F5 CF F5"
+    },
+    {
+     "from": "C3/F5E2",
+     "head": "20 ?? ?? AD 00 02 C9 0C F0 2D C9 0B F0 29 C9 10 F0 25 C9 0F F0 21 20 2D 07 A0 65 F4 20 40 06 AD",
+     "tail": "?? ?? 4C ?? ?? 20 A9 0E 22 ?? ?? ?? AD 00 02 C9 10 F0 0A C9 0F F0 06 A9 09 8D 00 02 60 4C ?? ??",
+     "len": 151
+    },
+    {
+     "from": "C3/F679",
+     "bytes": "AD 00 02 C9 09 D0 0D 20 19 6A 20 A9 0E A9 2F 85 27 64 26 60 20 A9 0E A9 04 85 27 64 26 60"
+    },
+    {
+     "from": "F0/4AA0",
+     "bytes": "4B 62 09 00 F4 52 F1 F4 2E 35 5C ?? ?? ?? 64 4A A9 C0 14 43 6B"
+    }
+   ],
+   "about": "load pregame menu if no saves else invoke load menu; menu jump table initialize pregame menu; menu jump table sustain pregame menu; pregame initialize config menu reset; config menu exit; pregame options; pregame draw options; pregame invoke objectives; pregame invoke flags; pregame invoke flag submenu",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcScreen.cs + WcTitleMenu.cs: title-menu 'Worlds Collide' screen with flags/objectives pages before New Game",
+    "feature": "WcPlugin.WcScreen"
+   },
+   "notes": "SNES pregame menu (no saves): objectives, flags, flag submenus, config. Port shows them from the title menu instead."
+  },
+  {
+   "id": "wc/menus/pregame_track",
+   "name": "pregame track menu commands jump table fade in",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: menus/pregame_track.py",
+   "sites": [
+    {
+     "at": "C3/023D",
+     "bytes": "1C F5"
+    },
+    {
+     "at": "C3/023F",
+     "bytes": "2B F5"
+    },
+    {
+     "at": "C3/0263",
+     "bytes": "11 F5"
+    },
+    {
+     "at": "C3/7FA1",
+     "bytes": "4C ?? ??"
+    },
+    {
+     "at": "CF/F8E2",
+     "bytes": "04 ?? 04"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C3/F152",
+     "bytes": "60 6B"
+    },
+    {
+     "from": "C3/F3EA",
+     "bytes": "8B 58 1C 07"
+    },
+    {
+     "from": "C3/F3EE",
+     "bytes": "CB 5A 1C 0F"
+    },
+    {
+     "from": "C3/F3F2",
+     "bytes": "1F 00 00 0C 08 00 0C 0C 00 0C 10 00 0C 14 00 00"
+    },
+    {
+     "from": "C3/F402",
+     "bytes": "A9 02 8D 50 43 A9 12 8D 51 43 A0 F2 F3 4C 38 7E"
+    },
+    {
+     "from": "C3/F412",
+     "bytes": "CD 78 85 85 95 88 ?? 96 A8 AB A5 9D AC ?? 82 A8 A5 A5 A2 9D 9E 00 F9 78 AF B5 C5 B8 C5 B7 00"
+    },
+    {
+     "from": "C3/F432",
+     "bytes": "AD 00 02 C9 0B F0 1A C9 0D F0 19 C9 0E F0 18 C9 0C F0 17 C9 10 F0 16 C9 0F F0 15 7B A5 E5 4C A4 7F 4C ?? ?? 4C ?? ?? 4C ?? ?? 4C ?? ?? 4C ?? ?? 4C ?? ??"
+    },
+    {
+     "from": "C3/F465",
+     "bytes": "08 1D 08 29 08 35 08 41"
+    },
+    {
+     "from": "C3/F46D",
+     "bytes": "80 00 00 01 04"
+    },
+    {
+     "from": "C3/F472",
+     "head": "A6 00 DA DA A9 03 A0 C7 19 20 73 11 9B FA 8B A9 7E 48 AB BF ?? ?? ?? 99 49 37 A9 D8 99 CA 35 7B",
+     "tail": "?? ?? ?? 99 4A 34 BF ?? ?? ?? C2 20 0A AA BF 17 E9 D8 99 C9 32 E2 20 AB FA E8 E0 04 00 D0 BB 60",
+     "len": 72
+    },
+    {
+     "from": "C3/F4BA",
+     "bytes": "A9 0B 8D 4F 02 20 ?? ?? 20 ?? ?? 60"
+    },
+    {
+     "from": "C3/F4C6",
+     "bytes": "A9 0D 8D 4F 02 20 ?? ?? 20 ?? ?? 60"
+    },
+    {
+     "from": "C3/F4D2",
+     "bytes": "A9 0E 8D 4F 02 20 ?? ?? 20 ?? ?? 60"
+    },
+    {
+     "from": "C3/F4DE",
+     "bytes": "A9 0C 8D 4F 02 20 ?? ?? 20 ?? ?? 60"
+    },
+    {
+     "from": "C3/F4EA",
+     "bytes": "A9 10 8D 4F 02 20 ?? ?? 20 ?? ?? 60"
+    },
+    {
+     "from": "C3/F4F6",
+     "bytes": "A9 0F 8D 4F 02 20 ?? ?? 20 ?? ?? 60"
+    },
+    {
+     "from": "C3/F502",
+     "bytes": "7B 85 2A 20 FD 0E 20 64 1F B0 03 20 22 7D 60"
+    },
+    {
+     "from": "C3/F511",
+     "bytes": "A4 20 D0 04 A5 27 85 26 4C ?? ??"
+    },
+    {
+     "from": "C3/F51C",
+     "bytes": "20 56 30 A0 08 00 84 20 A9 44 85 26 4C ?? ??"
+    },
+    {
+     "from": "C3/F52B",
+     "bytes": "20 4F 30 A0 08 00 84 20 A9 44 85 26 4C ?? ??"
+    },
+    {
+     "from": "F0/4768",
+     "bytes": "4B 62 09 00 F4 52 F1 F4 14 6A 5C ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 3B 6A 5C ?? ?? ?? A0 EA F3 4B 62 09 00 F4 52 F1 F4 40 03 5C ?? ?? ?? A0 EE F3 4B 62 09 00 F4 52 F1 F4 40 03 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/47A7",
+     "bytes": "4B 62 09 00 F4 52 F1 F4 F6 C2 5C ?? ?? ?? A0 12 F4 4B 62 09 00 F4 52 F1 F4 F8 02 5C ?? ?? ?? A0 28 F4 4B 62 09 00 F4 52 F1 F4 F8 02 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/47D8",
+     "bytes": "4B 62 09 00 F4 52 F1 F4 27 0E 5C ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 51 0E 5C ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 6D 0E 5C ?? ?? ?? 6B"
+    },
+    {
+     "from": "F0/4803",
+     "bytes": "A0 6D ?? ?? 62 09 00 F4 52 F1 F4 FD 05 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/4815",
+     "bytes": "AD 4E 02 85 4E 60"
+    },
+    {
+     "from": "F0/481B",
+     "bytes": "A0 65 F4 4B 62 09 00 F4 52 F1 F4 3F 06 5C ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 AF 07 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/483B",
+     "bytes": "20 ?? ?? AD ?? ?? ?? ?? F0 03 20 ?? ?? 20 ?? ?? 60"
+    },
+    {
+     "from": "F0/484C",
+     "head": "42 08 63 0C FF 6F 60 3C ?? ?? 4F 05 1F 47 B9 ?? ?? ?? C6 19 90 6A 4B 45 E6 1C 46 2D ?? ?? 5A 4F",
+     "tail": "29 2D 63 0C FF 6F A0 44 FF 7F 93 66 FF 7F 93 66 5F 5E FF 38 D1 45 53 1D 51 65 AA 58 B9 02 9F 33",
+     "len": 192
+    },
+    {
+     "from": "F0/490C",
+     "bytes": "A6 00 A9 80 8D ?? ?? C2 20 ?? ?? ?? ?? 9F 49 31 7E E2 20 ?? ?? ?? EB 8D ?? ?? E8 E8 E0 C0 00 D0 E6 4B 62 09 00 F4 52 F1 F4 E8 6C ?? ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/493C",
+     "bytes": "9D B3 C9 DF"
+    },
+    {
+     "from": "F0/4940",
+     "bytes": "32 3A 32 32"
+    },
+    {
+     "from": "F0/4944",
+     "bytes": "00 00 00 00"
+    },
+    {
+     "from": "F0/4948",
+     "bytes": "10 11 12 13"
+    },
+    {
+     "from": "F0/494C",
+     "head": "22 ?? ?? ?? 64 4A 64 50 A9 0A 85 5A A9 01 85 5B A9 00 85 5C 4B 62 09 00 F4 52 F1 F4 AF 07 5C ??",
+     "tail": "16 C9 10 F0 15 C9 0F F0 14 A9 0B 8D 4F 02 4C ?? ?? 4C ?? ?? 4C ?? ?? 4C ?? ?? 4C ?? ?? 4C ?? ??",
+     "len": 142
+    },
+    {
+     "from": "F0/49DA",
+     "bytes": "AD ?? ?? ?? ?? F0 1A AD 00 02 0A 18 6D 00 02 C2 20 29 FF 00 A8 A5 4F 99 2F 02 E2 20 ?? ?? 99 31 02 20 ?? ?? 20 ?? ?? 20 ?? ?? 6B"
+    },
+    {
+     "from": "F0/4A05",
+     "head": "A9 82 85 46 4B 62 09 00 F4 52 F1 F4 2E 35 5C ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 03 69 5C ?? ?? ??",
+     "tail": "F1 F4 4A 6A 5C ?? ?? ?? 20 ?? ?? 4B 62 09 00 F4 52 F1 F4 A4 6C ?? ?? ?? ?? 20 ?? ?? 20 ?? ?? 6B",
+     "len": 155
+    }
+   ],
+   "about": "pregame track menu commands jump table fade in; pregame track menu commands jump table fade out; pregame track menu commands jump table wait for fade; pregame track menu draw entry; C3 eggers jump return; pregame track top window layout; pregame track bottom window layout; pregame track bg3 shift table",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcScreen.cs (IMGUI WC screen; WcTrack opens it on its Track pages)",
+    "feature": "WcPlugin.WcScreen"
+   },
+   "notes": "Shared SNES code for pregame + Track menus: fades, window layouts, flag submenus, hash sprites."
+  },
+  {
+   "id": "wc/menus/pregame_track_scroll_area",
+   "name": "pregame track scroll area draw",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: menus/pregame_track_scroll_area.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C3/F154",
+     "bytes": "20 0D 7E 20 01 7E 60"
+    },
+    {
+     "from": "C3/F15B",
+     "bytes": "7B A5 E6 1A 20 9F 80 C2 20 8A 8F 89 9E 7E E2 20 7B A5 E5 A8 6B"
+    },
+    {
+     "from": "C3/F170",
+     "head": "A9 0B 8D 00 02 CD 04 02 F0 3C 8D 04 02 A2 30 00 C2 20 A9 00 00 9F 49 32 7E E2 20 A9 00 85 5C C9",
+     "tail": "34 7E A9 00 00 9F 4A 35 7E E2 20 20 1C 7D AD 4E 1D 29 40 F0 04 22 ?? ?? ?? 20 25 7D 20 ?? ?? 60",
+     "len": 91
+    },
+    {
+     "from": "C3/F1CB",
+     "bytes": "22 ?? ?? ?? 22 ?? ?? ?? 20 D9 7F 60"
+    },
+    {
+     "from": "C3/F1D7",
+     "head": "A9 0D 8D 00 02 CD 04 02 F0 3C 8D 04 02 A2 30 00 C2 20 A9 00 00 9F 49 32 7E E2 20 A9 34 85 5C C9",
+     "tail": "34 7E A9 07 02 9F 4A 35 7E E2 20 20 1C 7D AD 4E 1D 29 40 F0 04 22 ?? ?? ?? 20 25 7D 20 ?? ?? 60",
+     "len": 91
+    },
+    {
+     "from": "C3/F232",
+     "bytes": "22 ?? ?? ?? 22 ?? ?? ?? 20 D9 7F 60"
+    },
+    {
+     "from": "C3/F23E",
+     "head": "A9 0E 8D 00 02 CD 04 02 F0 3C 8D 04 02 A2 30 00 C2 20 A9 00 00 9F 49 32 7E E2 20 A9 00 85 5C C9",
+     "tail": "34 7E A9 00 00 9F 4A 35 7E E2 20 20 1C 7D AD 4E 1D 29 40 F0 04 22 ?? ?? ?? 20 25 7D 20 ?? ?? 60",
+     "len": 91
+    },
+    {
+     "from": "C3/F2A9",
+     "bytes": "22 ?? ?? ?? 22 ?? ?? ?? 20 D9 7F 60"
+    },
+    {
+     "from": "C3/F2B5",
+     "head": "A9 10 8D 00 02 CD 04 02 F0 3C 8D 04 02 A2 30 00 C2 20 A9 00 00 9F 49 32 7E E2 20 A9 07 85 5C C9",
+     "tail": "34 7E A9 11 0F 9F 4A 35 7E E2 20 20 1C 7D AD 4E 1D 29 40 F0 04 22 ?? ?? ?? 20 25 7D 20 ?? ?? 60",
+     "len": 91
+    },
+    {
+     "from": "C3/F310",
+     "bytes": "22 ?? ?? ?? 22 ?? ?? ?? 20 D9 7F 60"
+    },
+    {
+     "from": "C3/F31C",
+     "head": "A9 0F 8D 00 02 CD 04 02 F0 3C 8D 04 02 A2 30 00 C2 20 A9 00 00 9F 49 32 7E E2 20 A9 00 85 5C C9",
+     "tail": "34 7E A9 00 00 9F 4A 35 7E E2 20 20 1C 7D AD 4E 1D 29 40 F0 04 22 ?? ?? ?? 20 25 7D 20 ?? ?? 60",
+     "len": 91
+    },
+    {
+     "from": "C3/F377",
+     "bytes": "22 ?? ?? ?? 22 ?? ?? ?? 20 D9 7F 60"
+    },
+    {
+     "from": "C3/F383",
+     "head": "A9 0C 8D 00 02 CD 04 02 F0 3C 8D 04 02 A2 30 00 C2 20 A9 00 00 9F 49 32 7E E2 20 A9 CB 85 5C C9",
+     "tail": "34 7E A9 85 00 9F 4A 35 7E E2 20 20 1C 7D AD 4E 1D 29 40 F0 04 22 ?? ?? ?? 20 25 7D 20 ?? ?? 60",
+     "len": 91
+    },
+    {
+     "from": "C3/F3DE",
+     "bytes": "22 ?? ?? ?? 22 ?? ?? ?? 20 D9 7F 60"
+    },
+    {
+     "from": "F0/1BCD",
+     "bytes": "1D 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11"
+    },
+    {
+     "from": "F0/1BE1",
+     "bytes": "AC 50 02 84 4F A5 4F 85 4D ?? ?? 02 4B 62 09 00 F4 52 F1 F4 1D 0E 5C ?? ?? ?? 6B"
+    },
+    {
+     "from": "F0/1BFC",
+     "bytes": "A9 00 85 5C C2 20 A9 00 00 9F 4A 35 7E E2 20 6B"
+    },
+    {
+     "from": "F0/1C0C",
+     "bytes": "A9 0B 8D 00 02 22 ?? ?? ?? 22 ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 53 F1 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/1C28",
+     "bytes": "C2 20 98 0A AA E2 20 FC ?? ?? 60"
+    },
+    {
+     "from": "F0/1C33",
+     "bytes": "A2 03 00 22 5B F1 03 20 ?? ?? 6B"
+    },
+    {
+     "from": "F0/1C3E",
+     "bytes": "8D ?? ?? 6B"
+    },
+    {
+     "from": "F0/1C42",
+     "head": "8D A8 FE 8E 9B A3 9E 9C AD A2 AF 9E AC FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE",
+     "tail": "FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE",
+     "len": 260
+    },
+    {
+     "from": "F0/1D46",
+     "head": "A2 8B 9E 8E 81 21 AD ?? ?? 29 40 F0 F9 98 C9 0A B0 24 8D ?? ?? 9C 1B 21 A9 1A 8D ?? ?? 8D ?? ??",
+     "tail": "00 BF ?? ?? ?? 22 ?? ?? ?? E8 88 D0 F4 9C 80 21 6B A0 1A 00 A9 FE 8D ?? ?? 88 D0 FA 9C 80 21 6B",
+     "len": 69
+    },
+    {
+     "from": "F0/20B1",
+     "head": "8B 1D ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 0D 1E 1A 1E 27 1E 34 1E 41 1E 4E 1E",
+     "tail": "E1 1F EE 1F FB 1F 08 20 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ??",
+     "len": 124
+    },
+    {
+     "from": "F0/212D",
+     "bytes": "AC 56 02 84 4F A5 4F 85 4D AD 58 02 4B 62 09 00 F4 52 F1 F4 1D 0E 5C ?? ?? ?? 6B"
+    },
+    {
+     "from": "F0/2148",
+     "bytes": "A9 34 85 5C C2 20 A9 07 02 9F 4A 35 7E E2 20 6B"
+    },
+    {
+     "from": "F0/2158",
+     "bytes": "A9 0D 8D 00 02 22 ?? ?? ?? 22 ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 53 F1 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/2277",
+     "bytes": "C2 20 98 0A AA E2 20 FC ?? ?? 60"
+    },
+    {
+     "from": "F0/229A",
+     "bytes": "8D ?? ?? 6B"
+    },
+    {
+     "from": "F0/229E",
+     "head": "80 A7 9C A2 9E A7 AD FE 82 9A AC AD A5 9E FE FE FE FE FE FE FE FE FE FE FE FE 80 A7 9C A2 9E A7",
+     "tail": "FE FE FE FE FE FE 99 A8 B3 A8 FE 93 A8 B0 9E AB FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE",
+     "len": 1612
+    },
+    {
+     "from": "F0/28EA",
+     "head": "A2 8B 9E 8E 81 21 AD ?? ?? 29 40 F0 F9 98 C9 3E B0 24 8D ?? ?? 9C 1B 21 A9 1A 8D ?? ?? 8D ?? ??",
+     "tail": "00 BF ?? ?? ?? 22 ?? ?? ?? E8 88 D0 F4 9C 80 21 6B A0 1A 00 A9 FE 8D ?? ?? 88 D0 FA 9C 80 21 6B",
+     "len": 69
+    },
+    {
+     "from": "F0/292F",
+     "bytes": "18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11"
+    },
+    {
+     "from": "F0/2943",
+     "bytes": "AC 59 02 84 4F A5 4F 85 4D AD 5B 02 4B 62 09 00 F4 52 F1 F4 1D 0E 5C ?? ?? ?? 6B"
+    },
+    {
+     "from": "F0/295E",
+     "bytes": "A9 00 85 5C C2 20 A9 00 00 9F 4A 35 7E E2 20 6B"
+    },
+    {
+     "from": "F0/296E",
+     "bytes": "A9 0E 8D 00 02 22 ?? ?? ?? 22 ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 53 F1 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/298A",
+     "bytes": "C2 20 98 0A AA E2 20 ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/29E9",
+     "bytes": "8D ?? ?? 6B"
+    },
+    {
+     "from": "F0/29ED",
+     "head": "82 A1 9E 9C A4 AC FE 82 A8 A6 A9 A5 9E AD 9E FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE",
+     "tail": "FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE",
+     "len": 260
+    },
+    {
+     "from": "F0/2AF1",
+     "head": "A2 8B 9E 8E 81 21 AD ?? ?? 29 40 F0 F9 98 C9 0A B0 24 8D ?? ?? 9C 1B 21 A9 1A 8D ?? ?? 8D ?? ??",
+     "tail": "00 BF ?? ?? ?? 22 ?? ?? ?? E8 88 D0 F4 9C 80 21 6B A0 1A 00 A9 FE 8D ?? ?? 88 D0 FA 9C 80 21 6B",
+     "len": 69
+    },
+    {
+     "from": "F0/2B36",
+     "bytes": "1D ?? ?? 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11"
+    },
+    {
+     "from": "F0/2B58",
+     "bytes": "AC 5F 02 84 4F A5 4F 85 4D AD 61 02 4B 62 09 00 F4 52 F1 F4 1D 0E 5C ?? ?? ?? 6B"
+    },
+    {
+     "from": "F0/2B73",
+     "bytes": "A9 07 85 5C C2 20 A9 11 0F 9F 4A 35 7E E2 20 6B"
+    },
+    {
+     "from": "F0/2B83",
+     "bytes": "A9 10 8D 00 02 22 ?? ?? ?? 22 ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 53 F1 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/2B9F",
+     "bytes": "C2 20 98 0A AA E2 20 ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/2BAA",
+     "bytes": "A2 03 00 22 5B F1 03 20 ?? ?? 6B"
+    },
+    {
+     "from": "F0/2BB5",
+     "bytes": "8D ?? ?? 6B"
+    },
+    {
+     "from": "F0/2BB9",
+     "head": "88 AD 9E A6 FE 91 9E B0 9A AB 9D AC FE CB B6 BD CC FE FE FE FE FE FE FE FE FE 82 A1 9E 9C A4 AC",
+     "tail": "FE 92 A1 A8 9E AC E7 84 B1 A9 C5 FE 84 A0 A0 FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE",
+     "len": 442
+    },
+    {
+     "from": "F0/2D73",
+     "head": "A2 8B 9E 8E 81 21 AD ?? ?? 29 40 F0 F9 98 C9 11 B0 24 8D ?? ?? 9C 1B 21 A9 1A 8D ?? ?? 8D ?? ??",
+     "tail": "00 BF ?? ?? ?? 22 ?? ?? ?? E8 88 D0 F4 9C 80 21 6B A0 1A 00 A9 FE 8D ?? ?? 88 D0 FA 9C 80 21 6B",
+     "len": 69
+    },
+    {
+     "from": "F0/2DB8",
+     "bytes": "1D 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11"
+    },
+    {
+     "from": "F0/2DCC",
+     "bytes": "AC 5C 02 84 4F A5 4F 85 4D AD 5E 02 4B 62 09 00 F4 52 F1 F4 1D 0E 5C ?? ?? ?? 6B"
+    },
+    {
+     "from": "F0/2DE7",
+     "bytes": "A9 00 85 5C C2 20 A9 00 00 9F 4A 35 7E E2 20 6B"
+    },
+    {
+     "from": "F0/2DF7",
+     "bytes": "A9 0F 8D 00 02 22 ?? ?? ?? ?? ?? ?? ?? ?? 62 09 00 F4 52 F1 F4 53 F1 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/2E13",
+     "bytes": "C2 20 98 0A AA E2 20 FC ?? ?? 60"
+    },
+    {
+     "from": "F0/2E1E",
+     "bytes": "A2 03 00 22 5B F1 03 20 ?? ?? 6B"
+    },
+    {
+     "from": "F0/2E29",
+     "bytes": "8D ?? ?? 6B"
+    },
+    {
+     "from": "F0/2E2D",
+     "head": "91 9E A6 A8 AF 9E FE 8B 9E 9A AB A7 9A 9B A5 9E FE 92 A9 9E A5 A5 AC FE FE FE FE FE FE FE FE FE",
+     "tail": "FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE",
+     "len": 260
+    },
+    {
+     "from": "F0/2F31",
+     "head": "A2 8B 9E 8E 81 21 AD ?? ?? 29 40 F0 F9 98 C9 0A B0 24 8D ?? ?? 9C 1B 21 A9 1A 8D ?? ?? 8D ?? ??",
+     "tail": "00 BF ?? ?? ?? 22 ?? ?? ?? E8 88 D0 F4 9C 80 21 6B A0 1A 00 A9 FE 8D ?? ?? 88 D0 FA 9C 80 21 6B",
+     "len": 69
+    },
+    {
+     "from": "F0/2F76",
+     "head": "1D 11 18 11 18 11 18 11 18 11 1D 11 18 11 18 11 18 11 18 11 18 11 1D 11 18 11 18 11 18 11 18 11",
+     "tail": "18 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11 1D 11 18 11 18 11 18 11 18 11 18 11 18 11 18 11",
+     "len": 426
+    },
+    {
+     "from": "F0/3120",
+     "bytes": "AC 53 02 84 4F A5 4F 85 4D ?? ?? 02 4B 62 09 00 F4 52 F1 F4 1D 0E 5C ?? ?? ?? 6B"
+    },
+    {
+     "from": "F0/313B",
+     "bytes": "A9 CB 85 5C C2 20 A9 85 00 9F 4A 35 7E E2 20 6B"
+    },
+    {
+     "from": "F0/314B",
+     "bytes": "A9 0C 8D 00 02 22 ?? ?? ?? 22 ?? ?? ?? 4B 62 09 00 F4 52 F1 F4 53 F1 5C ?? ?? ?? 60"
+    },
+    {
+     "from": "F0/3167",
+     "bytes": "C2 20 98 0A AA E2 20 FC ?? ?? 60"
+    },
+    {
+     "from": "F0/3172",
+     "bytes": "A2 03 00 22 5B F1 03 20 ?? ?? 6B"
+    },
+    {
+     "from": "F0/317D",
+     "bytes": "8D ?? ?? 6B"
+    },
+    {
+     "from": "F0/3181",
+     "head": "92 9E AD AD A2 A7 A0 AC FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE 8C A8 9D 9E",
+     "tail": "FE FE 8D A8 A7 9E FE FE 8D 8F 82 FE 93 A2 A9 AC FE FE FE FE FE FE FE FE FE FE FE FE FE FE FE 85",
+     "len": 5538
+    },
+    {
+     "from": "F0/4723",
+     "head": "A2 8B 9E 8E 81 21 AD ?? ?? 29 40 F0 F9 98 C9 D5 B0 24 8D ?? ?? 9C 1B 21 A9 1A 8D ?? ?? 8D ?? ??",
+     "tail": "00 BF ?? ?? ?? 22 ?? ?? ?? E8 88 D0 F4 9C 80 21 6B A0 1A 00 A9 FE 8D ?? ?? 88 D0 FA 9C 80 21 6B",
+     "len": 69
+    }
+   ],
+   "about": "pregame track scroll area draw; pregame track scroll area set line x position; pregame track scroll area invoke; pregame track scroll area draw line; pregame track scroll area line colors table; pregame track scroll area remember cursor; pregame track scroll area remember scrollbar; pregame track scroll area remember draw",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcScreen.cs: own rows, cursor, scrolling for every WC page (Track pages via WcTrack)",
+    "feature": "WcPlugin.WcScreen"
+   },
+   "notes": "SNES scroll-area drawing/cursor memory for pregame and Track lists."
+  },
+  {
+   "id": "wc/menus/progress",
+   "name": "draw 2 digit number long function",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: menus/progress.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C3/F299",
+     "bytes": "20 E0 04 A5 E6 1A A2 03 00 20 9F 80 20 B6 04 6B"
+    },
+    {
+     "from": "F0/2995",
+     "bytes": "AD ?? ?? 60"
+    },
+    {
+     "from": "F0/2999",
+     "bytes": "AD 02 12 60"
+    },
+    {
+     "from": "F0/299D",
+     "bytes": "AD ?? ?? 60"
+    },
+    {
+     "from": "F0/29A1",
+     "bytes": "AD 02 12 60"
+    },
+    {
+     "from": "F0/29A5",
+     "bytes": "AD ?? ?? 60"
+    },
+    {
+     "from": "F0/29A9",
+     "bytes": "AD 02 12 60"
+    },
+    {
+     "from": "F0/29AD",
+     "bytes": "AD ?? ?? 60"
+    },
+    {
+     "from": "F0/29B1",
+     "bytes": "AD 02 12 60"
+    },
+    {
+     "from": "F0/29B5",
+     "bytes": "AD ?? ?? 60"
+    },
+    {
+     "from": "F0/29B9",
+     "bytes": "AD 02 12 60"
+    },
+    {
+     "from": "F0/29BD",
+     "bytes": "95 29 99 29 9D 29 A1 29 A5 29 A9 29 AD 29 B1 29 B5 29 B9 29"
+    },
+    {
+     "from": "F0/29D1",
+     "bytes": "A2 06 00 22 5B F1 03 20 ?? ?? FC ?? ?? C9 64 B0 06 5A 22 ?? ?? ?? 7A 6B"
+    }
+   ],
+   "about": "draw 2 digit number long function; progress menu load value at {hex(address)}; progress menu value functions table; progress menu initialize line",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcTrack.cs TrackProgress() (Track pages: Checks, Progress, Objectives, Flags...)",
+    "feature": "WcPlugin.WcTrack"
+   },
+   "notes": "SNES Track > Progress page values (2-digit counters)."
+  },
+  {
+   "id": "wc/menus/rage",
+   "name": "rage menu sustain handle D-Pad",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: menus/rage.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C3/F865",
+     "bytes": "A2 C9 9E 8E 81 21 7B A5 4B AA BF 89 9D 7E C9 ?? F0 19 C2 20 0A AA BF ?? ?? ?? AA E2 20 BF ?? ?? ?? 8D 80 21 C9 00 F0 06 E8 80 F2 9C 80 21 60"
+    },
+    {
+     "from": "C3/F894",
+     "bytes": "A9 10 14 45 20 52 4C 4C ?? ??"
+    },
+    {
+     "from": "F0/4AB5",
+     "head": "82 AB A2 AD A2 9C 9A A5 C1 FF B5 C5 B9 B1 FF 9D A6 A0 00 85 A2 AB 9E 00 85 A2 AB 9E FF B6 00 96",
+     "tail": "A1 A8 AB 9D 00 85 A5 9A AB 9E FF 92 AD 9A AB 00 8A A7 A2 9F 9E C1 FF BC C5 B4 B1 FF 9D A6 A0 00",
+     "len": 2267
+    },
+    {
+     "from": "F0/5390",
+     "head": "00 00 13 00 18 00 1F 00 2A 00 32 00 38 00 3C ?? ?? 00 49 00 50 00 57 00 5D 00 68 00 73 00 78 00",
+     "tail": "46 08 4B 08 53 08 5D 08 6F 08 7F 08 86 08 8D 08 9C 08 A3 08 A9 08 B2 08 B7 08 C0 08 CB 08 DB 08",
+     "len": 514
+    }
+   ],
+   "about": "rage menu sustain handle D-Pad; draw ability names; sustain rage list; rage description lines table; rage description lines table offsets",
+   "pr": {
+    "status": "data",
+    "evidence": "pr/tools/port_dances.py second_attack_texts + describe_rages (one-line texts), on when the profile sets rage_second_attack (wc_seed.py, profiles.WorldsCollide); WcTest rage_text PASS on the WC 0.6.42 release zip (build/test_logs/20261209-184048_wc-0642-rage-text@laptop.log); released in WC 0.6.42"
+   },
+   "notes": "WC's Rage menu shows each rage's second attack (spell name, or special 'name: effect'). Since WC 0.6.42 new seeds write that line into each Rage ability's description in the PR's words; seeds made earlier keep none."
+  },
+  {
+   "id": "wc/menus/track",
+   "name": "menu jump table initialize track menu",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: menus/track.py",
+   "sites": [
+    {
+     "at": "C3/0265",
+     "bytes": "25 F7"
+    },
+    {
+     "at": "C3/0267",
+     "bytes": "48 F7"
+    },
+    {
+     "at": "C3/2E6A",
+     "bytes": "15 F7"
+    },
+    {
+     "at": "C3/2F66",
+     "bytes": "B6 F6"
+    },
+    {
+     "at": "C3/2F77",
+     "bytes": "B6 F6"
+    },
+    {
+     "at": "C3/2F89",
+     "bytes": "08"
+    },
+    {
+     "at": "C3/31BE",
+     "bytes": "0F"
+    },
+    {
+     "at": "C3/31C3",
+     "bytes": "F5 5C ?? 07"
+    },
+    {
+     "at": "C3/3205",
+     "bytes": "B0 F6 ?? 06"
+    },
+    {
+     "at": "C3/3253",
+     "bytes": "37 7E"
+    },
+    {
+     "at": "C3/32A0",
+     "bytes": "7B 7D"
+    },
+    {
+     "at": "C3/32AC",
+     "bytes": "81"
+    },
+    {
+     "at": "C3/36DA",
+     "bytes": "0F 0A ?? 07 08"
+    },
+    {
+     "at": "C3/37F4",
+     "bytes": "39 7C"
+    },
+    {
+     "at": "C3/37FD",
+     "bytes": "B9"
+    },
+    {
+     "at": "C3/3804",
+     "bytes": "37 7D"
+    },
+    {
+     "at": "C3/380B",
+     "bytes": "7F 7D"
+    },
+    {
+     "at": "C3/380F",
+     "bytes": "F7"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C3/F697",
+     "bytes": "39 7A 84 AA AE A2 A9 00 B9 7B 93 AB 9A 9C A4 00 39 7C 82 A8 A7 9F A2 A0 00"
+    },
+    {
+     "from": "C3/F6B0",
+     "bytes": "97 F6 9F F6 A7 F6"
+    },
+    {
+     "from": "C3/F6B6",
+     "bytes": "AF 12 AF 21 AF 30 AF 3F AF 4E AF 5D AF 6C AF 7B"
+    },
+    {
+     "from": "C3/F6C6",
+     "bytes": "8F 79 8E 9B A3 9E 9C AD A2 AF 9E AC 00 0F 7A 82 A1 9E 9C A4 AC 00 8F 7A 8F AB A8 A0 AB 9E AC AC 00 0F 7B 85 A5 9A A0 AC 00"
+    },
+    {
+     "from": "C3/F6EF",
+     "bytes": "20 F2 C2 A0 C6 F6 20 F9 02 A0 D3 F6 20 F9 02 A0 DC F6 20 F9 02 A0 E7 F6 20 F9 02 60"
+    },
+    {
+     "from": "C3/F70B",
+     "bytes": "20 B2 0E 64 26 A9 45 85 27 60"
+    },
+    {
+     "from": "C3/F715",
+     "bytes": "86 2E 90 2E 90 2E 90 2E 90 2E 0B F7 7A 2E AA 2E"
+    },
+    {
+     "from": "C3/F725",
+     "bytes": "22 ?? ?? ?? 20 ?? ?? 22 ?? ?? ?? A9 0A 8D 00 02 A9 46 85 27 A9 31 85 26 4C 41 35"
+    },
+    {
+     "from": "C3/F740",
+     "bytes": "BA F4 C6 F4 D2 F4 DE F4"
+    },
+    {
+     "from": "C3/F748",
+     "head": "20 ?? ?? AD 00 02 C9 0B F0 43 C9 0D F0 3F C9 0E F0 3B C9 0C F0 37 C9 10 F0 33 C9 0F F0 2F 20 2D",
+     "tail": "?? ?? 4C ?? ?? 20 A9 0E 22 ?? ?? ?? AD 00 02 C9 10 F0 0A C9 0F F0 06 A9 0A 8D 00 02 60 4C ?? ??",
+     "len": 173
+    }
+   ],
+   "about": "menu jump table initialize track menu; menu jump table sustain track menu; track main menu options jump table address; main menu initialize cursor position; main menu update cursor position; main menu number of rows; main menu options submenu layout; steps/gp submenu layout; draw equip, track, config menu options",
+   "pr": {
+    "status": "mod-plugin",
+    "evidence": "pr/plugin/WcPlugin/WcTrack.cs: field-menu 'Track' entry (MenuId 100) opening Checks/Progress/Objectives/Flags pages; TrackerServer.cs for the web view",
+    "feature": "WcPlugin.WcTrack"
+   },
+   "notes": "SNES field-menu Track entry + time/steps/GP window relayout. BC/RotDS match only 6/27 pieces (C3 menu sites + 1 small body); not checked whether that's WC's tracker."
+  },
+  {
+   "id": "wc/settings/__init__",
+   "name": "load where to return to after game over",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: settings/__init__.py",
+   "sites": [
+    {
+     "at": "C0/C4FE",
+     "bytes": "A9 FF"
+    },
+    {
+     "at": "EE/8393",
+     "bytes": "4C"
+    }
+   ],
+   "bodies": [],
+   "about": "load where to return to after game over; wor overworld song",
+   "pr": {
+    "status": "unreviewed"
+   }
+  },
+  {
+   "id": "wc/settings/config",
+   "name": "config 1 default",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: settings/config.py",
+   "sites": [
+    {
+     "at": "C3/70B9",
+     "bytes": "0D"
+    },
+    {
+     "at": "C3/70C2",
+     "bytes": "20 ?? ??"
+    },
+    {
+     "at": "C3/70C5",
+     "bytes": "20 ?? ??"
+    },
+    {
+     "at": "C3/70C8",
+     "bytes": "20 ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C3/FA53",
+     "bytes": "A9 00 8D 54 1D 60"
+    },
+    {
+     "from": "C3/FA59",
+     "bytes": "A9 00 8D 4E 1D 60"
+    },
+    {
+     "from": "C3/FA5F",
+     "bytes": "A9 00 8D 4F 1D 60"
+    }
+   ],
+   "about": "config 1 default; Config_2_default; Config_3_default; Config_4_default; Config #2 default value",
+   "pr": {
+    "status": "prkit",
+    "evidence": "pr/plugin/PrKit/NewGameConfig.cs Apply(); WcEvents.cs calls it on a new WC game; pr/docs/wc.md (BS Fast, BTS Very Fast, auto-dash, Cursor Memory)",
+    "feature": "PrKit.NewGameConfig",
+    "data": {
+     "battleSpeed": "Fast",
+     "battleMessageSpeed": "Very Fast",
+     "autoDash": true,
+     "cursorMemory": true,
+     "source": "WcPlugin Plugin.cs [NewGame] config"
+    }
+   },
+   "notes": "WC SNES defaults (msg fastest, bat speed 6, Wait, config 2-4 zero) not copied exactly: the port uses player-requested defaults."
+  },
+  {
+   "id": "wc/settings/less_poison_blur",
+   "name": "town/dungeon poison gfx",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: settings/less_poison_blur.py",
+   "sites": [
+    {
+     "at": "C0/0E83",
+     "bytes": "0F 1F 1F 2F 2F 3F 3F 4F 4F 5F 5F 6F 6F 7F 7F 6F 6F 5F 5F 4F 4F 3F 3F 2F 2F 1F 1F 0F 0F"
+    }
+   ],
+   "bodies": [],
+   "about": "town/dungeon poison gfx",
+   "pr": {
+    "status": "unreviewed"
+   }
+  },
+  {
+   "id": "wc/settings/movement",
+   "name": "auto sprint",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: settings/movement.py",
+   "sites": [
+    {
+     "at": "C0/4E21",
+     "bytes": "22 ?? ?? ??"
+    },
+    {
+     "at": "C0/5885",
+     "bytes": "20 ?? ??"
+    },
+    {
+     "at": "C0/5892",
+     "bytes": "20 ?? ??"
+    }
+   ],
+   "bodies": [
+    {
+     "from": "C0/D677",
+     "bytes": "4A 4A 48 B9 7F ?? ?? ?? 03 3A D0 03 68 1A 48 68 4A 60"
+    },
+    {
+     "from": "F0/57D1",
+     "bytes": "AD ?? ?? ?? 80 F0 04 A9 02 80 04 E2 20 A9 03 99 75 08 6B"
+    }
+   ],
+   "about": "auto sprint; Sprite offset calculation 1; Sprite offset calculation 2; walking speed calculation; Sprint subroutine",
+   "pr": {
+    "status": "prkit",
+    "evidence": "pr/plugin/PrKit/NewGameConfig.cs: auto-dash = PR Config.IsAutoDash, set on for a new WC game (pr/docs/wc.md)",
+    "feature": "PrKit.NewGameConfig",
+    "data": {
+     "autoDash": true
+    }
+   },
+   "notes": "WC default -move auto sprint = PR's own auto-dash. WC's B-Dash / Sprint Shoes B-Dash modes and Owzer's no-dash aren't mapped."
+  },
+  {
+   "id": "wc/settings/random_rng",
+   "name": "rng table",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: settings/random_rng.py",
+   "sites": [
+    {
+     "at": "C0/FD00",
+     "head": "8B FF 41 66 81 B2 73 82 8D FA CD EA 37 40 A0 F5 2E 13 6B EE 6D 3E 24 B9 60 87 AD 04 34 53 4F 4D",
+     "tail": "32 AE BE 09 E6 07 A9 12 BA 98 91 FB E0 4B 38 BC D5 3F 7A 06 EC 7E 69 83 1E 39 79 3C 25 E2 4E DD",
+     "len": 256
+    }
+   ],
+   "bodies": [],
+   "about": "rng table",
+   "pr": {
+    "status": "pr-native",
+    "evidence": "pr/docs/wc.md P2 'N/A in the PR (no work)': -rr (deprecated; always on in WC)"
+   },
+   "notes": "Shuffles the SNES 256-byte RNG table C0/FD00 (slots, auction, Ebot's Rock); the PR has no such table."
+  },
+  {
+   "id": "wc/settings/y_npc",
+   "name": "npc y button check",
+   "base": "us",
+   "from": [
+    "wc"
+   ],
+   "kind": "code",
+   "source": "worlds-collide: settings/y_npc.py",
+   "sites": [],
+   "bodies": [
+    {
+     "from": "C0/D69B",
+     "bytes": "A5 06 30 07 A5 0D 29 40 D0 01 60 4C 2C 47"
+    },
+    {
+     "from": "C0/D6A9",
+     "head": "A5 0D 29 40 F0 24 A6 1E BF 00 20 7E 4A C9 0E 90 19 8D 87 11 A9 B3 85 E5 8D F4 05 A9 5E 85 E6 8D",
+     "tail": "8D F6 05 60 B9 89 08 85 E5 8D F4 05 B9 8A 08 85 E6 8D F5 05 B9 8B 08 18 69 CA 85 E7 8D F6 05 60",
+     "len": 70
+    }
+   ],
+   "about": "npc y button check; npc y button pressed",
+   "pr": {
+    "status": "missing",
+    "evidence": "pr/docs/wc.md P2: '-npctips, Y NPC (-y*): left out by choice (cosmetic; off the options screen, 2026-11-06)'"
+   },
+   "notes": "Y button on an NPC runs WC's Y-NPC event (e.g. remove/move NPCs). Deliberately not ported."
+  }
+ ]
+}

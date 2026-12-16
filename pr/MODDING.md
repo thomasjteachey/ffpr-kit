@@ -680,7 +680,24 @@ each with its answer, plus the changed code that nothing explains.
 python tools/patch_catalog.py scan MyMod.sfc [--base jp] [--json build/patch_catalog/scan_mymod.json] [--all]
 python tools/patch_catalog.py set wc/bug_fixes/evade --status pr-native --evidence "docs/engine.md 'Evade works'"
 python tools/patch_catalog.py harvest-known        # re-read every known source; reviews are kept
+python tools/patch_catalog.py --extra ../data/my_patches.json scan MyMod.sfc   # with a mod's own entries
+python tools/patch_catalog.py --catalog ../data/my_patches.json merge CANDIDATES.json
 ```
+
+Where the entries live:
+
+- The kit ships `data/snes_patches.json`: entries for FF IV, V and VI (each entry's `base`) that many
+  mods reuse, such as community fixes and the patches of public mods that others copy.
+- A mod's own patches go in a file of the same shape in the mod's repository. Its tools register
+  the file before they scan or port: `patch_catalog.add_catalog(path)`, or the
+  `PRKIT_PATCH_CATALOGS` environment variable (paths joined by `;` on Windows, `:` elsewhere), or
+  `--extra` on the command line. Entries of a mod whose source isn't public stay in that file and
+  never go into the kit's.
+- Reading is loud. A missing catalogue file stops the scan or the port (`CatalogMissing`), and so
+  does an id that two files both define. A port that finds no entries for its game says so on
+  stderr. A mod whose port needs its patches also checks that the port found them, because a scan
+  of the wrong file finds nothing.
+- Writes (`harvest-*`, `merge`, `set`) go to one file, `--catalog`, which defaults to the kit's.
 
 - **Sites** are bytes at a fixed vanilla address (the hooks a patch writes over the game's code).
   **Bodies** are code in free space, matched anywhere in the ROM.
@@ -726,7 +743,8 @@ inputs.
 - `harvest-wc`: Worlds Collide's own generator, with every `Reserve`/`Allocate` write recorded. Each
   WC module is one entry, named by WC's own descriptions.
 
-A new mod's source goes into `KNOWN`. JP-based ROMs (T-Edition) are matched on bodies only,
+A new mod's source goes into `KNOWN`, and into `KNOWN_CATALOG` too when its entries belong in
+the mod's own file. JP-based ROMs (T-Edition) are matched on bodies only,
 because sites use US addresses.
 
 First scans (2026-12-09), counting only patches from other mods:
