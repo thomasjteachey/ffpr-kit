@@ -866,7 +866,7 @@ def new_box(e, party, out_dir):
     entity = next(p["value"] for p in obj["properties"] if p["name"] == "entity_id")
     sub = os.path.basename(os.path.dirname(e["file"]))
     folder = os.path.basename(os.path.dirname(os.path.dirname(e["file"])))
-    name = f"sc_bnw_box_{sub[4:].lower()}_{e['obj']}"
+    name = f"sc_{P.file_tag()}_box_{sub[4:].lower()}_{e['obj']}"
     after = name + "_1"
     sc = copy.deepcopy(S.load(BOX_TEMPLATE))
     sc["Name"] = name
@@ -1100,7 +1100,7 @@ def port(van, bnw, out_dir, log, tables=None):
     for group, items in written.items():
         items = list(dict(items).items())          # one entry per key (a map's package: once)
         os.makedirs(os.path.join(out_dir, group, "keys"), exist_ok=True)
-        with open(os.path.join(out_dir, group, "keys", "bnw_chests.json"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(out_dir, group, "keys", f"{P.file_tag()}_chests.json"), "w", encoding="utf-8") as fh:
             json.dump({"keys": [k for k, _ in items], "values": [v for _, v in items]}, fh, indent=1)
     log(f"chests: {n} PR chests changed in {len(edits)} map files; skipped {dict(skipped)}")
     return {"monster_party": made, "script": new_ids, **prices}

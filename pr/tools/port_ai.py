@@ -764,7 +764,7 @@ def port(van, bnw, tables, out_dir, log, battle_messages=False):
     for e in sorted(compiled):
         mnemonics, ctx = compiled[e]
         row = mo[e + 1]
-        name = f"sc_ai_bnw_{e:03d}"   # the live slots the seed mod's folder ships (its live AI file list): shims too
+        name = f"sc_ai_{P.file_tag()}_{e:03d}"   # the live slots the seed mod's folder ships (its live AI file list): shims too
         doc = {"SystemFlag": {"SkipInitialize": 0, "KeepPlayerPuppet": 0, "KeepBadStatusVisual": 0, "RidingVehicle": 0},
                "Segments": [{"Label": "Main", "EntryPoint": 0, "Count": len(mnemonics)}],
                "ScriptLocal": [], "ScriptLocalValue": [], "Mnemonics": mnemonics, "Animations": [],
@@ -832,7 +832,7 @@ def port(van, bnw, tables, out_dir, log, battle_messages=False):
     port.battle_texts = {k: v for k, v in (battle_lines.texts.items() if battle_lines else []) if k in used}
     stats["battle lines"] = len(port.battle_texts)
     os.makedirs(os.path.join(out_dir, "monster_ai", "keys"), exist_ok=True)
-    with open(os.path.join(out_dir, "monster_ai", "keys", "bnw_ai.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out_dir, "monster_ai", "keys", f"{P.file_tag()}_ai.json"), "w", encoding="utf-8") as f:
         json.dump({"keys": keys, "values": values}, f, indent=1)
     log(f"monster AI: {dict(stats)}; unsupported: {dict(reasons)}")
     log(f"  bosses compiled: {[(t['snes_id'], t['parties']) for t in boss_tests]}")
