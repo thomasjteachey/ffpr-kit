@@ -1,0 +1,59 @@
+"""port_native_bits: which SNES bit changes reach the remaster's own rules, items and chests."""
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import port_native_bits as N  # noqa: E402
+import pr_script as Sc  # noqa: E402
+
+
+def ins(off, name, **args):
+    return NS(off=off, op=0x4B, name=name, args=args, cls="dialog" if "dlg" in args else "flag", size=2)
+
+
+def prog(*instrs):
+    return NS(code={(i.off, "field"): i for i in instrs})
+
+
+class NativeBits(unittest.TestCase):
+    def test_rules_ship_for_ff6(self):
+        spec = N.rules("ff6")
+        self.assertTrue(spec["battle_bits"] and spec["item_bits"])
+        self.assertEqual(N.rules("ff4"), {})
+
+    def test_battle_bits_set(self):
+        van = prog(ins(1, "battle_bit_set", bit=56), ins(3, "battle_bit_clear", bit=56))
+        mod = prog(ins(1, "battle_bit_clear", bit=56), ins(3, "battle_bit_clear", bit=56))
+        self.assertEqual(N.battle_bits_set(van), {56})
+        self.assertEqual(N.battle_bits_set(mod), set())
+
+    def test_item_changes_only_where_vanilla_differs(self):
+        van = prog(ins(10, "party_char", char=6, party=0), ins(20, "bit_set", bit=(0x1E3, True)))
+        mod = prog(ins(10, "bit_clear", bit=(0x1E3, False)), ins(20, "bit_set", bit=(0x1E3, True)),
+                   ins(30, "bit_set", bit=(0x1E3, True)), ins(40, "bit_set", bit=(0x2A0, True)))
+        self.assertEqual(N.item_changes(van, mod, {0x1E3}), [(10, 0x1E3, False), (30, 0x1E3, True)])
+
+    def test_script_after_takes_the_next_paired_dialogue(self):
+        s = N.Scenes.__new__(N.Scenes)
+        s.dk = {1: ["K1"], 2: ["K2"], 3: ["K3"]}
+        s.ks = {"K1": ["sc_e_0607_1"], "K2": ["sc_e_0607_6"], "K3": ["sc_e_0608"]}
+        scene = [ins(5, "dialog", dlg=1), ins(15, "dialog", dlg=0x8000 | 2), ins(25, "dialog", dlg=3)]
+        self.assertEqual(s.script_after(scene, 10), "sc_e_0607_6")     # the flag bit of 0x8002 is no dialogue
+        self.assertIsNone(s.script_after(scene, 30))
+
+    def test_give_hooks_once(self):
+        script = {"Mnemonics": [Sc.op("Nop", label="Main"), Sc.op("Call", i=[86]), Sc.op("Exit")],
+                  "Segments": [{"Label": "Main"}]}
+        self.assertTrue(N._give(script, "native_bit_1e3_clear", [Sc.op("RemoveItem", i=[58, 1])]))
+        size = len(script["Mnemonics"])
+        self.assertTrue(N._give(script, "native_bit_1e3_clear", [Sc.op("RemoveItem", i=[58, 1])]))
+        self.assertEqual(len(script["Mnemonics"]), size)
+        self.assertEqual(script["Mnemonics"][1]["mnemonic"], "Jump")
+        self.assertIn("RemoveItem", [m["mnemonic"] for m in script["Mnemonics"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

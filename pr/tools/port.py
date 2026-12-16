@@ -1484,7 +1484,12 @@ def _main(profile):
         story_lines(bnw, van, profile, story, cha)
     write_messages(messages, extra={"story_mes_en": story, "story_cha_en": cha})
     import port_native_counters
-    bind_events(profile, port_native_counters.port(profile.rom, OUT, log))
+    import port_native_bits
+    # the game's counting rules the ROM changed (data/snes_native_counters.json)
+    native = tuple(port_native_counters.port(profile.rom, OUT, log))
+    # SNES bits the remaster keeps natively (a battle rule, an important item): data/snes_native_bits.json
+    native += tuple(port_native_bits.port(profile.rom, OUT, log))
+    bind_events(profile, native)
     with open(os.path.join(OUT, "port_report.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(report) + "\n")
     # the made parties' monsters' SNES feet (add-ons drawing SNES battle backgrounds read them)
