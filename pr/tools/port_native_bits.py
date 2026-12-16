@@ -148,7 +148,12 @@ def port(rom_path, out, log=print, game="ff6", van_rom=None):
     spec = rules(game)
     if not spec:
         return ()
-    van, mod = program(van_rom), program(rom_path)
+    try:
+        van, mod = program(van_rom), program(rom_path)
+    except (IndexError, ValueError) as error:
+        # an input without event code (a port made from shipped data tables, no ROM): nothing here to carry over
+        log(f"events: native bits not ported: the event code can't be read ({error or type(error).__name__})")
+        return ()
     out = str(out)
     keys, handled = defaultdict(dict), []
     akeys = C.asset_keys()
