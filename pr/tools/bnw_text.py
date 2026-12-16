@@ -175,9 +175,9 @@ def _decode_rom(data):
     return s.replace("`", "\"").replace("^", "\"").replace("[", "\"").replace("]", "\"")
 
 
-def sections(rom_path, only=None, icons=False):
+def sections(rom_path, only=None, icons=False, counts=None):
     """Descriptions read from the ROM at rom_path via its pointer tables (ground truth);
-    a mod's asm (or COUNTS without it) only supplies how many entries each table has. icons: see tidy."""
+    Explicit counts take precedence over a mod's asm and the default counts. icons: see tidy."""
     pointers = _labels_and_pointers(DESC_ASM)[1] if os.path.exists(DESC_ASM) else None
     with open(rom_path, "rb") as f:
         rom = f.read()
@@ -188,7 +188,9 @@ def sections(rom_path, only=None, icons=False):
         if only and name not in only:
             continue
         base, ptr = int(text_org, 16) - 0xC00000, int(ptr_org, 16) - 0xC00000
-        n = len(pointers.get(ptr_org, [])) if pointers is not None else COUNTS[name]
+        n = (counts or {}).get(name)
+        if n is None:
+            n = len(pointers.get(ptr_org, [])) if pointers is not None else COUNTS[name]
         out[name] = [tidy(_decode_rom(rom[base + int.from_bytes(rom[ptr + 2 * i:ptr + 2 * i + 2], "little"):][:200]), icons)
                      for i in range(n)]
     return out
