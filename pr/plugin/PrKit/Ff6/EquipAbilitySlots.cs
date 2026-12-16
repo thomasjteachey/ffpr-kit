@@ -30,7 +30,7 @@ namespace PrKit.Ff6
     // which read every slot already and would stack in the game's own sum).
     public static class EquipAbilitySlots
     {
-        const int FnAddAbility = 24, FnAddEquipAbility = 62;
+        internal const int FnAddAbility = 24, FnAddEquipAbility = 62;
 
         static Func<bool> enabled = () => true;
         static HashSet<int> skip = new HashSet<int>();

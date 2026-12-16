@@ -23,33 +23,8 @@ namespace PrKit
             SysCalls.Register(h, Command, (args, mc) => { Kit.Info("[kit] " + Run(args, mc)); return 0; });
         }
 
-        // a content the party has: an ability some owned character knows or the party learned (by its ability id), an
-        // item it holds
-        static bool Has(int content)
-        {
-            var c = Master.Get<Last.Data.Master.Content>(content);
-            if (c == null) return true;
-            var owned = UserDataManager.Instance()?.OwnedCharacterList?.ToArray().Where(x => x != null).ToList();
-            if (owned == null) return false;
-            foreach (var ch in owned)
-                if (ch.OwnedAbilityList != null)
-                    foreach (var a in ch.OwnedAbilityList)
-                        if (a?.Ability != null && (a.Content?.Id == content || IsAbility(c) && a.Ability.Id == c.TypeValue)) return true;
-            if (IsAbility(c))
-            {
-                // the party's abilities by command (spells bought or found: kept here, not in a character's list),
-                // and the learned-id set
-                var udm = UserDataManager.Instance();
-                if (udm?.AbilityDictionary != null)
-                    foreach (var kv in udm.AbilityDictionary)
-                        if (kv.Value != null)
-                            foreach (var a in kv.Value)
-                                if (a != null && (a.Content?.Id == content || a.Ability?.Id == c.TypeValue)) return true;
-                var learned = udm?.LearnedAbilityList;
-                return learned != null && (learned.Contains(c.TypeValue) || learned.Contains(content));
-            }
-            return (UserDataManager.Instance().SearchOwnedItem(content)?.Count ?? 0) > 0;
-        }
+        // a content the party has (PartyContent: an item held or worn, a spell or ability known); no such content: skip it
+        static bool Has(int content) => PartyContent.Know(content) ?? Master.Get<Last.Data.Master.Content>(content) == null;
 
         static bool IsAbility(Last.Data.Master.Content c) => c.TypeId == (int)Last.Defaine.Content.ContentType.Ability;
 

@@ -292,7 +292,7 @@ namespace PrKit.Seeds
                 var k = key.Replace('\\', '/');
                 var last = k.Split('/').Last();
                 var parent = k.Split('/').Reverse().Skip(1).FirstOrDefault() ?? "";
-                if (last.StartsWith("sc_ai_bnw_") && stems.Contains(last)) drop.Add(key);
+                if (last.StartsWith("sc_ai_", StringComparison.Ordinal) && stems.Contains(last)) drop.Add(key);   // a seed mod's AI slots, any tag
                 else if (last == "entity_default" && maps.Contains(parent)) drop.Add(key);
                 else if (stems.Contains(last) && EvictAlso(last)) drop.Add(key);
             }

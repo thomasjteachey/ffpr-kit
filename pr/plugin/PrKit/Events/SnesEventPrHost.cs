@@ -177,11 +177,8 @@ namespace PrKit.Events
                 case "song_stop": script.Add("StopBGM", r: new[] { 0.7 }); return null;
                 case "song_resume": script.Add("ReplayBgm"); return null;
                 case "sound_driver":
-                    if (p.Game == "ff5" && ins.Arg("cmd") is 0x80 or 0x81)
-                    {
-                        int value = ins.Arg("value");
-                        return SyncThen(() => FadePlayingBgm((value & 15) / 15f, (value >> 4) * 16f / (float)vm.Dialect.FrameRate));
-                    }
+                    if (p.TryOps(ins.Addr, Room?.Id ?? -1, out var driver) && driver.BgmFade is { } fade)
+                        return SyncThen(() => FadePlayingBgm(fade.Volume, fade.Seconds));
                     if (!Splice(vm, ins)) Note(ins.Prim);
                     return null;
                 case "starting_jobs":

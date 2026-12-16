@@ -18,6 +18,11 @@ namespace PrKit.Ff6
     // none), reward, hidden, monster] (PR monster = SNES enemy + 1), keyed here by wager content.
     // A match whose monster has no Coliseum party (party 0) fights the game's own party for that
     // wager with its monster swapped for the mod's (restored on the next lookup).
+    // The recruitment match (SNES C3/AEA3: wagering item $29 while event bit $1EF is set fights an
+    // opponent who joins the party afterwards) stays the game's: the PR's GetMonsterId answers a
+    // fixed party instead of its table for BlowBladeContentId while scenario flag beforScenarioId
+    // is set and afterScenarioId clear. While the game gives that answer, the mod's row keeps
+    // only its prize and hidden flag (KeepRecruitmentMatch).
     // Off unless a mod supplies its wager table and applies it.
     public sealed class SnesColiseumMod
     {
@@ -30,6 +35,12 @@ namespace PrKit.Ff6
         public bool KeepWagerOnLoss;
         // When supplied, show the native reward name as the wager cursor moves.
         public Func<int, string, string> FormatPreview;
+        // The game's recruitment match wins over the mod's row for its wager while it is open.
+        public bool KeepRecruitmentMatch = true;
+        // Wagering the recruitment row's prize also opens the recruitment match while no
+        // recruitment wager is owned, and pays that prize back (for saves that won the prize from
+        // an ordinary match on the recruitment wager before KeepRecruitmentMatch).
+        public bool RecruitWithPrize;
     }
 
     public static class SnesColiseum
@@ -233,8 +244,14 @@ namespace PrKit.Ff6
                 if (controller.contentDataList != null)
                     foreach (var item in controller.contentDataList)
                         if (item != null && wares.Count < 12) wares.Add(item.contentId);
-                state.Add($"{controller.colosseumState}, wager {controller.GetSelectItemId()}, items [{string.Join(",", wares)}]");
+                int selected = controller.GetSelectItemId();
+                state.Add($"{controller.colosseumState}, wager {selected}, items [{string.Join(",", wares)}]");
+                // what the game will fight for the selected wager (its own lookup, through the mod's table)
+                if (selected > 0 && GameData() is { } data)
+                    state.Add($"fights party {data.GetMonsterId(selected)}");
             }
+            int recruit = RecruitmentParty(out int recruitWager);
+            state.Add($"recruitment wager {recruitWager} party {recruit}");
             var inventory = UserDataManager.Instance();
             foreach (var arg in args)
                 if (int.TryParse(arg, out int content))
@@ -242,10 +259,49 @@ namespace PrKit.Ff6
             return string.Join("; ", state);
         }
 
+        // The mod's row for a wager, with the game's recruitment match in it while that is open.
         static int[] Match(int wager)
         {
             if (mod == null || !mod.On()) return null;
-            return mod.Match(wager);
+            var m = mod.Match(wager);
+            if (m == null || !mod.KeepRecruitmentMatch) return m;
+            int party = RecruitmentParty(out int recruitWager);
+            if (party <= 0) return m;
+            if (wager == recruitWager) return new[] { m[0], m[1], party, m[3], m[4], m[5] };
+            if (mod.RecruitWithPrize && mod.Match(recruitWager) is int[] r && r[3] == wager &&
+                (UserDataManager.Instance()?.SearchOwnedItem(recruitWager)?.Count ?? 0) == 0)
+                return new[] { m[0], m[1], party, wager, m[4], m[5] };
+            return m;
+        }
+
+        [ThreadStatic] static bool askingGame;
+
+        static Serial.FF6.Management.ColosseumInfomationData GameData() =>
+            Serial.ProviderManager.Instance?.ColosseumInfomationProvider?.serialData?
+                .TryCast<Serial.FF6.Management.ColosseumInfomationData>();
+
+        // The party the game fights for its recruitment wager right now, or 0 while it fights its
+        // table's (the recruitment closed, or not yet open).
+        public static int RecruitmentParty(out int wager)
+        {
+            wager = 0;
+            var data = GameData();
+            if (data == null) return 0;
+            wager = data.BlowBladeContentId;
+            int game;
+            askingGame = true;
+            try { game = data.GetMonsterId(wager); }
+            finally { askingGame = false; }
+            var table = data.monsterList;
+            int plain = table != null && table.ContainsKey(wager) ? table[wager] : 0;
+            return game > 0 && game != plain ? game : 0;
+        }
+
+        // Whether this wager fights the game's recruitment match now.
+        public static bool Recruiting(int wager)
+        {
+            var m = Match(wager);
+            return m != null && m[2] > 0 && m[2] == RecruitmentParty(out _);
         }
 
         static int Get(MonsterParty p, int slot) => slot switch
@@ -293,6 +349,7 @@ namespace PrKit.Ff6
 
         public static void Monster_Postfix(int selectItemContentId, ref int __result)
         {
+            if (askingGame) return;   // RecruitmentParty: the game's own answer
             try
             {
                 var m = Match(selectItemContentId);
@@ -348,7 +405,7 @@ namespace PrKit.Ff6
             var bad = new List<string>();
             foreach (var w in wagers.Take(n))
             {
-                var m = mod.Match(w);
+                var m = Match(w);
                 if (m == null) continue;
                 seen++;
                 int mon = data.GetMonsterId(w), rew = data.GetRewardItemId(w);

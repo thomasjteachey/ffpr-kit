@@ -29,6 +29,15 @@ VANILLA_ROM = os.environ.get("FF6_VANILLA_ROM") or next(
      if os.path.exists(p)), os.path.join(ROOT, "..", "rom", "vanilla", ROM_NAME))
 
 
+def file_tag():
+    """The tag in the names of the files a port and a seed mod's baseline write for the mod's own slots and
+    key lists: sc_ai_<tag>_NNN (the live AI slots), <tag>_ai.json, <tag>_chests.json, sc_<tag>_box_*,
+    <tag>_npcs.json. PRKIT_FILE_TAG sets it (read on each use): a mod repository sets it once, in the
+    module every one of its tools imports first, so a new kit keeps the file names its released mod folders
+    and its players' seeds already use."""
+    return os.environ.get("PRKIT_FILE_TAG") or "bnw"
+
+
 # Rows a port made for the game's tables this run ({table: {id: row}}; tools/item_identity.py's new
 # weapon rows, copies of a template row): every table read from the game's data includes them, so a
 # porter looking a row up in a fresh copy finds it as it was made. Empty unless a profile asks.

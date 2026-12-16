@@ -1,0 +1,12 @@
+{
+ "_doc": "SNES bits the remaster keeps as something of its own rather than a story flag (tools/port_native_bits.py). battle_bits: a battle bit vanilla's events set whose effect the remaster runs in a battle script SysCall; a mod whose events never set it gets that SysCall switched off. item_bits: an event bit (hex) that is an important item in the remaster (its content id); a mod's events setting or clearing it give or take the item in the remaster's script for the same scene, or fill the remaster's chest when the mod's event replaced a chest.",
+ "ff6": {
+  "battle_bits": [
+   {"bit": 56, "pr_script": "sc_b_2024", "syscall": "狂信者の塔状態異常付与",
+    "what": "the Fanatics' Tower's magic-only rule (vanilla CC/5173 sets it on entry, CC/518C clears it)"}
+  ],
+  "item_bits": [
+   {"bit": "1E3", "item": 58, "what": "Terra's Pendant"}
+  ]
+ }
+}

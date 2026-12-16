@@ -44,6 +44,14 @@ namespace PrKit.Engine
                 : Array.Empty<string>();
             if (found.Length == 0) { State = "no port engine package in " + dir; started = false; return; }   // Start may look again
             if (found.Length > 1) { State = "several ports' engine packages, none run"; Kit.Warn("[snesengine] " + State); return; }
+            // the plugin that ships the port hosts it (PortClaim); another copy only when none does
+            var turn = PortClaim.Check(found[0], () => Start(h), out string why);
+            if (turn != PortClaim.Turn.Claim)
+            {
+                State = why;
+                if (turn == PortClaim.Turn.Wait) started = false;   // the retry starts it again on the first frame
+                return;
+            }
             Load(found[0]);
         }
 
@@ -74,7 +82,7 @@ namespace PrKit.Engine
             lock (d)
             {
                 var by = d.GetData(claimKey) as string;
-                if (by != null && by != Kit.ModName) { State = "hosted by " + by; return State; }
+                if (by != null && by != Kit.ModName) { State = PortClaim.Taken("snesengine", by, folder); return State; }
                 d.SetData(claimKey, Kit.ModName);
             }
             try

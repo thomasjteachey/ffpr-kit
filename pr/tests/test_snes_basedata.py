@@ -62,5 +62,13 @@ class BaseData(unittest.TestCase):
         v, m, kept = BD.zero_shared(b"AB  ", b"AB  ", {"t:0": ((0, 4), (0, 4))}, norm)
         self.assertEqual(BD.rezero(b"AB\x20\x20", {"t:0": ((0, 4), (0, 4))}, kept, norm), bytes(4))
 
+    def test_blanked(self):
+        van = b"AAAA" + b"BBBB" + bytes(4)
+        recs = {"t:0": ((0, 4), (0, 4)), "t:1": ((4, 8), (4, 8)), "t:2": ((8, 12), (8, 12))}
+        _, _, kept = BD.zero_shared(van, van, recs)
+        # the seed's patch wrote a terminator over t:1's first byte, and over t:2 (empty in vanilla too)
+        self.assertEqual(BD.blanked(recs, kept, {4: 0, 8: 0, 1: 0x41}), ["t:1"])
+        self.assertEqual(BD.blanked(recs, kept, {}), [])
+
 if __name__ == "__main__":
     unittest.main()

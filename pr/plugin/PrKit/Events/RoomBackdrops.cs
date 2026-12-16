@@ -33,10 +33,9 @@ namespace PrKit.Events
         static int seenRevision = -1, tries;
         static readonly Dictionary<int, List<(int npc, string png, float seconds)>> actorFiles = new Dictionary<int, List<(int, string, float)>>();
         static readonly List<(int entity, SpriteRenderer sr, Sprite[] frames, float seconds)> actors = new List<(int, SpriteRenderer, Sprite[], float)>();
-        // The game's visual controller can re-enable a sprite while updating its animation. Suppress rendering
-        // separately and remember only the renderers we changed, so we can restore them when the backdrop goes away.
-        static readonly HashSet<Renderer> actorLooks = new HashSet<Renderer>();
-        static Camera.CameraCallback beforeRender;
+        // The stand-ins' looks, hidden (also before the field camera draws, while a map with stand-ins shows or
+        // loads) and given back when the backdrop goes away.
+        static readonly FieldRenderMask actorMask = new FieldRenderMask(MaskStandIns);
         static bool actorHook;
         static int earlyMasks;
         static bool off;
@@ -72,12 +71,6 @@ namespace PrKit.Events
                 if (init != null) Hooks.Patch(harmony ?? new Harmony("prkit.roombackdrops"), init,
                     typeof(RoomBackdrops), postfix: nameof(InitActor));
             }
-            if (beforeRender == null)
-            {
-                beforeRender = new Action<Camera>(BeforeFieldRender);
-                var callbacks = Camera.onPreCull;
-                Camera.onPreCull = callbacks == null ? beforeRender : callbacks + beforeRender;
-            }
         }
 
         public static void InitActor(FieldCharaEntity __instance)
@@ -101,15 +94,15 @@ namespace PrKit.Events
 
         static void MaskActor(FieldEntity entity)
         {
-            foreach (var look in entity.GetComponentsInChildren<SpriteRenderer>(true))
-                if (HideLook(look) && shown == null) earlyMasks++;
+            int n = actorMask.HideAll(entity);
+            if (shown == null) earlyMasks += n;
         }
 
         // The field camera can draw while the map controller is still loading. Its destination identifies the
         // stand-ins before the backdrop's ready-state update can build the replacement sprites.
-        static void BeforeFieldRender(Camera camera)
+        static void MaskStandIns(FieldRenderMask mask)
         {
-            if (off || !camera.name.StartsWith("CameraTileMap", StringComparison.Ordinal)) return;
+            if (off) return;
             var entities = FieldMaps.Controller?.entityList;
             var added = StandIns();
             if (entities == null || added == null) return;
@@ -125,16 +118,9 @@ namespace PrKit.Events
             }
         }
 
-        static bool HideLook(SpriteRenderer look)
-        {
-            if (look == null || look.forceRenderingOff) return false;
-            look.forceRenderingOff = true;
-            actorLooks.Add(look);
-            return true;
-        }
-
         public static void Update()
         {
+            actorMask.Armed = !off && actorFiles.Count > 0 && StandIns() != null;
             if (files.Count == 0 || off) return;
             if (shown != null)
             {
@@ -165,9 +151,7 @@ namespace PrKit.Events
             foreach (var x in actors)
                 try { if (x.sr != null) Object.Destroy(x.sr.gameObject); } catch (Exception) { }
             actors.Clear();
-            foreach (var look in actorLooks)
-                try { if (look != null) look.forceRenderingOff = false; } catch (Exception) { }
-            actorLooks.Clear();
+            actorMask.Restore();
             shown = null;
             State = $"{files.Count} registered, none drawn";
         }
@@ -313,7 +297,7 @@ namespace PrKit.Events
                             if (look == null) continue;
                             if (look.enabled && look.sprite != null && look.gameObject.activeInHierarchy &&
                                 (anchor == null || look.gameObject.name == "VisualInstanceBody")) anchor = look;
-                            HideLook(look);
+                            actorMask.Hide(look);
                         }
                         if (anchor != null) found = anchor.bounds.center;
                         on = e.gameObject != null && e.gameObject.activeInHierarchy;

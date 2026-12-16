@@ -28,6 +28,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import snes_events as E  # noqa: E402
 
+# commands that change game state (listed whole in a changed scene's state_added / state_removed)
+STATE_COMMANDS = ("bit_set", "bit_clear", "battle_bit_set", "battle_bit_clear", "item_add", "item_remove")
+
 ADDRESS_ARGS = ("event",)
 
 
@@ -190,15 +193,24 @@ def diff(van_rom, mod_rom, *, programs=None, decoded_only=False):
         sm = difflib.SequenceMatcher(None, k1, k2, autojunk=max(len(k1), len(k2)) > 4096)
         if u["status"] == "changed":
             added, removed = collections.Counter(), collections.Counter()
+            state_added, state_removed = [], []
             for op, a1, a2, b1, b2 in sm.get_opcodes():
                 if op in ("replace", "delete"):
                     for x in k1[a1:a2]:
                         removed[x.split(" ")[0]] += 1
+                        if x.split(" ")[0] in STATE_COMMANDS:
+                            state_removed.append(x)
                 if op in ("replace", "insert"):
                     for x in k2[b1:b2]:
                         added[x.split(" ")[0]] += 1
+                        if x.split(" ")[0] in STATE_COMMANDS:
+                            state_added.append(x)
             u.update(ratio=round(sm.ratio(), 2), added=dict(added.most_common(8)), removed=dict(removed.most_common(8)),
                      new_callees=max(0, len(c2) - len(c1)))
+            # the game state the change touches, whole (tools/port_native_bits.py ports the bits the remaster keeps
+            # natively: data/snes_native_bits.json)
+            if state_added or state_removed:
+                u.update(state_added=state_added[:16], state_removed=state_removed[:16])
         # callees: paired where the two scripts line up (the same call lines in matching spans)
         call = lambda line: line.split("->C")[-1] if "->C" in line and not line.endswith(":") else None
         # A common destination is still the same body when its call moved out

@@ -1,0 +1,14 @@
+{
+  "_about": "SNES event rules that count toward a threshold and that the remaster plays in its own map script (tools/port_native_counters.py). Each rule: the SNES event a trigger calls (entry) and the routine that compares the count (feed, followed through tail calls into an expanded bank), its triggers [kind, x, y] on snes_map, the event word it counts in, the comparison's switch cases [case, target], optional guard bytes a mod may put before the comparison, the vanilla setting [required, cumulative] (nothing to port), and the PR script and ScenarioVariable that hold the same rule. A port whose ROM changes the threshold or drops the reset gets the native script changed to match; any other change goes through the event binder.",
+  "ff6": [
+    {
+      "name": "Ebot's Rock hungry chest (coral)",
+      "snes_map": 405, "entry": "0x170C7", "feed": "0x17107",
+      "triggers": [["npc", 23, 17], ["tile", 23, 19]],
+      "word": 7, "cases": [[2, "0x17127"], [0, "0x17127"], [1, "0x17141"]],
+      "guards": ["C0 D8 01 1B 71 01"],
+      "vanilla": [22, false],
+      "pr_script": "sc_e_0943", "pr_variable": 7
+    }
+  ]
+}

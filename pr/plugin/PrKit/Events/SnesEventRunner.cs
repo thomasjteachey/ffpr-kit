@@ -134,6 +134,7 @@ namespace PrKit.Events
             commands = true;
             Func<bool> loaded = () => Package != null;
             ItemEvents.Enable(h, loaded);      // items whose field use runs an event (package "item_events")
+            NativeStoryFlags.Enable(h);        // the remaster's scenario flags for scenes the VM plays (package "native_flags")
 #if FF5_BUILD || FF6_BUILD
             FieldShops.Enable(h, loaded);
 #endif

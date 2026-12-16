@@ -240,7 +240,7 @@ def dialect(ext=None):
         "address_bank": 0, "dialog_mask": 0x7FFF,     # bit 15 of a line id: the window at the bottom
         "bit_count": BIT_COUNT,
         "case_first_bit": -1, "word_count": 0, "battle_lost_bit": -1,
-        "frame_rate": 60.0988,
+        "frame_rate": FRAME_RATE,
         "queue": {"first": -1, "last": -1, "party_first": PARTY, "camera": -1, "npc_first": 0},
         "actions": {"dirs": DIRS},
         "byte_actions": {"first": 0x00, "last": 0x6F, "obj_shift": 8, "action_mask": 0xFF, "obj_add": PARTY,
@@ -750,16 +750,20 @@ def party_ops(b, mn):
                comment=f"SNES B7 {b[0]:02X}")]
 
 
+FRAME_RATE = 60.0988   # the SNES's frames a second (NTSC)
+
+
 def spc_ops(b, mn):
     """D0 <interrupt> <value> (the sound driver's interrupts, ff5-spc.asm IntPtrs) -> PR ops, or None:
-    80/81 ddddmmmm: the event host fades the playing BGM, independent of the user's mixer setting;
+    80/81 ddddmmmm: fade the playing BGM to volume m/15 over d*16 frames -> {"ops": [], "bgm_fade": [volume 0-1,
+    seconds]}: the event host fades the channels that play, independent of the user's mixer setting;
     F0/F1/F2: stop song and sounds / the song / the sounds -> StopBGM, StopSE. 82 (sounds alone), 83-8B (relative
     volume, tempo, pitch) and F3-F5 (mono, mute) have no PR command yet."""
     if len(b) < 2:
         return None
     cmd = b[0]
     if cmd in (0x80, 0x81):
-        return []
+        return {"ops": [], "bgm_fade": [round((b[1] & 15) / 15, 4), round((b[1] >> 4) * 16 / FRAME_RATE, 4)]}
     if cmd in (0xF0, 0xF1, 0xF2):
         out = []
         if cmd != 0xF2:
@@ -1015,6 +1019,10 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     # NPCs the mod shows from the start (its warp area's stars) aren't hidden
     a, n = INIT_NPC_SWITCH
     extra["init_bits"] = {"first": NPC_BIT, "hex": bytes(rom.data[hirom(a):hirom(a) + n]).hex()}
+    # the PR scenario flags the remaster's own scripts check for scenes the VM plays (data/snes_native_flags.json)
+    flags = native_flags()
+    if flags:
+        extra["native_flags"] = flags
     if added_points:
         # the port writes these arrival points into the rooms (added_points)
         extra["added_points"] = {str(pid): [{"room": r, "point": i, "x": x, "y": y, "snes_map": d} for i, x, y, d in rows]
@@ -1036,6 +1044,15 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                "moved_tables": {k: (f"{v:06X}" if isinstance(v, int) else [f"{x:06X}" for x in v[:2]])
                                 for k, v in rom.moved.items()},
                "commands": rom.notes})
+
+
+def native_flags(game="ff5"):
+    """[[segment, flag index, SNES event bit]]: the game's rows of data/snes_native_flags.json (none without the file)."""
+    path = os.path.join(DATA, "snes_native_flags.json")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [r[:3] for r in json.load(f).get(game, [])]
 
 
 def battle_groups(data):

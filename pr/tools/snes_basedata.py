@@ -300,3 +300,21 @@ def rezero(mod, records, kept, norm=None):
             m = m if m is not None else bytearray(mod)
             m[c:d] = bytes(d - c)
     return mod if m is None else type(mod)(bytes(m), mod.label) if isinstance(mod, Labeled) else bytes(m)
+
+
+def blanked(records, kept, written, norm=None):
+    """The keys of the records a seed's patch deleted: it wrote the terminator (0) as the record's first byte while
+    vanilla's record wasn't empty. On the base image such a record reads as empty, as a vanilla one that
+    zero_shared zeroed does, so a port would take it for unchanged and show vanilla's text; these keys tell it the
+    line is blank. written: {offset: byte} (the patch's own writes, snes_asm's Patch.written())."""
+    out = []
+    for k, digest in kept.items():
+        r = records.get(k)
+        if not r or r[1][0] is None:
+            continue
+        (a, e), _ = r
+        if digest in (_digest(k, b"", norm), _digest(k, bytes(max(0, (e or 0) - (a or 0))), norm)):
+            continue   # vanilla's was empty too
+        if written.get(r[1][0]) == 0:
+            out.append(k)
+    return out
