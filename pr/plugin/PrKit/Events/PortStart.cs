@@ -18,8 +18,7 @@ namespace PrKit.Events
     {
         static bool patched, pending;
         static bool startsWithHiddenPlayer;
-        static Camera.CameraCallback beforeFieldRender;
-        static readonly HashSet<SpriteRenderer> masked = new HashSet<SpriteRenderer>();
+        static readonly FieldRenderMask playerMask = new FieldRenderMask(MaskPlayer);
         static float chosenAt;
         static int reservedFrames;
         const int ReservedWait = 30;       // frames on the start map with only a reserved script before it's dropped
@@ -35,9 +34,6 @@ namespace PrKit.Events
             h.Patch(set, prefix: new HarmonyMethod(typeof(PortStart), nameof(SetCommand_Prefix)));
             var hide = AccessTools.DeclaredMethod(typeof(FieldSpriteEntity), "Hide");
             if (hide != null) Hooks.Patch(h, hide, typeof(PortStart), postfix: nameof(Hide_Postfix));
-            beforeFieldRender = new Action<Camera>(BeforeFieldRender);
-            var callbacks = Camera.onPreCull;
-            Camera.onPreCull = callbacks == null ? beforeFieldRender : callbacks + beforeFieldRender;
         }
 
         public static void SetCommand_Prefix(TitleCommandId id)
@@ -48,6 +44,7 @@ namespace PrKit.Events
             if (s == null) { State = "New Game: the package has no start (the game's own opening)"; return; }
             pending = true;
             startsWithHiddenPlayer = HidesPlayerOnArrival(s);
+            playerMask.Armed = startsWithHiddenPlayer;
             reservedFrames = 0;
             chosenAt = UnityEngine.Time.realtimeSinceStartup;
             State = $"New Game: waiting for map {s.Map} to run event {s.Event}";
@@ -71,18 +68,12 @@ namespace PrKit.Events
             catch (IndexOutOfRangeException) { return false; }
         }
 
-        static void BeforeFieldRender(Camera camera)
+        // before the field camera draws, while the start may hide the party: the party's looks on the start map
+        static void MaskPlayer(FieldRenderMask mask)
         {
-            if (!startsWithHiddenPlayer || !camera.name.StartsWith("CameraTileMap", StringComparison.Ordinal)
-                || SnesEventRunner.Package?.Start is not { } start || FieldMaps.Controller is not { } field) return;
+            if (!startsWithHiddenPlayer || SnesEventRunner.Package?.Start is not { } start || FieldMaps.Controller is not { } field) return;
             if (UserDataManager.Instance()?.CurrentMapId != start.Map && field.GetLoadMapData()?.MapId != start.Map) return;
-            if (field.player == null) return;
-            foreach (var look in field.player.GetComponentsInChildren<SpriteRenderer>(true))
-            {
-                if (look == null || look.forceRenderingOff) continue;
-                look.forceRenderingOff = true;
-                masked.Add(look);
-            }
+            mask.HideAll(field.player);
         }
 
         // The scripted Hide takes over from the pre-render mask once the opening interpreter reaches it.
@@ -95,9 +86,8 @@ namespace PrKit.Events
 
         static void ClearPlayerMask()
         {
-            foreach (var look in masked)
-                if (look != null) look.forceRenderingOff = false;
-            masked.Clear();
+            playerMask.Restore();
+            playerMask.Armed = false;
             startsWithHiddenPlayer = false;
         }
 

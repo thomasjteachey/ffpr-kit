@@ -32,6 +32,18 @@ namespace PrKit.Ff6
             }
         }
 
+        // The frame's seconds, or 0 while the battle is paused (the game's own pause, or another mod holding battle
+        // time): for what plays out on screen over battle time and has to hold with it (a monster's form change).
+        public static float PausableDt()
+        {
+            try { return Paused() || HeldByAnotherMod() ? 0f : Time.deltaTime; }
+            catch (Exception e)
+            {
+                Hooks.WarnOnce("battleclock-pausable", e);
+                return Time.deltaTime;
+            }
+        }
+
         // Another mod holding the battle's time (a Pause battle mode that stops every gauge while a command is chosen):
         // it writes the held frame to BattleTimeHooks' key from the status timers' update. Without this the scripts'
         // timers ran on while every gauge stood still, so a timed script (hide a part when the battle timer reaches

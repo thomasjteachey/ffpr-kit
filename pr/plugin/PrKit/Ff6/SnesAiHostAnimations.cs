@@ -7,6 +7,22 @@ namespace PrKit.Ff6
     {
         const float FormFadeSeconds = 32 * 6f / (float)SnesFps;   // D0/0356: 32 steps, six frames per step
 
+        // Seconds of battle time for the form changes and entry animations: they hold while the battle is paused
+        // (the game's pause, or another mod holding battle time), as on the SNES, where they run in the battle's
+        // frame loop. Advanced once a frame, on the first ask.
+        static float animationClock;
+        static int animationFrame = -1;
+
+        static float AnimationTime()
+        {
+            if (Time.frameCount != animationFrame)
+            {
+                animationFrame = Time.frameCount;
+                animationClock += SnesBattleClock.PausableDt();
+            }
+            return animationClock;
+        }
+
         internal sealed class FormChange
         {
             public BattleSpriteEntity Outgoing;
@@ -49,7 +65,7 @@ namespace PrKit.Ff6
                 IncomingId = incomingId,
                 OutgoingId = outgoingId,
                 Outgoing = ec.GetEnemyEntity(outgoingId),
-                Start = Time.time,
+                Start = AnimationTime(),
             });
             SetVisible(incomingId, true, FormFadeSeconds);
             if (Verbose) Log($" morph: {outgoingId} to {incomingId}, visible overlap {FormFadeSeconds:0.0} s");
@@ -60,7 +76,7 @@ namespace PrKit.Ff6
             for (int i = f.Morphs.Count - 1; i >= 0; i--)
             {
                 var morph = f.Morphs[i];
-                float elapsed = Time.time - morph.Start;
+                float elapsed = AnimationTime() - morph.Start;
                 if (elapsed >= 2 * FormFadeSeconds || morph.Outgoing == null)
                     EndFormChange(f, i);
                 else if (!morph.FadingOut && elapsed >= FormFadeSeconds)
@@ -156,7 +172,7 @@ namespace PrKit.Ff6
                 Displacement = ToPictureSpace(picture, shift),
                 Sway = ToPictureSpace(picture, Vector3.right * sway),
                 Oscillations = motion == EntryMotion.Ripple ? 3 : 2,
-                Started = Time.time,
+                Started = AnimationTime(),
                 Duration = frames / (float)SnesFps,
                 Showing = show,
                 EscapeAfter = escapeAfter,
@@ -209,9 +225,9 @@ namespace PrKit.Ff6
             for (int i = f.EntryAnimations.Count - 1; i >= 0; i--)
             {
                 var movement = f.EntryAnimations[i];
-                if (movement.Picture != null && Time.time < movement.Started + movement.Duration)
+                if (movement.Picture != null && AnimationTime() < movement.Started + movement.Duration)
                 {
-                    MoveEntryPicture(movement, (Time.time - movement.Started) / movement.Duration);
+                    MoveEntryPicture(movement, (AnimationTime() - movement.Started) / movement.Duration);
                     continue;
                 }
                 if (movement.Picture != null && !movement.Showing)
