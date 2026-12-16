@@ -93,6 +93,8 @@ namespace PrKit.Events
         {
             public int AfterWarp = -1; // run the PR instructions after this warp if the VM executes both commands
             public int[] StartingJobs = Array.Empty<int>();
+            // fade the playing BGM to this volume (0-1) over these seconds ("bgm_fade": a sound-driver command)
+            public (float Volume, float Seconds)? BgmFade;
             public List<PrScriptBuilder.Op> Main = new List<PrScriptBuilder.Op>();
             public List<(string Label, List<PrScriptBuilder.Op> Ops)> Blocks = new List<(string, List<PrScriptBuilder.Op>)>();
             public List<(int Bit, bool On)> Bits = new List<(int, bool)>();
@@ -376,6 +378,8 @@ namespace PrKit.Events
             if (v.TryGetProperty("after_warp", out var warp)) ops.AfterWarp = warp.GetInt32();
             if (v.TryGetProperty("starting_jobs", out var jobs))
                 ops.StartingJobs = jobs.EnumerateArray().Select(j => j.GetInt32()).ToArray();
+            if (v.TryGetProperty("bgm_fade", out var fade) && fade.GetArrayLength() == 2)
+                ops.BgmFade = ((float)fade[0].GetDouble(), (float)fade[1].GetDouble());
             foreach (var o in v.GetProperty("ops").EnumerateArray()) ops.Main.Add(ReadOp(o));
             if (v.TryGetProperty("blocks", out var bl))
                 foreach (var b in bl.EnumerateArray())
