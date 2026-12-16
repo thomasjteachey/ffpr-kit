@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Last.Battle;
+using Last.Defaine;
 using UnityEngine;
 
 namespace PrKit.Ff6
@@ -270,11 +271,18 @@ namespace PrKit.Ff6
             }
             public int Mp(int unit) => u[unit]?.BattleUnitDataInfo?.Parameter?.CurrentMP ?? 0;
             public int Level(int unit) => u[unit]?.BattleUnitDataInfo?.Parameter?.ConfirmedLevel() ?? 0;
-            public int WeakElements(int unit)    // monsters: their data's weak elements (characters: none)
+            public int WeakElements(int unit)
             {
-                if (unit < 4 || u[unit] == null) return 0;
-                var ed = u[unit].TryCast<BattleEnemyData>();
-                return ed != null && f.SnesId.TryGetValue(ed.UniqueId, out int id) && D?.Weak.TryGetValue(id, out int w) == true ? w : 0;
+                var parameter = u[unit]?.BattleUnitDataInfo?.Parameter;
+                var resistance = parameter?.ConfirmedResistanceAttributeList();
+                if (resistance == null) return 0;
+                // Barrier Change and Weak Maker can change the target's weakness during battle.
+                int mask = 0;
+                for (int bit = 0; bit < ElemAttr.Length; bit++)
+                    if (resistance.TryGetValue(ElemAttr[bit], out int kind)
+                        && (ResistanceAttributeType)kind is ResistanceAttributeType.Weak or ResistanceAttributeType.DoubleWeak)
+                        mask |= 1 << bit;
+                return mask;
             }
             public bool CharPresentFlag(int slot) => u[slot] != null;
             public int BattleTimer() => (int)(f.BattleTime / TickSeconds);

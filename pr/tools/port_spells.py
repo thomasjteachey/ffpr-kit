@@ -223,16 +223,20 @@ class SpellPorter:
         scale = self.profile.fixed_spell_heals.get(spell.effect)
         return spell.power * scale if scale is not None and spell.flags3 & HEAL_FLAG else None
 
-    def effects(self, tmpl_spell, tmpl_row, b):
-        """Template's function group, with statuses rebuilt if a mod's differ, and the damage
-        function made Physical/Magic by the spell's physical bit."""
+    def battle_fields(self, tmpl_spell, tmpl_row, b):
+        """Function group and base power for the ability's converted battle effects."""
         gid = int(tmpl_row["battle_function_group_id"])
         tb, bb = status_bits(tmpl_spell), status_bits(b)
         tl, bl = bool(tmpl_spell.flags3 & LIFT_FLAG), bool(b.flags3 & LIFT_FLAG)
         phys = self.physical(tmpl_spell, b)
         sig = fsig(self.fg, gid)
         swap = (phys is True and any(f[0] == 3 for f in sig)) or (phys is False and any(f[0] == 2 for f in sig))
-        fixed_heal = self.fixed_heal_amount(b) is not None
+        fixed_heal = self.fixed_heal_amount(b)
+        standard_value = tmpl_row["standard_value"]
+        if fixed_heal is not None:
+            standard_value = str(fixed_heal)
+        elif standard_value == str(tmpl_spell.power):
+            standard_value = str(b.power)
         # an HP heal the mod added (flags3 bit 0, as Cure's): the template has no recovery function (a mod's
         # Harvesters: vanilla's dance only cures statuses, a mod's heals HP; the enemy one, statuses gone,
         # kept the dance's status cure alone and showed "Miss" on every target, the user 2026-11-22)
@@ -246,16 +250,22 @@ class SpellPorter:
         # a power-based spell built on a fraction attack does its own damage (a Blitz on a dance step: no damage at all)
         fraction_gone = (tmpl_spell.flags3 & FRACTION_FLAG and not b.flags3 & (FRACTION_FLAG | HEAL_FLAG)
                          and any(f[0] == 33 and f[1] == 2 for f in sig))
-        if tb == bb and tl == bl and not swap and not heal and not fixed_heal and not effect_gone and not fraction_gone:
-            return gid
+        status_only = sig and all(f[0] in STATUS_FUNCS for f in sig)
+        status_to_damage = (status_only and b.power and b.effect == NO_EFFECT
+                            and not b.flags3 & (FRACTION_FLAG | HEAL_FLAG))
+        if (tb == bb and tl == bl and not swap and not heal and fixed_heal is None
+                and not effect_gone and not fraction_gone and not status_to_damage):
+            return gid, standard_value
         funcs = [f for f in sig if f[0] not in STATUS_FUNCS and not (effect_gone and f[0] in EFFECT_FUNCS)
                  and not (fraction_gone and f[0] == 33 and f[1] == 2)]
         # a damage spell (power, no heal) left without a damage function: the PR's Physical or Magic one, as
         # the physical bit says (a mod's power-60 Blind spell built on Pearl Wind kept only its heal-by-HP)
-        if ((effect_gone or fraction_gone) and b.power and not b.flags3 & HEAL_FLAG and not fixed_heal
+        if ((effect_gone or fraction_gone or status_to_damage)
+                and b.power and not b.flags3 & HEAL_FLAG and fixed_heal is None
                 and not any(f[0] in (1, 2, 3) for f in funcs)):
             funcs.insert(0, list(PHYSICAL_DAMAGE_FUNC if b.flags1 & 0x01 else MAGIC_DAMAGE_FUNC))
-        if fixed_heal:
+            standard_value = str(b.power)
+        if fixed_heal is not None:
             # The ROM supplies the recovery effect. Only borrow the template's presentation:
             # Pep Up also kills the caster and restores MP, which Repair does neither of.
             funcs = [list(FIXED_HP_HEAL_FUNC)]
@@ -274,7 +284,7 @@ class SpellPorter:
                 funcs.append([9, conds[0], 0, 0])
             else:
                 funcs.append([10, self.new_condition_group(conds), 0, 0])
-        return self.function_group(funcs[:3]) if funcs else gid
+        return (self.function_group(funcs[:3]) if funcs else gid), standard_value
 
     # --- main -----------------------------------------------------------------------
     def convert(self, fm, value, fallback):
@@ -330,10 +340,6 @@ class SpellPorter:
                     new["ability_group_id"] = "0"
             new["use_value"] = str(b.mp)
             new["condition_group_id"] = snes_casting_condition_group(new["condition_group_id"], b.mp, self.casting_groups)
-            direct_power = tmpl_row["standard_value"] == str(tmpl_spell.power)
-            fixed_heal = self.fixed_heal_amount(b)
-            new["standard_value"] = (str(fixed_heal) if fixed_heal is not None else
-                                     str(b.power) if direct_power else tmpl_row["standard_value"])
             new["accuracy_rate"] = self.convert(self.maps.get("accuracy_rate"), b.accuracy, tmpl_row["accuracy_rate"])
             for col in ("attribute_id", "attribute_group_id"):
                 new[col] = self.convert(self.maps.get(col), b.elements, tmpl_row[col])
@@ -351,7 +357,8 @@ class SpellPorter:
                 if new[col] == "9" and tmpl_row[col] != "9":
                     new[col] = "4"
                     self.everyone_to_side.add(k)
-            new["battle_function_group_id"] = str(self.effects(tmpl_spell, tmpl_row, b))
+            group, new["standard_value"] = self.battle_fields(tmpl_spell, tmpl_row, b)
+            new["battle_function_group_id"] = str(group)
             if new != row:
                 self.ab.rows[k] = new
                 self.changed["ability"].add(k)

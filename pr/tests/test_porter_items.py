@@ -213,6 +213,9 @@ class GroupIds(unittest.TestCase):
         def __iter__(self):
             return iter(self.rows.values())
 
+        def __getitem__(self, row_id):
+            return self.rows[row_id]
+
     def porter(self, fg_rows, cg_rows):
         from collections import defaultdict
         sp = PS.SpellPorter.__new__(PS.SpellPorter)          # no ROM: only the allocators' state
@@ -231,6 +234,28 @@ class GroupIds(unittest.TestCase):
         gid = sp.function_group([[12, 428, 0, 0]])
         self.assertEqual(gid, 14)
         self.assertEqual(sp.fg.rows[12]["mine"], "port_effects")
+
+    def test_damage_replaces_a_status_only_template(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        sp = self.porter({10: {"id": "10"}}, {5: {"id": "5", "group_id": "3"}})
+        sp.profile = SimpleNamespace(fixed_spell_heals={})
+        status_group = sp.function_group([[9, 11, 0, 0]])
+        stone = S.Spell(id=1, name="Stone", targets=0, elements=0, flags1=0, flags2=0,
+                        flags3=0, mp=0, power=0, flags4=0, accuracy=0,
+                        effect=PS.NO_EFFECT, status=(64, 0, 0, 0))
+        template = {"battle_function_group_id": str(status_group), "standard_value": "99"}
+        self.assertEqual(sp.battle_fields(stone, template, stone), (status_group, "99"))
+
+        wind = replace(stone, power=40, status=(0, 0, 0, 0))
+        group, power = sp.battle_fields(stone, template, wind)
+        self.assertEqual(PS.fsig(sp.fg, group), [list(PS.MAGIC_DAMAGE_FUNC)])
+        self.assertEqual(power, "40")
+
+        strike = replace(stone, power=50, flags1=1, status=(0, 0, 64, 0))
+        group, power = sp.battle_fields(stone, template, strike)
+        self.assertEqual(PS.fsig(sp.fg, group), [list(PS.PHYSICAL_DAMAGE_FUNC), [9, 23, 0, 0]])
+        self.assertEqual(power, "50")
 
     def test_condition_group_after_another_porters_rows(self):
         sp = self.porter({10: {"id": "10"}}, {5: {"id": "5", "group_id": "3"}})
