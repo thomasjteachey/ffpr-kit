@@ -1,0 +1,248 @@
+"""Carry a mod's changes to SNES bits the remaster keeps natively (data/snes_native_bits.json) into the remaster's own
+scripts.
+
+Some SNES event bits are no story flag in the remaster: a battle bit whose rule the remaster runs from a battle script
+(FF6's Fanatics' Tower allows magic only through a SysCall), or a bit that is an important item there. A mod's events
+that stop setting such a battle bit, or that set or clear such an item bit where vanilla doesn't, change the game in
+ways the event binder can't see (the remaster's scene stays, with its own rule or item). This step:
+
+  * battle bits: vanilla's events set the bit and the mod's never do -> the remaster's SysCall becomes a Nop;
+  * item bits, per mod instruction that sets or clears one where vanilla's instruction differs:
+      - in an NPC event standing where vanilla had a chest the mod dropped (a scripted chest of the mod's), the
+        remaster's chest at that spot (port_chests' match) holds the item, and its script first takes away a copy
+        the party may already carry (an important item is one of a kind);
+      - else in the remaster's script for the same scene: the one showing the first dialogue after the instruction
+        (event_translate's dialogue pairing), which gets GetItem / RemoveItem at its start.
+Anything it can't place is logged (the event binder's to handle). tools/event_diff.py lists such changes whole
+(state_added / state_removed).
+"""
+import json
+import os
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import event_translate as T
+import ff6snes as F
+import port_chests as C
+import prdata as P
+import pr_script as Sc
+import snes_events as E
+
+DATA = Path(__file__).resolve().parents[1] / "data" / "snes_native_bits.json"
+CODE_END = 0x360000   # the event code the reader walks: the vanilla banks and a mod's expanded bank
+KEYS_FILE = "port_native_bits.json"
+BATTLE_SCRIPTS = os.path.join(P.VANILLA, "battle_script", "Assets", "GameAssets", "Serial", "Res", "Battle", "BattleScript")
+
+
+def rules(game="ff6", path=DATA):
+    """The game's rules ({} without the file)."""
+    path = Path(path)
+    if not path.is_file():
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f).get(game, {})
+
+
+def program(rom_path):
+    """Every event instruction reachable from the ROM's entry points (entries kept for scene lookups)."""
+    rom = E.Rom(rom_path, E.US_DIALECT, E.Tables(code_ranges=[(0, CODE_END)])) if rom_path else E.load("us")
+    prog = E.Program(rom)
+    prog.entries = list(E.entry_points(rom))
+    prog.walk(prog.entries)
+    return prog
+
+
+def battle_bits_set(prog):
+    return {ins.args["bit"] for ins in prog.code.values() if ins.name == "battle_bit_set"}
+
+
+def item_changes(van, mod, bits):
+    """[(address, bit, on)]: the mod's sets / clears of the bits where vanilla's instruction at that address differs."""
+    out = []
+    for (off, mode), ins in sorted(mod.code.items()):
+        if ins.name not in ("bit_set", "bit_clear") or ins.args["bit"][0] not in bits:
+            continue
+        v = van.code.get((off, mode))
+        if v is not None and v.name == ins.name and v.args == ins.args:
+            continue
+        out.append((off, ins.args["bit"][0], ins.args["bit"][1]))
+    return out
+
+
+def _load(out, f):
+    """The port's copy of a vanilla file when an earlier step wrote one, else vanilla's."""
+    rel = os.path.relpath(f, P.VANILLA)
+    mine = os.path.join(out, rel)
+    return Sc.load_path(mine if os.path.isfile(mine) else f)
+
+
+def _script_file(name):
+    """A field script's vanilla file, or a battle script's (those aren't in pr_script's index)."""
+    try:
+        return Sc.path(name)
+    except KeyError:
+        return os.path.join(BATTLE_SCRIPTS, name + ".json")
+
+
+def _first_plain(ms):
+    """The first instruction a hook may divert (no label: not a jump target)."""
+    return next((i for i, m in enumerate(ms) if not m.get("label")), None)
+
+
+def _give(script, label, ops):
+    """Run ops at the script's start (once: a second port finds its label)."""
+    if any(seg.get("Label") == label for seg in script.get("Segments", [])):
+        return True
+    at = _first_plain(script["Mnemonics"])
+    if at is None:
+        return False
+    Sc.hook(script, at, label, ops)
+    return True
+
+
+class Scenes:
+    """The mod's entry points' scenes, and the remaster scripts their dialogue pairs with."""
+
+    def __init__(self, prog):
+        self.prog = prog
+        self.scenes = {}
+        self.dk, self.ks = T.dialog_keys(), T.key_scripts()
+
+    def reaching(self, off):
+        """[(entry, kind, map, detail, scene)] of the entries whose scene runs the instruction at off."""
+        out = []
+        for entry, kind, m, det in self.prog.entries:
+            if (entry, "field") not in self.prog.code:
+                continue
+            if entry not in self.scenes:
+                self.scenes[entry] = T.scene(self.prog, entry)
+            sc = self.scenes[entry]
+            if any(i.off == off for i in sc):
+                out.append((entry, kind, m, det, sc))
+        return out
+
+    def script_after(self, scene, off):
+        """The remaster script showing the scene's first dialogue at or after off (within the scene's best group)."""
+        votes, per = Counter(), {}
+        for i in scene:
+            d = E.dialog_key(i) if "dlg" in i.args else None
+            if not isinstance(d, int):
+                continue
+            names = {s for k in self.dk.get(d, []) for s in self.ks.get(k, [])}
+            per[i.off] = names
+            for g in {T.group(s) for s in names}:
+                votes[g] += 1
+        if not votes:
+            return None
+        best = min(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+        for at in sorted(per):
+            names = sorted(s for s in per[at] if T.group(s) == best)
+            if at >= off and names:
+                return names[0]
+        return None
+
+
+def port(rom_path, out, log=print, game="ff6", van_rom=None):
+    """Stage the remaster's scripts and chests for the mod's native-bit changes; return the SNES triggers handled
+    [(SNES map, entry)] (the event binder leaves those alone)."""
+    spec = rules(game)
+    if not spec:
+        return ()
+    van, mod = program(van_rom), program(rom_path)
+    out = str(out)
+    keys, handled = defaultdict(dict), []
+    akeys = C.asset_keys()
+
+    def written(f):
+        rel = os.path.relpath(f, P.VANILLA).replace("\\", "/")
+        group, path = rel.split("/", 1)
+        stem = os.path.splitext(path)[0]
+        keys[group][akeys.get((group, stem), stem.split("/")[-2] + "/" + stem.split("/")[-1])] = stem
+
+    # battle bits vanilla sets and the mod never does: the remaster's rule goes too
+    van_set, mod_set = battle_bits_set(van), battle_bits_set(mod)
+    for r in spec.get("battle_bits", ()):
+        if r["bit"] not in van_set or r["bit"] in mod_set:
+            continue
+        f = _script_file(r["pr_script"])
+        script = _load(out, f)
+        n = 0
+        for i, m in enumerate(script["Mnemonics"]):
+            if m["mnemonic"] == "SysCall" and m["operands"]["sValues"][0] == r["syscall"]:
+                script["Mnemonics"][i] = Sc.op("Nop", label=m["label"], kind=m["type"])
+                n += 1
+        if not n:
+            log(f"events: battle bit {r['bit']}: {r['pr_script']} has no {r['syscall']} (left to event binding)")
+            continue
+        Sc.save_path(script, out, f)
+        written(f)
+        log(f"events: battle bit {r['bit']} never set: {r['what']} off ({r['pr_script']})")
+
+    # item bits: the mod's sets and clears go to the remaster's chest or scene
+    items = {int(r["bit"], 16): r for r in spec.get("item_bits", ())}
+    changes = item_changes(van, mod, items)
+    if changes:
+        vc = C.snes_chests(F.Rom(van_rom or E.US_ROM))
+        mc = C.snes_chests(F.Rom(rom_path))
+        flags = None
+        scenes = Scenes(mod)
+        for off, bit, on in changes:
+            r = items[bit]
+            what, item = r["what"], r["item"]
+            reach = scenes.reaching(off)
+            chest = [(entry, m, det) for entry, kind, m, det, _ in reach
+                     if kind == "npc" and (m, det["x"], det["y"]) in vc and (m, det["x"], det["y"]) not in mc]
+            if chest and on:
+                flags = flags if flags is not None else C.match_flags(vc)
+                done = 0
+                for entry, m, det in chest:
+                    for e in flags.get((m, det["x"], det["y"]), ()):
+                        layer = _load(out, e["file"])
+                        obj = next(o for g in layer["layers"] for o in g.get("objects", []) if o["id"] == e["obj"])
+                        props = {p["name"]: p for p in obj["properties"]}
+                        props["content_id"]["value"] = item
+                        Sc.save_path(layer, out, e["file"])
+                        written(e["file"])
+                        name = C.script_name(e["script"]) if e["script"] else None
+                        if name:
+                            f = Sc.path(name)
+                            script = _load(out, f)
+                            if _give(script, f"native_bit_{bit:x}_once", [Sc.op("RemoveItem", i=[item, 1])]):
+                                Sc.save_path(script, out, f)
+                                written(f)
+                        done += 1
+                    handled.append((m, E.fmt(entry)))
+                log(f"events: {what}: the chest at SNES {E.fmt(off)} holds it ({done} remaster chest(s))")
+                continue
+            placed = set()
+            for entry, kind, m, det, sc in reach:
+                name = scenes.script_after(sc, off)
+                if name is None or name in placed:
+                    continue
+                f = Sc.path(name)
+                script = _load(out, f)
+                ops = [Sc.op("GetItem" if on else "RemoveItem", i=[item, 1])]
+                if _give(script, f"native_bit_{bit:x}_{'set' if on else 'clear'}", ops):
+                    Sc.save_path(script, out, f)
+                    written(f)
+                    placed.add(name)
+            if placed:
+                log(f"events: {what} {'given' if on else 'taken'} at SNES {E.fmt(off)}: {', '.join(sorted(placed))}")
+            else:
+                log(f"events: {what} {'given' if on else 'taken'} at SNES {E.fmt(off)}: no remaster scene found "
+                    f"(left to event binding)")
+    for group, kv in keys.items():
+        path = os.path.join(out, group, "keys", KEYS_FILE)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
+    return tuple(handled)
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("rom")
+    ap.add_argument("out")
+    a = ap.parse_args()
+    print(port(a.rom, a.out))

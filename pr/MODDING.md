@@ -461,6 +461,16 @@ shortened. For example, BNW moved its Ebot's Rock chest logic into bank E6. The 
 the coral threshold and reset rule from that routine and applies them to Pixel Remaster's native
 chest, which shares a counter with the native coral pickups.
 
+Some SNES bits are not story flags in Pixel Remaster. A battle bit can switch on a rule that a PR
+battle script runs as a SysCall, and an event bit can be an important item. List those bits in
+`data/snes_native_bits.json`. The FFVI porter (`tools/port_native_bits.py`) checks the mod's events
+against them. When vanilla sets a listed battle bit and the mod never does, the PR's SysCall is
+switched off. When the mod sets or clears a listed item bit where vanilla doesn't, the item is given
+or taken at the start of the PR script that shows the scene's next dialogue. If the mod replaced a
+chest with an event that sets the bit, the PR chest at that spot holds the item instead.
+`event_diff.py` lists each changed scene's bit and item commands under `state_added` and
+`state_removed`.
+
 When the layout preflight fails, scan the ROM and review the proposed offsets before inventorying
 its events. Run these commands from `pr/`.
 
