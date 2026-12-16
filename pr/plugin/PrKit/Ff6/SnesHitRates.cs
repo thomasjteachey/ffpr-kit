@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Last.Battle;
+using Last.Data.Master;
 using Last.Defaine;
 
 namespace PrKit.Ff6
@@ -17,6 +20,29 @@ namespace PrKit.Ff6
     {
         public static readonly ConditionType[] NotOnSnes = { ConditionType.Temptation };
         static bool done;
+        static Func<bool> recoveryThroughImage;
+
+        public static void AllowRecoveryThroughImage(Harmony harmony, Func<bool> enabled)
+        {
+            if (!Game.Require(PrGame.FF6)) return;
+            recoveryThroughImage = enabled;
+            Hooks.Patch(harmony, typeof(BlinkConditionFunction), "IsInvalid", typeof(SnesHitRates),
+                postfix: nameof(ImageInvalidation_Postfix), args: new[] { typeof(Ability) });
+        }
+
+        public static void ImageInvalidation_Postfix(Ability ability, ref bool __result)
+        {
+            // The native Image check classifies by command, after recovery has already calculated.
+            // A Blitz or monster skill with only HP/MP recovery functions can be classed as an attack.
+            if (!__result || recoveryThroughImage?.Invoke() != true || ability == null) return;
+            var group = Master.Get<FunctionGroup>(ability.BattleFunctionGroupId);
+            if (group == null) return;
+            const int recover = 1;
+            int first = group.Function1Id, second = group.Function2Id, third = group.Function3Id;
+            if ((first == recover || second == recover || third == recover)
+                && first is 0 or recover && second is 0 or recover && third is 0 or recover)
+                __result = false;
+        }
 
         static Il2CppStructArray<ConditionType> gamePlus, gameMinus;   // the game's own lists, before any mod's change
 
