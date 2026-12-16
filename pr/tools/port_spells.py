@@ -33,7 +33,10 @@ MAGIC_DAMAGE_FUNC, PHYSICAL_DAMAGE_FUNC = (3, 1, 0, 0), (2, 0, 0, 0)
 NO_EFFECT = 0xFF  # spell special effect byte: none
 LIFT_FLAG = 0x04  # flags3 bit: spell removes its statuses instead of adding them
 FRACTION_FLAG = 0x80  # flags3 bit: damage is a fraction of the target's HP (Demi); the PR's function 33 with value1 2
-DANCE_TYPE, ENEMY_SKILL_TYPE = "637", "504"  # ability.type_id: Mog's dances, monsters' special skills
+# ability.type_id: Mog's dances; Lores (the game teaches the Lore holder any enemy act of this type:
+# FF6's BattleActExectionSerial.CheckAndSetLearningAbility reads only the type); other enemy skills (Shimsham, Mind Blast)
+DANCE_TYPE, LORE_TYPE, ENEMY_SKILL_TYPE = "637", "504", "13"
+VANILLA_LORE_SLOTS = range(139, 163)  # FF6's 24 Lores (SNES spell slots); a profile's lore_slots replaces them
 DESPERATION_TYPES = {"620", "621"}  # ability.type_id: desperation attacks (228-240), Interceptor's (226-227)
 # ability.ability_group_id of a command's own list: Bushido (3), Blitz (4), Magitek (6), 218-225 (7); Lores (5) follow
 # the profile's lore_slots
@@ -351,8 +354,8 @@ class SpellPorter:
                 # enemy or special attack (Storm matches Umaro's Storm, slot 84).
                 new["type_id"] = self.vab[k]["type_id"]
                 new["ability_group_id"] = self.vab[k]["ability_group_id"]
-            if tmpl_row["type_id"] == DANCE_TYPE and self.vab.rows.get(k, {}).get("type_id") == ENEMY_SKILL_TYPE:
-                new["type_id"] = ENEMY_SKILL_TYPE   # a monster's skill named like a dance (a mod's enemy Harvester) stays one
+            if tmpl_row["type_id"] == DANCE_TYPE and self.vab.rows.get(k, {}).get("type_id") == LORE_TYPE:
+                new["type_id"] = LORE_TYPE   # a monster's skill named like a dance (a mod's enemy Harvester) stays one
             own_type = self.vab.rows.get(k, {}).get("type_id")
             if own_type in DESPERATION_TYPES and tmpl_row["type_id"] != own_type:
                 # a desperation attack named like a spell (a mod's Tornado, Celes's: the PR's W Wind by name) stays
@@ -371,6 +374,11 @@ class SpellPorter:
                     new["type_id"], new["ability_group_id"] = own_type, lore_group
                 elif new["ability_group_id"] == lore_group:
                     new["ability_group_id"] = "0"
+            if new["type_id"] == LORE_TYPE and b.id not in (lore_slots if lore_slots is not None else VANILLA_LORE_SLOTS):
+                # an ability outside the Lore slots built on a Lore's row (a mod's enemy Air Blast on Aero, a reused
+                # vanilla Lore slot): the type alone makes an enemy's use teach it, and the SNES learns only the
+                # Lore slots (Strago learned BNW's Air Blast, the user, 2026-12-16)
+                new["type_id"] = own_type if own_type not in (None, LORE_TYPE) else ENEMY_SKILL_TYPE
             new["use_value"] = str(b.mp)
             new["condition_group_id"] = snes_casting_condition_group(new["condition_group_id"], b.mp, self.casting_groups)
             new["accuracy_rate"] = self.convert(self.maps.get("accuracy_rate"), b.accuracy, tmpl_row["accuracy_rate"])

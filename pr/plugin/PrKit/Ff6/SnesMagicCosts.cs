@@ -9,10 +9,11 @@ namespace PrKit.Ff6
     {
         const int HalfMp = 291;
         const int OneMp = 292;
-        public static void Apply(Harmony harmony)
+        // on: while it answers false the game's own costs stand (null: always on)
+        public static void Apply(Harmony harmony, System.Func<bool> on = null)
         {
             if (!Game.Require(PrGame.FF6)) return;
-            EquipmentMpCosts.Apply(harmony, typeof(PassiveContentProvider), new EquipmentMpCostRules(62, HalfMp, OneMp));
+            EquipmentMpCosts.Apply(harmony, typeof(PassiveContentProvider), new EquipmentMpCostRules(62, HalfMp, OneMp), on);
         }
     }
 }
