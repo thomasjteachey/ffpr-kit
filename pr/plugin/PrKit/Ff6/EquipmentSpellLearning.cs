@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using Last.Data.Master;
 using Last.Data.User;
@@ -24,6 +26,8 @@ namespace PrKit.Ff6
                 .Add(typeof(EquipmentMagicData), "GetAbilityIdByEquipContentId", postfix: nameof(Spell))
                 .Add(typeof(KeyWindow), "CreateCommandList", postfix: nameof(KeyMagic))
                 .Add(typeof(TouchWindow), "CreateCommandList", postfix: nameof(TouchMagic))
+                .Add(typeof(Serial.FF6.UI.KeyInput.AbilityContentListController), "ShowUseList", prefix: nameof(PreviewMagic))
+                .Add(typeof(Serial.FF6.UI.Touch.AbilityContentListController), "ShowUseList", prefix: nameof(PreviewMagic))
                 .Apply().Success;
         }
 
@@ -56,19 +60,39 @@ namespace PrKit.Ff6
         }
         // Someone learning their first spell from equipment has no battle Magic command yet.
         // Give the Abilities menu its usual Magic page so it can draw the native percentage row.
-        static Command ProgressCommand(OwnedCharacterData character)
+        static IEnumerable<OwnedAbility> Progress(OwnedCharacterData character)
         {
             var mm = MasterManager.Instance;
-            if (character?.OwnedAbilityList == null || mm == null) return null;
+            var rows = mm?.GetList<Learning>();
+            if (character?.OwnedAbilityList == null || rows == null) yield break;
             foreach (var owned in character.OwnedAbilityList)
             {
                 if (owned?.Ability == null || owned.SkillLevel <= 0 || owned.SkillLevel >= 100) continue;
-                foreach (var row in mm.GetList<Learning>().Values)
-                    if (row != null && row.TypeId == EquipmentLearning && row.Value2 > 0 &&
-                        SpellId(mm, row) == owned.Ability.Id)
-                        return mm.GetData<Command>(AbilitySort.Magic);
+                foreach (var row in rows.Values)
+                {
+                    if (row == null || row.TypeId != EquipmentLearning || row.Value2 <= 0 ||
+                        SpellId(mm, row) != owned.Ability.Id) continue;
+                    yield return owned;
+                    break;
+                }
             }
-            return null;
+        }
+
+        static Command ProgressCommand(OwnedCharacterData character) => Progress(character).Any()
+            ? MasterManager.Instance.GetData<Command>(AbilitySort.Magic)
+            : null;
+
+        public static void PreviewMagic(OwnedCharacterData __0, Command __1)
+        {
+            var groups = __0?.AbilityDictionary;
+            if (__1?.Id != AbilitySort.Magic || groups == null || groups.ContainsKey(__1)) return;
+            var partial = Progress(__0).ToList();
+            if (partial.Count == 0) return;
+            // The native field list indexes this command's group even for a spell
+            // in progress. The character still has no battle Magic command.
+            var group = new Il2CppSystem.Collections.Generic.List<OwnedAbility>();
+            foreach (var spell in partial) group.Add(spell);
+            groups.Add(__1, group);
         }
 
         public static void KeyMagic(OwnedCharacterData __0, Il2CppSystem.Collections.Generic.List<KeyEntry> __result)
