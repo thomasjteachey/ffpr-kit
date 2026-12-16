@@ -21,6 +21,9 @@ namespace PrKit.Events
         // left it, e.g. NPC switches): bit InitFirst + i is bit i of InitBits
         public int InitFirst = -1;
         public byte[] InitBits;
+        // PR scenario flags the remaster's own scripts check for scenes the VM plays (package "native_flags", the game's
+        // rows of data/snes_native_flags.json): (segment, flag index) -> SNES event bit; NativeStoryFlags reads them
+        public readonly Dictionary<(int Segment, int Index), int> NativeFlags = new Dictionary<(int, int), int>();
         // items whose use from the field item menu runs a trigger (package "item_events"; ItemEvents): by the PR content
         // the port made for the item, the VM entry, the SNES maps where the item is refused and whether it stays owned
         public sealed class ItemEvent { public int Content, Entry = -1, SnesItem = -1; public bool Keep; public readonly HashSet<int> Deny = new HashSet<int>(); }
@@ -288,6 +291,10 @@ namespace PrKit.Events
                 int Int(string k) => st.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : -1;
                 p.Start = new StartInfo { Event = se.GetInt32(), SnesMap = Int("snes_map"), Map = Int("map"), Point = Int("point"), Warp = Int("warp") };
             }
+            if (e.TryGetProperty("native_flags", out var nf) && nf.ValueKind == JsonValueKind.Array)
+                foreach (var r in nf.EnumerateArray())
+                    if (r.ValueKind == JsonValueKind.Array && r.GetArrayLength() >= 3)
+                        p.NativeFlags[(r[0].GetInt32(), r[1].GetInt32())] = r[2].GetInt32();
             if (e.TryGetProperty("init_bits", out var ib) && ib.ValueKind == JsonValueKind.Object &&
                 ib.TryGetProperty("first", out var ibf) && ib.TryGetProperty("hex", out var ibh))
             {
