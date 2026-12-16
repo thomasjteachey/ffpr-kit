@@ -13,10 +13,13 @@ namespace PrKit
     {
         static EquipmentMpCostRules rules;
         static bool patched;
+        static Func<bool> active;
 
-        public static bool Apply(Harmony harmony, Type provider, EquipmentMpCostRules equipmentRules)
+        // on: while it answers false the game's own costs stand (a host mod that offers these rules per game)
+        public static bool Apply(Harmony harmony, Type provider, EquipmentMpCostRules equipmentRules, Func<bool> on = null)
         {
             rules = equipmentRules;
+            active = on;
             if (!patched)
                 patched = Hooks.Patch(harmony, provider, nameof(PassiveContentProvider.GetMPDiameter),
                     typeof(EquipmentMpCosts), prefix: nameof(GetMPDiameter_Prefix),
@@ -26,7 +29,7 @@ namespace PrKit
 
         public static bool GetMPDiameter_Prefix(OwnedCharacterData __0, int __1, ref int __result)
         {
-            if (__1 <= 0 || __0 == null) return true;
+            if (__1 <= 0 || __0 == null || (active != null && !active())) return true;
 
             bool halve = false;
             foreach (var (function, ability, _, _) in EquipmentEffects.WornFunctions(__0))
