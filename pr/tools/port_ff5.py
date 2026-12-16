@@ -1413,11 +1413,18 @@ class Port(SnesPort):
 
     # --- dialogue (tools/ff5_line_map.py: the SNES line -> PR story key map, on the shared tools/snes_line_map.py) ---
 
+    # dialogue line ids the mod deleted although its image reads them as vanilla's (a ROM-free base zeroes vanilla's
+    # text: snes_basedata.blanked): they show blank, not the PR's line
+    cleared_lines = ()
+
     def _texts(self):
         if not hasattr(self, "_dlg"):
             import ff5_line_map as LM
             import snes_line_map as SL
-            self._dlg = (LM.texts(self.mod.data), LM.texts(self.van.data), LM.load(),
+            vanilla = LM.texts(self.van.data)
+            for line in self.cleared_lines:
+                vanilla.pop(line, None)
+            self._dlg = (LM.texts(self.mod.data), vanilla, LM.load(),
                          LM.load(min_score=SL.MIN_EVENT_PAIR, max_keys=SL.PLACE_MAX_KEYS))
         return self._dlg
 

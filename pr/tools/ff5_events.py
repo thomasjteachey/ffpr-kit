@@ -1019,6 +1019,10 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     # NPCs the mod shows from the start (its warp area's stars) aren't hidden
     a, n = INIT_NPC_SWITCH
     extra["init_bits"] = {"first": NPC_BIT, "hex": bytes(rom.data[hirom(a):hirom(a) + n]).hex()}
+    # the PR scenario flags the remaster's own scripts check for scenes the VM plays (data/snes_native_flags.json)
+    flags = native_flags()
+    if flags:
+        extra["native_flags"] = flags
     if added_points:
         # the port writes these arrival points into the rooms (added_points)
         extra["added_points"] = {str(pid): [{"room": r, "point": i, "x": x, "y": y, "snes_map": d} for i, x, y, d in rows]
@@ -1040,6 +1044,15 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                "moved_tables": {k: (f"{v:06X}" if isinstance(v, int) else [f"{x:06X}" for x in v[:2]])
                                 for k, v in rom.moved.items()},
                "commands": rom.notes})
+
+
+def native_flags(game="ff5"):
+    """[[segment, flag index, SNES event bit]]: the game's rows of data/snes_native_flags.json (none without the file)."""
+    path = os.path.join(DATA, "snes_native_flags.json")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [r[:3] for r in json.load(f).get(game, [])]
 
 
 def battle_groups(data):
