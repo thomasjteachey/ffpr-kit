@@ -14,8 +14,9 @@ namespace PrKit
             if (command != null)
                 return command.ListType == (int)CommandListType.Item && command.AbilityId == 0;
 
-            // Scripted item actions may carry the payload without a command row.
-            return act.CurrentUseType == BattleActData.UseType.Item || (act.itemList?.Count ?? 0) > 0;
+            // Scripted item actions may come without a command row: trust their use type, not an item list
+            // (Throw and Tools carry one too).
+            return act.CurrentUseType == BattleActData.UseType.Item;
         }
     }
 }

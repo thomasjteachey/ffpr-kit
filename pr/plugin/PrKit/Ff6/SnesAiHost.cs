@@ -75,10 +75,14 @@ namespace PrKit.Ff6
             public readonly byte[] Vars = new byte[0x24];
             public readonly double[] MonsterTime = new double[6];
             public double BattleTime;   // the scripts' battle timer (FC 16, FB 04 resets it)
-            // the host's own clock for its waits (holds, deferred entries, arrivals, bosses at 0 HP): never
+            // the host's own clock for its waits (holds, deferred entries, arrivals): never
             // reset. They ran on BattleTime until 2026-11-20, so a monster's timed attack (if timer >= n,
             // FB 04 reset, attack: ~110 of a mod's scripts, vanilla's pattern too) pushed them back each time
             public double Clock;
+            // Clock, stopped while the battle is paused (the game's own pause, or another mod holding battle
+            // time such as a Pause battle mode): the waits of monsters at 0 HP. On Clock, a pause longer than
+            // those waits ran the host's fallback death before the monster's own turn could answer it.
+            public double ZeroClock;
             public int Formation = -1;
             public int FollowupParty;
             public int FollowupSource;
@@ -122,7 +126,7 @@ namespace PrKit.Ff6
             public readonly int[] RetalFlags = new int[6];
             public readonly int[] PrevAttacker = Enumerable.Repeat(-1, 6).ToArray();
             // a mod's bosses at 0 HP (kept at 1 by UpdateConditionHp_Prefix; their scripts see 0): UniqueId ->
-            // the battle time they got there
+            // the ZeroClock time they got there
             public readonly Dictionary<int, double> AtZero = new Dictionary<int, double>();
             public readonly HashSet<int> ZeroDropped = new HashSet<int>();   // its waiting act dropped since it got to 0 HP
             public readonly HashSet<int> Dying = new HashSet<int>();   // their script let them die
@@ -363,6 +367,7 @@ namespace PrKit.Ff6
             if (f == null) return;
             f.BattleTime += battleDt;
             f.Clock += dt;
+            if (!SnesBattleClock.Paused() && !SnesBattleClock.HeldByAnotherMod()) f.ZeroClock += dt;
             var u = Units();
             for (int s = 0; s < 6; s++)   // a member its script hid keeps its timer (vanilla Number 128's arms: FC 0B)
                 if (f.HiddenByScript.Contains(s) || u[4 + s] != null && !IsDead(u[4 + s]) && !f.Hidden.Contains(s)) f.MonsterTime[s] += battleDt;
@@ -527,7 +532,7 @@ namespace PrKit.Ff6
                                 Lift(ec, x, NotTargeting);
                                 Lift(ec, x, 625);
                                 // Give the queued recovery time to land after the script re-enables the unit.
-                                if (f.AtZero.ContainsKey(x.UniqueId)) f.AtZero[x.UniqueId] = f.Clock;
+                                if (f.AtZero.ContainsKey(x.UniqueId)) f.AtZero[x.UniqueId] = f.ZeroClock;
                             }
                             did.Add((u - 4).ToString());
                         }

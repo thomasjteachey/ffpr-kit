@@ -65,8 +65,11 @@ namespace PrKit.Ff6
                 return;
             }
             if (__result == (int)Last.Defaine.Master.ForAiType.Physical && IsRecoveryOnly(ability))
-                __result = 4; // chanting.csv uses 4 for abilities outside the physical, magic, and summon categories.
+                __result = OtherAiType;
         }
+
+        // chanting.csv uses 4 for abilities outside the physical, magic, and summon categories.
+        const int OtherAiType = 4;
 
         static bool IsRecoveryOnly(Last.Data.Master.Ability ability)
         {
@@ -995,7 +998,7 @@ namespace PrKit.Ff6
             if (f.Slot.TryGetValue(uid, out int hs) && f.HiddenByScript.Contains(hs)) return true;
             if (!f.AtZero.ContainsKey(uid))
             {
-                f.AtZero[uid] = f.Clock;
+                f.AtZero[uid] = f.ZeroClock;
                 f.ZeroCountered.Remove(uid);
                 f.ZeroForced.Remove(uid);
                 f.ZeroDropped.Remove(uid);
@@ -1180,7 +1183,7 @@ namespace PrKit.Ff6
         }
 
         // held too long (a script that never handles 0 HP, or no counter came): a mod would wait for good; a
-        // stuck fight is worse, so after a minute of battle time the game's death takes over
+        // stuck fight is worse, so after a minute of unpaused time (ZeroClock) the game's death takes over
         const double ZeroHpLimit = 60;
 
         public static void FinishScriptedAction(BattleUnitData __0)
@@ -1272,7 +1275,7 @@ namespace PrKit.Ff6
                 // no counter or final-attack pass ran its death script (HP lost to poison or a counterattack, a
                 // sleeping boss, or the PR no longer raising those flags for it): a mod still runs it
                 // (c2.asm DeathCounterFix), so the host runs it here and queues its act as a counter
-                if (!f.ZeroCountered.Contains(ed.UniqueId) && !f.ZeroForced.Contains(ed.UniqueId) && f.Clock - since > 1.0)
+                if (!f.ZeroCountered.Contains(ed.UniqueId) && !f.ZeroForced.Contains(ed.UniqueId) && f.ZeroClock - since > 1.0)
                 {
                     // first the game's own counter pass (the act it queues plays out right): its counter
                     // count reset (the PR stops a monster's counters at a maximum) and its ready flag raised
@@ -1287,7 +1290,7 @@ namespace PrKit.Ff6
                     }
                     catch (Exception ex) { Hooks.WarnOnce("enemy-ai-force-counter", ex); }
                 }
-                else if (!f.ZeroCountered.Contains(ed.UniqueId) && f.Clock - since > 3.0)
+                else if (!f.ZeroCountered.Contains(ed.UniqueId) && f.ZeroClock - since > 3.0)
                 {
                     f.ZeroCountered.Add(ed.UniqueId);
                     try { DeathScript(f, ed); }
@@ -1295,7 +1298,7 @@ namespace PrKit.Ff6
                 }
                 bool waits = f.SnesId.TryGetValue(ed.UniqueId, out int zid) && D?.ZeroWait.Contains(zid) == true;
                 // FB 07 can intentionally leave a unit at 0 HP until another unit re-enables it.
-                if (f.Clock - since > ZeroHpLimit && !waits && !HasCondition(ed, NotTargeting))
+                if (f.ZeroClock - since > ZeroHpLimit && !waits && !HasCondition(ed, NotTargeting))
                     Kill(f, ed, "held at 0 HP for a minute");
             }
         }
