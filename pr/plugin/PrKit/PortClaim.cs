@@ -21,6 +21,7 @@ namespace PrKit
 
         static readonly HashSet<string> owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly List<Action> waiting = new List<Action>();
+        static readonly HashSet<string> told = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // the first frame has run: every plugin has loaded
         public static bool Settled { get; private set; }
@@ -64,7 +65,12 @@ namespace PrKit
                 return Turn.Wait;
             }
             string by = OwnerOf(folder);
-            if (by != null && by != Kit.ModName) { why = $"left to {by}, which ships {n}"; return Turn.Owner; }
+            if (by != null && by != Kit.ModName)
+            {
+                why = $"left to {by}, which ships {n}";
+                if (told.Add(n)) Kit.Info($"[kit] port {why}");   // once a folder (several hosts ask)
+                return Turn.Owner;
+            }
             return Turn.Claim;
         }
 
