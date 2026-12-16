@@ -17,10 +17,14 @@ namespace PrKit.Ff6
     {
         const int EquipmentLearning = 4;
         const int AbilityContent = 4;
+        static System.Func<bool> active;
+        static bool On => active == null || active();
 
-        public static bool Apply(Harmony harmony)
+        // on: while it answers false the game's own learning stands (null: always on)
+        public static bool Apply(Harmony harmony, System.Func<bool> on = null)
         {
             if (!Game.Require(PrGame.FF6)) return false;
+            active = on;
             return new HookGroup(harmony, typeof(EquipmentSpellLearning), "equipment spell learning")
                 .Add(typeof(EquipmentMagicData), "GetAcquisitionMagnification", postfix: nameof(Rate))
                 .Add(typeof(EquipmentMagicData), "GetAbilityIdByEquipContentId", postfix: nameof(Spell))
@@ -65,12 +69,14 @@ namespace PrKit.Ff6
 
         public static void Rate(int __0, ref int __result)
         {
+            if (!On) return;
             var row = Row(__0);
             if (row != null) __result = row.Value2;
         }
 
         public static void Spell(int __0, ref int __result)
         {
+            if (!On) return;
             var row = Row(__0);
             if (row == null) return;
             __result = row.Value2 > 0 ? SpellId(MasterManager.Instance, row) : 0;
@@ -100,7 +106,7 @@ namespace PrKit.Ff6
         public static void PreviewMagic(OwnedCharacterData __0, Command __1)
         {
             var groups = __0?.AbilityDictionary;
-            if (__1?.Id != AbilitySort.Magic || groups == null) return;
+            if (!On || __1?.Id != AbilitySort.Magic || groups == null) return;
             groups.TryGetValue(__1, out var group);
             // The native field list can use the command's group instead of the flat
             // spell list. Keep progress in that view without adding a battle command.
@@ -120,7 +126,7 @@ namespace PrKit.Ff6
 
         public static void KeyMagic(OwnedCharacterData __0, Il2CppSystem.Collections.Generic.List<KeyEntry> __result)
         {
-            if (__result == null) return;
+            if (!On || __result == null) return;
             foreach (var entry in __result) if (entry?.CurrentCommand?.Id == AbilitySort.Magic) return;
             var command = ProgressCommand(__0);
             if (command != null) __result.Add(new KeyEntry { CurrentCommand = command, CurrentType = KeyEntry.Type.Command });
@@ -128,7 +134,7 @@ namespace PrKit.Ff6
 
         public static void TouchMagic(OwnedCharacterData __0, Il2CppSystem.Collections.Generic.List<TouchEntry> __result)
         {
-            if (__result == null) return;
+            if (!On || __result == null) return;
             foreach (var entry in __result) if (entry?.CurrentCommand?.Id == AbilitySort.Magic) return;
             var command = ProgressCommand(__0);
             if (command != null) __result.Add(new TouchEntry { CurrentCommand = command, CurrentType = TouchEntry.Type.Command });
