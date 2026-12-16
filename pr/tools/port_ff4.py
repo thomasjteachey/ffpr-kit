@@ -19,11 +19,13 @@ Output: pr/mods/<Name>/ (a Magicite folder: master/, message/, keys) and
 build/port_checks/<Name>_ff4_port.json (report + dialogue index). Nothing of the ROM is copied
 except the mod's own data and text.
 """
+import hashlib
 import json
 import os
 import re
 import sys
 from collections import Counter
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ff4_idmap as M4  # noqa: E402
@@ -35,6 +37,7 @@ from snes_port import PR_ROOT, SnesPort, clean, readable, with_icon  # noqa: E40
 # SNES stat bits in the level-up and equipment records (rip: Will Wisdom Vitality Agility Strength)
 STAT_BITS = {"spirit": 0x08, "intelligence": 0x10, "vitality": 0x20, "agility": 0x40, "strength": 0x80}
 STAT_MOD = {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: -1}
+SPELL_TEMPLATES = Path(PR_ROOT, "data", "ff4_spell_templates.json")
 
 
 class Port(SnesPort):
@@ -42,6 +45,9 @@ class Port(SnesPort):
         super().__init__(name, "ff4", gd, idmap or M4.load(), out, combat)
         self.van = F4.Game(vanilla_data if vanilla_data is not None else open(F4.vanilla_rom_path(), "rb").read())
         self.mod = F4.Game(mod_data, self.van.rip)
+        fingerprint = hashlib.sha256(self.mod.img.data).hexdigest()
+        templates = json.loads(SPELL_TEMPLATES.read_text(encoding="utf-8")).get(fingerprint, {})
+        self.spell_templates = {int(slot): entry for slot, entry in templates.items()}
         self.added_items = {}
         self.added_parties = set()       # SNES item -> the SNES item its new PR row was copied from
         if read_font:
@@ -271,6 +277,41 @@ class Port(SnesPort):
 
     def port_spells(self):
         self.port_spell_rows(lambda v: v.id < 192, "...")
+        if not self.spell_templates:
+            return
+        spells = self.mod.spells()
+        abilities = self.mm.table("ability")
+        original = self.gd.table("ability")
+        content = self.mm.table("content")
+        text = self.mm.text("system_en")
+        vanilla_text = self.gd.messages("system")
+        for slot, template in self.spell_templates.items():
+            spell = spells[slot]
+            ability = self.ability_of_spell(slot)
+            source = template["ability"]
+            source_content = content[self.idm.content(("ability", source))]
+            content_id = self.idm.content(("ability", ability))
+            targeting = original[template["targeting"]]
+            # Retain the ability and content IDs learned in existing saves.
+            fields = ("system_id", "attribute_id", "attribute_group_id", "battle_function_group_id",
+                      "battle_effect_asset_id", "invalid_boss", "process_prog")
+            for field in fields:
+                abilities.set(ability, field, original[source][field])
+            for field in ("renge_id", "menu_renge_id", "battle_renge_id"):
+                abilities.set(ability, field, targeting[field])
+            for _, prop, field, _ in self.SPELL_FIELDS:
+                abilities.set(ability, field, spell.props[prop])
+            abilities.set(ability, "invalid_reflection", int(spell.props["noReflect"]))
+            abilities.set(ability, "ability_wait", spell.props["castingTime"])
+
+            # A repurposed spell must not rename other ability rows that share its old text keys.
+            name_key = f"MSG_PORT_FF4_SPELL_NAME_{ability}"
+            description_key = f"MSG_PORT_FF4_SPELL_INF_{ability}"
+            content.set(content_id, "mes_id_name", name_key)
+            content.set(content_id, "mes_id_description", description_key)
+            text[name_key] = with_icon(vanilla_text[source_content["mes_id_name"]], clean(spell.name))
+            text[description_key] = vanilla_text[source_content["mes_id_description"]]
+        self.log(f"spells with replacement effects: {len(self.spell_templates)}")
 
     def port_monsters(self):
         van, mod = self.van.monsters(), self.mod.monsters()
@@ -564,7 +605,7 @@ class Port(SnesPort):
                 put(c["mes_id_description"], clean(m.description))
         for v, m in zip(self.van.spells(), self.mod.spells()):
             ab = self.ability_of_spell(v.id)
-            if ab is None or m.name == v.name:
+            if ab is None or m.id in self.spell_templates or m.name == v.name:
                 continue
             c = by_row.get(("4", ab))
             if c:
