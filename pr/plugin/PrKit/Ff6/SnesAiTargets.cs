@@ -19,6 +19,10 @@ namespace PrKit.Ff6
     // other side, while any of them stands. An attack its script gives no target is planned too where the
     // mod's data has the porter's targeting bytes (SnesAi.DefaultTargets). Acts with no plan (the PR's own
     // picks, a muddled unit's, a mod without those bytes) are left alone.
+    // Reflect: ExtractTarget's CheckAndOverrideToReflectAct moves the act off a reflecting target onto the units it
+    // bounces to (ReflectedTargetUnitDatas) before this runs. Those units are the act's targets too: taking them out
+    // (or, with every target bounced, putting the script's target back as "moved to the other side") made a monster's
+    // Dark hit a Reflect-wearing Edgar after the bounce animation played (the user's Deck, 2026-12-16).
     public static partial class SnesAiHost
     {
         // Keyed by the act's address, which the game reuses once the act is collected: each entry also names the
@@ -65,6 +69,8 @@ namespace PrKit.Ff6
             Harness.Register("aikept", KeptCommand, "aikept [stash p<N> | plant [nocheck]]: stash a party member and a monster " +
                 "of this battle; in a later one, give the next party act the stashed monster's kept targets, as when " +
                 "it reuses an earlier battle's enemy act address (nocheck: no attacker or this-battle check)");
+            Harness.Register("aicast", CastCommand, "aicast <ability> p<N> | off: the next monster turn casts that ability at " +
+                "party member N as a script's planned act (Reflect tests); no argument: what's waiting, reflects kept");
         }
 
         // test only (aikept): the address-reuse case without waiting for the GC to hand an old address back
@@ -154,7 +160,13 @@ namespace PrKit.Ff6
             var now = act.TargetUnitDatas;
             if (now == null || now.Length == 0) return;
             var all = now.Where(u => u != null).ToList();
-            var kept = all.Where(u => keep.Contains(u.Pointer)).ToList();
+            var bounced = Bounced(act);
+            var kept = all.Where(u => keep.Contains(u.Pointer) || bounced.Contains(u.Pointer)).ToList();
+            if (bounced.Count > 0 && kept.Any(u => bounced.Contains(u.Pointer)))
+            {
+                ReflectsKept++;
+                if (Verbose) Log($": act reflected ({where}): its bounce to {bounced.Count} unit(s) kept");
+            }
             if (kept.Count == all.Count) return;
             if (kept.Count == 0)
             {
@@ -172,6 +184,48 @@ namespace PrKit.Ff6
             act.ChangeTargetUnits(new Il2CppReferenceArray<BattleUnitData>(kept.ToArray()));
             TargetsKept++;
             if (Verbose) Log($": act{(ability >= 0 ? $" (ability {ability})" : "")} kept to its script's {kept.Count} target(s), not {all.Count} ({where})");
+        }
+
+        public static int ReflectsKept;   // self-tests and the log: planned acts whose Reflect bounce was kept
+
+        // the units Reflect moved the act to (empty when nothing reflected it)
+        static HashSet<IntPtr> Bounced(BattleActData act)
+        {
+            var set = new HashSet<IntPtr>();
+            var to = act.ReflectedTargetUnitDatas;
+            if (to != null) for (int i = 0; i < to.Length; i++) if (to[i] != null) set.Add(to[i].Pointer);
+            return set;
+        }
+
+        // test only (aicast): the next monster turn the host runs casts this ability at one party member, planned as
+        // a script's act (so its targets are kept), whatever its script says
+        static (int Ability, int Party)? forcedCast;
+
+        static string CastCommand(string[] a)
+        {
+            if (a.Length >= 2 && int.TryParse(a[0], out int ability) && a[1].StartsWith("p") &&
+                int.TryParse(a[1].Substring(1), out int n))
+            {
+                forcedCast = (ability, n);
+                return $"aicast: the next monster turn casts ability {ability} at party member {n} " +
+                       $"(reflects kept so far {ReflectsKept})";
+            }
+            if (a.Length >= 1 && a[0] == "off") { forcedCast = null; return "aicast off"; }
+            return $"aicast: {(forcedCast.HasValue ? $"ability {forcedCast.Value.Ability} at p{forcedCast.Value.Party} waiting" : "none")}, " +
+                   $"reflects kept {ReflectsKept}, narrowed {TargetsKept}";
+        }
+
+        static bool TakeForcedCast(out (int, Il2CppReferenceArray<BattleUnitData>) act)
+        {
+            act = default;
+            if (!forcedCast.HasValue) return false;
+            var party = BattlePlugManager.Instance()?.GetPlayerUnits();
+            int n = forcedCast.Value.Party;
+            if (party == null || n < 0 || n >= party.Length || party[n] == null) return false;
+            act = (forcedCast.Value.Ability, new Il2CppReferenceArray<BattleUnitData>(new[] { party[n] }));
+            Log($": aicast: this turn casts ability {forcedCast.Value.Ability} at party member {n}");
+            forcedCast = null;
+            return true;
         }
 
         static string Who(BattleUnitData u)

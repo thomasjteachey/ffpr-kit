@@ -637,6 +637,7 @@ namespace PrKit.Ff6
                     }
                 }
             }
+            if (me != null && TakeForcedCast(out var forced)) { q.Clear(); q.Add(forced); lines.Clear(); }   // test only (aicast)
             if (q.Count == 0) q.Add((Nothing, IdleTarget(f, me, slot)));   // an idle turn: the PR's own "nothing"
             Turns++;
             LastTurn = $"monster {snesId} slot {slot}: {string.Join("; ", acts)} => {Show(q)}";
