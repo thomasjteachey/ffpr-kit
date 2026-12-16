@@ -14,8 +14,9 @@ namespace PrKit.Events
     //    installed at a time; with two such folders neither runs (their data would be mixed anyway).
     //  - Which dialect: the package names it ("dialect", a file beside it; default event_dialect.json), and its game
     //    must be the running one. Nothing here knows a game.
-    //  - Once per process: each plugin compiles its own copy of the kit, so the first copy to find a package claims the
-    //    VM in AppDomain data; the others stand aside and send their harness's `snesev` commands to it.
+    //  - Once per process: each plugin compiles its own copy of the kit, so one copy claims the VM in AppDomain data
+    //    (PortClaim: the plugin that ships the port first, any other copy only when none does); the others stand aside
+    //    and send their harness's `snesev` commands to it.
     //  - The package (megabytes of JSON) is read off the main thread; the router and the kit's script commands go on
     //    once it is in. A save loaded before that keeps its event state for then (SnesEventRunner.Persist).
     // Harness: `snesev host` says what the host found and did.
@@ -55,12 +56,19 @@ namespace PrKit.Events
                     Kit.Warn("[snesev] " + State);
                     return;
                 }
+                var turn = PortClaim.Check(found[0], () => Start(h), out string why);
+                if (turn != PortClaim.Turn.Claim)
+                {
+                    State = why;
+                    if (turn == PortClaim.Turn.Wait) started = false;   // the retry starts it again on the first frame
+                    return;
+                }
                 var d = AppDomain.CurrentDomain;
                 lock (d)
                 {
                     if (d.GetData(ClaimKey) != null)
                     {
-                        State = $"hosted by {HostedBy ?? "another plugin"}";
+                        State = PortClaim.Taken("snesev", HostedBy, found[0]);
                         return;
                     }
                     d.SetData(ClaimKey, (Func<string[], string>)SnesEventRunner.Command);
@@ -132,6 +140,7 @@ namespace PrKit.Events
         // every frame, from the hosting plugin
         public static void Update()
         {
+            PortClaim.Update();
             if (!Hosting) return;
             if (loading != null && loading.IsCompleted)
             {

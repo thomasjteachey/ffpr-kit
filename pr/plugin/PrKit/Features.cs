@@ -238,6 +238,7 @@ namespace PrKit
             if (!padApplied) padApplied = PadFocus.Apply(padWithoutFocus);
             if (TestRuns || TestRun.Running) Safe("test run", TestRun.Update);
 #if PRKIT_PORTS
+            Safe("port claims", PortClaim.Update);   // the first frame: hosts that waited for every plugin start
             if (PortData.Present)
             {
                 Safe("event host", Events.SnesEventHost.Update);
