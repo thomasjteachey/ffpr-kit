@@ -226,13 +226,16 @@ class FrontEnd:
             seen.add(e)
             for pos, op, n in self.walk(code, events[e], dl):
                 if str(pos) in warps:
-                    return warps[str(pos)]
+                    return warps[str(pos)], pos
                 callee = call(code, pos, op, n)
                 if callee is not None and (w := first(callee)):
                     return w
             return None
-        w = first(event)
-        return {"event": event, "map": w[0], "point": w[1], "snes_map": w[2]} if w else None
+        hit = first(event)
+        if hit is None:
+            return None
+        w, pos = hit
+        return {"event": event, "map": w[0], "point": w[1], "snes_map": w[2], "warp": pos}
 
     def count(self, dl, bodies):
         """({primitive: commands}, {unknown code: n}) over [(code, start)] event bodies."""

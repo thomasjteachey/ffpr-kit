@@ -106,7 +106,7 @@ class SnesPort:
             walkable = {((x + dx) % W, (y + dy) % H) for x in range(W) for y in range(H) if (x, y) not in blocked}
         row = {"environmental_se_id": 0, "monster_set_id": 0, "required_steps_min": 0, "required_steps_max": 0,
                "map_title": "None", "reverb_flag": 0}
-        bgm = self.snes_map_bgm(pkg, m)
+        bgm = own.get("bgm_id", self.snes_map_bgm(pkg, m))
         if bgm is not None:
             row["bgm_id"] = bgm
 
@@ -133,6 +133,8 @@ class SnesPort:
         for k, w in pkg.get("warps", {}).items():
             if isinstance(w, list) and len(w) == 3 and w[0] == pid and w[2] == m:
                 w[0] = nid
+        if (start := pkg.get("start")) and start["map"] == pid and start["snes_map"] == m:
+            start["map"] = nid
         for key in ("added", "added_points"):
             rows = pkg.get(key, {}).get(str(pid), [])
             moved = [r for r in rows if (r.get("snes_map") == m if key == "added" else r.get("snes_map", m) == m)]
