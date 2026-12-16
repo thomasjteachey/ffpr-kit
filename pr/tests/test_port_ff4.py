@@ -16,6 +16,7 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PR = os.path.dirname(HERE)
@@ -434,6 +435,39 @@ class PortTest(unittest.TestCase):
         for name in ("weapon", "armor", "item", "ability", "monster_party", "monster_set", "product",
                      "character_status", "learning", "growth_curve", "exp_table"):
             self.assertFalse(self.p.mm.table(name).changed, name)
+
+
+class UltimaSpellsTest(unittest.TestCase):
+    def test_elemental_spells_replace_status_effects_without_changing_learning_ids(self):
+        import ff4snes
+        import port_ff4
+        from prkit import data
+
+        rom = Path(os.environ.get("FF4_ULTIMA_ROM", Path(PR).parent / "build" / "ff4-ultima" / "ultima.sfc"))
+        gd = data.GameData("ff4")
+        if not rom.is_file() or not gd.extracted or not Path(ff4snes.vanilla_rom_path()).is_file():
+            self.skipTest("requires the Ultima ROM and local FF IV data")
+        port = port_ff4.Port(rom.read_bytes(), "UltimaTest", gd=gd)
+        port.run(write=False, only=("port_spells", "port_learning", "port_names"))
+        abilities = port.mm.table("ability")
+        content = port.mm.table("content")
+        messages = port.mm.text("system_en")
+        learning = port.mm.table("learning")
+        for ability, content_id, element, name in (
+            (42, 352, "1", "Fire4"), (252, 564, "2", "Ice4"), (46, 356, "3", "Lit4")
+        ):
+            with self.subTest(spell=name):
+                row = abilities[ability]
+                self.assertEqual((row["attribute_id"], row["battle_function_group_id"], row["battle_renge_id"]),
+                                 (element, "10", "4"))
+                self.assertEqual((row["use_value"], row["standard_value"], row["invalid_reflection"]), ("40", "48", "1"))
+                spell = content[content_id]
+                self.assertEqual(spell["type_value"], str(ability))
+                self.assertEqual(messages[spell["mes_id_name"]], f"<IC_BMGC>{name}")
+                self.assertIn("damage", messages[spell["mes_id_description"]])
+                self.assertEqual({learning[rid]["job_id"] for rid in learning.changed
+                                  if learning[rid]["content_id"] == str(content_id)},
+                                 {"7", "12"})
 
 
 if __name__ == "__main__":
