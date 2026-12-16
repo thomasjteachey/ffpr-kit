@@ -1240,6 +1240,14 @@ by its graphics pointer, not its pixels) for an input with no graphics.
   row or text the earlier port changed and this one doesn't (`LiveData.Apply(dir, vanillaDir)`, `LiveData.Note`).
   It also reloads the port hosts (`FeatureHost.ReloadPort`: the event VM reads its package again, and hosts
   that found no port at load start now). An AI or engine package that a host already runs still needs a restart.
+  **Which plugin hosts a port** (2026-12-16, `PortClaim.cs`): each kit plugin compiles its own kit copy, and
+  one copy per process runs the event VM, the monster AI, the battle engine and FF V's ATB. A plugin that ships
+  a port calls `PortClaim.Own("<its Magicite folder>")` in `Load`, before `FeatureHost.ApplyAll`; its copy
+  claims that port's hosts at once. Any other kit plugin (one that only plays a data-only port) waits for the
+  first frame, when every plugin has loaded, and stands aside if a plugin owns the folder. Kit copies from
+  before this rule claim at load whatever they find, so an older plugin that loads first still takes the port;
+  the owner then logs `hosted by <plugin>, which claimed <folder> before its owner could`. Harness: each host's
+  status (`snesev host`, `snesai`, `atb`) says `left to <plugin>` in the copies that stood aside.
 
 - **Brave New World is on the kit** (2026-11-11, plugin v0.22.1): `BnwPlugin.csproj` imports `PrKit.props`,
   its 236 hook calls use `Hooks.*` (the same code `EsperHooks` held), `GameHarness` is the kit's `Harness`
