@@ -42,7 +42,7 @@ namespace PrKit.Ff6
             Harness.Register("act", Act, "act <unit> <command> <ability|0|item:CONTENT> <unit|allp|alle> [turn] [while-active] [confirm]: queue an act");
             Harness.Register("battlefocus", _ => $"battle focus: {Name(Last.UI.BattleUIManager.Instance?.GetSelectedTarget())}",
                 "battlefocus: the player currently choosing a command");
-            Harness.Register("battleitem", BattleItem, "battleitem open [command id]|pick <content>|target <unit>: drive an item-backed battle menu");
+            Harness.Register("battleitem", BattleItem, "battleitem open|pick <content>|target <unit>: drive the native Item menu callbacks");
             // the AI host's test kill (a mod's own AI fight tests may have the same): every enemy dies the game's way, so a scripted story
             // fight the kit's enemyhp 1 can't finish (an invincible part, a flee script) still ends (story_bosses.py)
             HarnessSwdTech.Register();   // swdtech <1-8>: a Bushido technique's charge against the mod's SNES
@@ -321,16 +321,11 @@ namespace PrKit.Ff6
             var controller = menu?.controller?.TryCast<Last.UI.KeyInput.BattleMenuController>()?.infomationController;
             if (controller == null || menu.GetSelectedTarget() == null)
                 return "error: the keyboard battle command menu has no actor";
-            if (args.Length is 1 or 2 && args[0] == "open")
+            if (args.Length == 1 && args[0] == "open")
             {
-                int commandId = 3;
-                if (args.Length == 2 && !int.TryParse(args[1], out commandId))
-                    return "error: battleitem open [command id]";
-                var command = MasterManager.Instance.GetData<Command>(commandId);
-                if (command == null || command.ListType != (int)Last.Defaine.Master.CommandListType.Item)
-                    return $"error: command {commandId} does not open an item list";
+                var command = MasterManager.Instance.GetData<Command>(3);
                 controller.OnCommandSelect(command);
-                return commandId == 3 ? "battleitem: opened Item" : $"battleitem: opened command {commandId}";
+                return "battleitem: opened Item";
             }
             if (args.Length == 2 && args[0] == "pick" && int.TryParse(args[1], out int content))
             {
@@ -355,7 +350,7 @@ namespace PrKit.Ff6
                 target.OnTargetSelect.Invoke(list.Cast<Il2CppSystem.Collections.Generic.IEnumerable<BattleUnitData>>(), type);
                 return $"battleitem: item target {Name(actor)}";
             }
-            return "error: battleitem open [command id]|pick <content>|target <unit>";
+            return "error: battleitem open|pick <content>|target <unit>";
         }
 
         static string Act(string[] a)
