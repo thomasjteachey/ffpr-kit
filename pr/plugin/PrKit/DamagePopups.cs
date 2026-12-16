@@ -92,7 +92,7 @@ namespace PrKit
 
         static HookReport Install(Harmony h)
         {
-            var basic = AccessTools.Method(typeof(BattleBasicFunction), "CreateDamageView", SourceArgs);
+            var basic = SourceMethod();
             var group = new HookGroup(h, typeof(DamagePopups), HookName);
             if (basic != null && Hooks.ShortNativeCode(basic) is string reason)
             {
@@ -103,6 +103,25 @@ namespace PrKit
                 .Add(basic, prefix: nameof(Begin), finalizer: nameof(End), optional: true)
                 .Add(typeof(BattleUtility), "CreateDamageView", postfix: nameof(Created), args: ViewArgs)
                 .Apply();
+        }
+
+        // The function's popup call starts (unit, value, hit type, recovery) in every game. Some remasters add
+        // parameters after those (FF V: a MissType), which the hook leaves alone.
+        static System.Reflection.MethodInfo SourceMethod()
+        {
+            var exact = AccessTools.Method(typeof(BattleBasicFunction), "CreateDamageView", SourceArgs);
+            if (exact != null) return exact;
+            foreach (var method in AccessTools.GetDeclaredMethods(typeof(BattleBasicFunction)))
+            {
+                if (method.Name != "CreateDamageView") continue;
+                var parameters = method.GetParameters();
+                if (parameters.Length < SourceArgs.Length) continue;
+                bool match = true;
+                for (int i = 0; i < SourceArgs.Length && match; i++)
+                    match = parameters[i].ParameterType == SourceArgs[i];
+                if (match) return method;
+            }
+            return null;
         }
 
         static DamagePopupKind Classify(HitType hit, BattleBasicFunction function, bool recovery)
