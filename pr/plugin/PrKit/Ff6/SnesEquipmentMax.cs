@@ -37,10 +37,7 @@ namespace PrKit.Ff6
             var group = MasterManager.Instance?.GetData<FunctionGroup>(groupId);
             if (group == null) return default;
             int hp = 0, mp = 0;
-            foreach (var (fn, ability) in new[] {
-                (group.Function1Id, group.Function1Value1),
-                (group.Function2Id, group.Function2Value1),
-                (group.Function3Id, group.Function3Value1) })
+            foreach (var (fn, ability, _, _) in EquipmentEffects.Functions(group))
             {
                 if (fn != 62) continue;
                 hp = Math.Max(hp, ability switch { 245 => 1, 286 => 2, 288 => 4, _ => 0 });
@@ -59,8 +56,7 @@ namespace PrKit.Ff6
                 var key = (EquipSlotType)slot;
                 if (!c.EquipmentData.ContainsKey(key)) continue;
                 var item = c.EquipmentData[key];
-                int groupId = item?.Armor?.WearFunctionGroupId ?? item?.Weapon?.WearFunctionGroupId ?? 0;
-                var bonus = GroupBonus(groupId);
+                var bonus = GroupBonus(EquipmentEffects.GroupId(item));
                 eighths = Math.Max(eighths, hp ? bonus.Hp : bonus.Mp);
             }
             int natural = hp ? c.Parameter.NaturalMaxHp() : c.Parameter.NaturalMaxMp();

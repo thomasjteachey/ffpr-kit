@@ -49,13 +49,6 @@ namespace PrKit.Ff6
                 typeof(EquipAbilitySlots), postfix: nameof(UpdateEquipParameter_Postfix));
         }
 
-        static IEnumerable<(int Fn, int Value)> Functions(FunctionGroup g)
-        {
-            yield return (g.Function1Id, g.Function1Value1);
-            yield return (g.Function2Id, g.Function2Value1);
-            yield return (g.Function3Id, g.Function3Value1);
-        }
-
         static bool IsAbilityFn(int fn) => fn == FnAddAbility || fn == FnAddEquipAbility;
 
         static HashSet<int> Later()
@@ -68,9 +61,10 @@ namespace PrKit.Ff6
             foreach (var g in groups.Values)
             {
                 if (g == null) continue;
-                int k = 0;
-                foreach (var (fn, value) in Functions(g))
-                    if (k++ > 0 && IsAbilityFn(fn) && value > 0 && !skip.Contains(value)) set.Add(value);
+                if (IsAbilityFn(g.Function2Id) && g.Function2Value1 > 0 && !skip.Contains(g.Function2Value1))
+                    set.Add(g.Function2Value1);
+                if (IsAbilityFn(g.Function3Id) && g.Function3Value1 > 0 && !skip.Contains(g.Function3Value1))
+                    set.Add(g.Function3Value1);
             }
             later = set;
             Kit.Info($"{tag} {set.Count} abilities listed past an item's first function slot " +
@@ -85,10 +79,10 @@ namespace PrKit.Ff6
             lock (groupAbilities)
                 if (groupAbilities.TryGetValue(groupId, out var known)) return known;
             var g = MasterManager.Instance?.GetData<FunctionGroup>(groupId);
+            if (g == null) return Array.Empty<int>();
             var list = new List<int>();
-            if (g != null)
-                foreach (var (fn, value) in Functions(g))
-                    if (IsAbilityFn(fn) && value > 0 && !list.Contains(value)) list.Add(value);
+            foreach (var (fn, value, _, _) in EquipmentEffects.Functions(g))
+                if (IsAbilityFn(fn) && value > 0 && !list.Contains(value)) list.Add(value);
             var arr = list.ToArray();
             lock (groupAbilities) groupAbilities[groupId] = arr;
             return arr;
@@ -104,9 +98,7 @@ namespace PrKit.Ff6
             {
                 var key = (EquipSlotType)slot;
                 if (!eq.ContainsKey(key)) continue;
-                var item = eq[key];
-                int groupId = item?.Weapon?.WearFunctionGroupId ?? item?.Armor?.WearFunctionGroupId ?? 0;
-                foreach (int id in GroupAbilities(groupId))
+                foreach (int id in GroupAbilities(EquipmentEffects.GroupId(eq[key])))
                     if (ids.Contains(id)) wanted[id] = (wanted.TryGetValue(id, out int n) ? n : 0) + 1;
             }
             return wanted;

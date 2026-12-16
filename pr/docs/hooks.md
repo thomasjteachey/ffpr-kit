@@ -178,6 +178,12 @@ A Black Belt policy replaces only the 75% roll. A `Priority.First` prefix on `Ge
 
 None of these methods shares its code with another method. A required hook that fails to install makes the registration return false and leaves the native phase in place. `SnesAiHost` still narrows a planned enemy act with its own postfixes on `CommonExtractTarget`, `ExtractTarget`, and `UniqueExtractTarget`. They run before a target policy.
 
+### Equipment effects
+
+Use `EquipmentEffects.WornFunctions(character)` for effects that follow a character's current gear. It reads the weapon and armor wear groups from the active master tables and returns every populated function slot, including all three values. Game-specific code decides what each function means and how multiple pieces of equipment interact.
+
+`EquipmentMpCosts.Apply` takes the game's MP cost provider and the wear function and ability IDs used by its equipment data. It applies the one-MP effect before the half-MP effect, rounds halved costs up, and preserves free spells. FF6 ports can opt in through `PrKit.Ff6.SnesMagicCosts.Apply`. The FF6 porter already emits abilities 291 and 292 from the SNES relic flags, so the same hook handles any item that receives those effects.
+
 ### FF6 hard-coded item tables
 
 FF6 keys some equipment and item effects on IDs in code. `ItemTables.Remap(harmony, owner, table, priority)` takes the table's game type and member, its kind (`Id`, `Array`, or one key of a `Dict`), the items the caller expects it to hold, and their replacement. Each item is an `ItemRef` with both its weapon or armor ID and its content ID, because the game uses either, table by table. The kit owns the interop and the caller keeps its data.
