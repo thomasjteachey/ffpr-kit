@@ -11,6 +11,7 @@ import re
 from collections import defaultdict
 
 import ff6snes as S
+import groups as G
 import idmap as M
 import learn
 import prdata as P
@@ -19,6 +20,7 @@ import prdata as P
 STATUS_TO_COND = {0: 9, 1: 15, 2: 10, 4: 33, 5: 13, 6: 11, 7: 5, 8: 14, 9: 4, 10: 19, 11: 6,
                   12: 18, 13: 12, 14: 16, 15: 7, 17: 20, 18: 25, 19: 21, 20: 26, 21: 22,
                   22: 23, 23: 24, 25: 32, 26: 31, 29: 28, 31: 17}
+MUTE_CONDITION = STATUS_TO_COND[11]
 # Removal groups also list each status's "permanent" twin.
 COND_TWIN = {10: 88, 9: 89, 16: 90, 33: 87, 17: 96, 23: 93, 22: 94, 24: 92, 21: 95, 18: 91, 5: 100}
 STATUS_FUNCS = {9, 10, 12}
@@ -95,6 +97,15 @@ def fsig(fg_table, gid):
     return out
 
 
+def snes_casting_condition_group(group_id, mp_cost, groups):
+    """The SNES skips the Mute execution check for zero-MP abilities (C2/3201)."""
+    if mp_cost:
+        return group_id
+    blocked_by = groups.members(int(group_id))
+    remaining = {member for member in blocked_by if member[0] != MUTE_CONDITION}
+    return str(groups.find_or_create(remaining)) if len(remaining) != len(blocked_by) else group_id
+
+
 def status_bits(spell):
     s = spell.status
     v = s[0] | s[1] << 8 | s[2] << 16 | s[3] << 24
@@ -116,6 +127,7 @@ class SpellPorter:
         self.vab = P.Table("ability")  # untouched vanilla rows: templates must never see ported data
         self.fg = tables.setdefault("function_group", P.Table("function_group"))
         self.cg = tables.setdefault("condition_group", P.Table("condition_group"))
+        self.casting_groups = G.GroupTable("condition_group", "condition_id", ("type_id", "invocation_rate"), self.cg)
         self.le = tables.setdefault("learning", P.Table("learning"))
         self.mc = tables.setdefault("message_conclusion", P.Table("message_conclusion"))
         self.templates = {}   # PR ability -> SNES spell id of the vanilla spell its row was built on
@@ -317,6 +329,7 @@ class SpellPorter:
                 elif new["ability_group_id"] == lore_group:
                     new["ability_group_id"] = "0"
             new["use_value"] = str(b.mp)
+            new["condition_group_id"] = snes_casting_condition_group(new["condition_group_id"], b.mp, self.casting_groups)
             direct_power = tmpl_row["standard_value"] == str(tmpl_spell.power)
             fixed_heal = self.fixed_heal_amount(b)
             new["standard_value"] = (str(fixed_heal) if fixed_heal is not None else
@@ -357,6 +370,7 @@ class SpellPorter:
         self.log(f"physical spells: {self.physical_swaps} damage functions switched Magic <-> Physical by the mod's bit")
         self.log(f"heals the mod added (HP recovery function): {', '.join(self.heals_added) or 'none'}")
         self.log(f"whole-field range kept to one side (template not range 9): {sorted(self.everyone_to_side) or 'none'}")
+        self.changed["condition_group"].update(self.casting_groups.new_rows)
         self.log(f"ability: {len(self.changed['ability'])} changed; new function groups "
                  f"{len(self.changed['function_group'])}, new status groups rows {len(self.changed['condition_group'])}")
         self.log(f"  spells using their own slot's look (no name match): {', '.join(unmatched)}")

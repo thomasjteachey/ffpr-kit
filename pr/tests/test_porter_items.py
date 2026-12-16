@@ -241,6 +241,24 @@ class GroupIds(unittest.TestCase):
         self.assertEqual(sorted(sp.cg.rows), [5, 6, 7, 8, 9])
         self.assertEqual(sp.cg.rows[7]["group_id"], "9")
 
+    def test_zero_mp_ability_keeps_non_mute_casting_restrictions(self):
+        import groups as G
+        table = self.Rows({
+            1: {"id": "1", "group_id": "400", "condition_id": "6", "type_id": "1", "invocation_rate": "0"},
+            2: {"id": "2", "group_id": "400", "condition_id": "13", "type_id": "1", "invocation_rate": "15"},
+            3: {"id": "3", "group_id": "401", "condition_id": "6", "type_id": "1", "invocation_rate": "0"},
+        })
+        table.columns = list(table.rows[1])
+        groups = G.GroupTable("condition_group", "condition_id", ("type_id", "invocation_rate"), table)
+
+        non_mute = PS.snes_casting_condition_group("400", 0, groups)
+        self.assertEqual(groups.members(int(non_mute)), {(13, "1", "15")})
+        self.assertEqual(PS.snes_casting_condition_group("400", 0, groups), non_mute)
+        self.assertEqual(PS.snes_casting_condition_group("401", 0, groups), "0")
+        self.assertEqual(PS.snes_casting_condition_group("400", 1, groups), "400")
+        self.assertIn((6, "1", "0"), groups.members(400))
+        self.assertEqual(len(groups.new_rows), 1)
+
     def test_group_table_after_another_writers_rows(self):
         import groups as G
         t = self.Rows({1: {"id": "1", "group_id": "1", "condition_id": "3", "type_id": "1"}})
