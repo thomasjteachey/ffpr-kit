@@ -15,7 +15,7 @@ namespace PrKit
                 return command.ListType == (int)CommandListType.Item && command.AbilityId == 0;
 
             // Scripted item actions may carry the payload without a command row.
-            return act.IsUsedItem || (act.itemList?.Count ?? 0) > 0;
+            return act.CurrentUseType == BattleActData.UseType.Item || (act.itemList?.Count ?? 0) > 0;
         }
     }
 }
