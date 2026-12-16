@@ -141,6 +141,6 @@ def port(van, mod, tables, out_dir, log, profile):
     for gdir, kv in keys.items():
         kdir = os.path.join(out_dir, gdir, "keys")
         os.makedirs(kdir, exist_ok=True)
-        with open(os.path.join(kdir, "bnw_npcs.json"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(kdir, f"{P.file_tag()}_npcs.json"), "w", encoding="utf-8") as fh:
             json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
     return changed
