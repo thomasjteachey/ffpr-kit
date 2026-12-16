@@ -244,7 +244,11 @@ namespace PrKit.Ff6
                 if (controller.contentDataList != null)
                     foreach (var item in controller.contentDataList)
                         if (item != null && wares.Count < 12) wares.Add(item.contentId);
-                state.Add($"{controller.colosseumState}, wager {controller.GetSelectItemId()}, items [{string.Join(",", wares)}]");
+                int selected = controller.GetSelectItemId();
+                state.Add($"{controller.colosseumState}, wager {selected}, items [{string.Join(",", wares)}]");
+                // what the game will fight for the selected wager (its own lookup, through the mod's table)
+                if (selected > 0 && GameData() is { } data)
+                    state.Add($"fights party {data.GetMonsterId(selected)}");
             }
             int recruit = RecruitmentParty(out int recruitWager);
             state.Add($"recruitment wager {recruitWager} party {recruit}");
