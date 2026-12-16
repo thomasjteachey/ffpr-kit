@@ -47,7 +47,7 @@ class Profile:
         """{"items": [...], "spells": [...], ...} in the mod's ROM, or None to keep the PR's text."""
         import bnw_text
         try:
-            secs = bnw_text.sections(self.rom, only=("items", "spells", "lores"))
+            secs = bnw_text.sections(self.rom, only=("items", "spells", "lores"), counts={"lores": 24})
         except Exception:
             return None
         return secs
@@ -55,7 +55,7 @@ class Profile:
     def vanilla_descriptions(self):
         import bnw_text
         return bnw_text.sections(P.VANILLA_ROM,
-                                 only=("items", "spells", "lores"))
+                                 only=("items", "spells", "lores"), counts={"lores": 24})
 
     def esper_descriptions(self):
         return None
