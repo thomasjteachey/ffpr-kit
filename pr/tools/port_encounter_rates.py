@@ -187,11 +187,12 @@ def place_sets_data(places):
             "maps": {str(m): {str(s): t for s, t in sorted(by_set.items())} for m, by_set in sorted(places.get("maps", {}).items())}}
 
 
-def rules(van, mod, name, log=print, place_sets=None):
+def rules(van, mod, name, log=print, place_sets=None, *, battle_roll=None):
     """The mod's rules for SnesEncounterRules.Parse. place_sets: port_encounters' (EncounterPorter.make_place_sets),
-    by default the last port's in this process (port_encounters.LAST_PLACE_SETS)."""
+    by default the last port's in this process (port_encounters.LAST_PLACE_SETS).
+    A profile can supply a roll it has already read from the ROM."""
     s2p = PE.EncounterPorter(van, van, {}, lambda *a: None).set_to_pack()
-    add, rng = roll(mod)
+    add, rng = roll(mod) if battle_roll is None else battle_roll
     out = {
         "name": name,
         "world_rates": words(mod, WORLD_RATES),

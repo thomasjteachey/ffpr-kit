@@ -1461,6 +1461,9 @@ def _main(profile):
     for name, ids in port_ai.refresh_item_abilities(tables, log).items():
         changed.setdefault(name, set()).update(ids)
     os.makedirs(OUT, exist_ok=True)
+    chanting = tables.get("chanting") or P.Table("chanting")
+    port_ai.port.snes_ai["ability_ai_types"] = PS.battle_ai_types(
+        tables["ability"], tables["function_group"], chanting, changed["ability"])
     for fname, data in (profile.extra_data(bnw) or {}).items():
         with open(os.path.join(OUT, fname), "w", encoding="utf-8") as f:
             json.dump(data, f, indent=1)

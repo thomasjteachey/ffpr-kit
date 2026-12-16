@@ -55,6 +55,29 @@ namespace PrKit.Ff6
             return PrAbilityTypeToSnes.TryGetValue(abilityType, out cmd) ? cmd : 0xFF;
         }
 
+        public static void AbilityAiType_Postfix(Last.Data.Master.Ability ability, ref int __result)
+        {
+            if (ability == null || Mod?.Active != true) return;
+            var classifications = D?.AbilityAiTypes;
+            if (classifications != null)
+            {
+                if (classifications.TryGetValue(ability.Id, out int type)) __result = type;
+                return;
+            }
+            if (__result == (int)Last.Defaine.Master.ForAiType.Physical && IsRecoveryOnly(ability))
+                __result = 4; // chanting.csv uses 4 for abilities outside the physical, magic, and summon categories.
+        }
+
+        static bool IsRecoveryOnly(Last.Data.Master.Ability ability)
+        {
+            var group = Master.Get<Last.Data.Master.FunctionGroup>(ability.BattleFunctionGroupId);
+            if (group == null) return false;
+            const int recover = (int)Last.Defaine.Master.FunctionType.Recovery;
+            int first = group.Function1Id, second = group.Function2Id, third = group.Function3Id;
+            return (first == recover || second == recover || third == recover)
+                && first is 0 or recover && second is 0 or recover && third is 0 or recover;
+        }
+
         static int AbilityType(int ability)
         {
             if (ability <= 0) return -1;
@@ -72,6 +95,9 @@ namespace PrKit.Ff6
             if (mod != null) Mods.Add(mod);
             if (hooksIn) return;   // a second mod: the hooks are in (Mod picks the one that runs)
             hooksIn = true;
+            if (Game.Require(PrGame.FF6))
+                Hooks.Patch(h, typeof(Last.Systems.AbilityUtility), "GetForAiType", typeof(SnesAiHost),
+                    postfix: nameof(AbilityAiType_Postfix));
             var t = typeof(Last.Interpreter.Instructions.BattleAI);
             foreach (var (name, pre) in new[] { ("LoopAct", nameof(LoopAct_Prefix)), ("CounterAct", nameof(CounterAct_Prefix)), ("FinalAttackAct", nameof(FinalAttackAct_Prefix)) })
             {
