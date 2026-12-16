@@ -34,6 +34,14 @@ counters, tile-index runs, short repeats, or a body vanilla already has) don't c
 (informative(); the row's `uninformative` says how many). `unclaimed` = changed spans vs vanilla in
 the engine code banks (C0-C3, EE by default) or in vanilla's free space, that no present or
 partial entry covers: the code to review by hand, and the next catalogue entries once reviewed.
+
+Where entries live. The kit ships data/snes_patches.json: per-game entries for vanilla fixes and
+patches many mods reuse. A mod's own patches live in that mod's repository, in a file of the same
+shape, which the mod's tools register before a scan or a port (add_catalog(path), the
+PRKIT_PATCH_CATALOGS environment variable: paths joined by os.pathsep, or `scan --extra PATH`).
+read_catalog() reads the kit's file and every registered one; a missing file is an error
+(CatalogMissing), never an empty catalogue, and an id in two files is an error too. Writes
+(harvest, merge, set) go to one file, `--catalog` (default: the kit's).
 """
 import argparse
 import json
@@ -257,11 +265,62 @@ def site_state(rom, base, site):
 
 # --- the catalogue -----------------------------------------------------------------------------
 
-def read_catalog(path=CATALOG):
-    if not os.path.exists(path):
-        return {"version": 1, "patches": []}
+CATALOGS_ENV = "PRKIT_PATCH_CATALOGS"
+_added = []         # catalogues a mod's tool registered (add_catalog)
+
+
+class CatalogMissing(FileNotFoundError):
+    """A catalogue file the scan or port needs isn't there: a scan without it would quietly find nothing."""
+
+
+def add_catalog(path):
+    """Register a mod's own catalogue file (same shape as data/snes_patches.json) for every later read_catalog()."""
+    path = os.path.abspath(path)
+    if not os.path.isfile(path):
+        raise CatalogMissing(f"patch catalogue {path} not found")
+    if path not in _added:
+        _added.append(path)
+    return path
+
+
+def catalog_paths():
+    """The files read_catalog() reads: the kit's, then the registered ones, then the environment's."""
+    env = [os.path.abspath(p) for p in os.environ.get(CATALOGS_ENV, "").split(os.pathsep) if p.strip()]
+    out = []
+    for p in [os.path.abspath(CATALOG)] + _added + env:
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def read_file(path, missing_ok=False):
+    """One catalogue file. missing_ok: a write target not made yet (an empty catalogue); else CatalogMissing."""
+    if not os.path.isfile(path):
+        if missing_ok:
+            return {"version": 1, "patches": []}
+        raise CatalogMissing(f"patch catalogue {path} not found: the kit ships data/snes_patches.json; a mod's own "
+                             f"file is registered with patch_catalog.add_catalog or {CATALOGS_ENV}")
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def read_catalog(extra=()):
+    """Every entry the scan and the porters know: the kit's catalogue plus each registered mod catalogue (and
+    `extra` paths). Each entry's `catalog` is the file it came from. Raises CatalogMissing for a missing file and
+    ValueError for an id two files both define."""
+    paths = catalog_paths()
+    for p in extra:
+        p = os.path.abspath(p)
+        if p not in paths:
+            paths.append(p)
+    patches, seen = [], {}
+    for path in paths:
+        for p in read_file(path)["patches"]:
+            if p["id"] in seen:
+                raise ValueError(f"patch {p['id']} is in both {seen[p['id']]} and {path}")
+            seen[p["id"]] = path
+            patches.append(dict(p, catalog=path))
+    return {"version": 1, "patches": patches, "files": paths}
 
 
 def write_catalog(cat, path=CATALOG):
@@ -698,7 +757,11 @@ def harvest_wc(wc_args, prefix="wc", skip=("event", "data", "objectives", "music
 
 # The project's known patch sources (paths from the project root; a missing one is skipped):
 # what `harvest-known` re-reads. Add a mod's here when its source or patches arrive.
+# KNOWN_CATALOG: the file (in data/) a source's entries are written to when it isn't the kit's own
+# catalogue: a mod whose source isn't public keeps its entries in its own file, which the kit doesn't ship.
 BNW = "mods/brave-new-world/source"
+KNOWN_CATALOG = {"bnw": "snes_patches_bnw.json", "bnw-base": "snes_patches_bnw.json",
+                 "bnw-post21": "snes_patches_bnw.json", "bnw-optional": "snes_patches_bnw.json"}
 KNOWN = [
     ("asm", "bnw", "build/brave-new-world/Brave New World 3.0 FRC.sfc", f"{BNW}/bnw 3.0/asm",
      {"exclude": ["vnw*"], "pre_ips": f"{BNW}/bnw 3.0/rom/source_rom.ips"}),
@@ -718,10 +781,16 @@ def ips_paths(items):
     return out
 
 
+def known_target(prefix):
+    """The catalogue file a KNOWN source's entries go to (KNOWN_CATALOG, else the kit's)."""
+    return os.path.join(PR, "data", KNOWN_CATALOG[prefix]) if prefix in KNOWN_CATALOG else CATALOG
+
+
 def harvest_known(work):
-    """Every KNOWN source -> candidates (WC runs its generator in its own folder, in a child process)."""
+    """Every KNOWN source -> {catalogue file: candidates} (known_target; WC runs its generator in its own folder,
+    in a child process)."""
     import subprocess
-    cands = []
+    cands = {}
     for src in KNOWN:
         kind, prefix = src[0], src[1]
         here = lambda q: os.path.join(PROJECT, q)
@@ -748,8 +817,8 @@ def harvest_known(work):
                            stdout=subprocess.DEVNULL)
             with open(out, encoding="utf-8") as f:
                 got = json.load(f)
-        print(f"{prefix}: {len(got)}")
-        cands += got
+        print(f"{prefix}: {len(got)} -> {os.path.basename(known_target(prefix))}")
+        cands.setdefault(known_target(prefix), []).extend(got)
     return cands
 
 
@@ -757,13 +826,16 @@ def harvest_known(work):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--catalog", default=CATALOG, help="the file harvest, merge and set write (default: the kit's)")
+    ap.add_argument("--extra", action="append", default=[],
+                    help="a mod's own catalogue, read with the kit's by scan, show and check (repeatable; also "
+                         f"{CATALOGS_ENV})")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("scan")
     a.add_argument("rom")
     a.add_argument("--base", default="us", choices=sorted(VANILLA))
     a.add_argument("--json")
     a.add_argument("--all", action="store_true", help="list absent entries too")
-    a.add_argument("--catalog", default=CATALOG)
     a = sub.add_parser("harvest-asm")
     a.add_argument("rom"); a.add_argument("asm_dir")
     a.add_argument("--prefix", required=True)
@@ -795,7 +867,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     if args.cmd == "scan":
-        cat = read_catalog(args.catalog)
+        cat = read_catalog(args.extra)
         rom, base = load(args.rom), vanilla(args.base)
         results, claimed = scan(rom, base, cat, args.base)
         spans = unclaimed(rom, base, claimed)
@@ -825,32 +897,33 @@ def main(argv=None):
                 json.dump(cands, f, indent=1)
             print(f"{len(cands)} candidates -> {args.out}")
         else:
-            cat = read_catalog()
+            cat = read_file(args.catalog, missing_ok=True)
             n, r = merge(cat, cands)
-            write_catalog(cat)
-            print(f"{n} new, {r} refreshed -> {CATALOG}")
+            write_catalog(cat, args.catalog)
+            print(f"{n} new, {r} refreshed -> {args.catalog}")
         return 0
     if args.cmd == "harvest-known":
         os.makedirs(args.work, exist_ok=True)
-        cat = read_catalog()
-        n, r = merge(cat, harvest_known(args.work))
-        write_catalog(cat)
-        print(f"{n} new, {r} refreshed -> {CATALOG}")
+        for path, cands in harvest_known(args.work).items():
+            cat = read_file(path, missing_ok=True)
+            n, r = merge(cat, cands)
+            write_catalog(cat, path)
+            print(f"{n} new, {r} refreshed -> {path}")
         return 0
     if args.cmd == "merge":
         with open(args.candidates, encoding="utf-8") as f:
             cands = json.load(f)
-        cat = read_catalog()
+        cat = read_file(args.catalog, missing_ok=True)
         n, r = merge(cat, cands)
-        write_catalog(cat)
-        print(f"{n} new, {r} refreshed -> {CATALOG}")
+        write_catalog(cat, args.catalog)
+        print(f"{n} new, {r} refreshed -> {args.catalog}")
         return 0
     if args.cmd == "check":
-        errs = [e for p in read_catalog()["patches"] for e in check_entry(p)]
+        errs = [e for p in read_catalog(args.extra)["patches"] for e in check_entry(p)]
         print("\n".join(errs) or "catalogue ok")
         return 1 if errs else 0
     if args.cmd == "set":
-        cat = read_catalog()
+        cat = read_file(args.catalog)
         for p in cat["patches"]:
             if p["id"] == args.id:
                 pr = {"status": args.status, "evidence": args.evidence}
@@ -864,13 +937,13 @@ def main(argv=None):
                 errs = check_entry(p)
                 if errs:
                     print("\n".join(errs)); return 1
-                write_catalog(cat)
+                write_catalog(cat, args.catalog)
                 print(args.id, "->", args.status)
                 return 0
         print("no such entry")
         return 1
     if args.cmd == "show":
-        for p in read_catalog()["patches"]:
+        for p in read_catalog(args.extra)["patches"]:
             if p["id"] == args.id:
                 print(json.dumps(p, indent=1))
                 return 0

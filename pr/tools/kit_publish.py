@@ -35,7 +35,9 @@ PARTS = [
                   "test_event_replay.py",
                   "test_porter_items.py", "test_pr_scene_cut.py", "test_pr_art.py", "test_pr_atlas.py",
                   # the rooms cache: the tileset registry off/cold/warm (lands with wt/rooms-registry)
-                  "test_snes_rooms.py"]),
+                  "test_snes_rooms.py",
+                  # the patch catalogue tool and the shipped catalogue (synthetic ROMs)
+                  "test_patch_catalog.py"]),
     ("pr/tests/fixtures/event_replay", ["narshe-first-guards.json"]),
     ("pr", ["MODDING.md", "PORTING.md"]),
     # PORTING.md's shared chapters (2026-11-20 split); the mods' own (wc.md, bnw.md, bc.md, tedition.md ...) go in
@@ -137,6 +139,9 @@ def main():
     # the SNES origin of each line and forced act of the PR's battle scripts (tools/pr_battle_origins.py;
     # port_ai.drop_vanilla_ai_remnants): script ops, line keys, SNES event/message/monster ids; no text
     entries.append((os.path.join(R.PR, "data", "pr_battle_origins_ff6.json"), "pr/data/pr_battle_origins_ff6.json"))
+    # the known-patch catalogue (tools/patch_catalog.py): per-game entries for patches many mods reuse; a mod's own
+    # entries stay in its own file (KNOWN_CATALOG), which its tools register
+    entries.append((os.path.join(R.PR, "data", "snes_patches.json"), "pr/data/snes_patches.json"))
     texts = {"README.md": README, "AGENTS.md": AGENTS, ".gitignore": R.GITIGNORE_COMMON, "pr/requirements.txt": R.REQUIREMENTS,
              "pr/modkit.json": R.manifest(keep=())}
     print("kit publish:", R.write(out, entries, texts, mit_license=True), "->", out)

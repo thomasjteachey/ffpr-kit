@@ -102,7 +102,8 @@ class Port(SnesPort):
         self.van = F5.Game(vanilla_data if vanilla_data is not None else open(F5.vanilla_rom_path(), "rb").read())
         self.mod = F5.Game(mod_data, self.van.rl)
         self.key_items = {}       # a mod's key items (its reward data's): {id: {"name", "bit", "ram"}}
-        # the known code patches the mod carries (data/snes_patches.json, base "ff5") and what they give the port:
+        # the known code patches the mod carries (patch_catalog: the kit's data/snes_patches.json and the mod's own
+        # registered catalogue, base "ff5") and what they give the port:
         # a chest hook's reward codes, a reward table's slots
         self.patches = self.known_patches()
         self.chest_codes = {int(k, 16): v for p in self.patches for k, v in p.get("data", {}).get("chest_codes", {}).items()}
@@ -1516,11 +1517,15 @@ ARMOR_NONE = F5.ARMOR.start
 
 @fact
 def known_patches(mod, van):
-    """[{id, data}] of the catalogue's FF V patches present in the mod (patch_catalog.scan; a code scan: a fact)."""
+    """[{id, data}] of the catalogue's FF V patches present in the mod (patch_catalog.scan; a code scan: a fact).
+    The kit's catalogue and every one a mod registered (patch_catalog.add_catalog): a missing file stops the port
+    (CatalogMissing), since a port without a mod's patches drops what they give it."""
     import patch_catalog as PCat
     cat = PCat.read_catalog()
     sub = {"patches": [p for p in cat["patches"] if p.get("base") == "ff5"]}
     if not sub["patches"]:
+        print(f"port_ff5: no FF V entries in the patch catalogues ({', '.join(cat['files'])}): a mod's own patches "
+              "are only found once its catalogue is registered (patch_catalog.add_catalog)", file=sys.stderr)
         return []
     found, _ = PCat.scan(mod, van, sub, base_name="ff5")
     by_id = {p["id"]: p for p in sub["patches"]}
