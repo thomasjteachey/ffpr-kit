@@ -121,10 +121,17 @@ namespace PrKit.Ai
                     : Array.Empty<string>();
                 if (found.Length == 0) { State = "no port AI in " + dir; started = false; return; }   // Start may look again
                 if (found.Length > 1) { State = "several ports' AI, none run: " + string.Join(", ", found.Select(Path.GetFileName)); Kit.Warn("[snesai] " + State); return; }
+                var turn = PortClaim.Check(found[0], () => Start(h), out string why);
+                if (turn != PortClaim.Turn.Claim)
+                {
+                    State = why;
+                    if (turn == PortClaim.Turn.Wait) started = false;   // the retry starts it again on the first frame
+                    return;
+                }
                 var d = AppDomain.CurrentDomain;
                 lock (d)
                 {
-                    if (d.GetData(ClaimKey) != null) { State = "hosted by another plugin"; return; }
+                    if (d.GetData(ClaimKey) != null) { State = PortClaim.Taken("snesai", d.GetData(ClaimKey) as string, found[0]); return; }
                     d.SetData(ClaimKey, Kit.ModName);
                 }
                 Folder = found[0];

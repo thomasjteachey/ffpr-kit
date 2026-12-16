@@ -114,10 +114,19 @@ namespace PrKit.Ff5
             started = true;
             // none: Start may look again (FeatureHost.ReloadPort, a port installed while the game runs)
             if (CombatRules.PortValue(PortKey) == null) { State = "no port's " + CombatRules.PackageFile + " names it: not hooked"; started = false; return; }
+            // the plugin that ships the port hooks it (PortClaim); another copy only when none does
+            string folder = CombatRules.PortFolder;
+            var turn = PortClaim.Check(folder, () => Start(h), out string why);
+            if (turn != PortClaim.Turn.Claim)
+            {
+                State = why;
+                if (turn == PortClaim.Turn.Wait) started = false;   // the retry starts it again on the first frame
+                return;
+            }
             var d = AppDomain.CurrentDomain;
             lock (d)
             {
-                if (d.GetData(ClaimKey) != null) { State = "hooked by " + d.GetData(ClaimKey); return; }
+                if (d.GetData(ClaimKey) != null) { State = PortClaim.Taken("atb", d.GetData(ClaimKey) as string, folder); return; }
                 d.SetData(ClaimKey, Kit.ModName);
             }
             var t = typeof(OriginalAtb);
