@@ -19,6 +19,8 @@ namespace PrKit.Ff6
         public Dictionary<int, string[]> Messages = new Dictionary<int, string[]>();      // own text (no PR line)
         public Dictionary<int, string[]> MessageKeys = new Dictionary<int, string[]>();   // the PR's own lines
         public HashSet<int> Plugin = new HashSet<int>();   // SNES ids whose turns the plugin runs (the shim)
+        // Null marks a package made before the porter exported ability classifications.
+        public Dictionary<int, int> AbilityAiTypes;
         public Dictionary<int, int[]> PartySlots = new Dictionary<int, int[]>();   // party -> SNES slot of cells 1-9 (-1 none)
         public Dictionary<int, int> Copies = new Dictionary<int, int>();   // PR monster copy -> the SNES monster it stands for
         // the mod's items and commands as PR abilities (port_ai.item_abilities): SNES item -> ability, command -> ability
@@ -108,6 +110,11 @@ namespace PrKit.Ff6
                 foreach (var p in ps.EnumerateObject()) d.PartySlots[int.Parse(p.Name)] = p.Value.EnumerateArray().Select(x => x.GetInt32()).ToArray();
             if (sai.TryGetProperty("plugin", out var pl))
                 foreach (var x in pl.EnumerateArray()) d.Plugin.Add(x.GetInt32());
+            if (sai.TryGetProperty("ability_ai_types", out var aiTypes) && aiTypes.ValueKind == JsonValueKind.Object)
+            {
+                d.AbilityAiTypes = new Dictionary<int, int>();
+                Ints(sai, "ability_ai_types", d.AbilityAiTypes);
+            }
             Lines(sai, "message_keys", d.MessageKeys);
             Lines(sai, "messages", d.Messages);
             // the mod's engine: its rules by name, its own attack -> command table (C2/1DD8) if it changed it

@@ -235,6 +235,22 @@ class GroupIds(unittest.TestCase):
         self.assertEqual(gid, 14)
         self.assertEqual(sp.fg.rows[12]["mine"], "port_effects")
 
+    def test_ai_classification_follows_final_functions_within_a_command(self):
+        sp = self.porter({10: {"id": "10"}}, {5: {"id": "5", "group_id": "3"}})
+        mp = sp.function_group([[1, 1, 3, 0]])
+        both = sp.function_group([[1, 1, 2, 0], [1, 1, 3, 0]])
+        hit = sp.function_group([[2, 0, 0, 0]])
+        spell = sp.function_group([[3, 1, 0, 0], [9, 6, 0, 0]])
+        mixed = sp.function_group([[1, 1, 3, 0], [3, 1, 0, 0]])
+        rows = {
+            i: {"id": str(i), "type_id": "602" if i != 6 else "2", "battle_function_group_id": str(group)}
+            for i, group in enumerate((mp, both, hit, spell, mixed, hit, mp), start=1)
+        }
+        chanting = [{"ability_type_id": "602", "for_ai_type_id": "1"},
+                    {"ability_type_id": "2", "for_ai_type_id": "2"}]
+        self.assertEqual(PS.battle_ai_types(rows, sp.fg, chanting, range(1, 7)),
+                         {1: 4, 2: 4, 4: 2, 6: 1})
+
     def test_damage_replaces_a_status_only_template(self):
         from dataclasses import replace
         from types import SimpleNamespace

@@ -97,6 +97,29 @@ def fsig(fg_table, gid):
     return out
 
 
+def battle_ai_types(abilities, functions, chanting, ported):
+    """PR ability IDs whose final effects differ from their command's physical/magic category."""
+    by_type = {}
+    for row in chanting:
+        by_type.setdefault(row["ability_type_id"], int(row["for_ai_type_id"]))
+    physical, magic, other = 1, 2, 4   # chanting.csv classifications
+    result = {}
+    for aid in sorted(ported):
+        row = abilities[aid]
+        native = by_type.get(row["type_id"])
+        if native not in (physical, magic):
+            continue
+        kinds = {func[0] for func in fsig(functions, int(row["battle_function_group_id"] or 0))}
+        attack = kinds - STATUS_FUNCS
+        if kinds == {1} and native == physical:
+            result[aid] = other
+        elif attack == {2} and native == magic:
+            result[aid] = physical
+        elif attack == {3} and native == physical:
+            result[aid] = magic
+    return result
+
+
 def snes_casting_condition_group(group_id, mp_cost, groups):
     """The SNES skips the Mute execution check for zero-MP abilities (C2/3201)."""
     if mp_cost:
