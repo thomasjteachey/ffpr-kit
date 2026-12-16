@@ -201,16 +201,26 @@ def diff(van_rom, mod_rom, *, programs=None, decoded_only=False):
                      new_callees=max(0, len(c2) - len(c1)))
         # callees: paired where the two scripts line up (the same call lines in matching spans)
         call = lambda line: line.split("->C")[-1] if "->C" in line and not line.endswith(":") else None
-        related = calls[pair] = []
+        # A common destination is still the same body when its call moved out
+        # of a matching span (for example, a rewritten branch dispatch).
+        common = set(c1).intersection(c2)
+        related = calls[pair] = [(entry, entry) for entry in c1 if entry in common]
         for op, a1, a2, b1, b2 in sm.get_opcodes():
             if op not in ("equal", "replace"):
                 continue
-            x = [call(l) for l in k1[a1:a2] if call(l) is not None]
-            y = [call(l) for l in k2[b1:b2] if call(l) is not None]
+            x = [c1[int(call(l))] for l in k1[a1:a2] if call(l) is not None and c1[int(call(l))] not in common]
+            y = [c2[int(call(l))] for l in k2[b1:b2] if call(l) is not None and c2[int(call(l))] not in common]
             if op == "replace" and len(x) != len(y):
                 continue
-            for i, j in zip(x, y):
-                related.append((c1[int(i)], c2[int(j)]))
+            related.extend(zip(x, y))
+        paired = {target for _, target in related}
+        unpaired = [target for target in c2 if target not in paired]
+        if unpaired:
+            u["added_callees"] = []
+            for target, mode in unpaired:
+                commands, _, count, nested = unit(pm, target, m, mode)
+                u["added_callees"].append({"entry": E.fmt(target), "size": count, "commands": commands[:16],
+                                           "calls": [E.fmt(address) for address, _ in nested]})
         todo.extend((a, b, m, key) for a, b in related)
     for u in units.values():
         if u["status"] != "same":
@@ -226,7 +236,11 @@ def main(argv):
     ap.add_argument("--json")
     a = ap.parse_args(argv)
     ranges = [tuple(int(x, 16) for x in r.split("-")) for r in a.ranges.split(",") if r]
-    rows = diff(E.load("us"), rom_for(a.mod, ranges))
+    from event_layout import grow_code_ranges
+
+    mod = rom_for(a.mod, ranges)
+    grow_code_ranges(mod)
+    rows = diff(E.load("us"), mod)
     c = collections.Counter(r["status"] for r in rows)
     print(dict(c))
     if a.json:

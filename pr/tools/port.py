@@ -1160,7 +1160,7 @@ def port_maps(profile):
                   prev_path=os.path.join(final, "mod_maps.json"))
 
 
-def bind_events(profile):
+def bind_events(profile, native_events=()):
     """The mod's field events bound to the triggers of its ported rooms (tools/event_autobind.py; profile.bind_events,
     on for a --rom port), after its maps and dialogue: confident matches only, the rest reported in
     event_bindings.json there. The last build's script ids and flags are kept (the finished folder's)."""
@@ -1172,7 +1172,8 @@ def bind_events(profile):
     try:
         event_autobind.bind(profile.rom, OUT, profile.mod_name, log=log,
                             dialogue=dialogue if getattr(profile, "rom_dialogue", False) else None,
-                            songs=os.path.join(OUT, "music"), prev_dir=final if os.path.isdir(final) else OUT)
+                            songs=os.path.join(OUT, "music"), prev_dir=final if os.path.isdir(final) else OUT,
+                            native_events=native_events)
     except ValueError as error:      # tables the event decoder can't find: the port goes on without events
         log(f"events: not bound ({error})")
 
@@ -1482,7 +1483,8 @@ def _main(profile):
     if getattr(profile, "rom_dialogue", False):
         story_lines(bnw, van, profile, story, cha)
     write_messages(messages, extra={"story_mes_en": story, "story_cha_en": cha})
-    bind_events(profile)
+    import port_coral
+    bind_events(profile, port_coral.port(profile.rom, OUT, log))
     with open(os.path.join(OUT, "port_report.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(report) + "\n")
     # the made parties' monsters' SNES feet (add-ons drawing SNES battle backgrounds read them)

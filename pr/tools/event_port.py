@@ -182,6 +182,10 @@ def main(argv=None):
         print(f"song table: {T.use_mod_songs(args.songs)} songs from {args.songs}")
     ranges = [tuple(int(x, 16) for x in interval.split("-")) for interval in args.ranges.split(",") if interval]
     rom = E.load(args.source) if args.source in ("us", "jp") or args.source in E.LOADERS else D.rom_for(args.source, ranges)
+    if not layout_problems(rom):
+        from event_layout import grow_code_ranges
+
+        grow_code_ranges(rom)
     report = inventory(E.load(args.base), rom)
     args.json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if report["layout_problems"]:

@@ -615,7 +615,8 @@ def _disable(index, target):
     return index.path(room, asset)
 
 
-def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=None, vanilla="us", prev_dir=None):
+def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=None, vanilla="us", prev_dir=None,
+         native_events=()):
     """Bind the mod's triggers in the port folder `out` (its maps already there). `prev_dir`: the last port's folder,
     whose report and flag table keep script ids and flags (default: `out` itself). -> the report."""
     prefix = re.sub(r"[^a-z0-9]", "", name.lower()) or "mod"
@@ -656,6 +657,10 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
     Base.party_lookup = staticmethod(battle_parties(rom_path, out))
     # the NPCs and event tiles of changed triggers their PR room lacks: added, so the review finds them
     index = index_now()
+    native_events = set(native_events)
+    native = [source for source in inventory["triggers"]
+              if (source["map"], source["source_entry"]) in native_events]
+    inventory["triggers"] = [source for source in inventory["triggers"] if source not in native]
     first = EB.suggest(inventory, prog, index, map_matches=rooms.matches)
     spawn_why = collections.Counter()
     for row in first["entries"]:
@@ -740,7 +745,7 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
                              sum(len(v) for v in spawner.items.values()),
                          "flags_allocated": len(alloc.table)},
               "reasons": dict(reasons.most_common()), "spawn_skipped": dict(spawn_why.most_common()),
-              "hide_problems": hide_problems, "entries": bound, "switched_off": off, "left": left,
+              "hide_problems": hide_problems, "entries": bound, "native": native, "switched_off": off, "left": left,
               "removed_left": [{"source": json.loads(k), "why": w} for k, w in sorted(unremoved.items())],
               "added_npcs": [{"room": r, "snes_map": m, "npc": n, "entity": e}
                              for (r, m, n), e in sorted(spawner.created.items())],
