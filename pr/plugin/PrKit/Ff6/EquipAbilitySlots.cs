@@ -85,13 +85,25 @@ namespace PrKit.Ff6
             lock (groupAbilities)
                 if (groupAbilities.TryGetValue(groupId, out var known)) return known;
             var g = MasterManager.Instance?.GetData<FunctionGroup>(groupId);
+            if (g == null) return Array.Empty<int>();
             var list = new List<int>();
-            if (g != null)
-                foreach (var (fn, value) in Functions(g))
-                    if (IsAbilityFn(fn) && value > 0 && !list.Contains(value)) list.Add(value);
+            foreach (var (fn, value) in Functions(g))
+                if (IsAbilityFn(fn) && value > 0 && !list.Contains(value)) list.Add(value);
             var arr = list.ToArray();
             lock (groupAbilities) groupAbilities[groupId] = arr;
             return arr;
+        }
+
+        static int[] ItemAbilities(OwnedItemData item) =>
+            GroupAbilities(item?.Weapon?.WearFunctionGroupId ?? item?.Armor?.WearFunctionGroupId ?? 0);
+
+        internal static IEnumerable<int> EquippedAbilities(OwnedCharacterData character)
+        {
+            var equipment = character?.EquipmentData;
+            if (equipment == null) yield break;
+            foreach (var item in equipment.Values)
+                foreach (int ability in ItemAbilities(item))
+                    yield return ability;
         }
 
         // how many equipped items grant each of the given abilities (in any slot)
@@ -104,9 +116,7 @@ namespace PrKit.Ff6
             {
                 var key = (EquipSlotType)slot;
                 if (!eq.ContainsKey(key)) continue;
-                var item = eq[key];
-                int groupId = item?.Weapon?.WearFunctionGroupId ?? item?.Armor?.WearFunctionGroupId ?? 0;
-                foreach (int id in GroupAbilities(groupId))
+                foreach (int id in ItemAbilities(eq[key]))
                     if (ids.Contains(id)) wanted[id] = (wanted.TryGetValue(id, out int n) ? n : 0) + 1;
             }
             return wanted;
