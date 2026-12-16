@@ -44,6 +44,17 @@ class NativeBits(unittest.TestCase):
         self.assertEqual(s.script_after(scene, 10), "sc_e_0607_6")     # the flag bit of 0x8002 is no dialogue
         self.assertIsNone(s.script_after(scene, 30))
 
+    def test_input_without_event_code_is_skipped(self):
+        def unreadable(rom_path):
+            raise IndexError("index out of range")
+        lines, real = [], N.program
+        N.program = unreadable
+        try:
+            self.assertEqual(N.port("data_only.bin", "out", log=lines.append), ())
+        finally:
+            N.program = real
+        self.assertIn("native bits not ported", lines[0])
+
     def test_give_hooks_once(self):
         script = {"Mnemonics": [Sc.op("Nop", label="Main"), Sc.op("Call", i=[86]), Sc.op("Exit")],
                   "Segments": [{"Label": "Main"}]}
