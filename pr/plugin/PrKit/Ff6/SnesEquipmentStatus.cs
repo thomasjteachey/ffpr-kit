@@ -9,8 +9,13 @@ namespace PrKit.Ff6
 {
     public static class SnesEquipmentStatus
     {
-        public static void Apply(Harmony h)
+        static Func<bool> active;
+        static bool On => active == null || active();
+
+        // on: while it answers false the game's own rules stand (null: always on)
+        public static void Apply(Harmony h, Func<bool> on = null)
         {
+            active = on;
             Hooks.Patch(h, typeof(EquipUtility), "RecoveryConditionsFromEquipment", typeof(SnesEquipmentStatus),
                 prefix: nameof(RecoverOnEquip));
             Hooks.Patch(h, typeof(BattleConditionController), "Init", typeof(SnesEquipmentStatus),
@@ -18,10 +23,11 @@ namespace PrKit.Ff6
         }
 
         // C3/91CB skips the field menu's equip cure. The wearer keeps the status until battle.
-        public static bool RecoverOnEquip() => BattlePlugManager.Instance()?.IsBattle() == true;
+        public static bool RecoverOnEquip() => !On || BattlePlugManager.Instance()?.IsBattle() == true;
 
         public static void CureAtBattleStart()
         {
+            if (!On) return;
             try
             {
                 var players = BattlePlugManager.Instance()?.GetPlayerUnits();
