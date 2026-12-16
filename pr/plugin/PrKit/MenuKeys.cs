@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using Il2CppSystem.Input;
+using UnityEngine;
 using Device = Il2CppSystem.Input.KeyConfig.KeyValue.InputDeviceType;
 
 namespace PrKit
@@ -29,6 +30,9 @@ namespace PrKit
     public static class MenuKeys
     {
         static bool applied, reading, querying;
+        static Func<bool> modalOwnsInput;
+        static int modalClosedFrame = -1;
+        static readonly List<Key> heldAtModalClose = new();
         static readonly HashSet<string> hidden = new HashSet<string>();
         static readonly Dictionary<string, Key> taken = new Dictionary<string, Key>();
         static readonly HashSet<string> polled = new HashSet<string>();
@@ -43,6 +47,42 @@ namespace PrKit
             var il = typeof(InputListener);
             Hooks.Patch(h, il, "GetKeyDown", typeof(MenuKeys), postfix: nameof(Key_Postfix));
             Hooks.Patch(h, il, "GetKey", typeof(MenuKeys), postfix: nameof(Key_Postfix)); // held keys (cursor repeat)
+        }
+
+        // A modal overlay owns the same game-configured keys as the menu behind it.
+        // The overlay reads through Pressed/Held so it still sees this input.
+        public static void ApplyModal(Harmony h, Func<bool> ownsInput)
+        {
+            Apply(h);
+            if (modalOwnsInput != null) return;
+            modalOwnsInput = ownsInput;
+            Hooks.Patch(h, typeof(InputListener), "GetKeyUp", typeof(MenuKeys), postfix: nameof(ModalKey_Postfix));
+        }
+
+        public static void ModalClosed()
+        {
+            modalClosedFrame = Time.frameCount;
+            heldAtModalClose.Clear();
+            foreach (var key in Key.AllKeyData)
+                if (Held(key)) heldAtModalClose.Add(key);
+        }
+
+        public static void UpdateModalRelease()
+        {
+            if (heldAtModalClose.Count == 0 || modalClosedFrame == Time.frameCount) return;
+            heldAtModalClose.RemoveAll(key => !Held(key));
+        }
+
+        public static void ModalKey_Postfix(InputListener __instance, Key key, ref bool __result)
+        {
+            if (!__result || querying || modalOwnsInput == null || key == null || !Hooks.IsA<InputListener>(__instance)) return;
+            try
+            {
+                if (modalClosedFrame == Time.frameCount || modalOwnsInput() ||
+                    heldAtModalClose.Exists(held => held.Pointer == key.Pointer))
+                    __result = false;
+            }
+            catch (Exception e) { Hooks.WarnOnce("MenuKeys modal", e); }
         }
 
         // The screen starts reading its input: forget last frame's hidden keys, keep taken ones still held.
@@ -92,6 +132,7 @@ namespace PrKit
 
         public static void Key_Postfix(InputListener __instance, Key key, ref bool __result)
         {
+            ModalKey_Postfix(__instance, key, ref __result);
             if (querying || !reading || key == null || !Hooks.IsA<InputListener>(__instance)) return;
             try
             {
