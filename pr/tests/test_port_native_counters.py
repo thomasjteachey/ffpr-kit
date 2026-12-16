@@ -61,3 +61,24 @@ class TestCoralPort(unittest.TestCase):
         self.assertEqual(ops[11]["operands"]["iValues"][1], 22)
         self.assertEqual(len(seen), 1)
         self.assertIsNone(C.apply({"Mnemonics": [Sc.op("Nop")]}, 7, 15, True, log=seen.append))
+
+
+class TestRomInMemory(unittest.TestCase):
+    """A ROM-free generator keeps its output in ff6snes.MEMORY (no file): the event reader takes it from there."""
+
+    def test_reads_a_rom_held_in_memory(self):
+        import os
+        import tempfile
+        import ff6snes
+        path = os.path.abspath(os.path.join(tempfile.gettempdir(), "prkit-no-such-rom.bin"))
+        self.assertFalse(os.path.exists(path))
+        data = bytearray(0x300000)
+        ff6snes.MEMORY[path] = data
+        try:
+            rom = E.Rom(path, E.US_DIALECT)
+            self.assertIs(rom.data, data)
+            self.assertEqual(rom.size, len(data))
+            with tempfile.TemporaryDirectory() as out:
+                self.assertEqual(tuple(C.port(path, out, log=lambda *_: None)), ())
+        finally:
+            del ff6snes.MEMORY[path]
