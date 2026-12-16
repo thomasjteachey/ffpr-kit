@@ -85,14 +85,22 @@ namespace PrKit.Ff6
         public static void PreviewMagic(OwnedCharacterData __0, Command __1)
         {
             var groups = __0?.AbilityDictionary;
-            if (__1?.Id != AbilitySort.Magic || groups == null || groups.ContainsKey(__1)) return;
-            var partial = Progress(__0).ToList();
-            if (partial.Count == 0) return;
-            // The native field list indexes this command's group even for a spell
-            // in progress. The character still has no battle Magic command.
-            var group = new Il2CppSystem.Collections.Generic.List<OwnedAbility>();
-            foreach (var spell in partial) group.Add(spell);
-            groups.Add(__1, group);
+            if (__1?.Id != AbilitySort.Magic || groups == null) return;
+            groups.TryGetValue(__1, out var group);
+            // The native field list can use the command's group instead of the flat
+            // spell list. Keep progress in that view without adding a battle command.
+            foreach (var spell in Progress(__0))
+            {
+                if (group == null)
+                {
+                    group = new Il2CppSystem.Collections.Generic.List<OwnedAbility>();
+                    groups[__1] = group;
+                }
+                int index = 0;
+                while (index < group.Count && group[index]?.Ability?.Id != spell.Ability.Id) index++;
+                if (index == group.Count) group.Add(spell);
+                else if (group[index].SkillLevel < spell.SkillLevel) group[index] = spell;
+            }
         }
 
         public static void KeyMagic(OwnedCharacterData __0, Il2CppSystem.Collections.Generic.List<KeyEntry> __result)
