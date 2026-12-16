@@ -15,8 +15,8 @@ namespace PrKit.Events
     //  Key Items  each key item (dim once owned) and the places whose locks it opens
     //  Worlds     each world map, "here" on it, the key items that bring its vehicles
     //  Checks     each reward slot by place: what the seed put there (dim once taken; "?" where the game can't tell)
-    // A check is taken when its reward shows in the game: a job released, a content owned, a chain of abilities
-    // learned by someone; gil and the like can't tell.
+    // A check is taken when its reward shows in the game: a job released, a content the party has (an item held or
+    // worn, a spell or ability known: PartyContent), every content of a chain; gil and the like can't tell.
     public static class PortTrack
     {
         public const string File = "track.json";
@@ -109,12 +109,8 @@ namespace PrKit.Events
             return fallback ?? "";
         }
 
-        public static bool Owned(int content)
-        {
-            if (content < 0) return false;
-            try { return (UserDataManager.Instance()?.SearchOwnedItem(content)?.Count ?? 0) > 0; }
-            catch (Exception) { return false; }
-        }
+        // the party has the content, whatever its kind: an item held or worn, a spell or ability known (PartyContent)
+        public static bool Owned(int content) => content >= 0 && PartyContent.Has(content);
 
         public static bool JobReleased(int job)
         {
@@ -132,7 +128,7 @@ namespace PrKit.Events
         {
             if (c.Job >= 0) return JobReleased(c.Job);
             if (c.Content >= 0) return Owned(c.Content);
-            if (c.LearnAll != null && c.LearnAll.Length > 0) return c.LearnAll.All(LearnAbility.KnownByAnyone);
+            if (c.LearnAll != null && c.LearnAll.Length > 0) return c.LearnAll.All(PartyContent.Has);
             return null;
         }
 
