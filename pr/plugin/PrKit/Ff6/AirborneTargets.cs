@@ -23,11 +23,14 @@ namespace PrKit.Ff6
         static bool applied;
         static string tag = "[kit]";
         static readonly Random Rng = new Random();
+        static Func<bool> active;
 
-        public static void Apply(Harmony h, string logTag = "[kit]")
+        // on: while it answers false the game's targets stand (null: always on)
+        public static void Apply(Harmony h, string logTag = "[kit]", Func<bool> on = null)
         {
             if (applied) return;
             applied = true;
+            active = on;
             tag = logTag;
             int n = 0;
             foreach (var name in new[] { "ExtractTarget", "CommonExtractTarget" })
@@ -49,6 +52,7 @@ namespace PrKit.Ff6
 
         public static void Extract_Postfix(BattleActData __0, BattleActData __result)
         {
+            if (active != null && !active()) return;
             try
             {
                 var act = __result ?? __0;
