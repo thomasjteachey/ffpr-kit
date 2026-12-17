@@ -16,7 +16,9 @@ a different page count can break a scene that the PR scripts around its pages. T
     .venv/Scripts/python tools/dialog_lint.py <story.json> [--script bnw]   (lines {key: [page, ...]})
 
 Speakers are compared as the caller normalizes them (one lowercase word, "" = none); a key the caller
-lists in `reviewed` ({key: reason}) is checked and reported as reviewed, not as a finding.
+lists in `reviewed` ({key: reason}) is checked and reported as reviewed, not as a finding. Scene
+findings the shared corrections list as right (pr/data/dialog_map_corrections.json "reviewed_scene")
+are reviewed for every port.
 """
 import collections
 import glob
@@ -31,7 +33,7 @@ sys.path.insert(0, HERE)
 import prdata as P  # noqa: E402
 
 PAGE_BREAK = re.compile(r"<P>|<PRESS>|<AUTO_P>")
-STRONG = {"jp", "pinned"}      # line-map kinds that tie a key to its dialogue on their own
+STRONG = {"jp", "pinned", "corrected"}   # line-map kinds that tie a key to its dialogue on their own
 STRONG_SCORE = 0.7
 SCENE_SPREAD = 15              # dialogue numbers a weak match may lie outside its scene's strong range
 
@@ -79,6 +81,15 @@ def doubled_keys(root=None):
     return dict(out)
 
 
+def shared_reviewed():
+    """{key: why}: weak matches the shared line-map corrections list as right ({} without the file)."""
+    path = os.path.join(HERE, "..", "data", "dialog_map_corrections.json")
+    try:
+        return json.load(open(path, encoding="utf-8")).get("reviewed_scene", {})
+    except (OSError, ValueError):
+        return {}
+
+
 def check(lines, pre, cha, dmap, speakers=None, reviewed=None, doubled=None, named=None):
     """lines {key: [page, ...]} (the mod's pages for PR keys); pre {key: PR text}; cha {key: PR
     speaker, normalized}; dmap {key: [dialogue, first, last, score, how]} (the line map as placed);
@@ -114,8 +125,9 @@ def check(lines, pre, cha, dmap, speakers=None, reviewed=None, doubled=None, nam
             out.append(Finding("scene", "warning", k,
                                f"{v[4]} match ({v[3]}) on dialogue {v[0]}, its scene's strong matches "
                                f"are {min(nums)}-{max(nums)}"))
+    shared = shared_reviewed()
     for f in out:
-        f.reviewed = reviewed.get(f.key, "")
+        f.reviewed = reviewed.get(f.key, "") or (shared.get(f.key, "") if f.kind == "scene" else "")
     out.sort(key=lambda f: (f.level != "error", bool(f.reviewed), f.kind, f.key))
     return out
 
@@ -144,7 +156,7 @@ def main(argv):
     if "--script" in argv:
         data = data[argv[argv.index("--script") + 1]]
     pre = M.pr_lines("en")
-    dmap = json.load(open(os.path.join(M.OUT, "dialog_map.json"), encoding="utf-8"))
+    dmap = M.load_map()
     lines = {k: v if isinstance(v, list) else PAGE_BREAK.split(v) for k, v in data.items()}
     return 1 if report(check(lines, pre, {}, dmap), os.path.basename(path)) else 0
 

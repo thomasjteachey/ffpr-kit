@@ -1,0 +1,65 @@
+{
+ "_doc": "Corrections to tools/dialog_map.py's line map (PR story key -> SNES dialogue), for every port that places SNES dialogue on PR lines (tools/rom_dialog.py, BNW's scripts). place: {key: [dialogue, first turn, last turn]} in the Japanese ROM's turns (build/dialog/jp_turns.json). keep_pr: {key: why}: no SNES dialogue says this line, so the PR's text stays. reviewed_scene: {key: why}: weak matches tools/dialog_lint.py flags as out of their scene that are right (the PR moved or merged the line). Found with tools/dialog_lint.py, 2026-12-17.",
+ "place": {
+  "N006_C00_180_04_05": [
+   1944,
+   0,
+   0
+  ],
+  "E0959_00_314_a_02": [
+   834,
+   2,
+   2
+  ],
+  "E0959_00_314_a_06": [
+   832,
+   0,
+   0
+  ],
+  "E0256_04_019_a_02": [
+   888,
+   0,
+   0
+  ],
+  "E0256_04_019_a_03": [
+   888,
+   1,
+   1
+  ]
+ },
+ "keep_pr": {
+  "E0055_02_343_b_18": "Vargas mid-battle \"Your time's almost up!\": mapped to an unrelated battle message (3295)",
+  "E0062_01_067_a_02": "Banon's \"Well then...\": mapped to a guard's \"Is Banon well?\" (295)",
+  "E0256_06_020_b_01": "Terra at the Narshe esper: mapped to the guard's \"Hey, lady...\" (416)",
+  "E0256_06_020_b_02": "Terra at the Narshe esper: mapped to her much later \"Funny, isn't it...\" (1908)",
+  "E0318_00_118_a_02": "the opera script's \"The next line is...\": mapped to the Phoenix Cave bone carving (1524)",
+  "E0546_00_425_a_16": "Locke's \"It's worth a look.\": mapped to his \"As long as there're people...\" (2965)",
+  "N008_C00_383_02_01": "a Zozo liar: mapped to Shadow's \"People call me...\" (998)"
+ },
+ "reviewed_scene": {
+  "E0120_00_081_a_06": "Cyan's \"The Empire must pay!\" is 562",
+  "E0161_00_356_a_05": "Sabin's \"Don't worry!\" is 722",
+  "E0256_04_019_a_01": "Kefka's \"I won't forget this!\" is 887",
+  "E0437_00_020_a_04": "the moogle thief's \"Gold Hairpin\" line is 1765",
+  "E0547_02_425_a_04": "Strago's \"All right already!\" is 2114",
+  "E0775_00_446_a_04": "Relm's goodbye to Owzer is 2754",
+  "E0775_00_446_a_05": "Owzer's answer is 2754",
+  "E0939_02_537_a_13": "Cyan's wife's \"My beloved...\" is 2757",
+  "E1046_00_021_a_02": "Figaro's gate exchange is 144",
+  "E1046_00_021_a_03": "Figaro's gate exchange is 144",
+  "N001_C00_031_01_02": "Figaro's submerging castle line is 940",
+  "N002_C00_038_07_01": "South Figaro's \"go down fighting\" is 206",
+  "N002_C00_143_02_01": "the soldier's \"General Celes turned traitor\" is 1345",
+  "N005_C00_027_01_01": "the matron's \"He hits on anything that moves\" is 102",
+  "N005_C02_063_01_02": "Duncan's wife's \"Peace has been restored\" is 2940",
+  "N005_C02_063_01_03": "Duncan's wife's hidden passage line is 2935",
+  "N007_C00_038_03_01": "\"The Empire'll smash us!\" is 205",
+  "N029_C00_067_04_03": "\"We'll handle things here\" is 334",
+  "N029_C00_068_01_01": "\"Urgh... uhnn...\" is 355",
+  "N029_C00_069_01_01": "\"Please join us in our battle!\" is 313",
+  "N029_C00_069_01_02": "\"We truly need your help!\" is 312",
+  "N029_C00_069_01_04": "\"King Edgar! Welcome back!\" is 936",
+  "N048_C00_254_01_02": "the scholar's buried city line is 85",
+  "N053_C00_160_01_01": "\"Humans and espers are incompatible\" is 1430"
+ }
+}

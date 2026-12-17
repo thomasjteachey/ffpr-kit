@@ -180,9 +180,16 @@ stats and `build/port_checks/<Mod>_dialogue.json`; BNW's build prints them and w
 - **scene**: a weak line-map match (not `jp`/`pinned` at 0.7 or more) more than 15 dialogue numbers
   outside its scene's strong matches.
 
-A key that has been looked at goes in the caller's `reviewed` ({key: reason}, BNW's
-`bnw_dialog.LINT_REVIEWED`) and is no longer counted. Fix a wrong placement with the caller's
-corrections (`DIALOGUE_CORRECTIONS`, `TURN_OVERRIDES`). `tests/test_dialog_lint.py` covers the checks.
+An open **pages** error stops `port.py`. Fix it, or list a key checked in game in the profile's
+`dialog_reviewed` ({key: reason}); BNW's build lists its own in `bnw_dialog.LINT_REVIEWED`.
+
+**Line-map corrections are shared.** `pr/data/dialog_map_corrections.json` fixes the line map for every
+port, read through `dialog_map.load_map()`: `place` puts a key on the right dialogue and turns
+(`[dialogue, first turn, last turn]` in the Japanese ROM's turns), `keep_pr` keeps the PR's text where
+no SNES dialogue says the line, and `reviewed_scene` lists weak matches that are right (the check
+counts them as reviewed for every mod). A wrong placement found in one mod's port goes here, not in
+the mod's own tool, unless it only concerns that mod's rewritten turns (BNW's `TURN_OVERRIDES`).
+`tests/test_dialog_lint.py` covers the checks and the loader.
 
 ## Maps (`tools/mod_maps.py`, 2026-12-09)
 

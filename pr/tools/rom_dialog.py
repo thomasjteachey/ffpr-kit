@@ -102,7 +102,7 @@ def speaker_name(turn):
     return s
 
 
-def build(mod, van, prefix, placement=None):
+def build(mod, van, prefix, placement=None, reviewed=None):
     res = Result()
     mod_caps, van_caps = D.captions(mod), D.captions(van)
     st = res.stats
@@ -121,7 +121,7 @@ def build(mod, van, prefix, placement=None):
     lines = place.lines(caps, pst, dialogues=same)
     options, _ = place.options(caps, pst)
     res.lint = dialog_lint.check(lines, place.pre, place.cha, place.dmap, getattr(place, "speakers", None),
-                                 named=getattr(B, "NAMED", None))
+                                 reviewed, named=getattr(B, "NAMED", None))
     for f in res.lint:
         st[f"dialogue check: {f.kind} {f.level}s"] += 1
     lines.update(options)

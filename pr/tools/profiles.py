@@ -38,6 +38,8 @@ class Profile:
                          # Off for the released mods (their maps are their own tools')
     rom_dialogue = True   # the mod's dialogue from its ROM (tools/rom_dialog.py); False: the mod brings its own
                           # (its own scripts or dialog tool) or keeps the PR's
+    dialog_reviewed = {}  # tools/dialog_lint.py findings on the mod's dialogue looked at and kept ({PR key: why});
+                          # an open error (a page count that can soft-lock a scene) stops the port
 
     @property
     def out(self):

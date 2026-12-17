@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import dialog_lint as L  # noqa: E402
@@ -64,6 +65,34 @@ class Check(unittest.TestCase):
             json.dump({"Mnemonics": [msg("A"), msg("A", -1), msg("B"), msg("C"), {"mnemonic": "Exit"}]},
                       open(os.path.join(d, "sc_e_0001.json"), "w"))
             self.assertEqual(L.doubled_keys(root), {"A": ["sc_e_0001"]})
+
+
+class SharedCorrections(unittest.TestCase):
+    def test_load_map_applies_place_and_keep_pr(self):
+        import dialog_map as M
+        with tempfile.TemporaryDirectory() as d:
+            json.dump({"A_01": [5, 0, 1, 0.4, "order"], "B_01": [7, 0, 0, 0.9, "jp"], "C_01": [9, 0, 0, 0.2, "loose"]},
+                      open(os.path.join(d, "dialog_map.json"), "w"))
+            corr = os.path.join(d, "corr.json")
+            json.dump({"place": {"A_01": [6, 1, 1]}, "keep_pr": {"C_01": "why"}, "reviewed_scene": {}}, open(corr, "w"))
+            with mock.patch.object(M, "OUT", d), mock.patch.object(M, "CORRECTIONS", corr):
+                got = M.load_map()
+        self.assertEqual(got, {"A_01": [6, 1, 1, 1.0, "corrected"], "B_01": [7, 0, 0, 0.9, "jp"]})
+
+    def test_the_shipped_corrections_load(self):
+        import dialog_map as M
+        c = M.corrections()
+        self.assertEqual(c["place"]["E0959_00_314_a_06"], [832, 0, 0])
+        self.assertIn("E0062_01_067_a_02", c["keep_pr"])
+        self.assertFalse(set(c["keep_pr"]) & set(c["place"]))
+
+    def test_shared_review_covers_scene_findings_only(self):
+        dmap = {"E0959_00_314_a_05": [831, 0, 1, 0.88, "jp"], "E0959_00_314_a_06": [2328, 1, 1, 0.4, "order"]}
+        lines = {"E0959_00_314_a_06": ["a", "b"]}
+        with mock.patch.object(L, "shared_reviewed", return_value={"E0959_00_314_a_06": "right"}):
+            got = L.check(lines, PRE, CHA, dmap, doubled=DOUBLED)
+        by = {f.kind: f.reviewed for f in got}
+        self.assertEqual(by, {"pages": "", "scene": "right"})
 
 
 if __name__ == "__main__":
