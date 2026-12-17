@@ -217,6 +217,8 @@ class Catalogues(unittest.TestCase):
         C._added[:] = added
         if env is not None:
             os.environ[C.CATALOGS_ENV] = env
+        else:
+            os.environ.pop(C.CATALOGS_ENV, None)     # a test's own setting never reaches the next test
         self.tmp.cleanup()
 
     def entry(self, pid):
