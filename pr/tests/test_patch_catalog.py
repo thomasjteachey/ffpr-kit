@@ -217,6 +217,8 @@ class Catalogues(unittest.TestCase):
         C._added[:] = added
         if env is not None:
             os.environ[C.CATALOGS_ENV] = env
+        else:
+            os.environ.pop(C.CATALOGS_ENV, None)     # a test's own setting never reaches the next test
         self.tmp.cleanup()
 
     def entry(self, pid):
@@ -246,6 +248,15 @@ class Catalogues(unittest.TestCase):
         os.environ[C.CATALOGS_ENV] = os.path.join(self.tmp.name, "gone.json")
         with self.assertRaises(C.CatalogMissing):
             C.read_catalog()
+
+    def test_files_beside_the_kits(self):
+        """data/snes_patches_<mod>.json beside the kit's file are read too (a checkout with several mods' sources)."""
+        beside = self.file("kit_mod.json", [self.entry("mod/d")])
+        self.file("other.json", [self.entry("other/e")])            # not named after the kit's file: not read
+        ids = [p["id"] for p in C.read_catalog()["patches"]]
+        self.assertEqual(ids, ["kit/a", "mod/d"])
+        C.add_catalog(beside)                                       # registered as well: read once
+        self.assertEqual([p["id"] for p in C.read_catalog()["patches"]], ids)
 
     def test_environment(self):
         os.environ[C.CATALOGS_ENV] = self.file("env.json", [self.entry("env/c")])
