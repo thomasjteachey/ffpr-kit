@@ -14,10 +14,18 @@ namespace PrKit
     // GpsOverlayPointView, a small red dot). While Current() is true the picture is opaque (its CanvasGroups too) with
     // its colours stretched (dark water darker, land brighter) and the party's point is drawn larger. Refresh() puts a
     // change of the setting on the minimap showing now, back to the game's picture when it is turned off.
+    // Several plugins may each carry this class (each compiles its own kit): Decide() lets one plugin's setting have the
+    // last word for all of them (a dedicated options mod's switch over a seed flag), and the copies and the game's saved
+    // values are shared through the AppDomain, so any copy can draw the minimap or put it back.
     public static class HighContrastMinimap
     {
         // what the mod sets: whether the minimap is drawn high contrast
         public static Func<bool> Current = () => false;
+
+        // a plugin whose setting decides for every plugin (each one's Current is then ignored); the last call wins
+        const string DeciderKey = "prkit.minimap.hc.decider";
+        public static void Decide(Func<bool> setting) => AppDomain.CurrentDomain.SetData(DeciderKey, setting);
+        public static bool Decided => AppDomain.CurrentDomain.GetData(DeciderKey) is Func<bool>;
         public static float PointScale = 2.5f, Gain = 1.8f, Mid = 0.38f;
 
         // what happened (tests, logs)
@@ -40,7 +48,11 @@ namespace PrKit
             return hooked;
         }
 
-        static bool On() { try { return Current?.Invoke() ?? false; } catch (Exception) { return false; } }
+        static bool On()
+        {
+            try { return (AppDomain.CurrentDomain.GetData(DeciderKey) as Func<bool> ?? Current)?.Invoke() ?? false; }
+            catch (Exception) { return false; }
+        }
 
         public static void Setup_Postfix(GpsOverlayController __instance)
         {
@@ -70,10 +82,9 @@ namespace PrKit
             catch (Exception e) { Hooks.WarnOnce("minimap-refresh", e); last = null; }
         }
 
-        // the game's own values, kept to put back
-        static float imageAlpha = -1f;
-        static Vector3 pointScale = Vector3.one;
-        static readonly List<(CanvasGroup Group, float Alpha)> groupAlphas = new List<(CanvasGroup, float)>();
+        // the game's own values, kept to put back (shared: the copy that puts them back may not be the one that drew)
+        static Dictionary<string, float> saved => Shared<Dictionary<string, float>>("prkit.minimap.hc.saved");
+        static List<(CanvasGroup Group, float Alpha)> groupAlphas => Shared<List<(CanvasGroup, float)>>("prkit.minimap.hc.groups");
 
         public static void Draw(GpsOverlayController gps)
         {
@@ -82,7 +93,7 @@ namespace PrKit
             if (img != null)
             {
                 var c = img.color;
-                if (c.a < 1f) imageAlpha = c.a;
+                if (c.a < 1f) saved["alpha"] = c.a;
                 img.color = new Color(c.r, c.g, c.b, 1f);
                 var hc = Contrast(img.sprite);
                 if (hc != null && img.sprite != hc) img.sprite = hc;
@@ -98,7 +109,7 @@ namespace PrKit
             if (pv != null)
             {
                 var s = pv.transform.localScale;
-                if (s.x != PointScale) pointScale = s;
+                if (s.x != PointScale) { saved["px"] = s.x; saved["py"] = s.y; saved["pz"] = s.z; }
                 pv.transform.localScale = new Vector3(PointScale, PointScale, 1f);
             }
             Last = $"high contrast: map image alpha 1, {groups} canvas group(s) raised, party point x{PointScale} ({(pv != null ? "set" : "none yet")})";
@@ -111,25 +122,39 @@ namespace PrKit
             if (img != null)
             {
                 if (img.sprite != null && originals.TryGetValue(img.sprite.name, out var src) && src != null) img.sprite = src;
-                if (imageAlpha >= 0f) { var c = img.color; img.color = new Color(c.r, c.g, c.b, imageAlpha); }
+                if (saved.TryGetValue("alpha", out var a0)) { var c = img.color; img.color = new Color(c.r, c.g, c.b, a0); }
             }
             foreach (var (g, a) in groupAlphas)
                 try { if (g != null && g.Pointer != IntPtr.Zero && g.alpha >= 1f) g.alpha = a; } catch (Exception) { }
             groupAlphas.Clear();
             var pv = gps.playerPointItem?.PointView;
-            if (pv != null) pv.transform.localScale = pointScale;
+            if (pv != null && saved.TryGetValue("px", out var px))
+                pv.transform.localScale = new Vector3(px, saved["py"], saved["pz"]);
             Last = "game's minimap";
         }
 
         // the minimap's picture with stronger contrast (dark water, bright land), made once per picture from the
-        // game's own sprite (copied through a render texture: it isn't readable)
-        static readonly Dictionary<string, Sprite> made = new Dictionary<string, Sprite>();
-        static readonly Dictionary<string, Sprite> originals = new Dictionary<string, Sprite>();   // ours -> the game's
+        // game's own sprite (copied through a render texture: it isn't readable). Every plugin compiles its own copy
+        // of this class, so the tables live in the AppDomain: two plugins with the minimap on share one copy instead
+        // of each copying the other's copy again (gps_overlay_0_hc_hc_hc..., an 800x800 texture each time: lag).
+        const string MadeKey = "prkit.minimap.hc.made", OriginalsKey = "prkit.minimap.hc.originals";
+        const string Suffix = "_hc";
+        static Dictionary<string, Sprite> made => Shared<Dictionary<string, Sprite>>(MadeKey);
+        static Dictionary<string, Sprite> originals => Shared<Dictionary<string, Sprite>>(OriginalsKey);   // ours -> the game's
+
+        static T Shared<T>(string key) where T : class, new()
+        {
+            if (AppDomain.CurrentDomain.GetData(key) is T d) return d;
+            d = new T();
+            AppDomain.CurrentDomain.SetData(key, d);
+            return d;
+        }
 
         static Sprite Contrast(Sprite src)
         {
             if (src == null || src.texture == null) return null;
-            if (originals.ContainsKey(src.name)) return src;
+            // already a high contrast copy: ours, or one from a plugin built on an older kit that keeps its own table
+            if (originals.ContainsKey(src.name) || src.name.EndsWith(Suffix, StringComparison.Ordinal)) return src;
             string key = src.name + "/" + src.texture.GetInstanceID();
             if (made.TryGetValue(key, out var done) && done != null) return done;
             var t = src.texture;
@@ -153,7 +178,7 @@ namespace PrKit
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.Apply(false, true);
             var hc = Sprite.Create(tex, src.rect, new Vector2(src.pivot.x / src.rect.width, src.pivot.y / src.rect.height), src.pixelsPerUnit);
-            hc.name = src.name + "_hc";
+            hc.name = src.name + Suffix;
             UnityEngine.Object.DontDestroyOnLoad(tex);
             UnityEngine.Object.DontDestroyOnLoad(hc);
             made[key] = hc;
