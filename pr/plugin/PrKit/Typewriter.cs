@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 using HarmonyLib;
@@ -6,6 +7,7 @@ using Il2CppSystem.Input;
 using Last.Message;
 using UnityEngine;
 using UnityEngine.UI;
+using ChoiceWindowManager = Last.Management.MessageChoiceWindowManager;
 using Device = Il2CppSystem.Input.KeyConfig.KeyValue.InputDeviceType;
 
 namespace PrKit
@@ -26,6 +28,11 @@ namespace PrKit
     // Update (InputListener.AnyKeyDown, GetKeyDown) read as up; a press then shows the rest of the page instead of
     // turning it, and stays hidden from the manager until no key is down. The new-page arrow waits for the last
     // letter. A page the game turns or closes by itself ends its typing.
+    //
+    // A choice a script opens under its page (Yes/No: MessageSelectWindowManager; a list: MessageChoiceWindowManager)
+    // opens as soon as the game counts the page as shown, which is at once. While letters are still coming (and while
+    // the press that showed the rest of the page is still down) the choice window is drawn transparent and its
+    // manager's UpdateController doesn't run, so it neither shows nor takes the press; it appears with the last letter.
     public static class Typewriter
     {
         // what the mod sets: letters a second (0 = off, pages appear at once as the game draws them)
@@ -35,6 +42,9 @@ namespace PrKit
         public static string Last = "";
         public static int Pages, Skipped;
         public static bool Typing => active;
+        // a choice window waits: letters are coming, or the press that showed them is still down
+        public static bool Holding => active || waitRelease;
+        public static int ChoicesHeld;
 
         static bool applied, hooked;
         public static bool Hooked => hooked;
@@ -67,8 +77,81 @@ namespace PrKit
             if (Hooks.Patch(h, AccessTools.Method(il, nameof(InputListener.GetKeyDown), new[] { typeof(Key), typeof(Device), typeof(bool), typeof(bool) }),
                 typeof(Typewriter), postfix: nameof(Key_Postfix))) n++;
             hooked = n == 3;
-            Kit.Info($"{logTag} typewriter text: {n} of 3 hooks");
+            // the choices under a page (not needed for the typing itself: without them a choice just shows early)
+            int c = 0;
+            if (Hooks.Patch(h, typeof(MessageSelectWindowManager), nameof(MessageSelectWindowManager.UpdateController), typeof(Typewriter),
+                prefix: nameof(Select_Prefix))) c++;
+            if (Hooks.Patch(h, typeof(MessageSelectWindowManager), nameof(MessageSelectWindowManager.Play), typeof(Typewriter),
+                postfix: nameof(Select_Postfix))) c++;
+            if (Hooks.Patch(h, typeof(ChoiceWindowManager), nameof(ChoiceWindowManager.UpdateController),
+                typeof(Typewriter), prefix: nameof(Choice_Prefix))) c++;
+            if (Hooks.Patch(h, typeof(ChoiceWindowManager), nameof(ChoiceWindowManager.Play),
+                typeof(Typewriter), postfix: nameof(Choice_Postfix))) c++;
+            Kit.Info($"{logTag} typewriter text: {n} of 3 hooks, {c} of 4 choice hooks");
             return hooked;
+        }
+
+        // --- choices wait for the last letter ---
+
+        static readonly List<(CanvasGroup Group, float Alpha, bool Rays, bool Added)> heldGroups = new();
+        static float holdStart = -1f;
+        const float HoldGiveUp = 30f;   // a choice held this long shows anyway (a page that never finishes typing)
+
+        static bool HoldNow()
+        {
+            if (!Holding || Rate() <= 0f) { holdStart = -1f; return false; }
+            if (holdStart < 0f) holdStart = Time.unscaledTime;
+            return Time.unscaledTime - holdStart < HoldGiveUp;
+        }
+
+        // true: the choice may run this frame
+        static bool Gate(Component controller)
+        {
+            try
+            {
+                if (HoldNow())
+                {
+                    Hide(controller == null ? null : controller.gameObject);
+                    return false;
+                }
+                if (heldGroups.Count > 0) Release();
+            }
+            catch (Exception e) { Hooks.WarnOnce("typewriter-choice", e); Release(); }
+            return true;
+        }
+
+        public static bool Select_Prefix(MessageSelectWindowManager __instance) => Gate(__instance?.controller);
+        public static void Select_Postfix(MessageSelectWindowManager __instance) => Gate(__instance?.controller);
+        public static bool Choice_Prefix(ChoiceWindowManager __instance) => Gate(__instance?.controller);
+        public static void Choice_Postfix(ChoiceWindowManager __instance) => Gate(__instance?.controller);
+
+        static void Hide(GameObject go)
+        {
+            if (go == null) return;
+            foreach (var held in heldGroups)
+                if (held.Group != null && held.Group.gameObject.Pointer == go.Pointer) return;
+            var group = go.GetComponent<CanvasGroup>();
+            bool added = group == null;
+            if (added) group = go.AddComponent<CanvasGroup>();
+            heldGroups.Add((group, group.alpha, group.blocksRaycasts, added));
+            group.alpha = 0f;
+            group.blocksRaycasts = false;
+            ChoicesHeld++;
+        }
+
+        static void Release()
+        {
+            foreach (var (group, alpha, rays, added) in heldGroups)
+            {
+                try
+                {
+                    if (group == null || group.Pointer == IntPtr.Zero) continue;
+                    if (added) UnityEngine.Object.Destroy(group);
+                    else { group.alpha = alpha; group.blocksRaycasts = rays; }
+                }
+                catch (Exception e) { Hooks.WarnOnce("typewriter-choice-release", e); }
+            }
+            heldGroups.Clear();
         }
 
         static float Rate()
@@ -96,6 +179,7 @@ namespace PrKit
                 {
                     if (active) Finish(null);
                     waitRelease = false;
+                    if (heldGroups.Count > 0) Release();
                     return;
                 }
                 if (waitRelease)
@@ -132,6 +216,8 @@ namespace PrKit
                     }
                 }
                 hiding = active || waitRelease;
+                // the last letter is in (or the press let go): a held choice shows now, not at its next update
+                if (!hiding && heldGroups.Count > 0) Release();
             }
             catch (Exception e)
             {
