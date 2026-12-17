@@ -79,10 +79,11 @@ namespace PrKit
         {
             var found = new List<T>();
             try { foreach (var c in root.GetComponentsInChildren<T>(true)) found.Add(c); }
-            catch (Exception e)
+            catch (Exception)
             {
+                // this game's build has no lookup for the kind (FF V: Animation): skipped
                 if (failed.Add(typeof(T).Name))
-                    Kit.Warn($"[backdrop layers] {typeof(T).Name}s not found under the background: {e.GetType().Name}");
+                    Kit.Info($"[backdrop layers] {typeof(T).Name}: no lookup in this game, skipped");
             }
             return found;
         }
