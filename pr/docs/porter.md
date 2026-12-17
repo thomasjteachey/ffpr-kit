@@ -166,6 +166,24 @@ right. Event-layout scaffolds use it.
 
 `tests/test_rom_dialog.py` covers both modules.
 
+### Dialogue check (`tools/dialog_lint.py`, 2026-12-17)
+
+Every placement is checked before its lines ship. `rom_dialog.build` puts the findings in `res.lint`, its
+stats and `build/port_checks/<Mod>_dialogue.json`; BNW's build prints them and writes
+`build/port_checks/BraveNewWorld_dialog_lint.json`.
+
+- **pages** (error when longer): a key that a PR script shows with two `Msg` in a row, given more
+  pages than the PR's. In FF VI's Gau's-father house a two-page line there left the next box open and
+  empty, a soft lock. Fewer pages is a warning.
+- **speaker**: the PR line's speaker (`story_cha_en`) isn't the speaker of any SNES turn placed on it.
+  Only story characters are compared (`named`); crowd names differ between scripts.
+- **scene**: a weak line-map match (not `jp`/`pinned` at 0.7 or more) more than 15 dialogue numbers
+  outside its scene's strong matches.
+
+A key that has been looked at goes in the caller's `reviewed` ({key: reason}, BNW's
+`bnw_dialog.LINT_REVIEWED`) and is no longer counted. Fix a wrong placement with the caller's
+corrections (`DIALOGUE_CORRECTIONS`, `TURN_OVERRIDES`). `tests/test_dialog_lint.py` covers the checks.
+
 ## Maps (`tools/mod_maps.py`, 2026-12-09)
 
 A `--rom X --name Y` port ends with the map step (`port.port_maps`, `profile.port_maps`; `--no-maps` skips it).

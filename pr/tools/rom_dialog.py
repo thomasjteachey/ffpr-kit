@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import bnw_dialog as B  # noqa: E402
+import dialog_lint  # noqa: E402
 import snes_dialog as D  # noqa: E402
 
 SAME_WORDS = 0.3     # word overlap (Dice) that keeps a changed dialogue on its vanilla scene
@@ -42,6 +43,7 @@ class Result:
     speakers: dict = field(default_factory=dict)
     index: dict = field(default_factory=dict)
     stats: collections.Counter = field(default_factory=collections.Counter)
+    lint: list = field(default_factory=list)     # tools/dialog_lint.py findings on the placed lines
 
 
 def compose(pr, pages):
@@ -118,6 +120,10 @@ def build(mod, van, prefix, placement=None):
     pst = collections.Counter()
     lines = place.lines(caps, pst, dialogues=same)
     options, _ = place.options(caps, pst)
+    res.lint = dialog_lint.check(lines, place.pre, place.cha, place.dmap, getattr(place, "speakers", None),
+                                 named=getattr(B, "NAMED", None))
+    for f in res.lint:
+        st[f"dialogue check: {f.kind} {f.level}s"] += 1
     lines.update(options)
     placed_dlg = collections.defaultdict(list)
     for k, (d, *_rest) in place.dmap.items():
@@ -156,7 +162,8 @@ def build(mod, van, prefix, placement=None):
 def write_index(res, path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"dialogues": {str(n): v for n, v in sorted(res.index.items())}, "stats": dict(res.stats)},
+        json.dump({"dialogues": {str(n): v for n, v in sorted(res.index.items())}, "stats": dict(res.stats),
+                   "lint": dialog_lint.as_json(res.lint)},
                   f, ensure_ascii=False, indent=1)
 
 
