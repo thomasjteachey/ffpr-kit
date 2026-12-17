@@ -28,17 +28,17 @@ class NativeBits(unittest.TestCase):
         """Every reader of a table the kit ships stops without it: a port (or a generator bundle that didn't copy
         it) would otherwise quietly leave out what it gives."""
         import port_native_counters as C
-        import prkit
+        import kit_data
         gone = Path(__file__).resolve().parent / "no_such_table.json"
-        with self.assertRaises(prkit.KitDataMissing):
+        with self.assertRaises(kit_data.KitDataMissing):
             N.rules("ff6", gone)
-        with self.assertRaises(prkit.KitDataMissing):
+        with self.assertRaises(kit_data.KitDataMissing):
             C.rules("ff6", gone)
         import ff5_events as E
         saved = E.DATA
         E.DATA = str(gone.parent)
         try:
-            with self.assertRaises(prkit.KitDataMissing):
+            with self.assertRaises(kit_data.KitDataMissing):
                 E.native_flags()
         finally:
             E.DATA = saved

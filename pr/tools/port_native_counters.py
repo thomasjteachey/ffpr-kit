@@ -22,7 +22,7 @@ CODE_END = 0x360000
 
 def rules(game="ff6", path=DATA):
     """The game's rules (none for a game the file has none for; KitDataMissing without the file)."""
-    from prkit import kit_data
+    from kit_data import kit_data
     path = Path(kit_data(str(path), "SNES counting rules carried into the remaster's scripts"))
     with open(path, encoding="utf-8") as f:
         return json.load(f).get(game, [])

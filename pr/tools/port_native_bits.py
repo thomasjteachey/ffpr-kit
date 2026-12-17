@@ -36,7 +36,7 @@ BATTLE_SCRIPTS = os.path.join(P.VANILLA, "battle_script", "Assets", "GameAssets"
 
 def rules(game="ff6", path=DATA):
     """The game's rules ({} for a game the file has none for; KitDataMissing without the file)."""
-    from prkit import kit_data
+    from kit_data import kit_data
     path = Path(kit_data(str(path), "SNES bits the remaster keeps natively"))
     with open(path, encoding="utf-8") as f:
         return json.load(f).get(game, {})
