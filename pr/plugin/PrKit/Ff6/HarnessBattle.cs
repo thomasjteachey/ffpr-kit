@@ -328,6 +328,9 @@ namespace PrKit.Ff6
                 if (args.Length == 2 && !int.TryParse(args[1], out id)) return "error: battleitem open [command id]";
                 var command = MasterManager.Instance.GetData<Command>(id);
                 if (command == null) return $"error: no command {id}";
+                // the list reads the command picked in the command menu (Tools' list needs it)
+                var picked = controller.commandSelectController;
+                if (picked != null) picked.SelectedCommand = command;
                 controller.OnCommandSelect(command);
                 return $"battleitem: opened command {id}";
             }
