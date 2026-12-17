@@ -703,6 +703,9 @@ Where the entries live:
   `PRKIT_PATCH_CATALOGS` environment variable (paths joined by `;` on Windows, `:` elsewhere), or
   `--extra` on the command line. Entries of a mod whose source isn't public stay in that file and
   never go into the kit's.
+- A checkout that holds several mods' sources (the maintainer's) keeps their files beside the kit's,
+  named `data/snes_patches_<mod>.json`. Every tool there reads them too, without registering them.
+  The kit publishes only `data/snes_patches.json`.
 - Reading is loud. A missing catalogue file stops the scan or the port (`CatalogMissing`), and so
   does an id that two files both define. A port that finds no entries for its game says so on
   stderr. A mod whose port needs its patches also checks that the port found them, because a scan

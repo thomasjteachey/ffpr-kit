@@ -39,7 +39,10 @@ Where entries live. The kit ships data/snes_patches.json: per-game entries for v
 patches many mods reuse. A mod's own patches live in that mod's repository, in a file of the same
 shape, which the mod's tools register before a scan or a port (add_catalog(path), the
 PRKIT_PATCH_CATALOGS environment variable: paths joined by os.pathsep, or `scan --extra PATH`).
-read_catalog() reads the kit's file and every registered one; a missing file is an error
+A checkout that holds several mods' sources keeps their files beside the kit's, named
+data/snes_patches_<mod>.json (harvest-known writes them there, KNOWN_CATALOG): those are read
+too, so its tools see every entry; the kit publishes only data/snes_patches.json.
+read_catalog() reads the kit's file, the files beside it and every registered one; a missing file is an error
 (CatalogMissing), never an empty catalogue, and an id in two files is an error too. Writes
 (harvest, merge, set) go to one file, `--catalog` (default: the kit's).
 """
@@ -283,11 +286,18 @@ def add_catalog(path):
     return path
 
 
+def beside_catalog():
+    """Mod catalogues kept beside the kit's (data/snes_patches_<mod>.json): a checkout with several mods' sources."""
+    folder = os.path.dirname(os.path.abspath(CATALOG))
+    stem = os.path.splitext(os.path.basename(CATALOG))[0] + "_"
+    return sorted(os.path.join(folder, f) for f in os.listdir(folder) if f.startswith(stem) and f.endswith(".json"))         if os.path.isdir(folder) else []
+
+
 def catalog_paths():
-    """The files read_catalog() reads: the kit's, then the registered ones, then the environment's."""
+    """The files read_catalog() reads: the kit's, the ones beside it, then the registered ones, then the environment's."""
     env = [os.path.abspath(p) for p in os.environ.get(CATALOGS_ENV, "").split(os.pathsep) if p.strip()]
     out = []
-    for p in [os.path.abspath(CATALOG)] + _added + env:
+    for p in [os.path.abspath(CATALOG)] + beside_catalog() + _added + env:
         if p not in out:
             out.append(p)
     return out
