@@ -31,6 +31,9 @@ namespace PrKit.Ff6
             if (applied) return;
             applied = true;
             tag = logTag;
+            // the SNES's desperation-attack conditions (no Muddled swing at the fighter's own side turns into one):
+            // installed here so every port that keeps acts on the right side gets them
+            DesperationAttacks.SnesTargets(h, logTag);
             var m = AccessTools.Method(typeof(ActSelectAuto), "CreateActDataAuto", new[] { typeof(BattleActData) });
             if (m == null) { Kit.Warn($"{tag} autobattle: ActSelectAuto.CreateActDataAuto(BattleActData) not found: auto acts unguarded"); return; }
             h.Patch(m, postfix: new HarmonyMethod(typeof(AutoTargets), nameof(CreateActDataAuto_Postfix)));

@@ -1349,6 +1349,14 @@ by its graphics pointer, not its pixels) for an input with no graphics.
   `PrKit.Ff6.DesperationAttacks.Apply`. The mod supplies the successful rolls and die size, a map
   from character status IDs to ability IDs, and any blocking equipment content IDs. The kit handles
   the Fight and Near Fatal checks and replaces the native timer and per-battle limit.
+- **The SNES's desperation-attack conditions** (2026-12-16): `DesperationAttacks.SnesTargets(harmony, tag)`,
+  installed by `AutoTargets.Apply`. The PR's selector (`BattleProgressATBFF6.CheckAndChangeDyingSpecialAbility`,
+  decompiled `tools/decomp/battle`) checks Near Fatal, its 25.6 s gate, `CantUseDyingSpecialAbilityConditions`
+  and a 1-in-16 roll, but not what the SNES also requires (C2/15C8): the attacker not Muddled and without Image,
+  Zombie or Clear, and a monster among the Fight's targets. Without that, a Muddled character at low HP could
+  turn a swing at itself into its desperation attack and kill itself. The check runs in front of the PR's selector
+  and inside the `Apply` replacement. Harness: `desperation [status | tries <N> | guard on|off]` (`tries` runs
+  the game's selector up to N times on the next party Fight, to stand in for the 1-in-16 roll).
 - **An item's abilities past its first function slot** (2026-12-03): `PrKit/Ff6/EquipAbilitySlots.cs`. The PR
   gives only slot 1 of an item's wear function group (`EquipmentAbilityData.AddAbility(ref character, item)`
   reads `Function1Id`, decompiled `tools/decomp/relics`); vanilla never lists one past it, ported items do
