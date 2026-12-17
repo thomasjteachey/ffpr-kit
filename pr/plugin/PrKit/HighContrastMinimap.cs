@@ -122,14 +122,27 @@ namespace PrKit
         }
 
         // the minimap's picture with stronger contrast (dark water, bright land), made once per picture from the
-        // game's own sprite (copied through a render texture: it isn't readable)
-        static readonly Dictionary<string, Sprite> made = new Dictionary<string, Sprite>();
-        static readonly Dictionary<string, Sprite> originals = new Dictionary<string, Sprite>();   // ours -> the game's
+        // game's own sprite (copied through a render texture: it isn't readable). Every plugin compiles its own copy
+        // of this class, so the tables live in the AppDomain: two plugins with the minimap on share one copy instead
+        // of each copying the other's copy again (gps_overlay_0_hc_hc_hc..., an 800x800 texture each time: lag).
+        const string MadeKey = "prkit.minimap.hc.made", OriginalsKey = "prkit.minimap.hc.originals";
+        const string Suffix = "_hc";
+        static Dictionary<string, Sprite> made => Shared(MadeKey);
+        static Dictionary<string, Sprite> originals => Shared(OriginalsKey);   // ours -> the game's
+
+        static Dictionary<string, Sprite> Shared(string key)
+        {
+            if (AppDomain.CurrentDomain.GetData(key) is Dictionary<string, Sprite> d) return d;
+            d = new Dictionary<string, Sprite>();
+            AppDomain.CurrentDomain.SetData(key, d);
+            return d;
+        }
 
         static Sprite Contrast(Sprite src)
         {
             if (src == null || src.texture == null) return null;
-            if (originals.ContainsKey(src.name)) return src;
+            // already a high contrast copy: ours, or one from a plugin built on an older kit that keeps its own table
+            if (originals.ContainsKey(src.name) || src.name.EndsWith(Suffix, StringComparison.Ordinal)) return src;
             string key = src.name + "/" + src.texture.GetInstanceID();
             if (made.TryGetValue(key, out var done) && done != null) return done;
             var t = src.texture;
@@ -153,7 +166,7 @@ namespace PrKit
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.Apply(false, true);
             var hc = Sprite.Create(tex, src.rect, new Vector2(src.pivot.x / src.rect.width, src.pivot.y / src.rect.height), src.pixelsPerUnit);
-            hc.name = src.name + "_hc";
+            hc.name = src.name + Suffix;
             UnityEngine.Object.DontDestroyOnLoad(tex);
             UnityEngine.Object.DontDestroyOnLoad(hc);
             made[key] = hc;
