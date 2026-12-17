@@ -39,7 +39,7 @@ namespace PrKit.Ff6
                 "would pick (0 = the first choice); no argument: the menus answered so far and the answers left");
             Harness.Register("story", Story, "story [flags CAT:I=V ... | undo | join ID ... | leave ID ...]: a story-state fixture: set story flags " +
                 "(the values before remembered; undo puts them back) and party members, then warp into a room (tools/story_layers.py)");
-            Harness.Register("storyteach", Teach, "storyteach <character status id> <ability id>: teach an ability to a recruited character in memory");
+            Harness.Register("storyteach", Teach, "storyteach <character status id> <ability id> [level]: teach an ability to a recruited character in memory (a level under 100: partly learned)");
             Harness.Register("storyskill", ReadSkill, "storyskill <character status id> <ability id>: read learned copies in the save list and command menu");
             Harness.Register("storyprogress", Progress, "storyprogress [seconds steps]: read or stage playtime and steps in memory");
             Harness.Register("storyclock", _ =>
@@ -240,12 +240,15 @@ namespace PrKit.Ff6
 
         static string Teach(string[] args)
         {
-            if (args.Length != 2 || !int.TryParse(args[0], out int status) || !int.TryParse(args[1], out int ability))
-                return "error: storyteach <character status id> <ability id>";
+            int level = 100;
+            if (args.Length < 2 || args.Length > 3 || !int.TryParse(args[0], out int status) || !int.TryParse(args[1], out int ability)
+                || (args.Length == 3 && (!int.TryParse(args[2], out level) || level < 1 || level > 100)))
+                return "error: storyteach <character status id> <ability id> [skill level 1-100]";
             var member = StartSkills.Owned().FirstOrDefault(c => c.characterStatusId == status);
-            return StartSkills.Teach(member, ability)
-                ? $"storyteach: {status} learned {ability}; menu entries {StartSkills.Entries(member, false, true).Count(a => a.Ability.Id == ability)}"
-                : $"error: could not teach {ability} to owned character {status}";
+            if (!StartSkills.Teach(member, ability)) return $"error: could not teach {ability} to owned character {status}";
+            // a level under 100 stages a partly learned spell (the menus' learning %)
+            if (level < 100) foreach (var a in StartSkills.Entries(member, ability)) a.SkillLevel = level;
+            return $"storyteach: {status} learned {ability} at {level}; menu entries {StartSkills.Entries(member, false, true).Count(a => a.Ability.Id == ability)}";
         }
 
         static string ReadSkill(string[] args)
