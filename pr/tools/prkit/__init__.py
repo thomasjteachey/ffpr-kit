@@ -33,3 +33,16 @@ def _host_pr():
 
 PR = _host_pr()
 PROJECT = os.path.dirname(PR)
+
+
+class KitDataMissing(FileNotFoundError):
+    """A data table the kit ships (pr/data) isn't where a tool reads it: a port without it would quietly leave out
+    what the table gives (a generator bundle that didn't copy it, a checkout without it)."""
+
+
+def kit_data(path, what):
+    """path, when the file is there; else KitDataMissing naming it and `what` it gives the port."""
+    if not os.path.isfile(path):
+        raise KitDataMissing(f"{path} not found ({what}): the kit ships it in pr/data; a bundle that ports in the "
+                             "game must copy it into its own data folder")
+    return path

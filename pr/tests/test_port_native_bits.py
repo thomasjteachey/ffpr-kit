@@ -24,6 +24,25 @@ class NativeBits(unittest.TestCase):
         self.assertTrue(spec["battle_bits"] and spec["item_bits"])
         self.assertEqual(N.rules("ff4"), {})
 
+    def test_missing_kit_data_is_loud(self):
+        """Every reader of a table the kit ships stops without it: a port (or a generator bundle that didn't copy
+        it) would otherwise quietly leave out what it gives."""
+        import port_native_counters as C
+        import prkit
+        gone = Path(__file__).resolve().parent / "no_such_table.json"
+        with self.assertRaises(prkit.KitDataMissing):
+            N.rules("ff6", gone)
+        with self.assertRaises(prkit.KitDataMissing):
+            C.rules("ff6", gone)
+        import ff5_events as E
+        saved = E.DATA
+        E.DATA = str(gone.parent)
+        try:
+            with self.assertRaises(prkit.KitDataMissing):
+                E.native_flags()
+        finally:
+            E.DATA = saved
+
     def test_battle_bits_set(self):
         van = prog(ins(1, "battle_bit_set", bit=56), ins(3, "battle_bit_clear", bit=56))
         mod = prog(ins(1, "battle_bit_clear", bit=56), ins(3, "battle_bit_clear", bit=56))

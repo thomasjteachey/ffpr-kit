@@ -1438,9 +1438,8 @@ class Port(SnesPort):
     def audio(self):
         """{"songs", "sounds"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
         import ff5_song_map as SM
-        if not os.path.exists(SM.PATH):
-            return {}
-        songs, sounds = SM.load()
+        from prkit import kit_data
+        songs, sounds = SM.load(kit_data(SM.PATH, "the SNES songs and sounds the event VM plays as the PR's"))
         return {"songs": songs, "sounds": sounds}
 
     def report_dialog(self, rom, pkg):

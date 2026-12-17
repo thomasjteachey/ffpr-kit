@@ -1047,10 +1047,10 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
 
 
 def native_flags(game="ff5"):
-    """[[segment, flag index, SNES event bit]]: the game's rows of data/snes_native_flags.json (none without the file)."""
-    path = os.path.join(DATA, "snes_native_flags.json")
-    if not os.path.exists(path):
-        return []
+    """[[segment, flag index, SNES event bit]]: the game's rows of data/snes_native_flags.json (KitDataMissing without
+    the file: a port without it would quietly leave the scenes' flags out)."""
+    from prkit import kit_data
+    path = kit_data(os.path.join(DATA, "snes_native_flags.json"), "the PR scenario flags of scenes the VM plays")
     with open(path, encoding="utf-8") as f:
         return [r[:3] for r in json.load(f).get(game, [])]
 
