@@ -176,6 +176,30 @@ def grams(s):
     return {s[i:i + 2] for i in range(len(s) - 1) if "□" not in s[i:i + 2]}
 
 
+CORRECTIONS = os.path.join(HERE, "..", "data", "dialog_map_corrections.json")
+
+
+def corrections():
+    """pr/data/dialog_map_corrections.json: the line map's corrections for every port ("place": {key:
+    [dialogue, first turn, last turn]}, "keep_pr": {key: why}, "reviewed_scene": {key: why})."""
+    return json.load(open(CORRECTIONS, encoding="utf-8"))
+
+
+def load_map(rebuild=False):
+    """The line map with its corrections: {key: [dialogue, first turn, last turn, score, how]}; a
+    corrected key's how is "corrected", a keep_pr key is left out (its line stays the PR's)."""
+    path = os.path.join(OUT, "dialog_map.json")
+    if rebuild or not os.path.exists(path):
+        build(verbose=True)
+    dmap = json.load(open(path, encoding="utf-8"))
+    c = corrections()
+    for k, (d, a, b) in c["place"].items():
+        dmap[k] = [d, a, b, 1.0, "corrected"]
+    for k in c["keep_pr"]:
+        dmap.pop(k, None)
+    return dmap
+
+
 def scene(k):
     return k.rsplit("_", 1)[0] if k[0] == "E" else k.rsplit("_", 2)[0]
 

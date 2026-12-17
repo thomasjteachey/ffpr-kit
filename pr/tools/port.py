@@ -799,12 +799,18 @@ def story_lines(mod, van, profile, story, cha):
     mod's own dialogues under <mod>_D<number>_<turn> keys for the event translator, indexed in
     build/port_checks/<mod>_dialogue.json."""
     import rom_dialog
-    res = rom_dialog.build(mod.data, van.data, profile.mod_name)
+    res = rom_dialog.build(mod.data, van.data, profile.mod_name, reviewed=getattr(profile, "dialog_reviewed", None))
     clash = set(res.story) & set(story)
     story.update({k: v for k, v in res.story.items() if k not in clash})
     cha.update({k: v for k, v in res.speakers.items() if k not in clash})
     path = os.path.join(P.ROOT, "build", "port_checks", f"{profile.mod_name}_dialogue.json")
     rom_dialog.write_index(res, path)
+    errors = [f for f in res.lint if f.level == "error" and not f.reviewed]
+    if errors:
+        raise SystemExit("port: the dialogue check (tools/dialog_lint.py) found lines that can soft-lock a scene:\n" +
+                         "\n".join(f"  {f.key}: {f.detail}" for f in errors) +
+                         f"\nFix the placement (pr/data/dialog_map_corrections.json), or list a key checked in "
+                         f"game in the profile's dialog_reviewed. Findings: {path}")
     log("dialogue: " + ", ".join(f"{k} {v}" for k, v in res.stats.items()) + f" ({path})")
     if clash:
         log(f"  {len(clash)} dialogue keys left to the battle/reward lines: {sorted(clash)[:5]}")
