@@ -356,10 +356,8 @@ class Tables:
 class Rom:
     def __init__(self, path, dialect, tables=None, name=None):
         self.path, self.name = path, name or dialect.name
-        with open(path, "rb") as f:
-            self.data = f.read()
-        if len(self.data) % 0x8000 == 0x200:
-            self.data = self.data[0x200:]
+        import ff6snes   # a ROM held in memory (a ROM-free generator's output), a ROM-free output file, or the file
+        self.data = ff6snes.rom_bytes(path)
         self.dialect, self.tables = dialect, tables or Tables()
         self.size = len(self.data)
         self.dialog_choices = None      # dialogue number -> choice count (set by load())
