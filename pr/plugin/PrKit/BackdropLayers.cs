@@ -48,15 +48,20 @@ namespace PrKit
                 Rehidden = 0;
                 var root = Root(main);
                 var names = new List<string>();
-                foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                var all = Query<Renderer>(root);
+                if (failed.Contains(nameof(Renderer)))   // the picture's own kind always resolves
+                    foreach (var s in Query<SpriteRenderer>(root)) all.Add(s);
+                foreach (var r in all)
                 {
                     if (r == null || r == main) continue;
                     renderers.Add((r, r.enabled));
                     names.Add(r.name);
                 }
-                foreach (var a in root.GetComponentsInChildren<Animator>(true))
+                // each kind on its own: a game whose build never used a kind (FF V: no generic instance for one of
+                // these) throws for it, and the others still go
+                foreach (var a in Query<Animator>(root))
                     if (a != null) drivers.Add((a, a.enabled));
-                foreach (var a in root.GetComponentsInChildren<Animation>(true))
+                foreach (var a in Query<Animation>(root))
                     if (a != null) drivers.Add((a, a.enabled));
                 foreach (var (d, _) in drivers) d.enabled = false;
                 foreach (var (r, _) in renderers) r.enabled = false;
@@ -66,6 +71,20 @@ namespace PrKit
             foreach (var (r, _) in renderers)
                 if (r != null && r.enabled) { r.enabled = false; Rehidden++; }
             return renderers.Count;
+        }
+
+        static readonly HashSet<string> failed = new HashSet<string>();
+
+        static List<T> Query<T>(Transform root) where T : Component
+        {
+            var found = new List<T>();
+            try { foreach (var c in root.GetComponentsInChildren<T>(true)) found.Add(c); }
+            catch (Exception e)
+            {
+                if (failed.Add(typeof(T).Name))
+                    Kit.Warn($"[backdrop layers] {typeof(T).Name}s not found under the background: {e.GetType().Name}");
+            }
+            return found;
         }
 
         public void Show()
