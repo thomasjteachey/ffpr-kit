@@ -18,6 +18,8 @@ namespace PrKit.Ff6
     //                                       game's own join call does (SystemCall.JoinCharacter); ones already in it stay
     //   story leave ID [ID ...]             characters leave it (SystemCall.SecedeCharacter; the last one stays)
     //   answer N [N ...]                    the next script menus answered N... (0 = the first choice; test runs only)
+    //   skipmoves hidden|all|off            a scene's walks that never arrive headless end at once (InterpreterCores)
+    //   veldtwalk                           one step on Veldt ground (put there first): `until scene battle .. repeat veldtwalk`
     //   cores / endscript                   where a running scene waits / end it (Integrator.ExitAll; not in a battle),
     //                                       and `state` says "waits: ..." once the main script holds one instruction 5 s
     // Test runs only (a test run never saves); nothing calls it in a player's game.
@@ -63,6 +65,10 @@ namespace PrKit.Ff6
                 integ.ExitAll();
                 return $"endscript: ended {name} (it waited at: {where})";
             }, "endscript: end a running script (Integrator.ExitAll), saying where it waited: a test's hung scene fails without losing the game");
+            Harness.Register("skipmoves", InterpreterCores.SkipMoves, "skipmoves [hidden|all|off]: a scene's puppet walk (Move/MoveTo) " +
+                "ends at once: hidden = only a hidden entity's (it never arrives headless), all = every walk; each skip is logged");
+            Harness.Register("veldtwalk", VeldtWalk, "veldtwalk: one step on the Veldt (the world map's Veldt ground, found by the game's " +
+                "own cell attribute): the party is put on it if it isn't there, then walks one cell, so a repeat draws a Veldt fight");
             // a scene that never ends: `state` says where it waits once the main core has held one instruction 5 s
             Harness.StateParts.Add(() => Stuck());
         }
@@ -80,6 +86,75 @@ namespace PrKit.Ff6
             player.transform.position = new UnityEngine.Vector3(target.x, target.y, player.transform.position.z);
             var cell = controller.ConvertWorldPositionToCellPosition(player.transform.position);
             return $"fieldcell: map {MapScripts.MapId} cell ({cell.x:0},{cell.y:0})";
+        }
+
+        // --- veldtwalk: a Veldt fight the game's own way ----------------------------------------------------
+        // Forcing BeastFieldEncount's state from a harness call (SetCurrentFootAttribute + CreateLotteryMonsterParty,
+        // or EncounterMonsterParty) crashes the game, so the party walks on real Veldt ground and the field's own
+        // encounter step draws the fight. The Veldt cells: the world map's cells whose attribute the game itself
+        // calls beast field (FieldController.GetCellAttribute, BeastFieldEncount.IsBeastField), with Veldt on both
+        // sides so stepping left and right stays on it.
+        static (int map, int x, int y) veldtCell = (-1, 0, 0);
+        static bool veldtRight;
+        static int veldtSteps;
+
+        static string VeldtWalk(string[] args)
+        {
+            var controller = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var player = controller?.player;
+            var beast = Last.Map.Encount.BeastFieldEncount.Instance();
+            if (player == null || beast == null || MapScripts.Busy || Last.Battle.BattlePlugManager.Instance()?.IsBattle() == true)
+                return "error: veldtwalk requires an idle field player on the world map";
+            int map = MapScripts.MapId;
+            bool Veldt(int x, int y)
+            {
+                try { return beast.IsBeastField(controller.GetCellAttribute(new UnityEngine.Vector2(x, y))); }
+                catch { return false; }
+            }
+            if (veldtCell.map != map)
+            {
+                int w = controller.GetMapHorizontalCellLength(), h = controller.GetMapVerticalCellLength(), found = 0;
+                var seen = new Dictionary<int, int>();
+                for (int y = 1; y + 1 < h && found == 0; y++)
+                    for (int x = 1; x + 1 < w; x++)
+                    {
+                        if (!Veldt(x, y) || !Veldt(x - 1, y) || !Veldt(x + 1, y) || !Veldt(x + 2, y)) continue;
+                        veldtCell = (map, x, y);
+                        found = 1;
+                        break;
+                    }
+                if (found == 0)
+                {
+                    for (int y = 0; y < h; y += 4)
+                        for (int x = 0; x < w; x += 4)
+                        {
+                            int at; try { at = controller.GetCellAttribute(new UnityEngine.Vector2(x, y)); } catch { continue; }
+                            seen[at] = seen.TryGetValue(at, out int n) ? n + 1 : 1;
+                        }
+                    return $"error: veldtwalk: no Veldt ground on map {map} ({w}x{h} cells; attributes seen: " +
+                           string.Join(" ", seen.OrderByDescending(k => k.Value).Take(10).Select(k => $"{k.Key}x{k.Value}")) + ")";
+                }
+            }
+            var cell = controller.ConvertWorldPositionToCellPosition(player.transform.position);
+            int cx = (int)Math.Round(cell.x), cy = (int)Math.Round(cell.y);
+            string placed = "";
+            if (!Veldt(cx, cy) || cy != veldtCell.y || cx < veldtCell.x - 1 || cx > veldtCell.x + 2)
+            {
+                var target = controller.ConvertCellPositionToWorldPosition(new UnityEngine.Vector3(veldtCell.x, veldtCell.y, 0));
+                player.transform.position = new UnityEngine.Vector3(target.x, target.y, player.transform.position.z);
+                cx = veldtCell.x; cy = veldtCell.y;
+                placed = $"put on cell ({cx},{cy}); ";
+                veldtRight = true;
+            }
+            else
+            {
+                if (cx >= veldtCell.x + 1) veldtRight = false;
+                else if (cx <= veldtCell.x) veldtRight = true;
+            }
+            veldtSteps++;
+            var press = Harness.Press(veldtRight ? "right" : "left", 10);
+            return $"veldtwalk: map {map} {placed}at ({cx},{cy}) attribute {controller.GetCellAttribute(new UnityEngine.Vector2(cx, cy))}, " +
+                   $"step {veldtSteps} {(veldtRight ? "right" : "left")} ({press})";
         }
 
         static string FieldNpc(string[] args)
