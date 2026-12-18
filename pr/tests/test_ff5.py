@@ -322,6 +322,48 @@ class EventsTest(unittest.TestCase):
 
 
 
+class NativeCutTest(unittest.TestCase):
+    """A native-flag row's scene counts as cut when the mod's version of its SNES event only writes bits."""
+    STUB = bytes.fromhex("ca0901 cb0601 cb0701 cb0801 cb0101 ca0a01 cb0901 a5fe a22b ff")   # Career Day's Tycoon return
+
+    def steps(self, body):
+        import ff5_events as EV
+        return [op for _p, op, _n in EV.walk(body, 0, EV.dialect())]
+
+    def test_plays_scene(self):
+        import ff5_events as EV
+        import snes_event_common as C
+        dl = EV.dialect()
+        self.assertFalse(C.plays_scene(self.steps(self.STUB), dl))
+        self.assertTrue(C.plays_scene(self.steps(bytes.fromhex("c81e82 ff")), dl))      # a line
+        self.assertTrue(C.plays_scene(self.steps(bytes.fromhex("a22b 01 ff")), dl))     # the party steps up
+        self.assertTrue(C.plays_scene(self.steps(bytes.fromhex("8002 ff")), dl))        # an object moves
+
+    @unittest.skipUnless(HAVE_ROM, "needs the RPGe ROM")
+    def test_rows(self):
+        """Each row's scene event plays a scene in the original game and sets the row's bit there; a mod that leaves
+        bit writes in its place gets the row marked cut."""
+        import ff5_events as EV
+        van = open(F5.vanilla_rom_path(), "rb").read()
+        rom = EV.Rom(van)
+        with open(os.path.join(HERE, "..", "data", "snes_native_flags.json"), encoding="utf-8") as f:
+            rows = [r for r in json.load(f)["ff5"] if len(r) > 4]
+        self.assertTrue(rows)
+        for r in rows:
+            self.assertFalse(EV.scene_cut(rom, r[4]), r)
+            sets = {(b[p + 1] + (256 if op == 0xA4 else 0)) for x in EV.calls(rom, r[4])
+                    for b in [EV._body_bytes(rom, rom.events[x])] for p, op, _n in EV.walk(b, 0, rom.dl)
+                    if op in (0xA2, 0xA4)}
+            self.assertIn(r[2], sets, r)
+        self.assertTrue(all(len(r) == 3 for r in EV.native_flags(rom=rom)))
+        mod = bytearray(van)
+        at = EV.hirom(rom.events[0x65])
+        mod[at:at + len(self.STUB)] = self.STUB
+        cut = EV.native_flags(rom=EV.Rom(bytes(mod), van))
+        self.assertIn([0, 36, 43, 1], cut)
+        self.assertTrue(all(len(r) == 3 for r in cut if r[:2] != [0, 36]))
+
+
 class LineMapTest(unittest.TestCase):
     """FF V's SNES text as PR message text, and the shared line map's rows and placement."""
 

@@ -24,6 +24,9 @@ namespace PrKit.Events
         // PR scenario flags the remaster's own scripts check for scenes the VM plays (package "native_flags", the game's
         // rows of data/snes_native_flags.json): (segment, flag index) -> SNES event bit; NativeStoryFlags reads them
         public readonly Dictionary<(int Segment, int Index), int> NativeFlags = new Dictionary<(int, int), int>();
+        // the rows whose scene the mod cut (a row's fourth column, 1: the mod's version of the scene's SNES event plays
+        // none): NativeStoryFlags reads these flags as set from the start, so the remaster's own scene stays cut too
+        public readonly HashSet<(int Segment, int Index)> NativeCut = new HashSet<(int, int)>();
         // items whose use from the field item menu runs a trigger (package "item_events"; ItemEvents): by the PR content
         // the port made for the item, the VM entry, the SNES maps where the item is refused and whether it stays owned
         public sealed class ItemEvent { public int Content, Entry = -1, SnesItem = -1; public bool Keep; public readonly HashSet<int> Deny = new HashSet<int>(); }
@@ -296,7 +299,11 @@ namespace PrKit.Events
             if (e.TryGetProperty("native_flags", out var nf) && nf.ValueKind == JsonValueKind.Array)
                 foreach (var r in nf.EnumerateArray())
                     if (r.ValueKind == JsonValueKind.Array && r.GetArrayLength() >= 3)
+                    {
                         p.NativeFlags[(r[0].GetInt32(), r[1].GetInt32())] = r[2].GetInt32();
+                        if (r.GetArrayLength() >= 4 && r[3].ValueKind == JsonValueKind.Number && r[3].GetInt32() == 1)
+                            p.NativeCut.Add((r[0].GetInt32(), r[1].GetInt32()));
+                    }
             if (e.TryGetProperty("init_bits", out var ib) && ib.ValueKind == JsonValueKind.Object &&
                 ib.TryGetProperty("first", out var ibf) && ib.TryGetProperty("hex", out var ibh))
             {
