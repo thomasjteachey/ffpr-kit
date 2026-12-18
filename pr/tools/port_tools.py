@@ -6,7 +6,12 @@ fallen ally" still did Debilitator's work). Per tool:
   * tools that cast a spell (SNES Tool_Data_1/2: tool id - offset = spell; a mod c2.asm 2767:
     Bio Blaster 125, Flash 126, Defibrillator 154, Mana Battery 155; profile.tool_spells):
     the PR item takes the ported spell ability's effect, power, element, hit and targets
-    when the PR has an ability for that spell, else just the spell's power
+    when the PR has an ability for that spell, else just the spell's power. An item has no
+    content flags, so a spell that can't miss (content flag 1, the SNES "unblockable" bit:
+    port_flags) gives its tool accuracy 255: CalcExecuteFF6.MagicExecution skips its hit roll
+    only for flag 1, a scroll item or accuracy 255, and otherwise rolls accuracy against the
+    target's magic evasion (a mod's Mana Battery, accuracy 100, missed allies; the recovery
+    site shows that miss as "0", tools/decomp/battle GetRecoveryStatus)
   * other tools: power (byte 20) and hit rate (byte 21) when the mod changed them
   * a mod's extra effects (c2.asm 2016-2063): Drill also sets Sap
 Already the game's: Chainsaw/Drill ignore Defense (CalcExecuteCorrection.IgnoreDefenseItemIds
@@ -21,6 +26,25 @@ TOOLS = range(0xA3, 0xAB)
 DRILL = 0xA8
 SAP = 16          # PR condition for SNES status 14 (port_spells.STATUS_TO_COND)
 MP_HEAL = [1, 2, 3, 0]  # function 1 = heal; value1 2 = spell formula (Cure's), value2 3 = MP
+CANT_MISS = "1"   # content flag 1 (port_flags FLAG_BITS: SNES spell byte 4 bit 5)
+SURE_HIT = 255    # MagicExecution: accuracy 255 never rolls
+
+
+def cant_miss(tables, ability):
+    """Whether this ability row's content flag group holds flag 1 (can't miss)."""
+    g = str(ability.get("content_flag_group_id", "0") or "0")
+    if g == "0":
+        return False
+    t = tables.get("content_flag_group")
+    if t is None:  # port_flags didn't run: the PR's own groups
+        import prdata as P
+        t = P.Table("content_flag_group")
+    return any(str(r["group_id"]) == g and str(r["content_flag_id"]) == CANT_MISS for r in t)
+
+
+def spell_accuracy(tables, ability):
+    """The accuracy a tool takes from the spell it casts: 255 for a spell that can't miss."""
+    return SURE_HIT if cant_miss(tables, ability) else ability["accuracy_rate"]
 
 
 def port(van, bnw, tables, sp, log, profile=None):
@@ -63,8 +87,9 @@ def port(van, bnw, tables, sp, log, profile=None):
             k = M.spell(s)
             if k in ab.rows:
                 a = ab.rows[k]
-                for col in ("standard_value", "attribute_id", "battle_function_group_id", "battle_renge_id", "accuracy_rate"):
+                for col in ("standard_value", "attribute_id", "battle_function_group_id", "battle_renge_id"):
                     setv(row, col, a[col], pid)
+                setv(row, "accuracy_rate", spell_accuracy(tables, a), pid)
                 notes.append(f"{b.name or v.name}: spell {s} (ability {k})")
             elif s in bsp and s in vsp and bsp[s].power != vsp[s].power:
                 setv(row, "standard_value", bsp[s].power, pid)
