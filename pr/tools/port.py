@@ -386,6 +386,7 @@ PR_EQUIP_SLOT = (1, 2, 4, 3, 5, 6)             # SNES equip index -> character_s
 PR_EMPTY_SLOT = {1: 93, 2: 93, 3: 198, 4: 199, 5: 200, 6: 200}
 
 UNDEAD_FLAG = 2   # MonsterFragType.Undead (monster_flag_group's monster_flag_id)
+HUMAN_SPECIES = 2   # monster.species bit: human (SNES byte 18 bit 4), as vanilla's rows have it
 
 
 def flag_group_with(groups, gid, flag, on, new_rows):
@@ -414,6 +415,7 @@ def flag_group_with(groups, gid, flag, on, new_rows):
 
 def port_enemies(van, bnw, tables):
     """The monster table's changes, and the monster_flag_group rows made for them."""
+    import port_specials   # its ROM_BITS: profiles.rom_battle_bits
     mo = tables["monster"]
     groups = tables.setdefault("monster_flag_group", P.Table("monster_flag_group"))
     ch, new_groups = set(), set()
@@ -453,6 +455,12 @@ def port_enemies(van, bnw, tables):
             setv(row, "species", sp | 1 if undead else sp & ~1, ch)
             gid = flag_group_with(groups, int(row["monster_flag_group_id"]), UNDEAD_FLAG, undead, new_groups)
             setv(row, "monster_flag_group_id", gid, ch)
+        # human (byte 18 bit 4): species bit 1, which the man-killers' effective_species 2 reads (Butterfly, Man Eater,
+        # Morning Star, Kusarigama x2). BNW made Lich, Banshee, Wight, Dullahan, Ziegfried... human and Bonelord, Fiend,
+        # Yeti, Heresy... not (audit 2026-12-18)
+        if (ev.raw[18] ^ eb.raw[18]) & 0x10 and port_specials.ROM_BITS:
+            sp = int(row["species"])
+            setv(row, "species", sp | HUMAN_SPECIES if eb.raw[18] & 0x10 else sp & ~HUMAN_SPECIES, ch)
         if ev.items != eb.items:
             (rate, d1, d2), (s1, s2) = drop_fields(eb.items)
             if not drop_slots:
@@ -1195,6 +1203,10 @@ def _main(profile):
     van, bnw = S.Rom(VANILLA_ROM), S.Rom(profile.rom)
     M.SPELL_OVERRIDES.clear()
     M.SPELL_OVERRIDES.update(getattr(profile, "spell_relocations", None) or {})
+    import port_specials
+    port_specials.SNES_AI = bool(getattr(profile, "snes_ai", False))   # before anything plans the specials
+    port_specials.ROM_BITS = bool(getattr(profile, "rom_battle_bits", False))   # profiles.rom_battle_bits
+    port_specials._PLANS.clear()
     if M.SPELL_OVERRIDES:
         log(f"spells relocated to abilities of their own: {M.SPELL_OVERRIDES}")
     names = ["character_status", "growth_curve", "weapon", "armor", "item", "monster"]
