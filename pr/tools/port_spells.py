@@ -175,6 +175,29 @@ def nearest_target_range(table, targets):
     return table[min(table, key=lambda t: (target_distance(t, targets), t))]
 
 
+def passes_through(table, low=6):
+    """Whether a learned table copies every value from `low` up unchanged (accuracy: vanilla's hit rates are the
+    PR's, but for 0-5, the skills that hit by other means, which take 100)."""
+    tail = {k: v for k, v in table.items() if k >= low}
+    return bool(tail) and all(str(k) == v for k, v in tail.items())
+
+
+def snes_accuracy(table, value):
+    """The PR accuracy_rate for a SNES hit rate: the learned table's, else the rate itself when the table copies
+    rates. BNW's 101 (Fire, Aero, the beams) and 255 (Sleep, Stop, Doom, the Blitzes) are no vanilla spell's, and
+    kept the template's 150 or 75-120 (2026-12-18): 255 always hits on the SNES (C2/2315 skips evasion), as it
+    does in the PR (MagicExecution rolls no MBlock from 255), so the mod's sure hits rolled against MBlock."""
+    out = table.get(value)
+    if out is None and passes_through(table) and 0 <= value <= 255:
+        out = str(value)
+    return out
+
+
+def element_members(table):
+    """Each element bit's PR attribute, from a learned element byte -> attribute_id table: its one-bit entries."""
+    return {bit: int(v) for bit, v in table.items() if bit and not bit & (bit - 1) and v != "0"}
+
+
 class SpellPorter:
     def __init__(self, van, bnw, tables, messages, log, profile=None):
         import profiles
@@ -185,6 +208,8 @@ class SpellPorter:
         self.fg = tables.setdefault("function_group", P.Table("function_group"))
         self.cg = tables.setdefault("condition_group", P.Table("condition_group"))
         self.casting_groups = G.GroupTable("condition_group", "condition_id", ("type_id", "invocation_rate"), self.cg)
+        self.ag = tables.setdefault("attribute_group", P.Table("attribute_group"))
+        self.pending_elements = {}   # PR ability -> the element set its group is made for (add_element_groups)
         self.le = tables.setdefault("learning", P.Table("learning"))
         self.mc = tables.setdefault("message_conclusion", P.Table("message_conclusion"))
         self.templates = {}   # PR ability -> SNES spell id of the vanilla spell its row was built on
@@ -348,6 +373,37 @@ class SpellPorter:
         out = fm.convert(value) if fm else None
         return out if out is not None else fallback
 
+    def elements_for(self, spell, tmpl_row, k=None):
+        """attribute_id and attribute_group_id for the spell's element byte: the learned tables', else (a set of
+        elements no vanilla spell has) one element as attribute_id, several as a group of them (attribute_id 0, the
+        way vanilla's Merton and Flash Rain have theirs; add_element_groups makes the group). BNW's Ice+Wind
+        Blizzard, Wind+Earth Sand Storm and Poison+Wind Blight kept their templates' elements before: Ice, Wind,
+        Holy (2026-12-18)."""
+        cols = ("attribute_id", "attribute_group_id")
+        out = {c: self.convert(self.maps.get(c), spell.elements, None) for c in cols}
+        if None not in out.values():
+            return out
+        aid = self.maps.get("attribute_id")
+        singles = element_members(aid.table) if aid and aid.snes_field == "elements" else {}
+        bits = [1 << i for i in range(8) if spell.elements >> i & 1]
+        if not bits or any(b not in singles for b in bits):
+            return {c: tmpl_row[c] for c in cols}
+        if len(bits) == 1:
+            return {"attribute_id": str(singles[bits[0]]), "attribute_group_id": "0"}
+        self.pending_elements[k] = frozenset((singles[b], "0") for b in bits)
+        return {"attribute_id": "0", "attribute_group_id": tmpl_row["attribute_group_id"]}
+
+    def add_element_groups(self):
+        """The groups for elements_for's element sets, found or made once every other porter has made its attribute
+        groups (port.py calls this after them), so the resistance groups keep their ids."""
+        groups = G.GroupTable("attribute_group", "attribute_id", ("type_id",), self.ag)
+        for k, members in sorted(self.pending_elements.items()):
+            self.ab.rows[k] = dict(self.ab.rows[k], attribute_group_id=str(groups.find_or_create(members)))
+        added = {int(self.ag.rows[r]["group_id"]) for r in groups.new_rows}
+        if added:
+            self.log(f"element groups added: {', '.join(f'{g} {sorted(m[0] for m in groups.groups[g])}' for g in sorted(added))}")
+        return {"attribute_group": set(groups.new_rows), "ability": set(self.pending_elements)}
+
     def range_for(self, col, spell, fallback):
         """A range column for a mod spell whose targeting differs from its template's: the targeting byte's range
         (nearest_target_range for a byte no vanilla spell has). A column learned from another field keeps the
@@ -414,9 +470,10 @@ class SpellPorter:
                 new["type_id"] = own_type if own_type not in (None, LORE_TYPE) else ENEMY_SKILL_TYPE
             new["use_value"] = str(b.mp)
             new["condition_group_id"] = snes_casting_condition_group(new["condition_group_id"], b.mp, self.casting_groups)
-            new["accuracy_rate"] = self.convert(self.maps.get("accuracy_rate"), b.accuracy, tmpl_row["accuracy_rate"])
-            for col in ("attribute_id", "attribute_group_id"):
-                new[col] = self.convert(self.maps.get(col), b.elements, tmpl_row[col])
+            acc = self.maps.get("accuracy_rate")
+            new["accuracy_rate"] = ((snes_accuracy(acc.table, b.accuracy) if acc.snes_field == "accuracy"
+                                     else acc.convert(b.accuracy)) if acc else None) or tmpl_row["accuracy_rate"]
+            new.update(self.elements_for(b, tmpl_row, k))
             for col in ("renge_id", "battle_renge_id", "menu_renge_id"):
                 # the template's own range unless the mod changed the targeting: the byte -> range map gives the
                 # commonest range, and vanilla's own differs for some (Gale Cut's 16, Vargas's group attack, as 4

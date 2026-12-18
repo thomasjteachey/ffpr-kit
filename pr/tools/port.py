@@ -1461,6 +1461,9 @@ def _main(profile):
     # porter's ids move (a mod's Red Bull and Slim Jim, 2026-11-25)
     for name, ids in list(port_item_effects(van, bnw, tables, sp).items()) + list(sp.changed.items()):
         changed.setdefault(name, set()).update(ids)
+    # spells' element sets no vanilla spell has: after every other attribute group, so those keep their ids
+    for name, ids in sp.add_element_groups().items():
+        changed.setdefault(name, set()).update(ids)
     # the ROM's linked statuses (Regen/Sap, Haste/Slow) on the final wear groups and protections
     for name, ids in port_resist.apply_links(bnw, tables, log, getattr(profile, "status_links", None), van).items():
         changed.setdefault(name, set()).update(ids)
