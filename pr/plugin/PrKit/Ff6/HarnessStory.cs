@@ -18,8 +18,8 @@ namespace PrKit.Ff6
     //                                       game's own join call does (SystemCall.JoinCharacter); ones already in it stay
     //   story leave ID [ID ...]             characters leave it (SystemCall.SecedeCharacter; the last one stays)
     //   answer N [N ...]                    the next script menus answered N... (0 = the first choice; test runs only)
-    //   skipmoves hidden|all|off            a scene's walks that never arrive headless end at once (InterpreterCores)
-    //   veldtwalk                           one step on Veldt ground (put there first): `until scene battle .. repeat veldtwalk`
+    //   skipmoves / veldtwalk               built into every FF6 harness (Harness.cs): a scene's walks that never arrive
+    //                                       headless end at once / one step on Veldt ground
     //   cores / endscript                   where a running scene waits / end it (Integrator.ExitAll; not in a battle),
     //                                       and `state` says "waits: ..." once the main script holds one instruction 5 s
     // Test runs only (a test run never saves); nothing calls it in a player's game.
@@ -65,10 +65,6 @@ namespace PrKit.Ff6
                 integ.ExitAll();
                 return $"endscript: ended {name} (it waited at: {where})";
             }, "endscript: end a running script (Integrator.ExitAll), saying where it waited: a test's hung scene fails without losing the game");
-            Harness.Register("skipmoves", InterpreterCores.SkipMoves, "skipmoves [hidden|all|off]: a scene's puppet walk (Move/MoveTo) " +
-                "ends at once: hidden = only a hidden entity's (it never arrives headless), all = every walk; each skip is logged");
-            Harness.Register("veldtwalk", VeldtWalk, "veldtwalk: one step on the Veldt (the world map's Veldt ground, found by the game's " +
-                "own cell attribute): the party is put on it if it isn't there, then walks one cell, so a repeat draws a Veldt fight");
             // a scene that never ends: `state` says where it waits once the main core has held one instruction 5 s
             Harness.StateParts.Add(() => Stuck());
         }
@@ -98,7 +94,7 @@ namespace PrKit.Ff6
         static bool veldtRight;
         static int veldtSteps;
 
-        static string VeldtWalk(string[] args)
+        internal static string VeldtWalk(string[] args)
         {
             var controller = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
             var player = controller?.player;

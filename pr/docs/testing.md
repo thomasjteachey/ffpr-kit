@@ -509,6 +509,15 @@ launch ~30 s to the title, then a fixed 25 s, New Game, the warp: ~90 s before a
 - `state` adds "waits: core 0 main at 64: ExecPuppet | core 0 puppet at 68: Move [2,3,-1]" once the main script has
   held one instruction 5 s; `cores` lists every core; `endscript` (Integrator.ExitAll; refused in a battle) ends a
   hung scene so the request fails and the game goes on (before: the next `tofield` gave the game up, ~4 min each).
+- A scene stuck in a walk (2026-12-18): `skipmoves hidden` ends at once a puppet Move/MoveTo whose entity is hidden
+  (a hidden NPC never arrives headless: Zozo's sc_e_0307_1 stalled at its walk-off, op 792); `skipmoves all` ends
+  every walk (the entity stays put); `skipmoves off`; `skipmoves` alone: how many were skipped. Each skip is logged
+  "[harness] skipmoves: ended a Move of entity N (hidden) in <script> at <pc>".
+- A Veldt fight (FF6, 2026-12-18): `until scene battle 120 every 0.4 repeat veldtwalk` from the world map: the first
+  call puts the party on Veldt ground (cells the game calls beast field: FieldController.GetCellAttribute +
+  BeastFieldEncount.IsBeastField), each call walks one cell left or right, and the field's own encounter step draws
+  the fight. Forcing the Veldt state from a harness call (SetCurrentFootAttribute, EncounterMonsterParty) crashes
+  the game.
 - T-Edition (TedHarness): `stepon <script id>` puts the leader on a tile trigger's spot (FieldEntity.
   OverwriteEntityPosition) before `tedtalk`; `tedshops off` makes TED:shop log "[ted] shop N reached (test run: not
   opened)" and go on. TedPlugin registers the kit's battle probes, so the runner's killall ends a fight by `endfight`.
