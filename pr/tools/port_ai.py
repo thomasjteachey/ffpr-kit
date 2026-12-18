@@ -234,7 +234,8 @@ SNES_AI = os.environ.get("WC_SNES_AI") == "1"
 SNES_AI_RULES = "vanilla"
 SNES_AI_STATUS = False
 SNES_AI_F5 = True     # F5 (monsters in and out) by the plugin (the plugin's enemy-AI entries code): on once its fights pass in game
-SNES_AI_VERSION = 5   # v5: Nelapa's SNES AI owns its one-shot Doom opening (not PR sc_b_2019)
+SNES_AI_VERSION = 6   # v6: Chadarnook's swap handshake (AI variable 9) after the act, not before it
+#                       v5: Nelapa's SNES AI owns its one-shot Doom opening (not PR sc_b_2019)
 
 
 # what the plugin's interpreter does today (the plugin's enemy-AI code): every attack, target, condition, variable,

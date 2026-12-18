@@ -278,6 +278,8 @@ def var_ops(ctx, op, args):
                     mn("VariableAssign", [pv, 0]),
                     mn("Nop", label=done, pad=False)]
         return [mn("VariableAssign", [pv, 0 if kind == 2 else 1])]
+    if op == "handshake":   # a PR battle routine's AI variable (Chadarnook's swap): index as is
+        return [mn("VariableAssign", [args[0], args[1]])]
     return []
 
 
@@ -404,7 +406,7 @@ def turn_rows(ctx, turn, timer=False):
     and resets the timer."""
     pre, attacks = [], []
     for op, args in turn:
-        if op == "timer_reset":
+        if op in ("timer_reset", "handshake"):   # (the handshake: act_table, after the act)
             continue
         if op == "erase":
             raise Unsupported("enemies")  # only understood as a death action
@@ -596,7 +598,10 @@ def compile_script(ctx, main, counter):
         # PR battle script sc_b_2016 owns the actual NoSelectChad animation and targeting.
         # That routine waits for AI variable 9, which the PR's original AIs set just before
         # each swap.  Preserve that handshake when replacing the seed mod's F5 pair; otherwise the
-        # painting remains selected forever and the demon can never be killed.
+        # painting remains selected forever and the demon can never be killed.  The PR's AIs set
+        # it after the turn's act (IsEnemyAttackJump), as the SNES swaps after its attacks: set
+        # before the act, the painting swapped back on arrival, the demon's timer-reset act never
+        # ran, and two swaps overlapped, leaving the demon targetable but drawn invisible.
         def entrance_signals(ops):
             if ctx.enemy_id not in (286, 328):
                 return ops
@@ -605,7 +610,8 @@ def compile_script(ctx, main, counter):
                 op, a = ops[i]
                 if (i + 1 < len(ops) and op == "enemies" and a[1] == 2 and
                         ops[i + 1][0] == "enemies" and ops[i + 1][1][1] == 1):
-                    out.append(("var", (9, 1)))
+                    out.append(("handshake", (9, 1)))
+                    ctx.direct.add(9)
                     i += 2
                     continue
                 out.append((op, a))
@@ -647,6 +653,45 @@ def compile_script(ctx, main, counter):
         emit(mn("EndTable"))
         emit(mn("JumpBattleAI"))
 
+    TURN_ROWS = {"Act", "TimerAttackAct", "LoopAct"}
+
+    def act_table(pre, rows, actions):
+        """A block's variable updates and table. A block that ends in a PR routine's handshake (Chadarnook's
+        swap) sets it, and its other variables, after its last act, the PR's own idiom (IsEnemyAttackJump,
+        sc_ai_11E): the act and a timer reset run first, and a block of several turns counts them."""
+        if not any(op == "handshake" for op, _ in actions):
+            for m in pre:
+                emit(m)
+            table(rows)
+            return
+        after = ctx.label("after_act")
+        emit(mn("StartTable"))
+        for r in counters:
+            emit(r)
+        for r in rows:
+            emit(r)
+        emit(mn("IsEnemyAttackJump", [after]))
+        emit(mn("EndTable"))
+        emit(mn("JumpBattleAI"))
+        emit(mn("Nop", label=after, pad=False))
+        n = sum(1 for r in rows if r["mnemonic"] in TURN_ROWS)
+        if n > 1:
+            count, last = ctx._new(("turns", after)), ctx.label("last_act")
+            emit(mn("ValueCalc", [count, 1], s=["＋"]))
+            emit(mn("IsVariableComparison", [count, n, last], s=["＝"]))
+            emit(mn("EndTable"))
+            emit(mn("JumpBattleAI"))
+            emit(mn("Nop", label=last, pad=False))
+            emit(mn("VariableAssign", [count, 0]))
+        for m in pre:
+            emit(m)
+        for op, a in actions:
+            if op == "handshake":
+                for m in var_ops(ctx, op, a):
+                    emit(m)
+        emit(mn("EndTable"))
+        emit(mn("JumpBattleAI"))
+
     emit(mn("Nop", label="Main", pad=False))
     emit(mn("SyncAI"))
     jumps.append((emit(mn("IsMyCondition", [CONFUSE, 0])), 1, "confused"))
@@ -674,9 +719,7 @@ def compile_script(ctx, main, counter):
         pre, trows = turn_rows(ctx, t)
         pre_all += pre
         rows += trows
-    for m in pre_all:
-        emit(m)
-    table(rows or idle or [mn("Act", [ctx.battle], [100], pad=False)])
+    act_table(pre_all, rows or idle or [mn("Act", [ctx.battle], [100], pad=False)], [x for t in turns for x in t])
     for n, (label, conds, actions) in enumerate(branch_labels):
         start = len(out)
         emit(mn("Nop", label=label, pad=False))
@@ -693,9 +736,7 @@ def compile_script(ctx, main, counter):
             tp, tr = turn_rows(ctx, t, timer=timer and k == 0)
             pre += tp
             brows += tr
-        for m in pre:
-            emit(m)
-        table(brows or idle or [mn("Act", [ctx.battle], [100], pad=False)])
+        act_table(pre, brows or idle or [mn("Act", [ctx.battle], [100], pad=False)], actions)
     for n, (triggers, conds, actions) in enumerate(routes):
         label = f"counter{n}"
         emit(mn("Nop", label=label, pad=False))
