@@ -43,6 +43,8 @@ LAST = {}  # {"multipliers": {ability id: the mod multiplier / vanilla's}} for t
 # the profile runs the mod's own AI scripts (port.py sets it): their Special (0xEF) needs an ability even where the mod
 # kept the byte of a monster the PR gives no special
 SNES_AI = False
+# profiles.rom_battle_bits (port.py sets it): the specials the PR lacks, and a copy's unblockable bit from its byte
+ROM_BITS = False
 
 
 _SPECIALS = None
@@ -137,7 +139,7 @@ def plan(van, bnw):
     # (0xEF), Rage and Sketch fell back to Fight: BNW's Ninja lost Vanish, Spirit Sleep, Maiden Imp, Magic Pot x4,
     # Gold/Red Dragon x1.5 (audit 2026-12-18). Not for a mod that kept the byte (the PR made those its own way).
     lacking_ids = set()
-    if sharers:
+    if sharers and ROM_BITS:
         base = max(sharers, key=lambda a: (len(sharers[a]), -a))
         lacking = {}
         for e in range(min(len(ve), len(be), 384)):
@@ -283,7 +285,7 @@ def port(van, bnw, tables, messages, log, profile=None):
         row["system_id"] = system
         if unblockable:
             row["content_flag_group_id"] = UNBLOCKABLE_FLAG
-        elif row["content_flag_group_id"] == UNBLOCKABLE_FLAG:
+        elif row["content_flag_group_id"] == UNBLOCKABLE_FLAG and ROM_BITS:
             # the template's (BNW's Slurm, Crawler and Asura copies couldn't be dodged; their bytes have no bit 7)
             row["content_flag_group_id"] = "0"
         if aid in LACKING:

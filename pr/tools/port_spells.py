@@ -242,6 +242,8 @@ class SpellPorter:
         import profiles
         self.profile = profile or profiles.Profile()
         self.van, self.bnw, self.log = van, bnw, log
+        # the spell bits the template's row used to decide (effect_fields, Reflect, the menu): profiles.rom_battle_bits
+        self.spell_bits = bool(getattr(self.profile, "rom_battle_bits", False))
         self.ab = tables.setdefault("ability", P.Table("ability"))
         self.vab = P.Table("ability")  # untouched vanilla rows: templates must never see ported data
         self.fg = tables.setdefault("function_group", P.Table("function_group"))
@@ -411,7 +413,7 @@ class SpellPorter:
         # nothing left (the template's statuses gone, no damage of the mod's): an empty group, not the template's, which
         # still held those statuses (BNW's Bedevil on Specter only Muddled; effect_fields gives it its effect); but the
         # same special effect keeps the template's, whose condition is the effect's own (Overcast's 82, no SNES status)
-        if not funcs and b.effect == tmpl_spell.effect != NO_EFFECT:
+        if not funcs and (b.effect == tmpl_spell.effect != NO_EFFECT or not self.spell_bits):
             return gid, standard_value
         return self.function_group(funcs[:3]), standard_value
 
@@ -645,19 +647,20 @@ class SpellPorter:
             group, new["standard_value"] = self.battle_fields(tmpl_spell, tmpl_row, b)
             new["battle_function_group_id"] = str(group)
             label = S.spell_label(self.bnw, b.id, b.name) or str(b.id)
-            self.effect_fields(tmpl_spell, tmpl_row, b, new, label)
-            # flags2's own bits, which the template's row carried: Reflect can't bounce it (BNW's HasteX, RegenX, SleepX
-            # bounced off a Reflecting ally; its Demi, Drain, Osmose went through the party's Reflect), and the menu
-            # (Dispel and !Defib were usable there in the PR only)
-            refl = "1" if b.flags2 & NO_REFLECT_FLAG else "0"
-            if new["invalid_reflection"] != refl:
-                new["invalid_reflection"] = refl
-                self.fixes["reflect"].append(label)
-            if not b.flags2 & MENU_FLAG and new["menu_function_group_id"] != "0":
-                new["menu_function_group_id"] = "0"
-                self.fixes["not in the menu"].append(label)
-            elif b.flags2 & MENU_FLAG and new["menu_function_group_id"] == "0":
-                self.fixes["menu use without a menu effect (template has none)"].append(label)
+            if self.spell_bits:
+                self.effect_fields(tmpl_spell, tmpl_row, b, new, label)
+                # flags2's own bits, which the template's row carried: Reflect can't bounce it (BNW's HasteX, RegenX,
+                # SleepX bounced off a Reflecting ally; its Demi, Drain, Osmose went through the party's Reflect), and
+                # the menu (Dispel and !Defib were usable there in the PR only)
+                refl = "1" if b.flags2 & NO_REFLECT_FLAG else "0"
+                if new["invalid_reflection"] != refl:
+                    new["invalid_reflection"] = refl
+                    self.fixes["reflect"].append(label)
+                if not b.flags2 & MENU_FLAG and new["menu_function_group_id"] != "0":
+                    new["menu_function_group_id"] = "0"
+                    self.fixes["not in the menu"].append(label)
+                elif b.flags2 & MENU_FLAG and new["menu_function_group_id"] == "0":
+                    self.fixes["menu use without a menu effect (template has none)"].append(label)
             if new != row:
                 self.ab.rows[k] = new
                 self.changed["ability"].add(k)
