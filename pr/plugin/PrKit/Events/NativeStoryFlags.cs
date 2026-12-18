@@ -6,7 +6,8 @@ namespace PrKit.Events
 {
     // Native map scripts can still check scenario flags for events handled by the SNES port. Read the
     // equivalent completed events from the port's state so new games and older saves agree. The pairs are the
-    // hosted package's "native_flags" (the game's rows of data/snes_native_flags.json); Add puts one more in by code.
+    // hosted package's "native_flags" (the game's rows of data/snes_native_flags.json); Add puts one more in by code. A row
+    // the port marked cut (the mod's version of the scene's SNES event plays none) reads as set from the start.
     public static class NativeStoryFlags
     {
         static readonly Dictionary<(int Segment, int Index), int> completed = new();
@@ -31,7 +32,13 @@ namespace PrKit.Events
         {
             if (__result != 0 || !SnesEventHost.Loaded || __0 == null || __0.Pointer != __instance.scenario?.Pointer) return;
             var key = (__2, __1);
-            if ((completed.TryGetValue(key, out int bit) || SnesEventRunner.Package?.NativeFlags.TryGetValue(key, out bit) == true)
+            var pkg = SnesEventRunner.Package;
+            if (pkg?.NativeCut.Contains(key) == true)
+            {
+                __result = 1;          // the mod cut the scene: the remaster's own one stays cut too
+                return;
+            }
+            if ((completed.TryGetValue(key, out int bit) || pkg?.NativeFlags.TryGetValue(key, out bit) == true)
                 && SnesEventRunner.State?.Bit(bit) == true)
                 __result = 1;
         }

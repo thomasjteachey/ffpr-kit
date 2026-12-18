@@ -1020,7 +1020,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     a, n = INIT_NPC_SWITCH
     extra["init_bits"] = {"first": NPC_BIT, "hex": bytes(rom.data[hirom(a):hirom(a) + n]).hex()}
     # the PR scenario flags the remaster's own scripts check for scenes the VM plays (data/snes_native_flags.json)
-    flags = native_flags()
+    flags = native_flags(rom=rom)
     if flags:
         extra["native_flags"] = flags
     if added_points:
@@ -1046,13 +1046,29 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                "commands": rom.notes})
 
 
-def native_flags(game="ff5"):
+def native_flags(game="ff5", rom=None):
     """[[segment, flag index, SNES event bit]]: the game's rows of data/snes_native_flags.json (KitDataMissing without
-    the file: a port without it would quietly leave the scenes' flags out)."""
+    the file: a port without it would quietly leave the scenes' flags out). A row that names its scene's SNES event
+    (its fifth column) gets a fourth, 1, when the mod's version of that event plays no scene (scene_cut): the mod cut
+    it, so the remaster's own scene stays cut too (NativeStoryFlags reads the flag as set)."""
     from kit_data import kit_data
     path = kit_data(os.path.join(DATA, "snes_native_flags.json"), "the PR scenario flags of scenes the VM plays")
     with open(path, encoding="utf-8") as f:
-        return [r[:3] for r in json.load(f).get(game, [])]
+        rows = json.load(f).get(game, [])
+    out = []
+    for r in rows:
+        row = list(r[:3])
+        if rom is not None and len(r) > 4 and r[4] is not None and scene_cut(rom, r[4]):
+            row.append(1)
+        out.append(row)
+    return out
+
+
+def scene_cut(rom, e):
+    """Whether event e, with every event it calls, plays no scene in this ROM (snes_event_common.plays_scene): a mod
+    that cut the scene left bit writes in its place."""
+    steps = [op for x in sorted(calls(rom, e)) for _pos, op, _n in walk(_body_bytes(rom, rom.events[x]), 0, rom.dl)]
+    return bool(steps) and not C.plays_scene(steps, rom.dl)
 
 
 def battle_groups(data):

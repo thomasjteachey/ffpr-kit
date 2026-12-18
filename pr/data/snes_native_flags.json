@@ -1,5 +1,5 @@
 {
-  "_about": "PR scenario flags that the remaster's own map scripts check for scenes an SNES port plays on the event VM, by game: [segment, flag index, SNES event bit, the scene]. While a port's package hosts the game (tools/<game>_events.py writes the game's rows as the package's \"native_flags\"), the kit's NativeStoryFlags reads such a flag as set once the SNES event bit is set in the VM's state, so a new game or a save that played the SNES scene agrees with the native scripts. Each row is the game's: the same SNES bit marks the same scene in every mod of that game.",
+  "_about": "PR scenario flags that the remaster's own map scripts check for scenes an SNES port plays on the event VM, by game: [segment, flag index, SNES event bit, the scene]. While a port's package hosts the game (tools/<game>_events.py writes the game's rows as the package's \"native_flags\"), the kit's NativeStoryFlags reads such a flag as set once the SNES event bit is set in the VM's state, so a new game or a save that played the SNES scene agrees with the native scripts. Each row is the game's: the same SNES bit marks the same scene in every mod of that game. An optional fifth column names the SNES event that plays the scene in the original game: when a mod's version of that event plays no scene (only bit writes, as Career Day's cut scenes), the port marks the row cut (a fourth column, 1, in the package) and the flag reads as set from the start, so the remaster's own scene stays cut too.",
   "ff5": [
     [0, 2, 306, "Tycoon Meteor: the rescue and the party's first meeting with Galuf"],
     [0, 3, 16, "Tycoon Meteor: the rescue and the party's first meeting with Galuf"],
@@ -8,6 +8,7 @@
     [0, 8, 19, "Pirates' Hideout: the approach, the lookout scenes and Faris joining"],
     [0, 9, 20, "Pirates' Hideout: the approach, the lookout scenes and Faris joining"],
     [0, 10, 284, "Pirates' Hideout: the approach, the lookout scenes and Faris joining"],
-    [0, 12, 21, "Pirates' Hideout: the approach, the lookout scenes and Faris joining"]
+    [0, 12, 21, "Pirates' Hideout: the approach, the lookout scenes and Faris joining"],
+    [0, 36, 43, "Tycoon return: the chancellor's welcome, the night on the balcony and the next morning (sc_e_0037)", 101]
   ]
 }

@@ -7,6 +7,7 @@ needs and nothing a game's event format decides.
   pack(spans)                  event bodies gathered from anywhere in a ROM into one code blob (games whose events
                                address each other by index and branch only forward by length, as FF V's do)
   walk(code, start, dl, ...)   one event's commands by a game's size_at (and branch reach)
+  plays_scene(steps, dl)       whether commands show anything (more than bit writes)
   match_object(objs, kind, x, y)   the PR object that stands for an SNES NPC or tile trigger
   read_alignment(path, ...)    a tile alignment file -> {SNES map: [(PR id, room, dx, dy, aligned)]}
   FrontEnd(spec)               the front end a game's event module builds on: rooms, warps, owned maps, the package
@@ -122,6 +123,22 @@ def walk(code, start, dl, size_at, limit=0x4000, reach=None):
             break
         pos += n
     return out
+
+
+# primitives that only change the story's state: an event made of nothing else plays no scene
+STATE_ONLY_PRIMS = frozenset({"event_bit", "battle_bit", "word", "nop", "return", "end", "call"})
+
+
+def plays_scene(steps, dl):
+    """Whether the commands (op codes) show anything: a line, an actor, a fade, a warp, a battle, a song... Anything
+    the dialect lists outside STATE_ONLY_PRIMS, or doesn't list at all (party and object actions), counts. A mod that
+    cuts a scene keeps the vanilla event's place with bit writes only (Career Day's Tycoon return): that event plays
+    none, and the remaster's own scene for it is cut too (snes_native_flags.json, a row's scene event)."""
+    for op in steps:
+        row = dl["ops"].get(f"{op:02X}")
+        if row is None or row["prim"] not in STATE_ONLY_PRIMS:
+            return True
+    return False
 
 
 def npc_object(px, py, eid, look, direction, script_id, name):
