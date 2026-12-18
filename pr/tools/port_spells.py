@@ -154,6 +154,27 @@ def spell_record(s):
             "accuracy": s.accuracy, "effect": s.effect, "status": s.status}
 
 
+# The FF VI targeting byte (a spell record's byte 0), each bit weighted by how much it changes who a spell can hit:
+# the side it starts on and random targeting most, then single-target cursor and all-of-a-side, then whole field
+# and one side only, least the spread toggle and auto-accept.
+TARGET_BIT_WEIGHTS = {0x40: 16, 0x80: 16, 0x01: 4, 0x08: 4, 0x04: 2, 0x02: 2, 0x20: 1, 0x10: 1}
+
+
+def target_distance(a, b):
+    return sum(w for bit, w in TARGET_BIT_WEIGHTS.items() if (a ^ b) & bit)
+
+
+def nearest_target_range(table, targets):
+    """A learned targeting byte -> range table's range for `targets`: its own entry, else the entry of the nearest
+    byte vanilla uses (TARGET_BIT_WEIGHTS; ties to the lower byte). A mod's targeting no vanilla spell has kept the
+    template's range before: BNW's RegenX ($2A, the whole party) stayed vanilla Regen's single target (2026-12-18)."""
+    if targets in table:
+        return table[targets]
+    if not table:
+        return None
+    return table[min(table, key=lambda t: (target_distance(t, targets), t))]
+
+
 class SpellPorter:
     def __init__(self, van, bnw, tables, messages, log, profile=None):
         import profiles
@@ -327,6 +348,18 @@ class SpellPorter:
         out = fm.convert(value) if fm else None
         return out if out is not None else fallback
 
+    def range_for(self, col, spell, fallback):
+        """A range column for a mod spell whose targeting differs from its template's: the targeting byte's range
+        (nearest_target_range for a byte no vanilla spell has). A column learned from another field keeps the
+        template's: menu_renge_id is learned from flags2, which says whether a spell works in the menu but not how
+        many it hits, and the targeting byte used to be looked up in that table by mistake (it only ever matched by
+        chance, giving the template's value)."""
+        fm = self.maps.get(col)
+        if not fm or fm.snes_field != "targets":
+            return fallback
+        out = nearest_target_range(fm.table, spell.targets)
+        return out if out is not None else fallback
+
     def port(self):
         unmatched = []
         lore_slots = getattr(self.profile, "lore_slots", None)
@@ -389,7 +422,7 @@ class SpellPorter:
                 # commonest range, and vanilla's own differs for some (Gale Cut's 16, Vargas's group attack, as 4
                 # froze the user's battle a long while, 2026-11-22; Tentacle, Bushido, Pummel, Bum Rush)
                 new[col] = (tmpl_row[col] if b.targets == tmpl_spell.targets
-                            else self.convert(self.maps.get(col), b.targets, tmpl_row[col]))
+                            else self.range_for(col, b, tmpl_row[col]))
                 # range 9 (the whole field: Quake, W Wind, Merton) only on a template whose function is built for
                 # it; any other function, given 9, hits the wrong side: a mod's Exploder (byte $04, templated on the
                 # Lore's 163, range 3) blew up the Bomb's fellow monsters instead of the party its script aims at
