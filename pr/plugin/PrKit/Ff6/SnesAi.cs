@@ -463,7 +463,11 @@ namespace PrKit.Ff6
             if (mask == 0) return false;
             r.Fc = mask;
             unit = UnitOf(mask);
-            if (code == 0x36) r.Fc = 0;
+            // C2/1D4F-1D52: "self" was meant to leave no forced target, but STZ $FC runs twice with an 8-bit A,
+            // so only $FC (the characters' byte) is cleared and a monster's own bit in $FD stays: its "if itself
+            // has / lacks status" checks work (BNW Hidon's Clyde stops recasting Safeguard once Safe), and an
+            // attack after an "if itself" check with no F1 goes at itself (Flame Eater's Fire off its own Reflect)
+            if (code == 0x36) r.Fc &= ~0xFF;
             return true;
         }
 
