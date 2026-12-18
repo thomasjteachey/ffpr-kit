@@ -20,6 +20,12 @@ class Profile:
     spell_bank_only = False  # True: espers teach nothing in battle (learn rate 0); spells come from
                              # the plugin's SP bank instead (a mod's c2.asm "Remove learning spells")
     fixed_spell_heals = {}  # SNES effect id -> HP per point of spell power, for spells with the healing flag
+    # the porter takes the ROM's battle bits the templates used to decide: spells' MP, effect programs, fractions,
+    # Reflect and menu (port_spells); monsters' human, can't-run and can't-sketch bits, sketch pairs, the specials the PR
+    # lacks and their unblockable bit (port, port_encounters, port_skills, port_specials). On for a mod whose bytes mean
+    # vanilla's (BNW, checked cell by cell); off keeps the templates' (T-Edition's didn't: its Level ? Death lost LEVEL5,
+    # Siren took Mind Blast's program, ability 218 filled its sketches; WC and BC seeds weren't checked)
+    rom_battle_bits = False
     esper_learning = "snes"  # "snes": an esper's 5 (rate, spell) pairs, the PR's learn rate = the SNES
                              # rate (Ramuh Bolt x10 = 10); "bnw": a mod's 3 (SP cost, spell) pairs
     monster_names = False  # True: the mod's monster names onto the PR's (tools/port_names.py; with

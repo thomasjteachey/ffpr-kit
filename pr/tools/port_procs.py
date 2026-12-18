@@ -88,11 +88,13 @@ class ProcPorter:
         if new != proc:
             self.ab.rows[proc_id] = new
             self.changed["ability"].add(proc_id)
+        self.sp.follow_elements(spell_id, proc_id)
 
     def new_copy(self, spell_id):
         k = max(self.ab.rows) + 1
         self.ab.rows[k] = dict(self.ab[spell_id], id=str(k), sort_id=str(k), **PROC_OWN)
         self.changed["ability"].add(k)
+        self.sp.follow_elements(spell_id, k)
         content = self.sp.content
         cid = max(content.rows) + 1
         content.rows[cid] = {"id": str(cid), "mes_id_name": "None", "mes_id_battle": "None",
