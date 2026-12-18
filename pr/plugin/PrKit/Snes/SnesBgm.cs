@@ -23,7 +23,7 @@ namespace PrKit.Snes
     // the rules give one of the pack's songs, the game's instance on that channel is muted and the player
     // plays the song in step: starts (with the game's fade-in), stops and fades, a battle song over the
     // field's (Suspend/Resume: the field song carries on where it was after the fight, with FF6's driver's
-    // own fade-in), the battle's song per monster party (BattleController.PlayBGM's id rewritten: a party
+    // own fade-in), the battle's song per monster party (BattleEnemyInstanceData.GetBgmId's id rewritten: a party
     // that keeps the field song, or has its own where the game keeps the field's), a song's next part
     // (rules.Jumps), the game's pitch, the master and BGM volume settings, the audio driver's pauses. A
     // slot holding one of the game's own songs (rules.Songs[slot].GameTrack) has the game play that track.
@@ -99,7 +99,10 @@ namespace PrKit.Snes
                 new[] { typeof(AudioManager.SeadCategory), typeof(float), typeof(float) });
             Hooks.Patch(h, t, "SuspendDriver", typeof(SnesBgm), nameof(SuspendDriver_Prefix));
             Hooks.Patch(h, t, "ResumeDriver", typeof(SnesBgm), nameof(ResumeDriver_Prefix));
-            Hooks.Patch(h, typeof(BattleController), "PlayBGM", typeof(SnesBgm), nameof(BattleBgm_Prefix), null, new[] { typeof(int) });
+            // the battle's song: the battle asks its enemy data for it (GetBgmId: the party row's), then plays it on
+            // the second channel, or resumes the field's for 0 (BattleController.PlayBGM: a Harmony prefix there never
+            // runs, 2026-12-17 laptop runs of WC and T-Edition 0.1.16, likely inlined in the native code)
+            Hooks.Patch(h, typeof(BattleEnemyInstanceData), "GetBgmId", typeof(SnesBgm), null, nameof(BattleBgm_Postfix));
             // a mod's new songs by ids the game has no track for: it loads and checks the carrier instead
             // (its own code dereferences the track's asset unchecked)
             Hooks.Patch(h, t, "RequestLoadBGMAsset", typeof(SnesBgm), nameof(LoadBgm_Prefix), null, new[] { typeof(int) });
@@ -208,23 +211,29 @@ namespace PrKit.Snes
         }
 
         // the battle's own song (rules.Battles by monster party): keep the field's, or play one where the
-        // game keeps the field's
-        public static void BattleBgm_Prefix(ref int __0)
+        // game keeps the field's. GetBgmId's result is what BattleController.PlayBGM gets.
+        // The party is the enemy data's own (the row GetBgmId reads the song from).
+        public static void BattleBgm_Postfix(BattleEnemyInstanceData __instance, ref int __result)
         {
             try
             {
                 if (!Active) return;
-                int party = BattlePlugManager.Instance()?.MonsterParty?.Id ?? 0;
+                int party = __instance?.monsterParty?.Id ?? BattlePlugManager.Instance()?.MonsterParty?.Id ?? 0;
                 battleParty = party;
-                if (!Rules.Battles.TryGetValue(party, out int slot)) return;
+                if (!Rules.Battles.TryGetValue(party, out int slot))
+                {
+                    Note($"battle (party {party}): the game's track {__result} (no rule)");
+                    return;
+                }
                 if (slot < 0)
                 {
-                    if (__0 != 0) Note($"battle (party {party}): keeps the field's song (the game's was {__0})");
-                    __0 = 0;
+                    if (__result != 0) Note($"battle (party {party}): keeps the field's song (the game's was {__result})");
+                    __result = 0;
                     return;
                 }
                 pendingBattleSlot = slot;
-                if (__0 == 0) __0 = FirstTrackOf(slot);
+                if (__result == 0) __result = FirstTrackOf(slot);
+                Note($"battle (party {party}): slot {slot:X2} {Rules.SongName(slot)} (the game's track {__result})");
             }
             catch (Exception e) { Hooks.WarnOnce("snes-bgm-battle", e); }
         }
