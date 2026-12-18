@@ -51,6 +51,13 @@ MAGITEK_DESCRIPTIONS = {
     224: "Attempts to banish one enemy.",
     225: "Deals non-elemental damage to one enemy and may inflict Sap.",
 }
+MENU_FLAG = 0x01        # flags2 bit: usable in the menu (vanilla: menu_function_group_id is set exactly on these)
+NO_REFLECT_FLAG = 0x02  # flags2 bit: Reflect can't bounce it (vanilla: invalid_reflection on all 249 spells)
+MP_FLAG = 0x80          # flags2 bit: the spell hits / heals / drains MP instead of HP (Rasp, Osmose)
+LEVEL_FLAG = 0x40       # flags3 bit: the hit rate is a level divisor (L.5 Doom...: process LEVEL5/4/3, LEVEL_RANDOM_HOLY)
+UNIQUE_FUNC = 23        # the PR's function that runs the ability's process_prog
+XZONE_EFFECT, XZONE_DEATH, DEATH = 0x23, 68, 5   # effect $23 banishes (X-Zone): the Death status as condition 68
+FIXED_DAMAGE_PROG, FIXED_DAMAGE_UNIT = "FixedDamage", 1000   # vanilla Blow Fish: standard_value 1 = 1000 damage
 HEAL_FLAG = 0x01  # flags3 bit: the spell heals (Cure, Cura...)
 HEAL_FUNC = (1, 2, 2, 0)  # the PR's recovery by Magic (every vanilla Cure-type ability's function 1)
 FIXED_HP_HEAL_FUNC = (1, 1, 2, 0)  # recover the ability's standard_value HP
@@ -193,6 +200,38 @@ def snes_accuracy(table, value):
     return out
 
 
+def fraction_func(fid, power):
+    """The PR function for a SNES fraction of HP (power / 16), as vanilla writes it: damage (33) in percent
+    (value2 2: Demi 8 -> 50, Quartr 12 -> 75, W Wind 15 -> 94); a revive (34) as 1/n when 16 divides by the
+    power (value2 5: Life 2 -> 8, Phoenix 4 -> 4), else in percent (value2 4: Life 2's 16 -> 100)."""
+    pct = min(100, round(power * 100 / 16))
+    if fid == 34 and 0 < power < 16 and 16 % power == 0:
+        return [34, 2, 5, 16 // power]
+    return [fid, 2, 4 if fid == 34 else 2, pct]
+
+
+def effect_programs(vsp, vab):
+    """What vanilla runs for each SNES special effect through a process_prog: {effect: {"prog", "data" (data_a/b/c,
+    "power" where it is the spell's power), "boss" (invalid_boss)}}, for the effects every vanilla spell does the same
+    way (Blow Fish's $1A FixedDamage, Empowerer's $36 DRAGON, Ragnarok's $12, Dischord's $1F...); and every program a
+    special effect or the level flag brings (those leave with it)."""
+    seen, progs = defaultdict(set), set()
+    for s in vsp:
+        k = M.spell(s.id)
+        r = vab.rows.get(k)
+        if not r or r["process_prog"] == "None":
+            continue
+        if s.effect != NO_EFFECT or s.flags3 & LEVEL_FLAG:
+            progs.add(r["process_prog"])
+        if s.effect == NO_EFFECT or s.flags3 & LEVEL_FLAG:
+            continue
+        data = tuple("power" if c == "data_a" and r[c] == str(s.power) and s.power else r[c]
+                     for c in ("data_a", "data_b", "data_c"))
+        seen[s.effect].add((r["process_prog"], data, r["invalid_boss"]))
+    out = {e: {"prog": p, "data": d, "boss": b} for e, v in seen.items() if len(v) == 1 for p, d, b in v}
+    return out, progs
+
+
 def element_members(table):
     """Each element bit's PR attribute, from a learned element byte -> attribute_id table: its one-bit entries."""
     return {bit: int(v) for bit, v in table.items() if bit and not bit & (bit - 1) and v != "0"}
@@ -210,6 +249,7 @@ class SpellPorter:
         self.casting_groups = G.GroupTable("condition_group", "condition_id", ("type_id", "invocation_rate"), self.cg)
         self.ag = tables.setdefault("attribute_group", P.Table("attribute_group"))
         self.pending_elements = {}   # PR ability -> the element set its group is made for (add_element_groups)
+        self.element_copies = defaultdict(set)   # PR ability -> rows copied from it before then (proc copies)
         self.le = tables.setdefault("learning", P.Table("learning"))
         self.mc = tables.setdefault("message_conclusion", P.Table("message_conclusion"))
         self.templates = {}   # PR ability -> SNES spell id of the vanilla spell its row was built on
@@ -232,6 +272,8 @@ class SpellPorter:
                                 min_purity=0.85)
         self.content = tables.setdefault("content", self.content)
         self.content_by_ability = {int(r["type_value"]): r for r in self.content if r["type_id"] == "4"}
+        self.effect_impl, self.effect_progs = effect_programs(self.vsp, self.vab)
+        self.fixes = defaultdict(list)   # what effect_fields changed, by kind, for the log
         self._index_names()
 
     # --- templates ------------------------------------------------------------
@@ -366,14 +408,106 @@ class SpellPorter:
                 funcs.append([9, conds[0], 0, 0])
             else:
                 funcs.append([10, self.new_condition_group(conds), 0, 0])
-        return (self.function_group(funcs[:3]) if funcs else gid), standard_value
+        # nothing left (the template's statuses gone, no damage of the mod's): an empty group, not the template's, which
+        # still held those statuses (BNW's Bedevil on Specter only Muddled; effect_fields gives it its effect); but the
+        # same special effect keeps the template's, whose condition is the effect's own (Overcast's 82, no SNES status)
+        if not funcs and b.effect == tmpl_spell.effect != NO_EFFECT:
+            return gid, standard_value
+        return self.function_group(funcs[:3]), standard_value
+
+    def effect_fields(self, t, trow, b, new, label):
+        """What battle_fields leaves to the template but the mod's spell says otherwise (BNW audit 2026-12-18):
+        * the MP bit (flags2 $80): HP damage / drain / heal <-> MP (Rasp's (3, 2), Osmose's (69, 2), MP heal (1, x, 3));
+          BNW's Leech, Bedevil, Purge and Tapir hit HP;
+        * the special effect's program: a template's process_prog came with its effect or level flag and leaves with
+          them (BNW's Black Omen on L.4 Flare hit only levels divisible by 4, Discord on Dischord halved levels and
+          missed bosses, Tapir on vanilla's ran BAKU's full restore, Ragnarok kept Metamorphose); a mod's effect that
+          vanilla runs through one program gets it (BNW's $1A Ragnarok / Meltdown / X-Meteo: FixedDamage);
+        * fractions (flags3 $80): the template's percentage is the template's power (BNW's Phoenix revived at 1/4, not
+          full; Grav Bomb, Cyclonic, Lode Stone), and a fractional spell on a plain template (Air Blast on Aero) dealt
+          power-8 magic damage;
+        * effect $23 (X-Zone) makes the Death status a banish (condition 68): a mod's spell without it kills (Snare).
+        Changes `new` (process_prog, data_a/b/c, invalid_boss, battle_function_group_id, standard_value) in place."""
+        funcs = fsig(self.fg, int(new["battle_function_group_id"]))
+        before = [list(f) for f in funcs]
+        heal = bool(b.flags3 & HEAL_FLAG)
+        # MP bit
+        tm, bm = bool(t.flags2 & MP_FLAG), bool(b.flags2 & MP_FLAG)
+        if tm != bm:
+            for f in funcs:
+                if f[0] in (3, 69) and f[1] in (1, 2):
+                    f[1] = 2 if bm else 1
+                elif f[0] == 1 and f[2] in (2, 3):
+                    f[2] = 3 if bm else 2
+        # the special effect's program
+        prog = new["process_prog"]
+        fixed = None
+        # the effect drives a spell that has one: the level flag counts only without (BNW sets it on Golem and Mantra)
+        if b.effect != t.effect or b.effect == NO_EFFECT and b.flags3 & LEVEL_FLAG != t.flags3 & LEVEL_FLAG:
+            impl = self.effect_impl.get(b.effect) if b.effect != NO_EFFECT and not b.flags3 & LEVEL_FLAG else None
+            if impl and not heal:
+                prog = impl["prog"]
+                for c, v in zip(("data_a", "data_b", "data_c"), impl["data"]):
+                    new[c] = str(b.power) if v == "power" else v
+                new["invalid_boss"] = impl["boss"]
+                funcs = [[UNIQUE_FUNC, 0, 0, 0]] + [f for f in funcs if f[0] in STATUS_FUNCS]
+            elif trow["process_prog"] in self.effect_progs:
+                boss_prog = trow["invalid_boss"] != "0" and any(
+                    v["prog"] == trow["process_prog"] and v["boss"] != "0" for v in self.effect_impl.values())
+                prog = "None"
+                new["data_a"] = new["data_b"] = new["data_c"] = "0"
+                if boss_prog:
+                    new["invalid_boss"] = "0"
+                funcs = [f for f in funcs if f[0] != UNIQUE_FUNC]
+                if b.power and not heal and not any(f[0] in (1, 2, 3, 33, 69) for f in funcs):
+                    funcs.insert(0, list(PHYSICAL_DAMAGE_FUNC if b.flags1 & 0x01 else MAGIC_DAMAGE_FUNC))
+                    if bm:
+                        funcs[0][1] = 2
+                    new["standard_value"] = str(b.power)
+                elif heal and b.power and not any(f[0] in (1, 34) for f in funcs):
+                    funcs.insert(0, [1, 2, 3 if bm else 2, 0])
+                    new["standard_value"] = str(b.power)
+        if prog == FIXED_DAMAGE_PROG and not heal:
+            # the PR's fixed damage is standard_value x 1000; a mod's own amount (profile.fixed_spell_heals: BNW's
+            # BlowFish is power x 50, c2.asm) where it comes out whole (Ragnarok 200 -> 10000, Blow Fish 20 -> 1000)
+            scale = self.profile.fixed_spell_heals.get(b.effect)
+            if scale is not None:
+                amount = b.power * scale
+                fixed = amount // FIXED_DAMAGE_UNIT if amount % FIXED_DAMAGE_UNIT == 0 else None
+                if fixed is None:
+                    self.fixes["fixed damage not whole thousands"].append(f"{label} {amount}")
+                else:
+                    new["standard_value"] = str(fixed)
+        # fractions
+        if b.flags3 & FRACTION_FLAG:
+            fid = 34 if heal else 33
+            have = [f for f in funcs if f[0] == fid and f[1] == 2]
+            if have and (b.power != t.power or not t.flags3 & FRACTION_FLAG):
+                for f in have:
+                    f[:] = fraction_func(fid, b.power)
+            elif not have and fid == 33 and b.power and prog == "None":
+                funcs = [f for f in funcs if f[0] not in (2, 3)]
+                funcs.insert(0, fraction_func(33, b.power))
+            new["standard_value"] = str(b.power) if fid == 33 or new["standard_value"] == str(t.power) else new["standard_value"]
+        # X-Zone's banish
+        if t.effect == XZONE_EFFECT and b.effect != XZONE_EFFECT:
+            for f in funcs:
+                if f[0] == 9 and f[1] == XZONE_DEATH:
+                    f[1] = DEATH
+        new["process_prog"] = prog
+        if funcs != before:
+            new["battle_function_group_id"] = str(self.function_group(funcs[:3]) if funcs else 0)
+        for kind, did in (("MP bit", tm != bm), ("effect program", prog != trow["process_prog"]),
+                          ("fraction", b.flags3 & FRACTION_FLAG and funcs != before)):
+            if did:
+                self.fixes[kind].append(label)
 
     # --- main -----------------------------------------------------------------------
     def convert(self, fm, value, fallback):
         out = fm.convert(value) if fm else None
         return out if out is not None else fallback
 
-    def elements_for(self, spell, tmpl_row, k=None):
+    def elements_for(self, spell, tmpl_row, k=None, tmpl=None):
         """attribute_id and attribute_group_id for the spell's element byte: the learned tables', else (a set of
         elements no vanilla spell has) one element as attribute_id, several as a group of them (attribute_id 0, the
         way vanilla's Merton and Flash Rain have theirs; add_element_groups makes the group). BNW's Ice+Wind
@@ -381,11 +515,15 @@ class SpellPorter:
         Holy (2026-12-18)."""
         cols = ("attribute_id", "attribute_group_id")
         out = {c: self.convert(self.maps.get(c), spell.elements, None) for c in cols}
-        if None not in out.values():
-            return out
         aid = self.maps.get("attribute_id")
         singles = element_members(aid.table) if aid and aid.snes_field == "elements" else {}
         bits = [1 << i for i in range(8) if spell.elements >> i & 1]
+        # a set of elements is the PR's own choice only for its own spell: vanilla's Flash Rain ($82, Ice + Water) is
+        # Bolt + Water in the PR, and BNW's Surge ($82) took that (BNW audit 2026-12-18); another spell gets its bits
+        own = tmpl is None or spell.elements == tmpl.elements
+        if None not in out.values() and (own or len(bits) < 2 or any(b not in singles for b in bits)
+                                         or self.group_members(out) == {str(singles[b]) for b in bits}):
+            return out
         if not bits or any(b not in singles for b in bits):
             return {c: tmpl_row[c] for c in cols}
         if len(bits) == 1:
@@ -393,16 +531,32 @@ class SpellPorter:
         self.pending_elements[k] = frozenset((singles[b], "0") for b in bits)
         return {"attribute_id": "0", "attribute_group_id": tmpl_row["attribute_group_id"]}
 
+    def group_members(self, out):
+        """The attribute ids of an attribute_group_id / attribute_id pair's group (None for a single element)."""
+        if out["attribute_id"] != "0" or out["attribute_group_id"] in ("0", None):
+            return None
+        return {r["attribute_id"] for r in self.ag if r["group_id"] == out["attribute_group_id"]}
+
+    def follow_elements(self, src, copy):
+        """Row `copy` was copied from ability `src`: add_element_groups gives it src's group too (BNW's Storm proc
+        276 kept its template's none: the copy was made before the group)."""
+        self.element_copies[src].add(copy)
+
     def add_element_groups(self):
         """The groups for elements_for's element sets, found or made once every other porter has made its attribute
         groups (port.py calls this after them), so the resistance groups keep their ids."""
         groups = G.GroupTable("attribute_group", "attribute_id", ("type_id",), self.ag)
+        followers = set()
         for k, members in sorted(self.pending_elements.items()):
-            self.ab.rows[k] = dict(self.ab.rows[k], attribute_group_id=str(groups.find_or_create(members)))
+            gid = str(groups.find_or_create(members))
+            for row in [k] + sorted(self.element_copies.get(k, ())):
+                if row in self.ab.rows:
+                    self.ab.rows[row] = dict(self.ab.rows[row], attribute_id="0", attribute_group_id=gid)
+                    followers.add(row)
         added = {int(self.ag.rows[r]["group_id"]) for r in groups.new_rows}
         if added:
             self.log(f"element groups added: {', '.join(f'{g} {sorted(m[0] for m in groups.groups[g])}' for g in sorted(added))}")
-        return {"attribute_group": set(groups.new_rows), "ability": set(self.pending_elements)}
+        return {"attribute_group": set(groups.new_rows), "ability": followers}
 
     def range_for(self, col, spell, fallback):
         """A range column for a mod spell whose targeting differs from its template's: the targeting byte's range
@@ -473,7 +627,7 @@ class SpellPorter:
             acc = self.maps.get("accuracy_rate")
             new["accuracy_rate"] = ((snes_accuracy(acc.table, b.accuracy) if acc.snes_field == "accuracy"
                                      else acc.convert(b.accuracy)) if acc else None) or tmpl_row["accuracy_rate"]
-            new.update(self.elements_for(b, tmpl_row, k))
+            new.update(self.elements_for(b, tmpl_row, k, tmpl_spell))
             for col in ("renge_id", "battle_renge_id", "menu_renge_id"):
                 # the template's own range unless the mod changed the targeting: the byte -> range map gives the
                 # commonest range, and vanilla's own differs for some (Gale Cut's 16, Vargas's group attack, as 4
@@ -490,6 +644,20 @@ class SpellPorter:
                     self.everyone_to_side.add(k)
             group, new["standard_value"] = self.battle_fields(tmpl_spell, tmpl_row, b)
             new["battle_function_group_id"] = str(group)
+            label = S.spell_label(self.bnw, b.id, b.name) or str(b.id)
+            self.effect_fields(tmpl_spell, tmpl_row, b, new, label)
+            # flags2's own bits, which the template's row carried: Reflect can't bounce it (BNW's HasteX, RegenX, SleepX
+            # bounced off a Reflecting ally; its Demi, Drain, Osmose went through the party's Reflect), and the menu
+            # (Dispel and !Defib were usable there in the PR only)
+            refl = "1" if b.flags2 & NO_REFLECT_FLAG else "0"
+            if new["invalid_reflection"] != refl:
+                new["invalid_reflection"] = refl
+                self.fixes["reflect"].append(label)
+            if not b.flags2 & MENU_FLAG and new["menu_function_group_id"] != "0":
+                new["menu_function_group_id"] = "0"
+                self.fixes["not in the menu"].append(label)
+            elif b.flags2 & MENU_FLAG and new["menu_function_group_id"] == "0":
+                self.fixes["menu use without a menu effect (template has none)"].append(label)
             if new != row:
                 self.ab.rows[k] = new
                 self.changed["ability"].add(k)
@@ -509,6 +677,8 @@ class SpellPorter:
         self.log(f"physical spells: {self.physical_swaps} damage functions switched Magic <-> Physical by the mod's bit")
         self.log(f"heals the mod added (HP recovery function): {', '.join(self.heals_added) or 'none'}")
         self.log(f"whole-field range kept to one side (template not range 9): {sorted(self.everyone_to_side) or 'none'}")
+        for kind, labels in sorted(self.fixes.items()):
+            self.log(f"  the mod's own {kind}: {', '.join(labels)}")
         self.changed["condition_group"].update(self.casting_groups.new_rows)
         self.log(f"ability: {len(self.changed['ability'])} changed; new function groups "
                  f"{len(self.changed['function_group'])}, new status groups rows {len(self.changed['condition_group'])}")

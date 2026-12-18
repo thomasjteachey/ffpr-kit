@@ -32,15 +32,22 @@ import prdata as P
 SPECIAL_NAMES = 0x0FD0D0, 10, 384  # CF/D0D0
 COPY_BASE = 7700   # copies of a shared special for monsters the mod gave a different one
 NAME_COPY_BASE = 7900   # keep name splits clear of existing specials and monster item abilities
+# specials of monsters the PR gives none (their special is other abilities, or it has none), below the AI markers
+# (port_ai MARK_TURN 7680) and above ai_compile's scaled copies (7600-7635), so no other copy's id moves
+LACKING_BASE, LACKING_END = 7640, 7680
 DAMAGE = {(2, 0, 0, 0), (23, 0, 0, 0)}
 DRAIN_HP = {(13, 1, 100, 1)}
 DRAIN_MP = {(13, 2, 100, 1), (77, 2, 0, 0)}  # the PR's own MP-drain special
 UNBLOCKABLE_FLAG = "1"
 LAST = {}  # {"multipliers": {ability id: the mod multiplier / vanilla's}} for the plugin
+# the profile runs the mod's own AI scripts (port.py sets it): their Special (0xEF) needs an ability even where the mod
+# kept the byte of a monster the PR gives no special
+SNES_AI = False
 
 
 _SPECIALS = None
 _PLANS = {}
+LACKING = set()  # the last plan's ids of specials the PR lacks (their name copies too)
 
 
 def pr_specials():
@@ -92,7 +99,10 @@ def plan(van, bnw):
     has multiple SNES names, each name after the first gets a further copy of the same effect."""
     key = (id(van), id(bnw))
     if key in _PLANS:
-        return _PLANS[key]
+        owner, writes, lacking_ids = _PLANS[key]
+        LACKING.clear()
+        LACKING.update(lacking_ids)
+        return owner, writes
     specials = pr_specials()
     ve, be = S.enemies(van), S.enemies(bnw)
     sharers = {}
@@ -122,8 +132,32 @@ def plan(van, bnw):
             for e in who:
                 owner[e] = cid
 
+    # a monster the PR gives no special (pr_specials leaves it out) still has the mod's byte: its own ability, built
+    # from the PR's commonest special (the plain-hit one most bosses share), one per distinct byte. The AI's Special
+    # (0xEF), Rage and Sketch fell back to Fight: BNW's Ninja lost Vanish, Spirit Sleep, Maiden Imp, Magic Pot x4,
+    # Gold/Red Dragon x1.5 (audit 2026-12-18). Not for a mod that kept the byte (the PR made those its own way).
+    lacking_ids = set()
+    if sharers:
+        base = max(sharers, key=lambda a: (len(sharers[a]), -a))
+        lacking = {}
+        for e in range(min(len(ve), len(be), 384)):
+            if e in specials or S.blank_enemy(bnw, e) or ve[e].raw[31] == be[e].raw[31] and not SNES_AI:
+                continue
+            if build(be[e].raw[31]) is None:
+                continue
+            lacking.setdefault(be[e].raw[31], []).append(e)
+        for i, (byte, who) in enumerate(sorted(lacking.items())):
+            cid = LACKING_BASE + i
+            if cid >= LACKING_END:
+                raise ValueError(f"more than {LACKING_END - LACKING_BASE} specials the PR lacks")
+            writes[cid] = (base, byte, who)
+            lacking_ids.add(cid)
+            for e in who:
+                owner[e] = cid
+
     names = [S.decode_name(raw).strip() for raw in bnw.table(*S.layout(bnw, "special_names", SPECIAL_NAMES))]
     next_name_copy = NAME_COPY_BASE
+    next_lacking = LACKING_BASE + len(lacking_ids)   # theirs stay in their own range: the 7900s keep their ids
     for aid, (template, byte, who) in sorted(writes.items()):
         by_name = {}
         for e in who:
@@ -133,12 +167,21 @@ def plan(van, bnw):
         first, *others = by_name.values()
         writes[aid] = (template, byte, first)
         for group in others:
-            cid = next_name_copy
-            next_name_copy += 1
+            if aid in lacking_ids:
+                cid = next_lacking
+                next_lacking += 1
+                if cid >= LACKING_END:
+                    raise ValueError(f"more than {LACKING_END - LACKING_BASE} specials the PR lacks")
+                lacking_ids.add(cid)
+            else:
+                cid = next_name_copy
+                next_name_copy += 1
             writes[cid] = (template, byte, group)
             for e in group:
                 owner[e] = cid
-    _PLANS[key] = (owner, writes)
+    _PLANS[key] = (owner, writes, lacking_ids)
+    LACKING.clear()
+    LACKING.update(lacking_ids)
     return owner, writes
 
 
@@ -240,9 +283,18 @@ def port(van, bnw, tables, messages, log, profile=None):
         row["system_id"] = system
         if unblockable:
             row["content_flag_group_id"] = UNBLOCKABLE_FLAG
-        # the PR applies vanilla's multiplier itself, keyed on the monster (seen: the mod's
-        # Phalanx, vanilla x2 / the mod x3, hit for x2); the plugin adds the mod's on top of it
-        ratio = multiplier(byte) / multiplier(ve[who[0]].raw[31])
+        elif row["content_flag_group_id"] == UNBLOCKABLE_FLAG:
+            # the template's (BNW's Slurm, Crawler and Asura copies couldn't be dodged; their bytes have no bit 7)
+            row["content_flag_group_id"] = "0"
+        if aid in LACKING:
+            # no vanilla special to keep: the row's own multiplier is the mod's (as port_monster_ext's), not the
+            # template's x1.5, and the plugin adds nothing
+            row["process_prog"], row["data_a"] = ("multiply", str(round(100 * mult))) if funcs & DAMAGE and mult != 1.0 else ("None", "0")
+            ratio = 1.0
+        else:
+            # the PR applies vanilla's multiplier itself, keyed on the monster (seen: the mod's
+            # Phalanx, vanilla x2 / the mod x3, hit for x2); the plugin adds the mod's on top of it
+            ratio = multiplier(byte) / multiplier(ve[who[0]].raw[31])
         if abs(ratio - 1.0) > 1e-6:
             mults[aid] = round(ratio, 4)
         if row != ab.rows.get(aid):
