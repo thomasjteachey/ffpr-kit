@@ -212,14 +212,19 @@ namespace PrKit.Snes
 
         // the battle's own song (rules.Battles by monster party): keep the field's, or play one where the
         // game keeps the field's. GetBgmId's result is what BattleController.PlayBGM gets.
-        public static void BattleBgm_Postfix(ref int __result)
+        // The party is the enemy data's own (the row GetBgmId reads the song from).
+        public static void BattleBgm_Postfix(BattleEnemyInstanceData __instance, ref int __result)
         {
             try
             {
                 if (!Active) return;
-                int party = BattlePlugManager.Instance()?.MonsterParty?.Id ?? 0;
+                int party = __instance?.monsterParty?.Id ?? BattlePlugManager.Instance()?.MonsterParty?.Id ?? 0;
                 battleParty = party;
-                if (!Rules.Battles.TryGetValue(party, out int slot)) return;
+                if (!Rules.Battles.TryGetValue(party, out int slot))
+                {
+                    Note($"battle (party {party}): the game's track {__result} (no rule)");
+                    return;
+                }
                 if (slot < 0)
                 {
                     if (__result != 0) Note($"battle (party {party}): keeps the field's song (the game's was {__result})");
