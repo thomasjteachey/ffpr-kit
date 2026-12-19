@@ -483,8 +483,8 @@ namespace PrKit
                 "own cell attribute): the party is put on it if it isn't there, then walks one cell, so a repeat draws a Veldt fight");
 #endif
 #if FF4_BUILD || FF5_BUILD || FF6_BUILD
-            Add("skipmoves", InterpreterCores.SkipMoves, "skipmoves [hidden|all|off]: a scene's puppet walk (Move/MoveTo) " +
-                "ends at once: hidden = only a hidden entity's (it never arrives headless), all = every walk; each skip is logged");
+            Add("skipmoves", InterpreterCores.SkipMoves, "skipmoves [hidden|all|off]: a scene's puppet walk or one-shot animation " +
+                "(Move/MoveTo/PlayAnim) ends at once: hidden = only a hidden entity's, all = every one; each skip is logged");
 #endif
             Add("fieldmaps", _ => FieldMaps.Report(), "fieldmaps: the kit's cached field lookup against FindObjectOfType<FieldMap>, and each one's time");
             Add("rosterstate", _ => SaveRoster.Report(), "rosterstate: field and owned roster readiness with the save restore revision");

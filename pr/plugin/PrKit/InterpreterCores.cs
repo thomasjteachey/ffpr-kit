@@ -45,10 +45,11 @@ namespace PrKit
         }
 
         // --- skipmoves: a scene's walk that never ends in a headless run -------------------------------------
-        // A puppet core's Move / MoveTo (Last.Interpreter.Instructions.Puppet) starts a walk and the core waits until
-        // its entity arrives. In a headless run some never do (Zozo's sc_e_0307_1: four NPCs walking off at op 792,
-        // so the scene stalls at its ExecPuppet). `skipmoves all` ends every walk as it starts (the entity stays where
-        // it is); `skipmoves hidden` only a hidden (or gone) entity's; `skipmoves off`.
+        // A puppet core's Move / MoveTo / PlayAnim (Last.Interpreter.Instructions.Puppet) starts a walk or a one-shot
+        // animation and the core waits until it ends. In a test run some never do (Zozo's sc_e_0307_1: four NPCs
+        // walking off at op 792, then Celes's blink at op 819, with graphics on or off), so the scene stalls at its
+        // ExecPuppet. `skipmoves all` ends every one as it starts (the entity stays where it is, the animation isn't
+        // played); `skipmoves hidden` only a hidden (or gone) entity's; `skipmoves off`.
         // Patched on first use, in a harness run only; each skip is logged (entity, shown or hidden, script, address).
         static int skipMode;            // 0 off, 1 hidden, 2 all
         static bool movesPatched;
@@ -64,7 +65,7 @@ namespace PrKit
             {
                 if (!Harness.Active) return "error: skipmoves is for harness runs";
                 var h = new HarmonyLib.Harmony("prkit.harness.skipmoves");
-                foreach (var name in new[] { "Move", "MoveTo" })
+                foreach (var name in new[] { "Move", "MoveTo", "PlayAnim" })
                 {
                     var m = HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.Puppet), name);
                     if (m == null) return $"error: no Puppet.{name}";
@@ -86,8 +87,9 @@ namespace PrKit
             movesSkipped++;
             string script = "";
             try { script = Last.Interpreter.Integrator.Instance?.scriptName ?? ""; } catch { }
-            lastSkip = $"entity {pc.entityID} ({(shown ? "shown" : "hidden")}) in {script} at {pc.programCounter?.currentAddress}";
-            Kit.Info("[harness] skipmoves: ended a Move of " + lastSkip);
+            string what = pc.currentInstruction?.mnemonic ?? "Move";
+            lastSkip = $"{what} of entity {pc.entityID} ({(shown ? "shown" : "hidden")}) in {script} at {pc.programCounter?.currentAddress}";
+            Kit.Info("[harness] skipmoves: ended a " + lastSkip);
             __result = Last.Interpreter.Core.Next;
             return false;
         }
