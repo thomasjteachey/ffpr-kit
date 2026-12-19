@@ -225,7 +225,9 @@ namespace PrKit.Ff6
             {
                 var pd = u[slot]?.TryCast<BattlePlayerData>();
                 int id = pd?.ownedCharacterData?.characterStatusId ?? 0;
-                return id >= 1 && id <= 14 ? id - 1 : (id > 0 ? id : -1);   // PR character 1-14 = SNES actor 0-13
+                // PR character 1-16 = SNES actor 0-15 (15 Banon = $0E, 16 Leo = $0F: BNW's Lete River Ultros aims
+                // Tentacle at Banon with F1 0E; unshifted, Banon read as Leo and the Tentacle hit the whole party)
+                return id >= 1 && id <= 16 ? id - 1 : (id > 0 ? id : -1);
             }
 
             // out of the battle: hidden by a script (F5), or by the PR's own ways of keeping a monster off the
