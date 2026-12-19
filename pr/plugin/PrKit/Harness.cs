@@ -479,6 +479,12 @@ namespace PrKit
 #if FF6_BUILD
             Add("eventstate", Ff6.HarnessStory.ReadEventState,
                 "eventstate [CATEGORY:INDEX|item:CONTENT_ID ...]: read the active party, gil, flags and item counts");
+            Add("veldtwalk", Ff6.HarnessStory.VeldtWalk, "veldtwalk: one step on the Veldt (the world map's Veldt ground, found by the game's " +
+                "own cell attribute): the party is put on it if it isn't there, then walks one cell, so a repeat draws a Veldt fight");
+#endif
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD
+            Add("skipmoves", InterpreterCores.SkipMoves, "skipmoves [hidden|all|off]: a scene's puppet walk or one-shot animation " +
+                "(Move/MoveTo/PlayAnim) ends at once: hidden = only a hidden entity's, all = every one; each skip is logged");
 #endif
             Add("fieldmaps", _ => FieldMaps.Report(), "fieldmaps: the kit's cached field lookup against FindObjectOfType<FieldMap>, and each one's time");
             Add("rosterstate", _ => SaveRoster.Report(), "rosterstate: field and owned roster readiness with the save restore revision");

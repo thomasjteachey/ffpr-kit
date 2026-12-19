@@ -102,11 +102,12 @@ namespace PrKit.Ff6
                 Hooks.Patch(h, typeof(Last.Systems.AbilityUtility), "GetForAiType", typeof(SnesAiHost),
                     postfix: nameof(AbilityAiType_Postfix));
             var t = typeof(Last.Interpreter.Instructions.BattleAI);
-            foreach (var (name, pre) in new[] { ("LoopAct", nameof(LoopAct_Prefix)), ("CounterAct", nameof(CounterAct_Prefix)), ("FinalAttackAct", nameof(FinalAttackAct_Prefix)) })
+            foreach (var (name, pre, post) in new[] { ("LoopAct", nameof(LoopAct_Prefix), null), ("CounterAct", nameof(CounterAct_Prefix), nameof(CounterAct_Postfix)), ("FinalAttackAct", nameof(FinalAttackAct_Prefix), nameof(FinalAttackAct_Postfix)) })
             {
                 var m = AccessTools.Method(t, name);
                 if (m == null) throw new MissingMethodException("BattleAI." + name);
-                h.Patch(m, prefix: new HarmonyMethod(typeof(SnesAiHost), pre));
+                h.Patch(m, prefix: new HarmonyMethod(typeof(SnesAiHost), pre),
+                    postfix: post != null ? new HarmonyMethod(typeof(SnesAiHost), post) : null);
             }
             getAse = AccessTools.Method(t, "GetActSelectEnemy") ?? throw new MissingMethodException("BattleAI.GetActSelectEnemy");
             // test runs: a note the first time any monster's AI pass runs (every pass starts with SyncAI)
@@ -753,8 +754,27 @@ namespace PrKit.Ff6
             if (actCounter && attacker != null && attacker.Pointer == actUser) flags |= 0x80;
             var p = me?.BattleUnitDataInfo?.Parameter;
             if (p != null && mpBefore.TryGetValue(me.UniqueId, out int mp) && p.CurrentMP < mp) flags |= 0x02;
-            if (cmd == 0x00 || cmd == 0x06 || attack == 0xEE) flags |= 0x01;
+            // melee (a mod's AttkBackup, BNW c3 C3F577): physical and respecting the row. A Fight or Capture with
+            // only long-range weapons (weapon.csv back_flag: no back-row halving) doesn't respect it: a ranged
+            // hit never sets off a melee-only counter (FC 05 xx 01)
+            if ((cmd == 0x00 || cmd == 0x06 || attack == 0xEE) && !LongRangeOnly(attacker)) flags |= 0x01;
             return flags;
+        }
+
+        // a party member whose every equipped weapon is long-range (bare hands and any short weapon respect the row)
+        static bool LongRangeOnly(BattleUnitData attacker)
+        {
+            var c = attacker?.TryCast<BattlePlayerData>()?.GetOwnedCharacterData();
+            if (c?.EquipmentData == null) return false;
+            int weapons = 0;
+            foreach (var kv in c.EquipmentData)
+            {
+                var w = kv.Value?.Weapon;
+                if (w == null) continue;
+                weapons++;
+                if (w.BackFlag == 0) return false;
+            }
+            return weapons > 0;
         }
 
         // ---- a counter --------------------------------------------------------------------------------------
@@ -860,8 +880,47 @@ namespace PrKit.Ff6
             if (q.Count == 0) return false;
             var first = new List<(int, Il2CppReferenceArray<BattleUnitData>)> { q[0] };
             Rewrite(bc, MarkCounter, first, lines, false);
-            Plan(me, first);
+            Plan(me, q);
+            KeepFollowUps(bc, me, q);
             return true;
+        }
+
+        // A counter or death script can queue several acts (a dragon's Polarity then Special, Kaiser's elemental
+        // counter then Battle, MagiMaster's Elixir then Wallchange): the SNES performs them all. The PR's
+        // CounterAct / FinalAttackAct queue one pick from the row, so the row holds the first and the rest are
+        // queued after it, in order, through the same call (SetActAbilityCounter / SetActAbilityFinalAttack),
+        // their targets from the plan (CreateActData_Prefix).
+        static readonly Dictionary<IntPtr, (BattleUnitData me, List<(int ability, Il2CppReferenceArray<BattleUnitData> targets)> rest)> followUps =
+            new Dictionary<IntPtr, (BattleUnitData, List<(int, Il2CppReferenceArray<BattleUnitData>)>)>();
+
+        static void KeepFollowUps(BattleAICore bc, BattleUnitData me, List<(int ability, Il2CppReferenceArray<BattleUnitData> targets)> q)
+        {
+            var rest = q.Skip(1).Where(x => x.ability > 0 && x.ability != Nothing && x.ability != EraseAll).ToList();
+            if (rest.Count > 0) followUps[bc.Pointer] = (me, rest);
+            else followUps.Remove(bc.Pointer);
+        }
+
+        public static void CounterAct_Postfix(BattleAICore __0) => QueueFollowUps(__0, false);
+        public static void FinalAttackAct_Postfix(BattleAICore __0) => QueueFollowUps(__0, true);
+
+        static void QueueFollowUps(BattleAICore bc, bool final)
+        {
+            try
+            {
+                if (bc == null || !followUps.TryGetValue(bc.Pointer, out var f)) return;
+                followUps.Remove(bc.Pointer);
+                // a counter: the PR queued the first only with the monster above 0 HP (CounterAct: CurrentHP < 1 queues nothing)
+                if (!final && (f.me?.BattleUnitDataInfo?.Parameter?.CurrentHP ?? 0) < 1) return;
+                var c = Controller(bc);
+                if (c == null) return;
+                foreach (var (ab, targets) in f.rest)
+                {
+                    if (final) c.SetActAbilityFinalAttack(ab, targets);
+                    else c.SetActAbilityCounter(ab, targets);
+                }
+                if (Verbose) Log($" {(final ? "death" : "counter")}: {f.rest.Count} more act(s) queued after the first: {string.Join(" ", f.rest.Select(x => x.ability))}");
+            }
+            catch (Exception e) { Hooks.WarnOnce("enemy-ai-followups", e); }
         }
 
         // PR ability -> SNES attack index (the data's map; Battle/Fight -> EE)
@@ -952,7 +1011,8 @@ namespace PrKit.Ff6
             if (q.Count == 0) return false;
             var first = new List<(int, Il2CppReferenceArray<BattleUnitData>)> { q[0] };
             Rewrite(bc, MarkFinal, first, lines, false);
-            Plan(me, first);
+            Plan(me, q);
+            KeepFollowUps(bc, me, q);
             return true;
         }
 

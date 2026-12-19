@@ -11,6 +11,7 @@ Control (F3D00) isn't here: the PR keeps it elsewhere.
 """
 from collections import Counter, defaultdict
 
+import ff6snes as S
 import idmap as M
 import port_specials
 import prdata as P
@@ -38,13 +39,21 @@ def weighted_sketch_members(sketch, weights, special, valid_abilities):
 def port(van, mod, tables, log):
     mon = tables.setdefault("monster", P.Table("monster"))
     abilities = P.Table("ability")
+    ported = tables.get("ability") or abilities   # with the specials' copies (port_specials runs first)
     arg = tables.setdefault("ability_random_group", P.Table("ability_random_group"))
     rows = defaultdict(list)
     for r in arg:
         rows[int(r["group_id"])].append(int(r["id"]))
     changed, notes = set(), []
+    own, unsketchable = {}, []   # monster -> its own new sketch group; monsters the mod made unsketchable
     for kind, col, at, count, strict in TABLES:
         done, skipped = 0, 0
+        for e in range(count):
+            # can't be sketched (byte 19 bit 5) where vanilla could be: no sketch group, as vanilla's 11 such rows
+            # (BNW's Whelk, Vargas, Number 024, the Tentacles, Ultros, Kefka could be sketched, audit 2026-12-18)
+            if port_specials.ROM_BITS and e + 1 in mon.rows and e < 384 and not S.blank_enemy(mod, e) and mod.data[0x0F0000 + 32 * e + 19] & NO_SKETCH and \
+                    not van.data[0x0F0000 + 32 * e + 19] & NO_SKETCH and mon[e + 1][col] != "0":
+                unsketchable.append(e)
         for e in range(count):
             vs, ms = entries(van, at, e), entries(mod, at, e)
             if vs == ms or e + 1 not in mon.rows:
@@ -77,7 +86,16 @@ def port(van, mod, tables, log):
                 used.add(row)
                 slots.append(row)
             if len(slots) != len(vs) or (strict and len(slots) != len(ids)):
-                skipped += 1
+                # rows unlike vanilla's (a group the PR shares or made its own way): a group of the mod's entries,
+                # the PR's 50/50, so the mod's sketch is drawn and the shared group stays (BNW's Sea Flower, Slurm,
+                # the Stooges, Kaiser, Ultima kept vanilla's sketches, audit 2026-12-18)
+                want = [pr_of(m) for m in ms]
+                if (not port_specials.ROM_BITS or None in want or any(a not in ported.rows for a in want)
+                        or S.blank_enemy(mod, e)):   # left alone, as before (profiles.rom_battle_bits)
+                    skipped += 1
+                    continue
+                gid = own_group(arg, {(a, "50") for a in want} if want[0] != want[1] else {(want[0], "100")}, changed)
+                own[e + 1] = gid
                 continue
             for row, v, m in zip(slots, vs, ms):
                 new = pr_of(m)
@@ -88,6 +106,31 @@ def port(van, mod, tables, log):
                 arg.rows[row] = r
                 changed.add(row)
             done += 1
-        notes.append(f"{kind} {done} monsters" + (f" ({skipped} left alone: rows unlike vanilla's)" if skipped else ""))
+        notes.append(f"{kind} {done} monsters" + (f" ({len(own)} given a group of their own: rows unlike vanilla's)" if own else "")
+                     + (f" ({skipped} left alone)" if skipped else ""))
+        monsters = set()
+        for m, gid in own.items():
+            mon.rows[m] = dict(mon[m], **{col: str(gid)})
+            monsters.add(m)
+        for e in unsketchable:
+            mon.rows[e + 1] = dict(mon[e + 1], **{col: "0"})
+            monsters.add(e + 1)
+        if unsketchable:
+            notes.append(f"can't be sketched: {unsketchable}")
     log(f"rages/sketches: {', '.join(notes)}; {len(changed)} ability group rows changed")
-    return {"ability_random_group": changed}
+    return {"ability_random_group": changed, "monster": monsters}
+
+
+NO_SKETCH = 0x20   # enemy byte 19 bit 5: Sketch fails on it
+
+
+def own_group(arg, members, changed):
+    """A new ability_random_group group of (ability, rate) members; its id."""
+    gid = max(int(r["group_id"]) for r in arg) + 1
+    rid = max(arg.rows) + 1
+    for a, rate in sorted(members):
+        arg.rows[rid] = {"id": str(rid), "group_id": str(gid), "ability_id": str(a), "invocation_rate": rate,
+                         "condition_group_id": "0"}
+        changed.add(rid)
+        rid += 1
+    return gid

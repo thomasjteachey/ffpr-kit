@@ -29,6 +29,7 @@ from collections import Counter, defaultdict
 
 import ff6snes as S
 import idmap as M
+import port_specials as P_SPECIALS   # ROM_BITS: profiles.rom_battle_bits
 import prdata as P
 
 FORMATIONS, PACKS = 0x0F6200, 0x0F4800
@@ -611,6 +612,11 @@ class EncounterPorter:
         if made:
             self.stats["parties for another look"] += 1
         row = self.party_row(f, template_row, pid)
+        if row.get("not_escape") != "3" and P_SPECIALS.ROM_BITS:
+            # running away as the formation's monsters say (SNES byte 19 bit 3, as port.port_escape), not as the
+            # template's party: BNW's Cultists' Tower mages could not be run from, its Pug could (audit 2026-12-18)
+            norun = any(self.bnw.data[0x0F0000 + 32 * e + 19] & 0x08 for e, _, _ in formation(self.bnw, f))
+            row["not_escape"] = "2" if norun else "0"
         self.mp.rows[pid] = row
         self.changed["monster_party"].add(pid)
         self.stats["new parties"] += 1
