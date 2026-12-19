@@ -443,7 +443,9 @@ namespace PrKit.Ff6
             if (table == null || attack < 0 || attack > 0xEF || attack < 0xEE && attack >= table.Length) return 0;
             int t = attack >= 0xEE ? 0x41 : table[attack];
             if (t < 0 || (t & 0x84) != 0) return 0;
-            if (t == 0) return MaskOf(self);
+            // C2/5883: targeting byte exactly $02 (Escape, Wallchange) is the caster itself, not one of its side
+            // (BNW's Larry fled the Stooges fight as Moe or Curly; a Lv.8 Mage sent a Lv.7 Mage away)
+            if (t == 0 || t == 0x02) return MaskOf(self);
             int z = 0;
             for (int s = 0; s < 4; s++) if (b.CharActor(s) >= 0) z |= MaskOf(s);
             for (int s = 0; s < 6; s++) if (b.MonsterPresent(s)) z |= MaskOf(4 + s);
