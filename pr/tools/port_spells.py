@@ -58,6 +58,10 @@ LEVEL_FLAG = 0x40       # flags3 bit: the hit rate is a level divisor (L.5 Doom.
 UNIQUE_FUNC = 23        # the PR's function that runs the ability's process_prog
 XZONE_EFFECT, XZONE_DEATH, DEATH = 0x23, 68, 5   # effect $23 banishes (X-Zone): the Death status as condition 68
 FIXED_DAMAGE_PROG, FIXED_DAMAGE_UNIT = "FixedDamage", 1000   # vanilla Blow Fish: standard_value 1 = 1000 damage
+# targeting bits ($04 all, $08 a whole side, $20 spreadable) that let a spell hit more than one unit. The PR's FixedDamage
+# runs on one target only: vanilla's one user, Blow Fish, hits one, and BNW's ability 160 (SNES spell 159) on the party threw
+# KeyNotFoundException in BattleFunction23's SetUpFunctions (BNW 0.26.135 gate, party 8410, 2026-12-19)
+MULTI_TARGET_BITS = 0x04 | 0x08 | 0x20
 HEAL_FLAG = 0x01  # flags3 bit: the spell heals (Cure, Cura...)
 HEAL_FUNC = (1, 2, 2, 0)  # the PR's recovery by Magic (every vanilla Cure-type ability's function 1)
 FIXED_HP_HEAL_FUNC = (1, 1, 2, 0)  # recover the ability's standard_value HP
@@ -460,6 +464,10 @@ class SpellPorter:
         # the effect drives a spell that has one: the level flag counts only without (BNW sets it on Golem and Mantra)
         if b.effect != t.effect or b.effect == NO_EFFECT and b.flags3 & LEVEL_FLAG != t.flags3 & LEVEL_FLAG:
             impl = self.effect_impl.get(b.effect) if b.effect != NO_EFFECT and not b.flags3 & LEVEL_FLAG else None
+            if impl and impl["prog"] == FIXED_DAMAGE_PROG and getattr(b, "targets", 0) & MULTI_TARGET_BITS:
+                # the template's own damage stays (the data before the audit): FixedDamage would stop the battle
+                self.fixes["fixed damage on more than one target: the template's damage kept"].append(label)
+                impl = None
             if impl and not heal:
                 prog = impl["prog"]
                 for c, v in zip(("data_a", "data_b", "data_c"), impl["data"]):
