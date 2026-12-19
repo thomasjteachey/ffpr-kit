@@ -173,12 +173,24 @@ class XZone(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_DATA, "needs the US ROM and the PR's vanilla tables")
 class Vanilla(unittest.TestCase):
+    def test_power_tokens(self):
+        self.assertEqual(PS.power_token("data_a", "25", 25), "power")
+        self.assertEqual(PS.power_token("data_b", "12", 49), "power/4")
+        self.assertEqual(PS.power_token("data_b", "12", 0), "12")
+        self.assertEqual(PS.power_value("power/4", 25), "6")   # Leech, Bedevil
+        self.assertEqual(PS.power_value("power/4", 75), "18")  # BNW's Empowerer
+        self.assertEqual(PS.power_value("3", 75), "3")
+
     def test_learned_programs(self):
         import ff6snes as S
         impl, progs = PS.effect_programs(S.spells(S.Rom(P.VANILLA_ROM)), P.Table("ability"))
         self.assertEqual(impl[0x1A]["prog"], "FixedDamage")
         self.assertEqual(impl[0x1F]["boss"], "1")
-        self.assertEqual(impl[0x36]["data"][0], "power")
+        # Empowerer: HP drain at the power, then MP at power / 4 (C2/421B; vanilla 49 -> data_b 12)
+        self.assertEqual(impl[0x36]["data"][:2], ("power", "power/4"))
+        for e, v in impl.items():
+            if e != 0x36:
+                self.assertNotIn("power/4", v["data"], hex(e))
         self.assertIn("LEVEL4", progs)
         self.assertNotIn("CHAKRA", {v["prog"] for e, v in impl.items() if e == 0xFF})
 

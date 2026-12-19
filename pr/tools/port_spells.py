@@ -211,10 +211,10 @@ def fraction_func(fid, power):
 
 
 def effect_programs(vsp, vab):
-    """What vanilla runs for each SNES special effect through a process_prog: {effect: {"prog", "data" (data_a/b/c,
-    "power" where it is the spell's power), "boss" (invalid_boss)}}, for the effects every vanilla spell does the same
-    way (Blow Fish's $1A FixedDamage, Empowerer's $36 DRAGON, Ragnarok's $12, Dischord's $1F...); and every program a
-    special effect or the level flag brings (those leave with it)."""
+    """What vanilla runs for each SNES special effect through a process_prog: {effect: {"prog", "data" (data_a/b/c;
+    "power" / "power/4" where they follow the spell's power: power_token), "boss" (invalid_boss)}}, for the effects
+    every vanilla spell does the same way (Blow Fish's $1A FixedDamage, Empowerer's $36 DRAGON, Ragnarok's $12,
+    Dischord's $1F...); and every program a special effect or the level flag brings (those leave with it)."""
     seen, progs = defaultdict(set), set()
     for s in vsp:
         k = M.spell(s.id)
@@ -225,11 +225,24 @@ def effect_programs(vsp, vab):
             progs.add(r["process_prog"])
         if s.effect == NO_EFFECT or s.flags3 & LEVEL_FLAG:
             continue
-        data = tuple("power" if c == "data_a" and r[c] == str(s.power) and s.power else r[c]
-                     for c in ("data_a", "data_b", "data_c"))
+        data = tuple(power_token(c, r[c], s.power) for c in ("data_a", "data_b", "data_c"))
         seen[s.effect].add((r["process_prog"], data, r["invalid_boss"]))
     out = {e: {"prog": p, "data": d, "boss": b} for e, v in seen.items() if len(v) == 1 for p, d, b in v}
     return out, progs
+
+
+def power_token(col, value, power):
+    """A vanilla data_a/b/c value as the spell's power: "power" (data_a), "power/4" (data_b: Empowerer's $36 DRAGON
+    drains HP at the power, then MP at power / 4, C2/421B: 49 -> 12), else the value itself."""
+    if power and col == "data_a" and value == str(power):
+        return "power"
+    if power >= 4 and col != "data_a" and value == str(power >> 2):
+        return "power/4"
+    return value
+
+
+def power_value(token, power):
+    return str(power) if token == "power" else str(power >> 2) if token == "power/4" else token
 
 
 def element_members(table):
@@ -450,7 +463,7 @@ class SpellPorter:
             if impl and not heal:
                 prog = impl["prog"]
                 for c, v in zip(("data_a", "data_b", "data_c"), impl["data"]):
-                    new[c] = str(b.power) if v == "power" else v
+                    new[c] = power_value(v, b.power)
                 new["invalid_boss"] = impl["boss"]
                 funcs = [[UNIQUE_FUNC, 0, 0, 0]] + [f for f in funcs if f[0] in STATUS_FUNCS]
             elif trow["process_prog"] in self.effect_progs:
