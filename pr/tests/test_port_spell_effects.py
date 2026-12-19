@@ -19,8 +19,8 @@ import prdata as P  # noqa: E402
 HAVE_DATA = os.path.exists(P.VANILLA_ROM) and os.path.exists(os.path.join(P.MASTER, "ability.csv"))
 
 
-def spell(effect=0xFF, flags1=0, flags2=0, flags3=0, power=0):
-    return SimpleNamespace(effect=effect, flags1=flags1, flags2=flags2, flags3=flags3, power=power)
+def spell(effect=0xFF, flags1=0, flags2=0, flags3=0, power=0, targets=0x43):
+    return SimpleNamespace(effect=effect, flags1=flags1, flags2=flags2, flags3=flags3, power=power, targets=targets)
 
 
 class FakeFunctions:
@@ -136,6 +136,14 @@ class Programs(unittest.TestCase):
         new, funcs = run(p, t, row(1, "SM_RAGNAROK"), b)
         self.assertEqual((new["process_prog"], new["standard_value"]), ("FixedDamage", "10"))
         self.assertEqual(funcs, [[23, 0, 0, 0]])
+
+    def test_fixed_damage_on_a_group_keeps_the_template(self):
+        p = porter({1: [[3, 1, 0, 0]]}, self.IMPL, self.PROGS, fixed={0x1A: 50})
+        t, b = spell(power=200), spell(effect=0x1A, power=200, targets=0x6E)     # BNW's ability 160 (SNES 159)
+        new, funcs = run(p, t, row(1, sv="200"), b)
+        self.assertEqual((new["process_prog"], new["standard_value"]), ("None", "200"))
+        self.assertEqual(funcs, [[3, 1, 0, 0]])
+        self.assertTrue(p.fixes["fixed damage on more than one target: the template's damage kept"])
 
     def test_same_effect_keeps_the_program(self):
         p = porter({1: [[23, 0, 0, 0]]}, self.IMPL, self.PROGS, fixed={0x1A: 50})
