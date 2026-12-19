@@ -78,14 +78,16 @@ class Elements(unittest.TestCase):
                    2: {"id": "2", "group_id": "1", "attribute_id": "8", "type_id": "0", "mes_id_name": "None"},
                    3: {"id": "3", "group_id": "9", "attribute_id": "2", "type_id": "1", "mes_id_name": "None"},
                    4: {"id": "4", "group_id": "9", "attribute_id": "8", "type_id": "1", "mes_id_name": "None"}}
-        ab = SimpleNamespace(rows={7: {"attribute_group_id": "0"}, 8: {"attribute_group_id": "0"}})
+        ab = SimpleNamespace(rows={7: {"attribute_group_id": "0"}, 8: {"attribute_group_id": "0"},
+                                   11: {"attribute_id": "0", "attribute_group_id": "0"}})
         logs = []
-        p = SimpleNamespace(ag=ag, ab=ab, log=logs.append,
+        p = SimpleNamespace(ag=ag, ab=ab, log=logs.append, element_copies={7: {11}},   # 11: 7's weapon proc copy
                             pending_elements={7: frozenset({(2, "0"), (8, "0")}), 8: frozenset({(1, "0"), (8, "0")})})
         changed = PS.SpellPorter.add_element_groups(p)
         self.assertEqual(ab.rows[8]["attribute_group_id"], "1")    # Fire + Wind: vanilla's own group
         self.assertEqual(ab.rows[7]["attribute_group_id"], "10")   # Ice + Wind: new, past the resistance group 9
-        self.assertEqual(changed["ability"], {7, 8})
+        self.assertEqual(ab.rows[11]["attribute_group_id"], "10")  # the copy made before the group follows it
+        self.assertEqual(changed["ability"], {7, 8, 11})
         self.assertEqual({ag.rows[r]["type_id"] for r in changed["attribute_group"]}, {"0"})
         self.assertEqual(len(changed["attribute_group"]), 2)
 

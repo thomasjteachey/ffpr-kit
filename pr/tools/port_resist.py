@@ -26,8 +26,10 @@ AUTO_STATUS = {0: [17], 1: [20], 2: [25], 3: [21], 5: [22], 6: [23], 7: [92]}
 # (Cursed Shield, Thornlet, Mirage Vest; the Cursed Ring's Condemned is a Doom of its own, 75, which
 # stays with that item). 1 (Near Fatal) and 7 (Sleep): no vanilla item has them, counted.
 AUTO_STATUS2 = {0: [14], 2: [19], 3: [6], 4: [18], 5: [12], 6: [16]}
-# Enemy initial statuses (learned): bits of bytes 27..30
-ENEMY_INITIAL = {0: [89], 2: [88], 4: [33], 12: [91], 14: [90], 15: [7], 16: [96], 19: [95],
+# Enemy initial statuses (learned): bits of bytes 27..30. 17 (Regen): only vanilla's Girl has it and her PR row
+# doesn't, so it wasn't learned and a rebuilt group dropped it: BNW's 22 regenerating monsters (Flan, Atma, Ultima,
+# Kefka...) lost it (audit 2026-12-18). The PR's Regen (20) is untimed, like Haste's 21 / 95.
+ENEMY_INITIAL = {0: [89], 2: [88], 4: [33], 12: [91], 14: [90], 15: [7], 16: [96], 17: [20], 19: [95],
                  20: [26], 21: [94], 22: [93], 23: [92], 25: [113]}
 
 
