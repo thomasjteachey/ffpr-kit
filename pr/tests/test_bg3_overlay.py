@@ -77,10 +77,40 @@ class Blend(unittest.TestCase):
         self.assertEqual(O.blend_errors(screen, under, bg3, shown)["opaque"], 0.0)
 
 
+class SpriteOrder(unittest.TestCase):
+    """BNW's pool: the SNES draws BG3 over the party (half blend), so a character in it is under the water"""
+    def frames(self, over):
+        blank = np.zeros((4, 4, 3), int)
+        floor = np.full((4, 4, 3), 6)
+        bg3 = np.full((4, 4, 3), 10)
+        no_bg3 = floor.copy()
+        no_bg3[1:3, 1:3] = (24, 4, 4)   # the party
+        under = (floor + bg3) // 2
+        screen = (no_bg3 + bg3) // 2 if over else np.where((no_bg3 != floor).any(-1, keepdims=True), no_bg3, under)
+        return screen, no_bg3, floor, bg3, blank
+
+    def test_over(self):
+        self.assertIs(O.sprite_order(*self.frames(True)), True)
+
+    def test_under(self):
+        self.assertIs(O.sprite_order(*self.frames(False)), False)
+
+    def test_no_sprite_on_bg3(self):
+        screen, no_bg3, floor, bg3, blank = self.frames(True)
+        self.assertIsNone(O.sprite_order(screen, no_bg3, floor, blank, blank))   # BG3 empty here
+
+    def test_covered_cells(self):
+        rgba = np.zeros((64, 96, 4), np.uint8)
+        rgba[16:48, 16:80, 3] = 128   # cells 1-4 x 1-2
+        cells = O.covered_cells(rgba)
+        self.assertTrue(cells and all(1 <= x <= 4 and 1 <= y <= 2 for x, y in cells))
+        self.assertEqual(O.covered_cells(np.zeros((32, 32, 4), np.uint8)), [])
+
+
 class Package(unittest.TestCase):
     def test_entries_per_pr_room(self):
         rgba = np.zeros((32, 32, 4), np.uint8)
-        rgba[4:8, 4:8] = (40, 80, 160, 128)
+        rgba[0:16, 0:20] = (40, 80, 160, 128)   # cell 0, 0 covered whole
         rooms = {401: [("Map_30801_1", 508, 0, 4, 0), ("Map_30801_3", 510, 0, 2, 1)],
                  402: [("Map_30801_4", 511, 0, 0, 0), ("Map_30801_3", 510, 0, 9, 3)]}
         logs = []
@@ -91,7 +121,8 @@ class Package(unittest.TestCase):
                 mock.patch.object(O, "bg3_maps", return_value=([401, 402], [77])), \
                 mock.patch.object(O, "pr_rooms", side_effect=lambda m: rooms[m]), \
                 mock.patch.object(O.SM, "properties", return_value={"bg1_size": (2, 2)}), \
-                mock.patch.object(O, "capture", return_value=(rgba, "half", ["fit half 0.16"], 16)):
+                mock.patch.object(O, "capture", return_value=(rgba, "half", ["fit half 0.16"], 16)), \
+                mock.patch.object(O, "covers_sprites", side_effect=lambda rom, m, cell, blend: m == 402) as probe:
             entries = O.port("mod.sfc", out, log=logs.append, vanilla_path="van.sfc")
             with open(os.path.join(out, O.PACKAGE), encoding="utf-8") as f:
                 pkg = json.load(f)

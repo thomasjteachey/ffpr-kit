@@ -14,10 +14,11 @@ namespace PrKit.Events
     // (Brave New World floods the Cave to the Ancient Castle's ladder room) has no art in the room's atlas. The port
     // takes the SNES's own picture of it (tools/snes_bg3_overlay.py: room_overlays.json and room_overlays/*.png in the
     // port's Magicite folder), and any kit plugin with an installed port draws it here: the room's tiles stay, the
-    // picture goes over them at 16 px a cell, its cell (0, 0) on the PR cell (x, y), under the characters (the SNES
-    // draws its sprites over BG3; the BG1 tiles it draws in front of BG3 are clear in the picture). Its alpha is the
-    // SNES's blend (half: 128).
-    //   {"overlays": [{"pr_map": 511, "png": "room_overlays/snes_402.png", "x": 0, "y": 0, "blend": "half"}]}
+    // picture goes over them at 16 px a cell, its cell (0, 0) on the PR cell (x, y). Over: "sprites" when the SNES
+    // draws the layer over its sprites too (BG3's priority bit: BNW's pool, so a character in it is under the water),
+    // drawn over the characters and every layer; "tiles" when the sprites go over it, drawn over the ground layer only
+    // (the BG1 tiles the SNES draws in front of BG3 are clear in the picture). Its alpha is the SNES's blend (half: 128).
+    //   {"overlays": [{"pr_map": 511, "png": "room_overlays/snes_402.png", "x": 0, "y": 0, "blend": "half", "over": "sprites"}]}
     // FeatureHost calls Start at load (and on a port reload) and Update every frame; a plugin without a FeatureHost
     // (Brave New World's) makes the two calls itself. Each plugin compiles its own copy of the kit: the first copy
     // that finds overlays draws them (AppDomain data), the others stand aside. Harness: `overlay` (state), `overlay off|on`.
@@ -32,7 +33,7 @@ namespace PrKit.Events
         sealed class Entry
         {
             public int PrMap, X, Y;
-            public string Png, Blend;
+            public string Png, Blend, Over;
         }
 
         static readonly Dictionary<int, List<Entry>> byMap = new Dictionary<int, List<Entry>>();
@@ -42,7 +43,6 @@ namespace PrKit.Events
         static readonly List<Vector3> corners = new List<Vector3>();
         static Last.Map.Renderer.BaseMapRenderer mapRenderer;
         static int seenRevision = -1, tries, centreX = int.MinValue, centreY;
-        static float towardZ;
         static bool off, registered;
 
         // the overlays of every installed port (Magicite folders holding room_overlays.json); again on a reload
@@ -77,6 +77,7 @@ namespace PrKit.Events
                             X = o.TryGetProperty("x", out var x) ? x.GetInt32() : 0,
                             Y = o.TryGetProperty("y", out var y) ? y.GetInt32() : 0,
                             Blend = o.TryGetProperty("blend", out var b) ? b.GetString() : "half",
+                            Over = o.TryGetProperty("over", out var ov) ? ov.GetString() : "tiles",
                         };
                         if (!byMap.TryGetValue(e.PrMap, out var l)) byMap[e.PrMap] = l = new List<Entry>();
                         l.Add(e);
@@ -150,7 +151,7 @@ namespace PrKit.Events
             Vector3 c = mapRenderer != null ? fc.ConvertCellPositionToWorldPosition(new Vector3(cx, cy, 0)) : Vector3.zero;
             for (int i = 0; i < shown.Count; i++)
                 if (shown[i] != null)
-                    shown[i].transform.localPosition = new Vector3(corners[i].x - c.x, corners[i].y - c.y, towardZ);
+                    shown[i].transform.localPosition = new Vector3(corners[i].x - c.x, corners[i].y - c.y, corners[i].z);
         }
 
         static void Clear()
@@ -202,7 +203,13 @@ namespace PrKit.Events
             // 100 nearer) still cover it, and the characters still go over it.
             float toward = cam != null ? Mathf.Sign(cam.transform.position.z - ground.transform.position.z) : -1f;
             var local = ground.GetComponent<MeshFilter>()?.sharedMesh?.bounds;
-            towardZ = local == null ? toward * 0.01f : toward < 0 ? local.Value.min.z - 0.5f : local.Value.max.z + 0.5f;
+            float tilesZ = local == null ? toward * 0.01f : toward < 0 ? local.Value.min.z - 0.5f : local.Value.max.z + 0.5f;
+            // a layer the SNES draws over the sprites too (BG3 with its priority bit: BNW's pool, FF VI's mist) goes
+            // just past the camera's near plane, drawn after everything else that camera draws, characters included
+            float spritesZ = tilesZ;
+            if (cam != null)
+                spritesZ = ground.transform.InverseTransformPoint(
+                    new Vector3(0, 0, cam.transform.position.z - toward * (cam.nearClipPlane + 1f))).z;
             mapRenderer = RendererOf(ground.GetComponent<MapLayerMesh>());
             if (mapRenderer == null) Kit.Warn($"[overlay] PR map {prMap}: no map renderer holds {ground.gameObject.name}: the pictures won't follow the scroll");
             var drawn = new List<string>();
@@ -219,14 +226,16 @@ namespace PrKit.Events
                 var sr = go.AddComponent<SpriteRenderer>();
                 sr.sprite = sprite;
                 sr.sortingLayerID = ground.sortingLayerID;
-                sr.sortingOrder = ground.sortingOrder + 1;
+                bool overSprites = e.Over == "sprites" && cam != null;
+                sr.sortingOrder = overSprites ? short.MaxValue : ground.sortingOrder + 1;
+                if (overSprites) sr.material.renderQueue = 4000;
                 // top-left corner on cell (x, y)'s (a cell's position is its centre), a hair in front of the ground
                 // layer, as its child: Follow places it in the mesh's window
                 float sx = Mathf.Sign(b.x - a.x), sy = Mathf.Sign(b.y - a.y);
                 go.transform.SetParent(ground.transform, false);
                 shown.Add(go);
-                corners.Add(new Vector3(a.x - sx * cell / 2, a.y - sy * cell / 2, 0));
-                drawn.Add($"{Path.GetFileName(e.Png)} ({tex.width}x{tex.height}, {e.Blend}) at cell {e.X},{e.Y}");
+                corners.Add(new Vector3(a.x - sx * cell / 2, a.y - sy * cell / 2, overSprites ? spritesZ : tilesZ));
+                drawn.Add($"{Path.GetFileName(e.Png)} ({tex.width}x{tex.height}, {e.Blend}, over {(overSprites ? "sprites" : "tiles")}) at cell {e.X},{e.Y}");
             }
             State = $"PR map {prMap}: {string.Join("; ", drawn)} on {ground.gameObject.name} (layer {ground.gameObject.layer}, " +
                     $"sort {ground.sortingOrder}+1, z {ground.transform.position.z:0.##}, {cam?.name})";
