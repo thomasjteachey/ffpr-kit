@@ -55,7 +55,9 @@ SURE = ("manual", "chests", "exits", "door", "door-in", "layout")   # snes_pr_ma
 class Ff6:
     """FF VI's field: the new-game script that starts on a map, and the BG scroll words."""
     script = 0x0A5E33   # CA/5E33: the script a new game runs (snes_tile_emu_ff6.SCRIPT)
-    start = "7F001D 400000 3D00 3F0001 370000 430002 D4E0 D4F0 3C00FFFFFF 4601"   # Terra made and shown (its START)
+    # Terra made (snes_tile_emu_ff6's START), then shown (41: show object, 45: refresh objects): covers_sprites
+    # needs her on screen (BG3 is taken with sprites off)
+    start = "7F001D 400000 3D00 3F0001 370000 430002 D4E0 D4F0 3C00FFFFFF 4601 4100 45"
     room = 117          # bytes before the script's return
     wait = 420          # frames from power on to the map faded in
     bg1_scroll = (0x5C, 0x60)
@@ -175,6 +177,64 @@ def capture(rom, m, size, game=Ff6, log=print):
     return rgba, blend, notes, int(seen.sum())
 
 
+def sprite_order(screen, no_bg3, no_sprites_no_bg3, bg3, blank, blend="half"):
+    """True when BG3 is drawn over the sprites, False when under them, None when no sprite pixel shows on BG3.
+    Frames of one moment (h x w x 3, 5-bit): everything; everything but BG3; neither sprites nor BG3; BG3 alone;
+    no layer (the backdrop)."""
+    import numpy as np
+    spr = (no_bg3 != no_sprites_no_bg3).any(-1) & (bg3 != blank).any(-1)
+    if not spr.any():
+        return None
+    S, B, A = no_bg3[spr], bg3[spr], screen[spr]
+    over = {"opaque": B, "half": (S + B) // 2, "add": np.minimum(31, S + B), "sub": np.maximum(0, S - B),
+            "halfsub": np.maximum(0, S - B) // 2}.get(blend, (S + B) // 2)
+    return float(np.abs(A - over).mean()) < float(np.abs(A - S).mean())
+
+
+def covers_sprites(rom, m, cell, blend, game=Ff6):
+    """sprite_order on map m with the party on `cell` (x, y)"""
+    from snes_harness import Snes
+    fd, path = tempfile.mkstemp(suffix=".sfc")
+    os.write(fd, game.patched(rom, m, cell[0], cell[1]))
+    os.close(fd)
+    st = path + ".state"
+    snes = Snes(path)
+    try:
+        snes.run(game.wait)
+        snes.save_state(st)
+        f = {}
+        for name, on in (("all", {1, 2, 3, 4, 5}), ("nobg3", {1, 2, 4, 5}), ("none", {1, 2, 4}), ("bg3", {3}),
+                         ("blank", set())):
+            _layers(snes, on)
+            snes.load_state(st)
+            f[name] = _frame(snes)
+    finally:
+        snes.close()
+        for p in (path, st):
+            if os.path.exists(p):
+                os.remove(p)
+    return sprite_order(f["all"], f["nobg3"], f["none"], f["bg3"], f["blank"], blend)
+
+
+def covered_cells(rgba, n=4):
+    """[(x, y)] of up to n cells the picture covers whole, nearest its middle first, at least 3 cells apart"""
+    import numpy as np
+    h, w = rgba.shape[0] // CELL, rgba.shape[1] // CELL
+    full = (rgba[:h * CELL, :w * CELL, 3] > 0).reshape(h, CELL, w, CELL).all(axis=(1, 3))
+    ys, xs = np.nonzero(full)
+    if not len(ys):
+        return []
+    cy, cx = ys.mean(), xs.mean()
+    out = []
+    for i in np.argsort((ys - cy) ** 2 + (xs - cx) ** 2):
+        c = (int(xs[i]), int(ys[i]))
+        if all(abs(c[0] - o[0]) + abs(c[1] - o[1]) >= 3 for o in out):
+            out.append(c)
+        if len(out) == n:
+            break
+    return out
+
+
 def pr_rooms(m):
     """[(PR map name, PR map id, dx, dy, rank)] of SNES map m that the pairing is sure of (no lookalikes)."""
     out = []
@@ -217,6 +277,17 @@ def port(mod_path, out, log=print, vanilla_path=None, maps=None):
         if not px:
             log(f"room overlays: SNES map {m}: BG3 never shows on screen ({'; '.join(notes)}): not drawn")
             continue
+        covers, cell = None, None
+        for c in covered_cells(rgba):   # (the party may not show on a cell: an NPC or the start's effect in the way)
+            try:
+                covers, cell = covers_sprites(mod, m, c, blend), c
+            except OSError as e:
+                notes.append(f"sprite order unknown ({e})")
+                break
+            if covers is not None:
+                break
+        over = "sprites" if covers else "tiles"
+        notes.append(f"over {over}" + (f" (party on {cell[0]},{cell[1]})" if cell else "") + ("" if covers is not None else ": no sprite on it, under assumed"))
         rel = f"{FOLDER}/snes_{m}.png"
         Image.fromarray(rgba, "RGBA").save(os.path.join(out, rel))
         log(f"room overlays: SNES map {m}: {px} px of BG3, {blend} ({'; '.join(notes)}) -> {', '.join(r[0] for r in rooms)}")
@@ -227,7 +298,7 @@ def port(mod_path, out, log=print, vanilla_path=None, maps=None):
                 pid = ids.get(name)
             if pid is None:
                 continue
-            e = {"pr_map": pid, "pr_name": name, "snes_map": m, "png": rel, "x": dx, "y": dy, "blend": blend,
+            e = {"pr_map": pid, "pr_name": name, "snes_map": m, "png": rel, "x": dx, "y": dy, "blend": blend, "over": over,
                  "cells": [size[0], size[1]]}
             if name not in best or rank < best[name][0]:
                 best[name] = (rank, e)
