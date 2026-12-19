@@ -386,6 +386,8 @@ PR_EQUIP_SLOT = (1, 2, 4, 3, 5, 6)             # SNES equip index -> character_s
 PR_EMPTY_SLOT = {1: 93, 2: 93, 3: 198, 4: 199, 5: 200, 6: 200}
 
 UNDEAD_FLAG = 2   # MonsterFragType.Undead (monster_flag_group's monster_flag_id)
+LIBRA_FLAG, LIBRA_HIDE_HP_FLAG = 1, 14   # MonsterFragType.ResistLibra (Scan fails), ResistLibraHideHp (no HP line)
+HUMAN_SPECIES = 2   # monster.species bit: human (SNES byte 18 bit 4), as vanilla's rows have it
 
 
 def flag_group_with(groups, gid, flag, on, new_rows):
@@ -414,6 +416,7 @@ def flag_group_with(groups, gid, flag, on, new_rows):
 
 def port_enemies(van, bnw, tables):
     """The monster table's changes, and the monster_flag_group rows made for them."""
+    import port_specials   # its ROM_BITS: profiles.rom_battle_bits
     mo = tables["monster"]
     groups = tables.setdefault("monster_flag_group", P.Table("monster_flag_group"))
     ch, new_groups = set(), set()
@@ -447,12 +450,21 @@ def port_enemies(van, bnw, tables):
         # from the flags: tools/decomp/undead). With species alone, -bnu's bosses stayed undead in
         # battle: the Assassin's Dagger healed the second Behemoth King to full on every hit (the
         # user's seed gaadl68ix7j4, 2026-11-12), and revive items still killed the Phantom Train
-        if (ev.raw[18] ^ eb.raw[18]) & 0x80:
+        # with profiles.rom_battle_bits, against the PR's row, not vanilla's byte: the PR's one undead the SNES has
+        # that it doesn't (L.10 Magic, BNW's Lv.1 Mage: species 2, flags {4}) takes the mod's (audit 2026-12-18)
+        pr_undead = bool(int(row["species"]) & 1)
+        if (ev.raw[18] ^ eb.raw[18]) & 0x80 or port_specials.ROM_BITS and bool(eb.raw[18] & 0x80) != pr_undead:
             undead = bool(eb.raw[18] & 0x80)
             sp = int(row["species"])
             setv(row, "species", sp | 1 if undead else sp & ~1, ch)
             gid = flag_group_with(groups, int(row["monster_flag_group_id"]), UNDEAD_FLAG, undead, new_groups)
             setv(row, "monster_flag_group_id", gid, ch)
+        # human (byte 18 bit 4): species bit 1, which the man-killers' effective_species 2 reads (Butterfly, Man Eater,
+        # Morning Star, Kusarigama x2). BNW made Lich, Banshee, Wight, Dullahan, Ziegfried... human and Bonelord, Fiend,
+        # Yeti, Heresy... not (audit 2026-12-18)
+        if (ev.raw[18] ^ eb.raw[18]) & 0x10 and port_specials.ROM_BITS:
+            sp = int(row["species"])
+            setv(row, "species", sp | HUMAN_SPECIES if eb.raw[18] & 0x10 else sp & ~HUMAN_SPECIES, ch)
         if ev.items != eb.items:
             (rate, d1, d2), (s1, s2) = drop_fields(eb.items)
             if not drop_slots:
@@ -463,6 +475,8 @@ def port_enemies(van, bnw, tables):
                 setv(row, "drop_content_id2_value", 1 if d2 else 0, ch)
             setv(row, "steal_content_id1", s1, ch)
             setv(row, "steal_content_id2", s2, ch)
+    if getattr(PROFILE, "scan_status", False):
+        scan_status(van, bnw, mo, groups, ch, new_groups)
     log(f"monster: {len(ch)} changed; {len(blanks)} slots BNW emptied keep the PR's monster "
         f"(SNES {', '.join(map(str, blanks))}); {len(kept_hp)} placeholders keep their HP (SNES {', '.join(map(str, kept_hp))})"
         + (f"; {len(new_groups)} monster_flag_group rows made" if new_groups else ""))
@@ -473,6 +487,25 @@ def port_enemies(van, bnw, tables):
 COPY_OWN_COLUMNS = {"id", "exp", "gill", "drop_rate", "drop_content_id1", "drop_content_id1_value",
                     "drop_content_id2", "drop_content_id2_value", "steal_content_id1", "steal_content_id2",
                     "script_id", "rage_ability_random_group_id", "disappear_type_id"}
+
+
+def scan_status(van, bnw, mo, groups, ch, new_groups):
+    """A mod's "Scan Status" patch (profile.scan_status; BNW): Scan ignores can't-scan (byte 19 bit 4) and hides only
+    HP for a monster with byte 18 bit 6. So no ResistLibra (the PR's 24 can't-scan bosses failed Scan: Atma, the final
+    tiers...) and ResistLibraHideHp from bit 6 (ScanBattleFunction.DefaultAddMessage skips the HP line; it still shows MP,
+    weaknesses and statuses). For the Coliseum copies too."""
+    def setflags(row, hide):
+        gid = flag_group_with(groups, int(row["monster_flag_group_id"]), LIBRA_FLAG, False, new_groups)
+        gid = flag_group_with(groups, gid, LIBRA_HIDE_HP_FLAG, hide, new_groups)
+        setv(row, "monster_flag_group_id", gid, ch)
+    hide = {}
+    for eb in S.enemies(bnw):
+        if eb.id + 1 in mo.rows and not S.blank_enemy(bnw, eb.id):
+            hide[eb.id + 1] = bool(eb.raw[18] & 0x40)
+            setflags(mo[eb.id + 1], hide[eb.id + 1])
+    for copy, regular in monster_copies().items():
+        if copy in mo.rows and regular in hide:
+            setflags(mo[copy], hide[regular])
 
 
 def monster_copies(van=None):
@@ -1195,6 +1228,10 @@ def _main(profile):
     van, bnw = S.Rom(VANILLA_ROM), S.Rom(profile.rom)
     M.SPELL_OVERRIDES.clear()
     M.SPELL_OVERRIDES.update(getattr(profile, "spell_relocations", None) or {})
+    import port_specials
+    port_specials.SNES_AI = bool(getattr(profile, "snes_ai", False))   # before anything plans the specials
+    port_specials.ROM_BITS = bool(getattr(profile, "rom_battle_bits", False))   # profiles.rom_battle_bits
+    port_specials._PLANS.clear()
     if M.SPELL_OVERRIDES:
         log(f"spells relocated to abilities of their own: {M.SPELL_OVERRIDES}")
     names = ["character_status", "growth_curve", "weapon", "armor", "item", "monster"]
