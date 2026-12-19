@@ -510,11 +510,11 @@ launch ~30 s to the title, then a fixed 25 s, New Game, the warp: ~90 s before a
   held one instruction 5 s; `cores` lists every core; `endscript` (Integrator.ExitAll; refused in a battle) ends a
   hung scene so the request fails and the game goes on (before: the next `tofield` gave the game up, ~4 min each).
 - A scene stuck in a walk (2026-12-18): `skipmoves hidden` ends at once a puppet Move/MoveTo whose entity is hidden
-  (a hidden NPC never arrives headless: Zozo's sc_e_0307_1 stalled at its walk-off, op 792); `skipmoves all` ends
+  (one that never arrives headless); `skipmoves all` (Zozo's sc_e_0307_1, stalled at its walk-off, op 792) ends
   every walk (the entity stays put); `skipmoves off`; `skipmoves` alone: how many were skipped. Each skip is logged
   "[harness] skipmoves: ended a Move of entity N (hidden) in <script> at <pc>".
 - A Veldt fight (FF6, 2026-12-18): `until scene battle 120 every 0.4 repeat veldtwalk` from the world map: the first
-  call puts the party on Veldt ground (cells the game calls beast field: FieldController.GetCellAttribute +
+  call puts the party on Veldt ground (cells the game calls beast field: GetEncountInfo(cell).FootInfo.TypeId +
   BeastFieldEncount.IsBeastField), each call walks one cell left or right, and the field's own encounter step draws
   the fight. Forcing the Veldt state from a harness call (SetCurrentFootAttribute, EncounterMonsterParty) crashes
   the game.

@@ -45,19 +45,19 @@ namespace PrKit
         }
 
         // --- skipmoves: a scene's walk that never ends in a headless run -------------------------------------
-        // A puppet core's Move / MoveTo (Last.Interpreter.Instructions.Puppet) waits until its entity arrives. In a
-        // headless run some never do (Zozo's sc_e_0307_1: four NPCs walk off while hidden, so the scene stalls at
-        // its ExecPuppet before the scene's later steps). `skipmoves hidden` ends a Move at once when its entity is
-        // hidden (or gone); `skipmoves all` ends every Move (the entity stays where it is); `skipmoves off`.
+        // A puppet core's Move / MoveTo (Last.Interpreter.Instructions.Puppet) starts a walk and the core waits until
+        // its entity arrives. In a headless run some never do (Zozo's sc_e_0307_1: four NPCs walking off at op 792,
+        // so the scene stalls at its ExecPuppet). `skipmoves all` ends every walk as it starts (the entity stays where
+        // it is); `skipmoves hidden` only a hidden (or gone) entity's; `skipmoves off`.
         // Patched on first use, in a harness run only; each skip is logged (entity, shown or hidden, script, address).
         static int skipMode;            // 0 off, 1 hidden, 2 all
         static bool movesPatched;
-        static int movesSkipped;
+        static int movesSkipped, movesSeen;
         static string lastSkip = "";
 
         public static string SkipMoves(string[] a)
         {
-            if (a.Length == 0) return $"skipmoves: {(skipMode == 0 ? "off" : skipMode == 1 ? "hidden" : "all")}, {movesSkipped} skipped{(lastSkip.Length > 0 ? "; last " + lastSkip : "")}";
+            if (a.Length == 0) return $"skipmoves: {(skipMode == 0 ? "off" : skipMode == 1 ? "hidden" : "all")}, {movesSeen} walks started, {movesSkipped} skipped{(lastSkip.Length > 0 ? "; last " + lastSkip : "")}";
             int mode = a[0] == "off" ? 0 : a[0] == "hidden" ? 1 : a[0] == "all" ? 2 : -1;
             if (mode < 0) return "error: skipmoves [hidden|all|off]";
             if (mode > 0 && !movesPatched)
@@ -79,6 +79,7 @@ namespace PrKit
         public static bool Move_Prefix(Last.Interpreter.PuppetCore pc, ref int __result)
         {
             if (skipMode == 0 || !Harness.Active || pc == null) return true;
+            movesSeen++;
             bool shown = false;
             try { var e = pc.entity; shown = e != null && e.gameObject != null && e.gameObject.activeInHierarchy; } catch { }
             if (skipMode == 1 && shown) return true;

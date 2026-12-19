@@ -87,9 +87,9 @@ namespace PrKit.Ff6
         // --- veldtwalk: a Veldt fight the game's own way ----------------------------------------------------
         // Forcing BeastFieldEncount's state from a harness call (SetCurrentFootAttribute + CreateLotteryMonsterParty,
         // or EncounterMonsterParty) crashes the game, so the party walks on real Veldt ground and the field's own
-        // encounter step draws the fight. The Veldt cells: the world map's cells whose attribute the game itself
-        // calls beast field (FieldController.GetCellAttribute, BeastFieldEncount.IsBeastField), with Veldt on both
-        // sides so stepping left and right stays on it.
+        // encounter step draws the fight. The Veldt cells: the world map's cells whose foot type the game itself
+        // calls beast field (FieldController.GetEncountInfo(cell).FootInfo.TypeId, BeastFieldEncount.IsBeastField),
+        // with Veldt on both sides so stepping left and right stays on it.
         static (int map, int x, int y) veldtCell = (-1, 0, 0);
         static bool veldtRight;
         static int veldtSteps;
@@ -102,14 +102,21 @@ namespace PrKit.Ff6
             if (player == null || beast == null || MapScripts.Busy || Last.Battle.BattlePlugManager.Instance()?.IsBattle() == true)
                 return "error: veldtwalk requires an idle field player on the world map";
             int map = MapScripts.MapId;
-            bool Veldt(int x, int y)
+            int Foot(int x, int y)
             {
-                try { return beast.IsBeastField(controller.GetCellAttribute(new UnityEngine.Vector2(x, y))); }
-                catch { return false; }
+                try
+                {
+                    var info = controller.GetEncountInfo(new UnityEngine.Vector3(x, y, 0));
+                    var foot = info?.FootInfo;
+                    return foot != null && foot.HasValue ? foot.Value.TypeId : -1;
+                }
+                catch { return -1; }
             }
+            bool Veldt(int x, int y) { int f = Foot(x, y); return f >= 0 && beast.IsBeastField(f); }
             if (veldtCell.map != map)
             {
-                int w = controller.GetMapHorizontalCellLength(), h = controller.GetMapVerticalCellLength(), found = 0;
+                const int w = 256, h = 256;   // the world maps (GetMapHorizontalCellLength gives a screen's worth)
+                int found = 0;
                 var seen = new Dictionary<int, int>();
                 for (int y = 1; y + 1 < h && found == 0; y++)
                     for (int x = 1; x + 1 < w; x++)
@@ -124,10 +131,10 @@ namespace PrKit.Ff6
                     for (int y = 0; y < h; y += 4)
                         for (int x = 0; x < w; x += 4)
                         {
-                            int at; try { at = controller.GetCellAttribute(new UnityEngine.Vector2(x, y)); } catch { continue; }
+                            int at = Foot(x, y);
                             seen[at] = seen.TryGetValue(at, out int n) ? n + 1 : 1;
                         }
-                    return $"error: veldtwalk: no Veldt ground on map {map} ({w}x{h} cells; attributes seen: " +
+                    return $"error: veldtwalk: no Veldt ground on map {map} ({w}x{h} cells; foot types seen: " +
                            string.Join(" ", seen.OrderByDescending(k => k.Value).Take(10).Select(k => $"{k.Key}x{k.Value}")) + ")";
                 }
             }
@@ -149,7 +156,7 @@ namespace PrKit.Ff6
             }
             veldtSteps++;
             var press = Harness.Press(veldtRight ? "right" : "left", 10);
-            return $"veldtwalk: map {map} {placed}at ({cx},{cy}) attribute {controller.GetCellAttribute(new UnityEngine.Vector2(cx, cy))}, " +
+            return $"veldtwalk: map {map} {placed}at ({cx},{cy}) foot type {Foot(cx, cy)}, " +
                    $"step {veldtSteps} {(veldtRight ? "right" : "left")} ({press})";
         }
 
