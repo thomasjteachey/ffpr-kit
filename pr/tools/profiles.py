@@ -26,6 +26,8 @@ class Profile:
     # vanilla's (BNW, checked cell by cell); off keeps the templates' (T-Edition's didn't: its Level ? Death lost LEVEL5,
     # Siren took Mind Blast's program, ability 218 filled its sketches; WC and BC seeds weren't checked)
     rom_battle_bits = False
+    # a mod's "Scan Status" patch (BNW): Scan ignores can't-scan and hides HP for byte 18 bit 6 (port.scan_status)
+    scan_status = False
     esper_learning = "snes"  # "snes": an esper's 5 (rate, spell) pairs, the PR's learn rate = the SNES
                              # rate (Ramuh Bolt x10 = 10); "bnw": a mod's 3 (SP cost, spell) pairs
     monster_names = False  # True: the mod's monster names onto the PR's (tools/port_names.py; with
