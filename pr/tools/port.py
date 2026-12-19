@@ -1200,17 +1200,18 @@ def port_maps(profile):
 
 
 def port_room_overlays(profile):
-    """The SNES BG3 layers the mod gave rooms vanilla's lack (tools/snes_bg3_overlay.py; on unless
-    profile.room_overlays is False): pictures the SNES draws of them, for PrKit's RoomOverlays to draw over the
-    PR rooms (room_overlays.json and room_overlays/ in the port's folder). Needs the Snes9x core
-    (tools/snes_harness.py); without it the step is skipped and says so."""
-    if getattr(profile, "room_overlays", True) is False:
+    """The SNES BG3 layers the mod gave rooms vanilla's lack (tools/snes_bg3_overlay.py): pictures the SNES draws
+    of them, for PrKit's RoomOverlays to draw over the PR rooms (room_overlays.json and room_overlays/ in the port's
+    folder). On with the map step (profile.port_maps, a --rom port) unless profile.room_overlays says otherwise; a
+    seed generator's port (Worlds Collide's, on the player's PC) has neither the map step nor the Snes9x core
+    (tools/snes_harness.py). The pictures are extra: a failure is logged, and the port goes on without them."""
+    if not getattr(profile, "room_overlays", getattr(profile, "port_maps", False)):
         return
-    import snes_bg3_overlay
     try:
+        import snes_bg3_overlay
         snes_bg3_overlay.port(profile.rom, OUT, log, vanilla_path=VANILLA_ROM)
-    except OSError as e:   # no emulator core here
-        log(f"room overlays: skipped ({e})")
+    except Exception as e:   # noqa: BLE001  (no emulator core here, or a ROM the step can't read)
+        log(f"room overlays: skipped ({type(e).__name__}: {e})")
 
 
 def bind_events(profile, native_events=()):
