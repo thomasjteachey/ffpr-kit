@@ -313,7 +313,8 @@ it out), and `python tools/mod_maps.py MOD.sfc [--json report.json] [--build OUT
 The PR has no BG3 layer: vanilla's BG3 water and mist are painted into each map group's own tiles. A room the mod
 gives a BG3 layer vanilla's lacked (Brave New World floods the ladder room of the Cave to the Ancient Castle, SNES
 maps 401/402) would lose it, since the map step redraws BG1/BG2 cells only. The porter runs this step after the
-map step (`port.port_room_overlays`; `profile.room_overlays = False` leaves it out), and
+map step (`port.port_room_overlays`: on with the map step, a `--rom` port, or with `profile.room_overlays = True`,
+as BNW's profile has it; a seed generator's port skips it; an error is logged and the port goes on), and
 `python tools/snes_bg3_overlay.py MOD.sfc [--out DIR] [--maps ...]` runs it alone (about 15 s a map).
 - `bg3_maps` picks the vanilla slots whose mod room has a BG3 layout where vanilla's has none. A BG3 the mod
   changed where vanilla already had one is logged, not drawn: the PR's tiles show vanilla's.
