@@ -1,0 +1,123 @@
+"""A mod's new SNES BG3 layers as pictures over PR rooms (tools/snes_bg3_overlay.py, drawn by PrKit's RoomOverlays):
+which maps get a picture, the blend fit, and the package the port writes. Offline: no ROM, no emulator.
+
+    .venv/Scripts/python -m unittest tests.test_bg3_overlay -v
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+import snes_bg3_overlay as O  # noqa: E402
+
+
+def props(bg3_layout, bg3_gfx=0):
+    return {"layouts": [1, 2, bg3_layout], "graphic_sets": [0, 0, 0, bg3_gfx], "bg1_size": (64, 64)}
+
+
+class Bg3Maps(unittest.TestCase):
+    def run_maps(self, mod, van):
+        def fake(rom, m, *_):
+            if m not in rom:
+                raise IndexError(m)
+            return rom[m]
+        with mock.patch.object(O.SM, "properties", side_effect=fake):
+            return O.bg3_maps(mod, van, maps=range(5))
+
+    def test_a_new_layer_is_drawn(self):
+        # BNW's Cave to the Ancient Castle: layout 245, graphics 81 where vanilla had no BG3
+        draw, skipped = self.run_maps({1: props(245, 81), 2: props(0)}, {1: props(0), 2: props(0)})
+        self.assertEqual((draw, skipped), ([1], []))
+
+    def test_a_changed_vanilla_layer_is_left_to_the_pr_tiles(self):
+        draw, skipped = self.run_maps({1: props(30, 5), 2: props(31, 6)}, {1: props(30, 5), 2: props(40, 6)})
+        self.assertEqual((draw, skipped), ([], [2]))
+
+    def test_a_layer_the_mod_removed_is_not_drawn(self):
+        draw, skipped = self.run_maps({1: props(0)}, {1: props(30)})
+        self.assertEqual((draw, skipped), ([], []))
+
+    def test_missing_slots_are_skipped(self):
+        draw, _ = self.run_maps({3: props(9)}, {3: props(0)})
+        self.assertEqual(draw, [3])
+
+
+class Blend(unittest.TestCase):
+    def fit(self, screen_of):
+        rng = np.random.default_rng(7)
+        under = rng.integers(0, 32, (8, 8, 3))
+        bg3 = rng.integers(0, 32, (8, 8, 3))
+        shown = np.ones((8, 8), bool)
+        errs = O.blend_errors(screen_of(under, bg3), under, bg3, shown)
+        return min(errs, key=errs.get), errs
+
+    def test_half(self):
+        # FF VI's water: screen = (under + BG3) / 2
+        best, errs = self.fit(lambda u, b: (u + b) // 2)
+        self.assertEqual(best, "half")
+        self.assertEqual(errs["half"], 0.0)
+
+    def test_opaque_and_add(self):
+        self.assertEqual(self.fit(lambda u, b: b)[0], "opaque")
+        self.assertEqual(self.fit(lambda u, b: np.minimum(31, u + b))[0], "add")
+
+    def test_only_shown_pixels_count(self):
+        under = np.zeros((2, 2, 3), int)
+        bg3 = np.full((2, 2, 3), 20)
+        screen = bg3.copy()
+        screen[0, 0] = 0   # a pixel BG1 covers: not BG3's
+        shown = np.array([[False, True], [True, True]])
+        self.assertEqual(O.blend_errors(screen, under, bg3, shown)["opaque"], 0.0)
+
+
+class Package(unittest.TestCase):
+    def test_entries_per_pr_room(self):
+        rgba = np.zeros((32, 32, 4), np.uint8)
+        rgba[4:8, 4:8] = (40, 80, 160, 128)
+        rooms = {401: [("Map_30801_1", 508, 0, 4, 0), ("Map_30801_3", 510, 0, 2, 1)],
+                 402: [("Map_30801_4", 511, 0, 0, 0), ("Map_30801_3", 510, 0, 9, 3)]}
+        logs = []
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch("mod_maps._bytes", return_value=b""), \
+                mock.patch("mod_maps.vanilla_tables", return_value=None), \
+                mock.patch("mod_maps.locate", return_value=(SimpleNamespace(props=None), None)), \
+                mock.patch.object(O, "bg3_maps", return_value=([401, 402], [77])), \
+                mock.patch.object(O, "pr_rooms", side_effect=lambda m: rooms[m]), \
+                mock.patch.object(O.SM, "properties", return_value={"bg1_size": (2, 2)}), \
+                mock.patch.object(O, "capture", return_value=(rgba, "half", ["fit half 0.16"], 16)):
+            entries = O.port("mod.sfc", out, log=logs.append, vanilla_path="van.sfc")
+            with open(os.path.join(out, O.PACKAGE), encoding="utf-8") as f:
+                pkg = json.load(f)
+            self.assertTrue(os.path.exists(os.path.join(out, "room_overlays", "snes_401.png")))
+            self.assertTrue(os.path.exists(os.path.join(out, "room_overlays", "snes_402.png")))
+        self.assertEqual(pkg["overlays"], entries)
+        got = {e["pr_map"]: (e["snes_map"], e["x"], e["y"], e["blend"], e["png"]) for e in entries}
+        # a room two SNES maps claim keeps the one it pairs best with (lower rank)
+        self.assertEqual(got, {508: (401, 0, 4, "half", "room_overlays/snes_401.png"),
+                               510: (401, 0, 2, "half", "room_overlays/snes_401.png"),
+                               511: (402, 0, 0, "half", "room_overlays/snes_402.png")})
+        self.assertEqual([e["pr_map"] for e in entries], [508, 510, 511])
+        self.assertTrue(any("SNES map 77" in line for line in logs))
+
+    def test_nothing_new_removes_an_old_package(self):
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch("mod_maps._bytes", return_value=b""), \
+                mock.patch("mod_maps.vanilla_tables", return_value=None), \
+                mock.patch("mod_maps.locate", return_value=(SimpleNamespace(props=None), None)), \
+                mock.patch.object(O, "bg3_maps", return_value=([], [])):
+            old = os.path.join(out, O.PACKAGE)
+            with open(old, "w", encoding="utf-8") as f:
+                f.write("{}")
+            self.assertEqual(O.port("mod.sfc", out, log=lambda s: None, vanilla_path="van.sfc"), [])
+            self.assertFalse(os.path.exists(old))
+
+
+if __name__ == "__main__":
+    unittest.main()

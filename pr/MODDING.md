@@ -308,6 +308,30 @@ it out), and `python tools/mod_maps.py MOD.sfc [--json report.json] [--build OUT
   a vanilla slot is drawn over the PR map's area, and that map's own doors and arrivals stay where the PR had
   them.
 
+### A mod's new BG3 layers (FF6: `tools/snes_bg3_overlay.py`, PrKit `Events/RoomOverlays`)
+
+The PR has no BG3 layer: vanilla's BG3 water and mist are painted into each map group's own tiles. A room the mod
+gives a BG3 layer vanilla's lacked (Brave New World floods the ladder room of the Cave to the Ancient Castle, SNES
+maps 401/402) would lose it, since the map step redraws BG1/BG2 cells only. The porter runs this step after the
+map step (`port.port_room_overlays`: on with the map step, a `--rom` port, or with `profile.room_overlays = True`,
+as BNW's profile has it; a seed generator's port skips it; an error is logged and the port goes on), and
+`python tools/snes_bg3_overlay.py MOD.sfc [--out DIR] [--maps ...]` runs it alone (about 15 s a map).
+- `bg3_maps` picks the vanilla slots whose mod room has a BG3 layout where vanilla's has none. A BG3 the mod
+  changed where vanilla already had one is logged, not drawn: the PR's tiles show vanilla's.
+- `capture` starts the SNES on the map at points across it and takes each screen four times with Snes9x's layer
+  switches (all, all but BG3, BG3 alone, none). A pixel BG3 changes on screen is BG3's, placed by the BG1 scroll.
+  The blend under it is fitted (`blend_errors`: opaque, half, add, sub, half sub). FF VI's water is half.
+- It writes `room_overlays.json` and `room_overlays/snes_<map>.png` into the port's Magicite folder, one entry per
+  PR room the `snes_maps` pairing is sure of: `{"pr_map", "png", "x", "y", "blend"}` (x, y: the PR cell under the
+  picture's cell 0, 0).
+- In game, `PrKit.Events.RoomOverlays` draws each picture as a sprite parented to the room's ground layer mesh, in
+  front of its nearest tile, at alpha 128 for a half blend. The upper layers and the characters stay over it. The
+  layer meshes are a window around the camera's centre cell (`BaseMapRenderer.centerCellX/Y` sits at the mesh's
+  local 0, 0), so the picture moves back by a cell each time the window refills. FeatureHost starts it; a plugin
+  without one calls `RoomOverlays.Start()` once and `RoomOverlays.Update()` every frame (BNW's `BnwRunner`). Only
+  the first kit copy that finds overlays draws them. Harness: `overlay [off|on|renderers|where]`.
+- Overlays aren't a port package (`PortData`), so they don't wake the event, shop or reward hosts.
+
 ### SNES events → PR scripts (FF6: `tools/snes_events.py`, `tools/event_translate.py`)
 
 An SNES mod's events (a new scene, a changed NPC, a quest) are bytecode in banks CA+; the PR's are JSON
