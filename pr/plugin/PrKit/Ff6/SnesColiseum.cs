@@ -41,6 +41,10 @@ namespace PrKit.Ff6
         // recruitment wager is owned, and pays that prize back (for saves that won the prize from
         // an ordinary match on the recruitment wager before KeepRecruitmentMatch).
         public bool RecruitWithPrize;
+        // When supplied, the wager list (ColosseumControllerBase.CreateSelectItemList) shows only the
+        // items this accepts (by content id): a mod whose menu leaves some items out (BNW's C3/FF44
+        // skips the wagers whose prize is its blank item) keeps them out of the PR's list too.
+        public Func<int, bool> Wagerable;
     }
 
     public static class SnesColiseum
@@ -84,9 +88,33 @@ namespace PrKit.Ff6
             }
             if (m.FormatPreview != null)
                 hooks.Add(typeof(ColosseumControllerBase), "SetDescriptionText", postfix: nameof(Preview_Postfix));
+            if (m.Wagerable != null)
+                hooks.Add(typeof(ColosseumControllerBase), "CreateSelectItemList", postfix: nameof(WagerList_Postfix));
             var report = hooks.Apply();
             Hooked = report.Installed;
-            Kit.Info($"[{m.Name}] coliseum: {report.Installed} of {(3 + (m.OverridePrizeDrop ? 1 : 0) + (m.KeepWagerOnLoss ? 2 : 0) + (m.FormatPreview != null ? 1 : 0))} hooks installed");
+            Kit.Info($"[{m.Name}] coliseum: {report.Installed} of {(3 + (m.OverridePrizeDrop ? 1 : 0) + (m.KeepWagerOnLoss ? 2 : 0) + (m.FormatPreview != null ? 1 : 0) + (m.Wagerable != null ? 1 : 0))} hooks installed");
+        }
+
+        public static string LastWagerList = "";   // tests: what the last wager list left out
+
+        // The mod's menu leaves these items out: drop them from the game's list before it is shown.
+        public static void WagerList_Postfix(Il2CppSystem.Collections.Generic.List<ItemListContentData> __result)
+        {
+            try
+            {
+                if (mod?.On() != true || mod.Wagerable == null || __result == null) return;
+                var dropped = new List<int>();
+                for (int i = __result.Count - 1; i >= 0; i--)
+                {
+                    var item = __result[i];
+                    if (item == null || mod.Wagerable(item.contentId)) continue;
+                    dropped.Add(item.contentId);
+                    __result.RemoveAt(i);
+                }
+                LastWagerList = $"kept {__result.Count}, left out {dropped.Count}" +
+                                (dropped.Count > 0 ? $" [{string.Join(",", dropped.Take(12))}]" : "");
+            }
+            catch (Exception e) { Hooks.WarnOnce("coliseum-wager-list", e); }
         }
 
         public static void Preview_Postfix(ColosseumControllerBase __instance, int index,
@@ -245,7 +273,9 @@ namespace PrKit.Ff6
                     foreach (var item in controller.contentDataList)
                         if (item != null && wares.Count < 12) wares.Add(item.contentId);
                 int selected = controller.GetSelectItemId();
-                state.Add($"{controller.colosseumState}, wager {selected}, items [{string.Join(",", wares)}]");
+                state.Add($"{controller.colosseumState}, wager {selected}, items [{string.Join(",", wares)}]" +
+                          $" of {controller.contentDataList?.Count ?? 0}");
+                if (!string.IsNullOrEmpty(LastWagerList)) state.Add($"wager list {LastWagerList}");
                 // what the game will fight for the selected wager (its own lookup, through the mod's table)
                 if (selected > 0 && GameData() is { } data)
                     state.Add($"fights party {data.GetMonsterId(selected)}");
@@ -253,9 +283,20 @@ namespace PrKit.Ff6
             int recruit = RecruitmentParty(out int recruitWager);
             state.Add($"recruitment wager {recruitWager} party {recruit}");
             var inventory = UserDataManager.Instance();
+            var listed = new HashSet<int>();
+            if (controller?.contentDataList != null && window.IsOpen)
+                foreach (var item in controller.contentDataList)
+                    if (item != null) listed.Add(item.contentId);
+            var asked = new List<int>();
             foreach (var arg in args)
                 if (int.TryParse(arg, out int content))
+                {
+                    asked.Add(content);
                     state.Add($"content {content} count {inventory?.SearchOwnedItem(content)?.Count ?? 0}");
+                }
+            // which of those the open wager list shows (a mod's Wagerable leaves some out)
+            if (window?.IsOpen == true && asked.Count > 0)
+                state.Add($"listed [{string.Join(",", asked.Where(listed.Contains))}] unlisted [{string.Join(",", asked.Where(c => !listed.Contains(c)))}]");
             return string.Join("; ", state);
         }
 

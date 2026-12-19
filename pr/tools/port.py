@@ -1199,6 +1199,21 @@ def port_maps(profile):
                   prev_path=os.path.join(final, "mod_maps.json"))
 
 
+def port_room_overlays(profile):
+    """The SNES BG3 layers the mod gave rooms vanilla's lack (tools/snes_bg3_overlay.py): pictures the SNES draws
+    of them, for PrKit's RoomOverlays to draw over the PR rooms (room_overlays.json and room_overlays/ in the port's
+    folder). On with the map step (profile.port_maps, a --rom port) unless profile.room_overlays says otherwise; a
+    seed generator's port (Worlds Collide's, on the player's PC) has neither the map step nor the Snes9x core
+    (tools/snes_harness.py). The pictures are extra: a failure is logged, and the port goes on without them."""
+    if not getattr(profile, "room_overlays", getattr(profile, "port_maps", False)):
+        return
+    try:
+        import snes_bg3_overlay
+        snes_bg3_overlay.port(profile.rom, OUT, log, vanilla_path=VANILLA_ROM)
+    except Exception as e:   # noqa: BLE001  (no emulator core here, or a ROM the step can't read)
+        log(f"room overlays: skipped ({type(e).__name__}: {e})")
+
+
 def bind_events(profile, native_events=()):
     """The mod's field events bound to the triggers of its ported rooms (tools/event_autobind.py; profile.bind_events,
     on for a --rom port), after its maps and dialogue: confident matches only, the rest reported in
@@ -1518,6 +1533,7 @@ def _main(profile):
 
     write_mod(tables, changed)
     port_maps(profile)
+    port_room_overlays(profile)
     battle = getattr(port_ai.port, "battle_texts", None) or {}
     story = dict(battle)
     if getattr(profile, "bnw_rewards", False):

@@ -27,6 +27,23 @@ BUTTONS = {"b": 0, "y": 1, "select": 2, "start": 3, "up": 4, "down": 5, "left": 
 RETRO_DEVICE_JOYPAD = 1
 RETRO_MEMORY_SYSTEM_RAM = 2
 
+
+def shaped_sprite_overlays(entries, vram, *, index_mask, plane_byte, empty_entry=None, include_solid=False):
+    """Background tiles with nonempty 16x16 sprite masks in VRAM."""
+    overlays = set()
+    for tile, entry in enumerate(entries):
+        if entry == empty_entry:
+            continue
+        base = entry & index_mask
+        # SNES sprite VRAM has rows of sixteen 8x8 tiles. Each row of a mask tile
+        # occupies two bitplane bytes within a 32-byte 4bpp tile.
+        quadrants = (base, base + 1, base + 16, base + 17)
+        mask = b"".join(vram[start + plane_byte:start + 16:2]
+                        for start in (index * 32 for index in quadrants))
+        if any(mask) and (include_solid or any(bits != 0xFF for bits in mask)):
+            overlays.add(tile)
+    return overlays
+
 ENV_CB = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_uint, ctypes.c_void_p)
 VIDEO_CB = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_size_t)
 AUDIO_CB = ctypes.CFUNCTYPE(None, ctypes.c_int16, ctypes.c_int16)
@@ -53,6 +70,10 @@ class SystemInfo(ctypes.Structure):
                 ("valid_extensions", ctypes.c_char_p), ("need_fullpath", ctypes.c_bool), ("block_extract", ctypes.c_bool)]
 
 
+class RetroVariable(ctypes.Structure):
+    _fields_ = [("key", ctypes.c_char_p), ("value", ctypes.c_char_p)]
+
+
 class Snes:
     MIN_RAM = 0x20000       # the SNES's work RAM; a subclass for another console's core sets its own (a NES has 0x800)
 
@@ -71,6 +92,9 @@ class Snes:
         self.track_black = False        # True: self.black says whether each frame is all black (rows sampled)
         self.black = None
         self._wram = None               # (pointer, size) from the core's memory map (bsnes has no SYSTEM_RAM)
+        self.options = {}               # core options the core asks for (GET_VARIABLE): set_option
+        self._option_values = {}
+        self._options_changed = False
         self._dir = tempfile.mkdtemp(prefix="snes_harness_")
         self._dir_c = ctypes.c_char_p(self._dir.encode())
         # the callbacks must outlive the core's use of them
@@ -116,8 +140,17 @@ class Snes:
         if cmd in (9, 31):                 # GET_SYSTEM_DIRECTORY / GET_SAVE_DIRECTORY: a temp folder
             ctypes.cast(data, ctypes.POINTER(ctypes.c_char_p))[0] = self._dir_c.value
             return True
+        if cmd == 15:                      # GET_VARIABLE: an option set with set_option, else the core's default
+            variable = ctypes.cast(data, ctypes.POINTER(RetroVariable))[0]
+            key = (variable.key or b"").decode()
+            if key not in self.options:
+                return False
+            value = self._option_values.setdefault(key, ctypes.c_char_p(self.options[key].encode()))
+            ctypes.cast(data, ctypes.POINTER(RetroVariable))[0].value = value.value
+            return True
         if cmd == 17:                      # GET_VARIABLE_UPDATE
-            ctypes.cast(data, ctypes.POINTER(ctypes.c_bool))[0] = False
+            ctypes.cast(data, ctypes.POINTER(ctypes.c_bool))[0] = self._options_changed
+            self._options_changed = False
             return True
         if cmd == 36:                      # SET_MEMORY_MAPS: work RAM's block ($7E:0000, 128 KB)
             mm = ctypes.cast(data, ctypes.POINTER(MemoryMap))[0]
@@ -178,6 +211,12 @@ class Snes:
 
     def release(self):
         self.held = set()
+
+    def set_option(self, key, value):
+        """Set a core option (Snes9x: "snes9x_layer_3" = "disabled" hides BG3); the core reads it on its next frame."""
+        self.options[key] = value
+        self._option_values.pop(key, None)
+        self._options_changed = True
 
     def run(self, frames=1):
         for _ in range(frames):

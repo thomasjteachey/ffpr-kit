@@ -139,6 +139,10 @@ namespace PrKit
 #if PRKIT_PORTS
             if (PortData.Present) StartPortHosts();
             else Kit.Info("[kit] port hosts off: no port package installed");
+            // a port's pictures of SNES layers the PR has no tiles for (a BG3 a mod added): their own file, no port host
+            // needed (one kit copy per process draws them)
+            try { Events.RoomOverlays.Start(); }
+            catch (Exception e) { Kit.Error($"[overlay] start: {e}"); }
 #endif
             if (TestRuns)
             {
@@ -164,6 +168,8 @@ namespace PrKit
         public string ReloadPort()
         {
             PortData.Rescan();
+            try { Events.RoomOverlays.Start(); }
+            catch (Exception e) { Kit.Error($"[overlay] reload: {e}"); }
             if (!PortData.Present) return "no port package installed";
             CombatRules.Bind(Config);
             CombatRules.Reread();
@@ -244,6 +250,7 @@ namespace PrKit
                 Safe("event host", Events.SnesEventHost.Update);
                 Safe("ai host", Ai.SnesAiPort.Update);
             }
+            Safe("room overlays", Events.RoomOverlays.Update);
 #endif
             foreach (var f in features)
             {
