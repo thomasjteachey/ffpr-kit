@@ -1516,6 +1516,9 @@ def _main(profile):
     # spells' element sets no vanilla spell has: after every other attribute group, so those keep their ids
     for name, ids in sp.add_element_groups().items():
         changed.setdefault(name, set()).update(ids)
+    # the PR's copies of spell rows (Flurry's extra hits, monsters' range variants) follow their spell's final row
+    for name, ids in PS.sync_ability_copies(tables["ability"], log).items():
+        changed.setdefault(name, set()).update(ids)
     # the ROM's linked statuses (Regen/Sap, Haste/Slow) on the final wear groups and protections
     for name, ids in port_resist.apply_links(bnw, tables, log, getattr(profile, "status_links", None), van).items():
         changed.setdefault(name, set()).update(ids)
