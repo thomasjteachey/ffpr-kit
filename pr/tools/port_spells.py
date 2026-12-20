@@ -254,6 +254,70 @@ def element_members(table):
     return {bit: int(v) for bit, v in table.items() if bit and not bit & (bit - 1) and v != "0"}
 
 
+# The PR's own copies of a spell's ability row, outside the spell slots: Flurry's and Tempest's three extra hits
+# (1383-1385, 1386-1388: the game's code casts them after the slot's own hit; their rows say only "multi-hit"),
+# monsters' range variants (Fire 1305/1395 ...), enemy-skill types of Lores (1533-1540), Sonic Boom 1443. The port
+# writes only the slots, so a copy kept vanilla's numbers: BNW's Flurry (power 3, a multiplier there) hit once at 3
+# and three times at vanilla's 72, ~3,500 a hit at Lv 21 (the user's Deck, 2026-12-19). A copy differs from its
+# spell's vanilla row only in these columns, and keeps its own value in them:
+COPY_VARIANT_COLUMNS = {"renge_id", "battle_renge_id", "menu_renge_id", "type_id", "ability_wait", "accuracy_rate",
+                        "content_flag_group_id", "use_value"}
+COPY_OWN_COLUMNS = {"id", "sort_id", "battle_effect_asset_id"}   # never compared or copied
+
+
+def ability_copies(vab=None):
+    """{copy: spell ability}: vanilla ability rows outside the spell slots that equal a spell slot's row (idmap.spell)
+    but for COPY_OWN_COLUMNS and at most two COPY_VARIANT_COLUMNS. A row equally close to two spells is left out.
+    Also for a mod's per-ability lists (a list naming Flurry covers its extra hits)."""
+    vab = vab or P.Table("ability")
+    slots = {M.spell(s) for s in range(256)} - {None}
+    slots &= set(vab.rows)
+    cols = [c for c in vab.columns if c not in COPY_OWN_COLUMNS]
+    out = {}
+    for rid, r in vab.rows.items():
+        if rid in slots:
+            continue
+        best, tie = None, False
+        for k in slots:
+            p = vab.rows[k]
+            if r["standard_value"] != p["standard_value"] or r["battle_function_group_id"] != p["battle_function_group_id"]:
+                continue
+            diff = [c for c in cols if r[c] != p[c]]
+            if len(diff) > 2 or not set(diff) <= COPY_VARIANT_COLUMNS:
+                continue
+            if best is None or len(diff) < best[1]:
+                best, tie = (k, len(diff)), False
+            elif len(diff) == best[1]:
+                tie = True
+        if best is not None and not tie:
+            out[rid] = best[0]
+    return out
+
+
+def sync_ability_copies(ab, log, vab=None):
+    """Each copy (ability_copies) takes its spell's ported value in every column vanilla had equal, unless another
+    stage already changed that column of the copy. Returns {"ability": rows changed}."""
+    vab = vab or P.Table("ability")
+    ch, pairs = set(), 0
+    for c, k in sorted(ability_copies(vab).items()):
+        if c not in ab.rows or k not in ab.rows:
+            continue
+        vc, vk, pk, pc = vab.rows[c], vab.rows[k], ab.rows[k], ab.rows[c]
+        took = False
+        for col in vab.columns:
+            if col in COPY_OWN_COLUMNS or col not in pk or col not in pc:
+                continue
+            if vc[col] == vk[col] and pk[col] != vk[col] and pc[col] == vc[col]:
+                pc[col] = pk[col]
+                took = True
+        pairs += 1
+        if took:
+            ch.add(c)
+    log(f"ability copies: {pairs} PR copies of spell rows matched to their spells; {len(ch)} took the port's changes"
+        + (f" ({', '.join(map(str, sorted(ch)))})" if ch else ""))
+    return {"ability": ch}
+
+
 class SpellPorter:
     def __init__(self, van, bnw, tables, messages, log, profile=None):
         import profiles
