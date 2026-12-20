@@ -34,6 +34,8 @@ namespace PrKit.Ff6
             // the SNES's desperation-attack conditions (no Muddled swing at the fighter's own side turns into one):
             // installed here so every port that keeps acts on the right side gets them
             DesperationAttacks.SnesTargets(h, logTag);
+            // a healing weapon's Fight is never blocked by Interceptor (SNES C2/2270)
+            HealWeaponHits.Apply(h, logTag);
             var m = AccessTools.Method(typeof(ActSelectAuto), "CreateActDataAuto", new[] { typeof(BattleActData) });
             if (m == null) { Kit.Warn($"{tag} autobattle: ActSelectAuto.CreateActDataAuto(BattleActData) not found: auto acts unguarded"); return; }
             h.Patch(m, postfix: new HarmonyMethod(typeof(AutoTargets), nameof(CreateActDataAuto_Postfix)));
@@ -263,6 +265,9 @@ namespace PrKit.Ff6
                 }
             }
             if (!stray) return;
+            // A healing weapon's Fight the player aimed at an ally stays on that ally (2026-12-20 BNW Deck: Locke's
+            // Healing Shiv, replayed on auto-battle, healed the monsters instead). Only a member of this battle's party.
+            if (plainFight && HealingFight(act, targets)) return;
             var valid = new List<BattleUnitData>();
             for (int i = 0; i < foes.Length; i++)
                 if (SnesAutobattle.Muggable(foes[i], foes)) valid.Add(foes[i]);
@@ -283,6 +288,15 @@ namespace PrKit.Ff6
             last = $"{Name(act.AttackUnitData)}'s auto act (target type {t}) was aimed at {what}: now at {arr.Length} monster(s)";
             last += phase;
             Kit.Info($"{tag} autobattle: {last}");
+        }
+
+        static bool HealingFight(BattleActData act, Il2CppReferenceArray<BattleUnitData> targets)
+        {
+            if (targets == null || targets.Length == 0 || !HealWeaponHits.HealingFight(act)) return false;
+            for (int i = 0; i < targets.Length; i++)
+                if (targets[i] == null || targets[i].TryCast<BattlePlayerData>() == null || !InParty(targets[i])) return false;
+            Hooks.NoteOnce("autotargets-heal", () => $"{tag} autobattle: {Name(act.AttackUnitData)}'s healing-weapon Fight keeps its ally target");
+            return true;
         }
 
         // Test: a party member's battle unit kept from one battle and aimed at in a later one, as a replay's
