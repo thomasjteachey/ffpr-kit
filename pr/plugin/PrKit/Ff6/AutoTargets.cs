@@ -28,15 +28,19 @@ namespace PrKit.Ff6
         // Install once per mod, with its log tag.
         public static void Apply(Harmony h, string logTag = "[kit]")
         {
-            if (applied) return;
+            if (applied || !Game.Require(PrGame.FF6)) return;
             applied = true;
             tag = logTag;
             // the SNES's desperation-attack conditions (no Muddled swing at the fighter's own side turns into one):
             // installed here so every port that keeps acts on the right side gets them
             DesperationAttacks.SnesTargets(h, logTag);
+            // a healing weapon's Fight is never blocked by Interceptor (SNES C2/2270)
+            HealWeaponHits.Apply(h, logTag);
             var m = AccessTools.Method(typeof(ActSelectAuto), "CreateActDataAuto", new[] { typeof(BattleActData) });
             if (m == null) { Kit.Warn($"{tag} autobattle: ActSelectAuto.CreateActDataAuto(BattleActData) not found: auto acts unguarded"); return; }
             h.Patch(m, postfix: new HarmonyMethod(typeof(AutoTargets), nameof(CreateActDataAuto_Postfix)));
+            Hooks.Patch(h, typeof(BattleController), "InitBattleFormation", typeof(AutoTargets),
+                prefix: nameof(ClearManualFightTargets));
             Hooks.Patch(h, AccessTools.DeclaredMethod(typeof(FunctionProvider), nameof(FunctionProvider.CreateActFunction)),
                 typeof(AutoTargets), prefix: nameof(CreateActFunction_Prefix), priority: Priority.First);
             var resolve = AccessTools.DeclaredMethod(typeof(SerialBattleUtility), nameof(SerialBattleUtility.CommonExtractTarget));
@@ -98,6 +102,9 @@ namespace PrKit.Ff6
         // What each party act was aimed at when its action was made: "monsters", "party" or "both". Keyed by the
         // act's address; each creation overwrites, so a reused address never keeps an older act's answer.
         static readonly Dictionary<IntPtr, string> picked = new Dictionary<IntPtr, string>();
+        static readonly Dictionary<int, int> manualFightAllies = new Dictionary<int, int>();
+
+        public static void ClearManualFightTargets() => manualFightAllies.Clear();
 
         static void Remember(BattleActData act)
         {
@@ -118,6 +125,16 @@ namespace PrKit.Ff6
             }
             if (anyFoe || anyAlly) picked[act.Pointer] = anyFoe && anyAlly ? "both" : anyFoe ? "monsters" : "party";
             else picked.Remove(act.Pointer);
+
+            if (!act.IsAutoBattleAct && !act.isCopiedAct && !act.isCounter &&
+                act.CurrentActType == BattleActData.ActType.Normal && IsPlainFight(act))
+            {
+                var attacker = act.AttackUnitData.GetOwnedCharacterData();
+                if (attacker == null) return;
+                var ally = anyAlly && targets.Length == 1 ? targets[0].GetOwnedCharacterData() : null;
+                if (ally != null) manualFightAllies[attacker.Id] = ally.Id;
+                else manualFightAllies.Remove(attacker.Id);
+            }
         }
 
         static void RepairStale(BattleActData act, string phase)
@@ -213,8 +230,10 @@ namespace PrKit.Ff6
             return false;
         }
 
-        static bool IsAutoFight(BattleActData act) =>
-            act != null && act.IsAutoBattleAct && act.Command?.Id == 1 &&
+        static bool IsAutoFight(BattleActData act) => act != null && act.IsAutoBattleAct && IsPlainFight(act);
+
+        static bool IsPlainFight(BattleActData act) =>
+            act.Command?.Id == 1 &&
             act.abilityList is { Count: 1 } abilities && abilities[0]?.Id == 1 &&
             act.AttackUnitData?.TryCast<BattlePlayerData>() != null && !Uncontrolled(act.AttackUnitData);
 
@@ -248,6 +267,7 @@ namespace PrKit.Ff6
             var foes = BattlePlugManager.Instance()?.GetEnemyUnits();
             if (foes == null || foes.Length == 0) return;
             var targets = act.TargetUnitDatas;
+            if (plainFight && HealWeaponHits.HealingFight(act) && KeepHealingTarget(act, targets)) return;
             bool stray = targets == null || targets.Length == 0;
             string what = stray ? "no target" : "";
             for (int i = 0; !stray && i < targets.Length; i++)
@@ -283,6 +303,42 @@ namespace PrKit.Ff6
             last = $"{Name(act.AttackUnitData)}'s auto act (target type {t}) was aimed at {what}: now at {arr.Length} monster(s)";
             last += phase;
             Kit.Info($"{tag} autobattle: {last}");
+        }
+
+        static bool KeepHealingTarget(BattleActData act, Il2CppReferenceArray<BattleUnitData> targets)
+        {
+            var party = BattlePlugManager.Instance()?.GetPlayerUnits();
+            if (party == null) return false;
+            var attacker = act.AttackUnitData.GetOwnedCharacterData();
+            // The native auto replay can choose an enemy before the guard runs. Restore the last manual
+            // Fight's ally while that character is still a valid target in this battle.
+            if (attacker != null && manualFightAllies.TryGetValue(attacker.Id, out int allyId))
+            {
+                foreach (var ally in party)
+                {
+                    if (ally?.GetOwnedCharacterData()?.Id != allyId ||
+                        ally.BattleUnitDataInfo?.Parameter?.CurrentHP is not > 0 || BattleUtility.IsNotTargeting(ally))
+                        continue;
+
+                    bool redirected = targets?.Length != 1 || targets[0]?.Pointer != ally.Pointer;
+                    if (redirected)
+                    {
+                        var aim = new Il2CppReferenceArray<BattleUnitData>(new BattleUnitData[] { ally });
+                        act.ChangeTargetUnits(aim);
+                        act.SetBeforeTargetUnitDatas(aim);
+                    }
+                    act.SetTargetType(BattleActData.TargetType.SingleMember);
+                    Hooks.NoteOnce("autotargets-heal", () => $"{tag} autobattle: {Name(act.AttackUnitData)}'s healing-weapon Fight keeps its ally target" +
+                        (redirected ? $" (restored {Name(ally)} after the replay picked a different target)" : ""));
+                    return true;
+                }
+            }
+
+            if (targets == null || targets.Length == 0) return false;
+            for (int i = 0; i < targets.Length; i++)
+                if (targets[i] == null || !Contains(party, targets[i])) return false;
+            Hooks.NoteOnce("autotargets-heal", () => $"{tag} autobattle: {Name(act.AttackUnitData)}'s healing-weapon Fight keeps its ally target");
+            return true;
         }
 
         // Test: a party member's battle unit kept from one battle and aimed at in a later one, as a replay's
