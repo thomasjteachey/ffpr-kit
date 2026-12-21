@@ -17,44 +17,91 @@ how to build on them.
 | Start a mod | `tools/prkit/scaffold.py` | plugin + example feature + data script + test + manifest entry |
 | Seeds in game (randomizers) | `plugin/PrKit/Seeds` (opt-in `<PrKitSeeds>`), `tools/seed_live.py`, `seed_info.py` | a randomizer's flags screen, its generator run in the background, seeds applied live and kept per save (Worlds Collide, Beyond Chaos) |
 
-Everything is behind one command: `.venv/Scripts/python tools/kit.py <command>` (from `pr/`).
-
-## A new mod in five commands
-
-```bash
-.venv/Scripts/python tools/kit.py games                          # what's installed, BepInEx/interop/Magicite
-.venv/Scripts/python tools/kit.py new-mod FiveJobs --game ff5    # plugin, feature, data script, test, manifest
-.venv/Scripts/python tools/data_fivejobs.py                      # the mod's game data -> build/FiveJobs/magicite
-.venv/Scripts/python tools/kit.py deploy fivejobs --pc           # build + install (the game closed)
-.venv/Scripts/python tools/kit.py package fivejobs               # build/dist/FiveJobs-PR-0.1.0.zip
-```
-
-`new-mod` options: `--title`, `--id`, `--no-data` (a plugin only), `--no-plugin` (data only).
-The scaffold's plugin builds as made (`PRKIT_BUILD=1` in `tests/test_prkit.py` checks that).
+Start with the [Windows setup in the README](../README.md#make-a-mod). Run the commands below
+in PowerShell from the kit's `pr/` folder.
 
 ## A new game (FF5 and the others)
 
-Install the target Pixel Remaster. The examples use FF5. Substitute the ID of the game
-you're setting up.
+The examples use Final Fantasy V (`ff5`). For another Pixel Remaster, use its game ID from
+the `games` output (`ff1` through `ff6`).
 
-1. Run `kit.py games` to find the installation through Steam's `libraryfolders.vdf` and
-   `appmanifest_<appid>.acf`. Set `PRKIT_FF5_DIR` to the game folder to override Steam discovery for FF5.
-2. With the target game closed, run `kit.py setup ff5` to copy BepInEx 6 and Magicite from
-   an existing Pixel Remaster installation that has both. The command defaults to FF6 as
-   the source. Use `--from <game>` to select a different source. The copied files are listed
-   in `pr/games/ff5/install-files.txt`. If you have no source installation, install BepInEx 6
-   (IL2CPP) and Magicite directly in the target game.
-3. Launch the game once to let BepInEx generate `BepInEx/interop`, the .NET assemblies plugins
-   build against, then close it.
-4. Run `kit.py games --write-props` to record the game folder in `plugin/PrKit/Games.props`
-   for plugins that set `<PrGame>ff5</PrGame>`.
-5. Run `kit.py extract ff5` to write the tables, text and scripts to `pr/games/ff5/vanilla`.
-   Run `kit.py api ff5` to write `Assembly-CSharp.api.txt` in the same folder for finding
-   hook targets. FF6 uses `pr/vanilla` for both outputs. For Ghidra, use the target game's
-   `GameAssembly.dll` and `global-metadata.dat`.
+If `games` can't find the installation, use **Manage → Browse local files** in Steam to find
+the game folder. Set its path in PowerShell and rerun `games`. Replace `FF5` in the variable
+name for another game.
+
+```powershell
+$env:PRKIT_FF5_DIR = 'C:\path\to\your\FINAL FANTASY V PR'
+.\.venv\Scripts\python.exe tools/kit.py games
+```
+
+1. **Set up BepInEx and Magicite.** If both are already installed in the target game, continue
+   to step 2. For a fresh install, follow the BepInEx and Magicite steps in
+   [Play a mod](../README.md#play-a-mod). If you already have both working in another Pixel
+   Remaster, close FF5 and copy the loaders with this command. Change `ff6` to the game
+   you're copying from.
+
+   ```powershell
+   .\.venv\Scripts\python.exe tools/kit.py setup ff5 --from ff6
+   ```
+
+2. **Launch the target game once.** Wait for the title screen, then quit. BepInEx creates
+   the assemblies that C# plugins build against.
+3. **Save the game path for plugin builds.** Run the following command. Look for
+   `bepinex yes, interop yes, magicite yes` under the game. The command writes
+   `pr/plugin/PrKit/Games.props` with the path for that game.
+
+   ```powershell
+   .\.venv\Scripts\python.exe tools/kit.py games --write-props
+   ```
+
+If you see `interop no`, check that `winhttp.dll` is beside the game executable and relaunch
+the game. The file to look for after launch is `BepInEx/interop/Assembly-CSharp.dll`.
+
+## Build your first mod
+
+With the game closed and the .NET SDK installed, create a sample C# plugin and install it in
+your Windows copy of the game.
+
+```powershell
+.\.venv\Scripts\python.exe tools/kit.py new-mod FiveJobs --game ff5 --no-data
+.\.venv\Scripts\python.exe tools/kit.py deploy fivejobs --pc
+```
+
+Launch the game and look for `FiveJobs` in the BepInEx log in the game's `BepInEx/` folder.
+Edit `pr/plugin/FiveJobsPlugin/ExampleFeature.cs` to start changing what the plugin does.
+Close the game before running `deploy` again. When you're ready to share the mod, create
+the ZIP in `pr/build/dist/`.
+
+```powershell
+.\.venv\Scripts\python.exe tools/kit.py package fivejobs
+```
+
+For a mod with both C# and game data, leave out `--no-data` when creating it. For a data-only
+mod, use `--no-plugin`. For either type with data, extract the game first and edit the generated
+`pr/tools/data_fivejobs.py`. Use `deploy` to run the script and install your changes, then
+`package` to zip the built files.
 
 When deploying with `kit.py deploy` to a Steam Deck, the kit copies the framework if BepInEx
 is missing and configures the game's Proton prefix to load BepInEx's `winhttp.dll`.
+
+### Extract game data or look up a hook
+
+- **For tables, text and scripts**, run `extract`. It writes to `pr/games/ff5/vanilla/`
+  (`pr/vanilla/` for FF6).
+
+  ```powershell
+  .\.venv\Scripts\python.exe tools/kit.py extract ff5
+  ```
+
+- **For C# types and methods**, run `api` after the first game launch. It writes
+  `Assembly-CSharp.api.txt` in the same output folder. This command runs the .NET 9
+  TypeDump tool.
+
+  ```powershell
+  .\.venv\Scripts\python.exe tools/kit.py api ff5
+  ```
+
+For Ghidra, use the target game's `GameAssembly.dll` and `global-metadata.dat`.
 
 ## Game data (Magicite)
 
