@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Last.Battle;
+using Last.Management;
+using Last.Map;
 using Serial.FF6.Calc;
 using Serial.FF6.Management;
 
@@ -39,8 +41,10 @@ namespace PrKit.Ff6
             var m = AccessTools.Method(typeof(ActSelectAuto), "CreateActDataAuto", new[] { typeof(BattleActData) });
             if (m == null) { Kit.Warn($"{tag} autobattle: ActSelectAuto.CreateActDataAuto(BattleActData) not found: auto acts unguarded"); return; }
             h.Patch(m, postfix: new HarmonyMethod(typeof(AutoTargets), nameof(CreateActDataAuto_Postfix)));
-            Hooks.Patch(h, typeof(BattleController), "InitBattleFormation", typeof(AutoTargets),
-                prefix: nameof(ClearManualFightTargets));
+            Hooks.Patch(h, AccessTools.Method(typeof(UserDataManager), "Initialize", Type.EmptyTypes),
+                typeof(AutoTargets), postfix: nameof(ClearManualFightTargets));
+            Hooks.Patch(h, AccessTools.Method(typeof(LoadData), "RestoreSaveData", Type.EmptyTypes),
+                typeof(AutoTargets), postfix: nameof(ClearManualFightTargets));
             Hooks.Patch(h, AccessTools.DeclaredMethod(typeof(FunctionProvider), nameof(FunctionProvider.CreateActFunction)),
                 typeof(AutoTargets), prefix: nameof(CreateActFunction_Prefix), priority: Priority.First);
             var resolve = AccessTools.DeclaredMethod(typeof(SerialBattleUtility), nameof(SerialBattleUtility.CommonExtractTarget));
@@ -102,6 +106,7 @@ namespace PrKit.Ff6
         // What each party act was aimed at when its action was made: "monsters", "party" or "both". Keyed by the
         // act's address; each creation overwrites, so a reused address never keeps an older act's answer.
         static readonly Dictionary<IntPtr, string> picked = new Dictionary<IntPtr, string>();
+        // Owned character IDs follow the party across encounters. Resolve the ally against each new formation.
         static readonly Dictionary<int, int> manualFightAllies = new Dictionary<int, int>();
 
         public static void ClearManualFightTargets() => manualFightAllies.Clear();
@@ -311,7 +316,7 @@ namespace PrKit.Ff6
             if (party == null) return false;
             var attacker = act.AttackUnitData.GetOwnedCharacterData();
             // The native auto replay can choose an enemy before the guard runs. Restore the last manual
-            // Fight's ally while that character is still a valid target in this battle.
+            // Fight's ally, including in later encounters where that character is still a valid target.
             if (attacker != null && manualFightAllies.TryGetValue(attacker.Id, out int allyId))
             {
                 foreach (var ally in party)
