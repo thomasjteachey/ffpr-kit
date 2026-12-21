@@ -5,7 +5,6 @@ using System.Reflection;
 using HarmonyLib;
 using Last.Entity.Field;
 using Last.Map;
-using Last.Map.Attribute;
 
 namespace PrKit
 {
@@ -22,7 +21,7 @@ namespace PrKit
         static PropertyInfo encounterMonitor;
         static Harmony owner;
         static Func<bool> everyStep;
-        static bool counterChecked, snesCounter, forcingStockStep;
+        static bool counterChecked, snesCounter, forcingEncounter;
 
         static bool StockCounter => !FindSnesCounter();
         public static bool Available => step != null;
@@ -59,8 +58,9 @@ namespace PrKit
                 prefix: nameof(BeforeStep), priority: Priority.First, finalizer: nameof(AfterStep))) return false;
             step = method;
             if (everyStep != null)
-                Hooks.Patch(harmony, AccessTools.Method(typeof(PreEncountData), "RandomFraction"),
-                    typeof(RandomEncounterFrequency), postfix: nameof(PickStockFormation));
+                Hooks.Patch(harmony, AccessTools.Method(typeof(EncounterLot), "RandomFraction",
+                    new[] { typeof(EncountTable), typeof(bool) }), typeof(RandomEncounterFrequency),
+                    postfix: nameof(PickFormation));
             return true;
         }
 
@@ -100,12 +100,12 @@ namespace PrKit
             if (__1 > 0 && everyStep?.Invoke() == true) __result = true;
         }
 
-        public static void PickStockFormation(EncountTable __0, ref int __result)
+        public static void PickFormation(EncountTable __0, ref int __result)
         {
-            if (!forcingStockStep || __0 == null || (__result > 0 && __0.GetEncountData(__result) != null)) return;
+            if (!forcingEncounter || __0 == null || (__result > 0 && __0.GetEncountData(__result) != null)) return;
 
             // Some native tables cover only part of the game's roll range. If the original
-            // draw came up empty, choose from the actual formations using their table weights.
+            // draw came up empty, choose a valid formation before the game caches the result.
             var fractions = __0.fractionDic;
             if (fractions == null) return;
             var formations = new List<(int Index, int CumulativeWeight)>();
@@ -134,7 +134,9 @@ namespace PrKit
             __state = default;
             float rate = Rate;
             bool force = everyStep?.Invoke() == true;
-            if ((rate == 1f && !force) || !Available || !StockCounter) return;
+            if ((rate == 1f && !force) || !Available) return;
+            forcingEncounter = force && rate != 0f;
+            if (!StockCounter) return;
             try
             {
                 var lot = (encounterMonitor.GetValue(__instance) as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)
@@ -152,7 +154,6 @@ namespace PrKit
                 int progress = lot.GetMoveCount();
                 // Every Step still needs the game to add progress on this step.
                 lot.SetRestoreData(force ? 0 : progress, scaled);
-                forcingStockStep = force;
                 __state = (lot, original, scaled, force ? progress : 0, false);
             }
             catch (Exception e) { Hooks.WarnOnce("random encounter frequency", e); }
@@ -162,7 +163,7 @@ namespace PrKit
         {
             // Keep the progress made by the game's single step and any new threshold it
             // generated. The save always sees the game's unscaled threshold.
-            forcingStockStep = false;
+            forcingEncounter = false;
             var (lot, original, scaled, savedProgress, disabled) = __state;
             if (lot == null) return;
             try
