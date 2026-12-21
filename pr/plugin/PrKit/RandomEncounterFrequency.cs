@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using Last.Entity.Field;
 using Last.Map;
+using Last.Map.Attribute;
 
 namespace PrKit
 {
@@ -20,7 +22,7 @@ namespace PrKit
         static PropertyInfo encounterMonitor;
         static Harmony owner;
         static Func<bool> everyStep;
-        static bool counterChecked, snesCounter;
+        static bool counterChecked, snesCounter, forcingStockStep;
 
         static bool StockCounter => !FindSnesCounter();
         public static bool Available => step != null;
@@ -56,6 +58,9 @@ namespace PrKit
             if (encounterMonitor == null || !Hooks.Patch(harmony, method, typeof(RandomEncounterFrequency),
                 prefix: nameof(BeforeStep), priority: Priority.First, finalizer: nameof(AfterStep))) return false;
             step = method;
+            if (everyStep != null)
+                Hooks.Patch(harmony, AccessTools.Method(typeof(PreEncountData), "RandomFraction"),
+                    typeof(RandomEncounterFrequency), postfix: nameof(PickStockFormation));
             return true;
         }
 
@@ -95,6 +100,35 @@ namespace PrKit
             if (__1 > 0 && everyStep?.Invoke() == true) __result = true;
         }
 
+        public static void PickStockFormation(EncountTable __0, ref int __result)
+        {
+            if (!forcingStockStep || __0 == null || (__result > 0 && __0.GetEncountData(__result) != null)) return;
+
+            // Some native tables cover only part of the game's roll range. If the original
+            // draw came up empty, choose from the actual formations using their table weights.
+            var fractions = __0.fractionDic;
+            if (fractions == null) return;
+            var formations = new List<(int Index, int CumulativeWeight)>();
+            int total = 0;
+            int previous = 0;
+            foreach (var fraction in fractions)
+            {
+                int weight = fraction.Key - previous;
+                previous = fraction.Key;
+                if (weight <= 0 || __0.GetEncountData(fraction.Value) == null) continue;
+                total += weight;
+                formations.Add((fraction.Value, total));
+            }
+            if (total == 0) return;
+            int roll = UnityEngine.Random.Range(0, total);
+            foreach (var formation in formations)
+            {
+                if (roll >= formation.CumulativeWeight) continue;
+                __result = formation.Index;
+                return;
+            }
+        }
+
         public static void BeforeStep(FootMonitoring __instance, out (EncounterLot Lot, int Original, int Scaled, int SavedProgress, bool Disabled) __state)
         {
             __state = default;
@@ -118,6 +152,7 @@ namespace PrKit
                 int progress = lot.GetMoveCount();
                 // Every Step still needs the game to add progress on this step.
                 lot.SetRestoreData(force ? 0 : progress, scaled);
+                forcingStockStep = force;
                 __state = (lot, original, scaled, force ? progress : 0, false);
             }
             catch (Exception e) { Hooks.WarnOnce("random encounter frequency", e); }
@@ -127,6 +162,7 @@ namespace PrKit
         {
             // Keep the progress made by the game's single step and any new threshold it
             // generated. The save always sees the game's unscaled threshold.
+            forcingStockStep = false;
             var (lot, original, scaled, savedProgress, disabled) = __state;
             if (lot == null) return;
             try
