@@ -17,40 +17,91 @@ how to build on them.
 | Start a mod | `tools/prkit/scaffold.py` | plugin + example feature + data script + test + manifest entry |
 | Seeds in game (randomizers) | `plugin/PrKit/Seeds` (opt-in `<PrKitSeeds>`), `tools/seed_live.py`, `seed_info.py` | a randomizer's flags screen, its generator run in the background, seeds applied live and kept per save (Worlds Collide, Beyond Chaos) |
 
-Everything is behind one command: `.venv/Scripts/python tools/kit.py <command>` (from `pr/`).
-
-## A new mod in five commands
-
-```bash
-.venv/Scripts/python tools/kit.py games                          # what's installed, BepInEx/interop/Magicite
-.venv/Scripts/python tools/kit.py new-mod FiveJobs --game ff5    # plugin, feature, data script, test, manifest
-.venv/Scripts/python tools/data_fivejobs.py                      # the mod's game data -> build/FiveJobs/magicite
-.venv/Scripts/python tools/kit.py deploy fivejobs --pc           # build + install (the game closed)
-.venv/Scripts/python tools/kit.py package fivejobs               # build/dist/FiveJobs-PR-0.1.0.zip
-```
-
-`new-mod` options: `--title`, `--id`, `--no-data` (a plugin only), `--no-plugin` (data only).
-The scaffold's plugin builds as made (`PRKIT_BUILD=1` in `tests/test_prkit.py` checks that).
+Start with the [Windows setup in the README](../README.md#make-a-mod). Run the commands below
+in PowerShell from the kit's `pr/` folder.
 
 ## A new game (FF5 and the others)
 
-None but FF6 is installed on this PC (2026-11-11). With one installed through Steam:
+The examples use Final Fantasy V (`ff5`). For another Pixel Remaster, use its game ID from
+the `games` output (`ff1` through `ff6`).
 
-1. `kit.py games`: finds it from Steam's `libraryfolders.vdf` and `appmanifest_<appid>.acf`
-   (`PRKIT_FF5_DIR=...` if it's somewhere else).
-2. `kit.py setup ff5`: BepInEx 6 + Magicite copied from FF6's install (the same files for every
-   PR), listed in `pr/games/ff5/install-files.txt`.
-3. Start the game once yourself: BepInEx generates `BepInEx/interop` (the game's code as .NET
-   assemblies) on that first start. Close it.
-4. `kit.py games --write-props`: `plugin/PrKit/Games.props` gets the game's folder, so every plugin
-   with `<PrGame>ff5</PrGame>` builds against it.
-5. `kit.py extract ff5`: its tables, text and scripts -> `pr/games/ff5/vanilla` (FF6's stay in
-   `pr/vanilla`). `kit.py api ff5`: every type/field/method -> `pr/games/ff5/vanilla/Assembly-CSharp.api.txt`,
-   where hook targets are found. Decompiling (Ghidra, PORTING.md "Decompiled game code") takes
-   the game's `GameAssembly.dll` and `global-metadata.dat` the same way.
+If `games` can't find the installation, use **Manage → Browse local files** in Steam to find
+the game folder. Set its path in PowerShell and rerun `games`. Replace `FF5` in the variable
+name for another game.
 
-The first `kit.py deploy` of a mod to the Deck sends BepInEx there and sets that game's Proton
-prefix to load BepInEx's `winhttp.dll` (`tools/deck_winhttp_override.py <appid> <process>`).
+```powershell
+$env:PRKIT_FF5_DIR = 'C:\path\to\your\FINAL FANTASY V PR'
+.\.venv\Scripts\python.exe tools/kit.py games
+```
+
+1. **Set up BepInEx and Magicite.** If both are already installed in the target game, continue
+   to step 2. For a fresh install, follow the BepInEx and Magicite steps in
+   [Play a mod](../README.md#play-a-mod). If you already have both working in another Pixel
+   Remaster, close FF5 and copy the loaders with this command. Change `ff6` to the game
+   you're copying from.
+
+   ```powershell
+   .\.venv\Scripts\python.exe tools/kit.py setup ff5 --from ff6
+   ```
+
+2. **Launch the target game once.** Wait for the title screen, then quit. BepInEx creates
+   the assemblies that C# plugins build against.
+3. **Save the game path for plugin builds.** Run the following command. Look for
+   `bepinex yes, interop yes, magicite yes` under the game. The command writes
+   `pr/plugin/PrKit/Games.props` with the path for that game.
+
+   ```powershell
+   .\.venv\Scripts\python.exe tools/kit.py games --write-props
+   ```
+
+If you see `interop no`, check that `winhttp.dll` is beside the game executable and relaunch
+the game. The file to look for after launch is `BepInEx/interop/Assembly-CSharp.dll`.
+
+## Build your first mod
+
+With the game closed and the .NET SDK installed, create a sample C# plugin and install it in
+your Windows copy of the game.
+
+```powershell
+.\.venv\Scripts\python.exe tools/kit.py new-mod FiveJobs --game ff5 --no-data
+.\.venv\Scripts\python.exe tools/kit.py deploy fivejobs --pc
+```
+
+Launch the game and look for `FiveJobs` in the BepInEx log in the game's `BepInEx/` folder.
+Edit `pr/plugin/FiveJobsPlugin/ExampleFeature.cs` to start changing what the plugin does.
+Close the game before running `deploy` again. When you're ready to share the mod, create
+the ZIP in `pr/build/dist/`.
+
+```powershell
+.\.venv\Scripts\python.exe tools/kit.py package fivejobs
+```
+
+For a mod with both C# and game data, leave out `--no-data` when creating it. For a data-only
+mod, use `--no-plugin`. For either type with data, extract the game first and edit the generated
+`pr/tools/data_fivejobs.py`. Use `deploy` to run the script and install your changes, then
+`package` to zip the built files.
+
+When deploying with `kit.py deploy` to a Steam Deck, the kit copies the framework if BepInEx
+is missing and configures the game's Proton prefix to load BepInEx's `winhttp.dll`.
+
+### Extract game data or look up a hook
+
+- **For tables, text and scripts**, run `extract`. It writes to `pr/games/ff5/vanilla/`
+  (`pr/vanilla/` for FF6).
+
+  ```powershell
+  .\.venv\Scripts\python.exe tools/kit.py extract ff5
+  ```
+
+- **For C# types and methods**, run `api` after the first game launch. It writes
+  `Assembly-CSharp.api.txt` in the same output folder. This command runs the .NET 9
+  TypeDump tool.
+
+  ```powershell
+  .\.venv\Scripts\python.exe tools/kit.py api ff5
+  ```
+
+For Ghidra, use the target game's `GameAssembly.dll` and `global-metadata.dat`.
 
 ## Game data (Magicite)
 
@@ -851,7 +902,8 @@ its (at most 16) colors, in bundles `mn_ff6_NNN` (key `MN_FF6_NNN_C00`; bestiary
   folder: game-free, reads the game's bundles itself (~0.5 s once; a marker skips it after), writes
   PNG + `.spriteData` + `keys/Export.json` that Magicite serves. Brave New World:
   `BnwPlugin/BnwMonsterImages.cs` (recipe in bnw_data.json `monster_images`; harness `resload`).
-- Tests: `PrKit.Tests` (synthetic recipes), BNW's `Rules.Tests` (every image's sha1 from this PC's game).
+- `PrKit.Tests` covers synthetic recipes. BNW's `Rules.Tests` checks each source image's SHA-1
+  against the game assets.
 
 ### SNES sprites → PR art: characters, portraits, monsters, live (FF6: `tools/snes_charsprites.py`, `tools/pr_art.py`, `PrKit/ArtSwap.cs`)
 
@@ -1229,14 +1281,8 @@ that needs copies of game files makes them on the player's machine from their ow
 `package_magicite: false` keep the made parts out of the zip. `player_setup` names the script the
 plugin runs to make them; the packager refuses the mod until the plugin's DLL names it.
 
-Worlds Collide is public (2026-11-12, the user: "just make a github release and make the entire WC
-thing public"): https://github.com/thomasjteachey/ff6pr-worlds-collide. `tools/wc_publish.py`
-re-exports its tree into `../ff6pr-worlds-collide` (the WC plugin, all of `tools/*.py`, prkit, the WC
-tests, these docs; WC itself as the `mods/worlds-collide` submodule at the commit used here; the
-same game-file check as the zip), then commit and push from there. Releases carry
-`build/dist/WorldsCollide-PR.zip`; it's over the Chrome extension's 10 MB upload limit, so it goes
-up in two parts that the release page's JavaScript rejoins into one File (SHA-256 checked) and hands
-to its `#releases-upload` input (v0.6.0, 2026-11-12), or by hand. No GitHub CLI on this PC.
+The [Worlds Collide repository](https://github.com/thomasjteachey/ff6pr-worlds-collide)
+publishes `WorldsCollide-PR.zip` as a release asset.
 Releases through v0.6.3 are marked Pre-release: v0.6.0, v0.6.1 (the setup recipe: first start
 ~10 s), v0.6.2 and v0.6.3 (playtest and SNES-WC parity fixes). Bump `Plugin.Version` with each.
 
@@ -1463,6 +1509,5 @@ by its graphics pointer, not its pixels) for an input with no graphics.
   never writes `build.json`).
 - The kit hasn't run in a game yet: the first headless run of a kit plugin (or BNW's next probe run)
   should show `[kit]`, `[check]` and `[test] saves blocked` lines.
-- FF1-FF5 paths are Steam's names and app ids, not yet seen on this PC.
 - The SNES-to-PR porter (`tools/port*.py`, `ff6snes.py`, `idmap.py`) reads FF6's ROM layout; a port of an
   FF5 SNES mod needs FF5's layout first (the converters' approach carries over, the tables don't).
