@@ -302,6 +302,37 @@ def item_function_group(sp, funcs):
     return sp.function_group([list(f) for f in funcs])
 
 
+def port_item_cures(rom, tables, sp, slots):
+    """Port selected SNES status-only consumables with the remaster's native multi-condition cure."""
+    changed = set()
+    if not slots:
+        return changed
+    # Dance and Rage do not use ordinary spell status rows.
+    special = {16: 51, 24: 97}
+    items = S.items(rom)
+    for slot in slots:
+        item = items[slot]
+        mapping = M.item(slot)
+        bits = item_status_bits(item)
+        if (not mapping or mapping[0] != "item" or not bits or
+                item.raw[19] != ITEM_LIFT or item.raw[27]):
+            raise ValueError(f"{item.name} (${slot:02X}) is not a mapped status-only item")
+        conditions = []
+        for bit in bits:
+            condition = special.get(bit, PS.STATUS_TO_COND.get(bit))
+            if condition is None:
+                raise ValueError(f"{item.name} (${slot:02X}) has unmapped cure status bit {bit}")
+            conditions.append(condition)
+            if condition in PS.COND_TWIN:
+                conditions.append(PS.COND_TWIN[condition])
+        group = item_function_group(sp, [(12, sp.new_condition_group(conditions), 0, 0)])
+        row = tables["item"][mapping[1]]
+        for kind, flag in (("battle", ITEM_BATTLE), ("menu", ITEM_MENU)):
+            setv(row, f"{kind}_function_group_id", group if item.raw[0] & flag else 0, changed)
+        log(f"item {mapping[1]} ({item.name}): cures conditions {conditions}")
+    return changed
+
+
 def port_item_effects(van, mod, tables, sp):
     """What a mod's fixed-amount heals do. port_items copies only a consumable's price, and the PR heals by the row's
     standard_value through its recovery function (1, 1, 2 = HP / 3 = MP, 0), so a mod's Dried Meat healed vanilla's 150,
@@ -1511,6 +1542,8 @@ def _main(profile):
             changed.setdefault(name, set()).update(ids)
     # last of the groups' allocators: the function / condition groups it adds take the highest ids, so no other
     # porter's ids move (a mod's Red Bull and Slim Jim, 2026-11-25)
+    cures = port_item_cures(bnw, tables, sp, getattr(profile, "item_status_cures", ()))
+    changed.setdefault("item", set()).update(cures)
     for name, ids in list(port_item_effects(van, bnw, tables, sp).items()) + list(sp.changed.items()):
         changed.setdefault(name, set()).update(ids)
     # spells' element sets no vanilla spell has: after every other attribute group, so those keep their ids
