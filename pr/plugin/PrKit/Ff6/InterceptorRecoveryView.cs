@@ -10,17 +10,19 @@ namespace PrKit.Ff6
     {
         public static bool Apply(Harmony harmony) =>
             Hooks.Patch(harmony, typeof(BattleBasicFunction), "CreateDamageView", typeof(InterceptorRecoveryView),
-                        prefix: nameof(CreateDamageView_Prefix));
+                        prefix: nameof(CreateDamageView_Prefix),
+                        args: new[] { typeof(BattleUnitData), typeof(int), typeof(HitType), typeof(bool) });
 
         // The PR turns a recovery popup into a miss if the target still carries a dog block from
         // a prior act. Its popup code already clears the flag on nonphysical acts, but still
         // displays the miss. Clear it before selecting the popup instead.
-        public static void CreateDamageView_Prefix(BattleBasicFunction __instance, BattleUnitData data, bool isRecovery)
+        public static void CreateDamageView_Prefix(BattleBasicFunction __instance, BattleUnitData __0, HitType __2, bool __3)
         {
-            if (!isRecovery) return;
+            // The native view treats both recovery hit types as healing even when its recovery argument is false.
+            if (!__3 && __2 != HitType.Recovery && __2 != HitType.MPRecovery) return;
             try
             {
-                var conditions = data?.BattleUnitDataInfo?.BattleConditionFunction;
+                var conditions = __0?.BattleUnitDataInfo?.BattleConditionFunction;
                 if (conditions == null) return;
                 foreach (var condition in conditions)
                 {
