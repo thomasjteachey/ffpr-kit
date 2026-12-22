@@ -584,9 +584,7 @@ namespace PrKit.Ff6
             Filed(lines);
         }
 
-        // true: the turn's one act is queued here the way the PR's Act queues it (a normal act, its lines
-        // shown: the battle's message pass only shows lines for those); false: several acts, the row now
-        // holds them for the PR's LoopAct
+        // true: the host handled the turn; false: the row holds several acts for the PR's LoopAct.
         static bool Turn(BattleAICore bc, ActSelectEnemyController c)
         {
             var f = EnsureFight();
@@ -639,6 +637,21 @@ namespace PrKit.Ff6
                 }
             }
             if (me != null && TakeForcedCast(out var forced)) { q.Clear(); q.Add(forced); lines.Clear(); }   // test only (aicast)
+            // A boss can wait at zero HP for a specific hit after handing control to a battle scene.
+            // The native idle act can stall in the executor when the scene resumes. The script still
+            // takes its turn above, and the enemy remains ready to counter the hit that ends the fight.
+            if (q.Count == 0 && lines.Count == 0 && me != null && f.AtZero.ContainsKey(me.UniqueId) &&
+                D?.ZeroWait.Contains(snesId) == true && c.ActSelect?.TryCast<ActSelectEnemy>() is ActSelectEnemy selector)
+            {
+                DropWaitingActs(me);
+                BattlePlugManager.Instance()?.BattleProgress?.TryCast<BattleProgressATB>()?.ChangeATBGaugeByUnitData(me, 0);
+                selector.isReadyActNormal = false;
+                c.SetActTurn(bc.turnCounter + 1);
+                Turns++;
+                LastTurn = $"monster {snesId} slot {slot}: waiting at 0 HP";
+                if (Verbose) Log(" turn: " + LastTurn);
+                return true;
+            }
             if (q.Count == 0) q.Add((Nothing, IdleTarget(f, me, slot)));   // an idle turn: the PR's own "nothing"
             Turns++;
             LastTurn = $"monster {snesId} slot {slot}: {string.Join("; ", acts)} => {Show(q)}";
