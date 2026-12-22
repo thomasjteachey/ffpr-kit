@@ -248,17 +248,22 @@ def formation_raw(rom, f):
     return rom.data[base + 15 * f:base + 15 * f + 15]
 
 
-def formation(rom, f):
-    """[(SNES monster, x, y)] of formation f's members shown at the start (formation_raw: past 576 from a
-    grown table). A profile can hand formations over decoded (ff6snes.extended "formation_monsters":
-    {f: [(monster, x, y, shown)]}: a mod's, whose monsters are past the 9 bits a record holds)."""
+def formation(rom, f, *, include_hidden=False):
+    """[(SNES monster, x, y)] of formation f's members, shown at the start unless include_hidden is set.
+    A profile can supply decoded formations as [(monster, x, y, shown)] for an extended monster table."""
     decoded = S.extended(rom, "formation_monsters")
     if decoded and f in decoded:
-        return [(e, x, y) for e, x, y, shown in decoded[f] if shown]
+        return [(e, x, y) for e, x, y, shown in decoded[f] if shown or include_hidden]
     r = formation_raw(rom, f)
     if not r:
         return []
-    return [((r[2 + s] | ((r[14] >> s & 1) << 8)), r[8 + s] >> 4, r[8 + s] & 15) for s in range(6) if r[1] >> s & 1]
+    members = []
+    for slot in range(6):
+        enemy = r[2 + slot] | ((r[14] >> slot & 1) << 8)
+        if r[1] >> slot & 1 or (include_hidden and enemy not in (0xFF, 0x1FF)):
+            pos = r[8 + slot]
+            members.append((enemy, pos >> 4, pos & 15))
+    return members
 
 
 def formation_ap(rom, f):
@@ -623,12 +628,13 @@ class EncounterPorter:
         self.stats["layout copied" if self.last_layout else "layout from grid"] += 1
         return pid
 
-    def party_row(self, f, template_row, pid):
+    def party_row(self, f, template_row, pid, *, include_hidden=False):
         """A party row for formation f as the mod has it: the template's other columns (look,
         battle script, escape...), the formation's monsters on a vanilla party's hand-tuned layout
         when one has the same line-up, else each in the free grid cell nearest its SNES position;
-        the formation's magic points (get_value). port_events builds its event parties with it."""
-        enemies = formation(self.bnw, f)
+        the formation's magic points (get_value). An AI-hosted fight can include its hidden
+        members so they have assets, positions and targetable data ready when revealed."""
+        enemies = formation(self.bnw, f, include_hidden=include_hidden)
         members = tuple(sorted(M.monster(e) for e, _, _ in enemies))
         row = dict(template_row, id=str(pid))
         layout = self.layouts.get(members)

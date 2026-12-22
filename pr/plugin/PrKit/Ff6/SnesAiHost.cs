@@ -137,6 +137,7 @@ namespace PrKit.Ff6
             public int EndingActAbility;
             public double EndingActUntil;
             public bool EndingActStarted;
+            public readonly Dictionary<(int Unit, int Ability), List<SnesAiAction>> EntriesAfterAttack = new();
             public IntPtr ScriptedPlayerFinish;
             public readonly HashSet<int> EraseOnDeath = new HashSet<int>();   // its death's final attack: the erase-all
             public readonly HashSet<int> RaiseFinalOnKill = new HashSet<int>();   // its kill raises that final attack itself

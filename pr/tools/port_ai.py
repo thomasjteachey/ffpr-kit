@@ -1190,6 +1190,14 @@ def snes_ai_data(van, bnw, ab, vmo, scripts, mp=None, resolver=None, battle_line
         events = SBE.dialogues(d)
         out["event_lines"] = {e: {ev: [fmt.format(n) for n in events[ev]] for ev in evs if events.get(ev)}
                               for e, evs in talk.items()}
+        confirm = profile_setting("snes_ai_event_talk_confirm", {})
+        if confirm:
+            out["confirm_lines"] = [key for enemy, evs in confirm.items() for ev in evs
+                                    for key in out["event_lines"][enemy][ev]]
+    # SNES attack effects that remove scripted members independently of the PR's status resistance.
+    attack_exits = profile_setting("snes_ai_attack_exits", {})
+    if attack_exits:
+        out["attack_exits"] = attack_exits
     # formation_deaths: monsters whose formation change (F2) the fight's PR routine stages after their death
     for key in ("pr_ends", "zero_hp_wait", "start_shows", "formation_deaths", "scripted_defeats"):
         v = sorted(profile_setting("snes_ai_" + key, []))
@@ -1273,6 +1281,7 @@ def new_fights(van, bnw, tables, log):
     # battle routine and escape type (the mod's Stooges, 346 on 461: sc_b_2028's "dream brothers" system call
     # puts them on stage; without it they stood at 0 HP and the battle never left its opening)
     keep = set(profile_setting("snes_ai_new_fights_keep_routine", ()) or ())
+    preload = set(profile_setting("snes_ai_new_fights_preload_hidden", ()) or ())
     # columns a fight takes from elsewhere than its template ({formation: {column: value}}): the mod's Sealed Gate Kefka
     # has vanilla's event battle's look (454) but a boss fight's battle flags, not that event battle's
     columns = profile_setting("snes_ai_new_fights_columns", {}) or {}
@@ -1283,7 +1292,7 @@ def new_fights(van, bnw, tables, log):
         pid = NEW_FIGHT_BASE + f
         if pid in P.Table("monster_party").rows:
             raise ValueError(f"new fight party {pid} would overwrite one of the game's")
-        row = porter.party_row(f, mp[template], pid)
+        row = porter.party_row(f, mp[template], pid, include_hidden=f in preload)
         if f not in keep:
             row["script_name"] = "0"   # the look only: none of the template fight's battle routine
             row["not_escape"] = "2" if any(bnw.data[0x0F0000 + 32 * e + 19] & 0x08 for e, _, _ in E.formation(bnw, f)) else row["not_escape"]
