@@ -306,6 +306,7 @@ namespace PrKit.Ff6
             public SnesAiMonster M;
             public int Self;
             public int Fc, Fe;            // the current and the default target ($fc/$fe)
+            public int Revealed;          // slots brought in by this run, before its actions are staged
             public bool Unresponsive;     // $3A98 copy ($f8)
             public readonly List<SnesAiAction> Out = new List<SnesAiAction>();
         }
@@ -363,7 +364,11 @@ namespace PrKit.Ff6
                                 break;
                             }
                         case 0xF1:
-                            r.Fc = Target(r.B, r.Self, b1, false, r.M.Rules);   // clc: the action filter applies later (default when 0)
+                            // An earlier F5 has not reached the battle host yet. A direct slot target
+                            // can still name that member (BNW's Wrexsoul reveals Shemp, then targets him).
+                            r.Fc = b1 >= 0x30 && b1 < 0x36 && (r.Revealed & (1 << (b1 - 0x30))) != 0
+                                ? MaskOf(4 + b1 - 0x30)
+                                : Target(r.B, r.Self, b1, false, r.M.Rules);
                             break;
                         case 0xF4:
                             {
@@ -381,7 +386,10 @@ namespace PrKit.Ff6
                         case 0xF2: r.Out.Add(new SnesAiAction { Op = SnesAiOp.ChangeBattle, B1 = b1, B2 = b2, B3 = b3 }); break;
                         case 0xF3: r.Out.Add(new SnesAiAction { Op = SnesAiOp.Message, B1 = b1, B2 = b2 }); break;
                         case 0xF5:
-                            r.Out.Add(new SnesAiAction { Op = SnesAiOp.EntryExit, B1 = b1, B2 = b2, B3 = b3 != 0 ? b3 : MaskOf(r.Self) >> 8 });
+                            int slots = b3 != 0 ? b3 : MaskOf(r.Self) >> 8;
+                            if (b2 == 0 || b2 == 2) r.Revealed |= slots & r.B.MonstersInBattleMask();
+                            else r.Revealed &= ~slots;
+                            r.Out.Add(new SnesAiAction { Op = SnesAiOp.EntryExit, B1 = b1, B2 = b2, B3 = slots });
                             break;
                         case 0xF7: r.Out.Add(new SnesAiAction { Op = SnesAiOp.BattleEvent, B1 = b1 }); break;
                         case 0xF8: r.Out.Add(new SnesAiAction { Op = SnesAiOp.ChangeVar, B1 = b1, B2 = b2 }); break;

@@ -40,6 +40,7 @@ static class Program
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
         Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
+        Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
@@ -56,6 +57,14 @@ static class Program
             throw new Exception("valid morph was missed");
         if (PrKit.Ff6.SnesAi.IsMorphPair(2, 4, 1, 4) || PrKit.Ff6.SnesAi.IsMorphPair(2, 3, 1, 8))
             throw new Exception("invalid morph was accepted");
+    }
+
+    static void SnesRevealTargets()
+    {
+        var battle = new QuietBattle(3);
+        byte[] script = { 0xF5, 0x04, 0x00, 0x08, 0xF1, 0x33, 0xD9, 0xFF };
+        var spell = SnesAi.RunMain(SnesAiMonster.FromScript(script), 4, battle).Single(a => a.Op == SnesAiOp.Attack);
+        Expect(SnesAi.MaskOf(7), spell.Targets, "the spell targets the member that F5 just revealed");
     }
 
     // PrKit/Ff6/BattleCalcRules.cs: the phase order BattleCalcs applies to one calculator result
@@ -131,9 +140,11 @@ static class Program
     // a battle where nothing is known: everyone present, alive, at full HP
     sealed class QuietBattle : ISnesAiBattle
     {
+        readonly int hiddenSlot;
+        public QuietBattle(int hiddenSlot = -1) => this.hiddenSlot = hiddenSlot;
         public int Rand(int n) => 0;
         public int CharActor(int slot) => slot;
-        public bool MonsterPresent(int slot) => true;
+        public bool MonsterPresent(int slot) => slot != hiddenSlot;
         public int TargetableMask() => 0x3F0F;
         public bool Dead(int unit) => false;
         public int Status(int unit, int word) => 0;

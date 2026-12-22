@@ -114,7 +114,8 @@ namespace PrKit.Ff6
             var sync = AccessTools.Method(t, "SyncAI");
             if (sync != null) h.Patch(sync, prefix: new HarmonyMethod(typeof(SnesAiHost), nameof(SyncAI_Prefix)));
             var cad = AccessTools.Method(typeof(ActSelectEnemy), "CreateActData") ?? throw new MissingMethodException("ActSelectEnemy.CreateActData");
-            h.Patch(cad, prefix: new HarmonyMethod(typeof(SnesAiHost), nameof(CreateActData_Prefix)) { priority = Priority.First });
+            h.Patch(cad, prefix: new HarmonyMethod(typeof(SnesAiHost), nameof(CreateActData_Prefix)) { priority = Priority.First },
+                postfix: new HarmonyMethod(typeof(SnesAiHost), nameof(CaptureActLines_Postfix)));
             PatchTargets(h);   // a planned act keeps its script's targets (SnesAiTargets.cs)
             var vm = AccessTools.Method(t, "ViewMes");
             if (vm != null) h.Patch(vm,
@@ -155,19 +156,38 @@ namespace PrKit.Ff6
             // plans and kept targets are keyed by unit and act addresses, which a new battle's units and acts
             // reuse: none of the last battle's may reach this one (SnesAiTargets.cs)
             planned.Clear();
+            actLines.Clear();
             ClearKept();
         }
 
         // Native party changes clear the live roster before populating its replacement.
         public static void ClearEnemy_Postfix() => Current = null;
 
-        public static void ViewMes_Prefix(BattleAICore __0)
+        public static void ViewMes_Prefix(BattleAICore __0, out double? __state)
         {
-            if (!Active) return;
+            __state = null;
+            if (!Active || __0 == null) return;
             try
             {
+                var staged = BattlePlugManager.Instance()?.BattleActExection?.InStagingBattleActData;
+                if (staged != null && actLines.TryGetValue(staged.Pointer, out var entry) &&
+                    Owner(Controller(__0))?.Pointer == staged.AttackUnitData?.Pointer)
+                {
+                    actLines.Remove(staged.Pointer);
+                    FileLines(__0, Staging(), entry.Lines);
+                }
                 var op = __0?.op;
                 var ints = op?.iValues;
+                var times = op?.rValues;
+                if (times?.Length > 0 && D?.ConfirmLines.Count > 0 &&
+                    __0.msgExecuteInfos != null && __0.msgExecuteInfos.TryGetValue(Staging(), out var keys) &&
+                    keys != null && __0.msgIndex >= 0 && __0.msgIndex < keys.Length &&
+                    D.ConfirmLines.Contains(keys[__0.msgIndex]))
+                {
+                    // A zero message duration waits for confirmation, as the SNES dialogue does.
+                    __state = times[0];
+                    times[0] = 0;
+                }
                 if (ints == null || ints.Length != 1 || op.rValues?.Length != 1) return;
                 var data = D;
                 var enemy = Owner(Controller(__0));
@@ -186,10 +206,12 @@ namespace PrKit.Ff6
         }
 
         // Self-tests: what ViewMes hands to the message window.
-        public static void ViewMes_Postfix(BattleAICore __0, int __result)
+        public static void ViewMes_Postfix(BattleAICore __0, int __result, double? __state)
         {
             try
             {
+                if (__state is double seconds && __0?.op?.rValues?.Length > 0)
+                    __0.op.rValues[0] = seconds;
                 var sv = __0?.op?.sValues;
                 string k = sv != null && sv.Length > 0 ? sv[0] : "";
                 // ViewMes runs again while the window shows the line: count it once per turn; and the
@@ -235,8 +257,10 @@ namespace PrKit.Ff6
         }
 
         // the planned targets of the acts a row is about to queue, by the unit that acts (in order)
-        static readonly Dictionary<IntPtr, Queue<(int ability, Il2CppReferenceArray<BattleUnitData> targets)>> planned =
-            new Dictionary<IntPtr, Queue<(int, Il2CppReferenceArray<BattleUnitData>)>>();
+        static readonly Dictionary<IntPtr, Queue<(int ability, Il2CppReferenceArray<BattleUnitData> targets, List<string> lines)>> planned =
+            new Dictionary<IntPtr, Queue<(int, Il2CppReferenceArray<BattleUnitData>, List<string>)>>();
+        static readonly Dictionary<IntPtr, (BattleActData Act, List<string> Lines)> actLines =
+            new Dictionary<IntPtr, (BattleActData, List<string>)>();
 
         // the row's operands: the marker (weight 0), then the plan's abilities with their counts, the lines
         static void Rewrite(BattleAICore bc, int marker, List<(int ability, Il2CppReferenceArray<BattleUnitData> targets)> q, List<string> lines, bool counts)
@@ -256,18 +280,35 @@ namespace PrKit.Ff6
             Filed(lines);
         }
 
-        static void Plan(BattleUnitData me, List<(int ability, Il2CppReferenceArray<BattleUnitData> targets)> q)
+        static void Plan(BattleUnitData me, List<(int ability, Il2CppReferenceArray<BattleUnitData> targets)> q,
+            List<string> lines = null, List<int> lineEnds = null)
         {
             if (me == null) return;
-            var queue = new Queue<(int, Il2CppReferenceArray<BattleUnitData>)>();
-            foreach (var x in q) if (x.targets != null) queue.Enqueue(x);
+            var queue = new Queue<(int, Il2CppReferenceArray<BattleUnitData>, List<string>)>();
+            bool partition = lines != null && q.Count > 0 && q.Count == lineEnds?.Count &&
+                             lineEnds[q.Count - 1] <= lines.Count;
+            int start = 0;
+            for (int i = 0; i < q.Count; i++)
+            {
+                var (ability, targets) = q[i];
+                List<string> forAct = null;
+                if (lines != null)
+                {
+                    int end = partition && i < q.Count - 1 ? lineEnds[i] : lines.Count;
+                    forAct = lines.GetRange(start, end - start);
+                    start = end;
+                }
+                if (targets != null || forAct != null) queue.Enqueue((ability, targets, forAct));
+            }
             planned[me.Pointer] = queue;
         }
 
         // first of the CreateActData prefixes: the act's targets from the plan (a mod's own prefixes, such as
         // a mod's ability scaling, run after this)
-        public static void CreateActData_Prefix(ActSelectEnemy __instance, ref int __0, ref Il2CppReferenceArray<BattleUnitData> __1)
+        public static void CreateActData_Prefix(ActSelectEnemy __instance, ref int __0, ref Il2CppReferenceArray<BattleUnitData> __1,
+            out List<string> __state)
         {
+            __state = null;
             try
             {
                 var me = __instance?.BattleUnitData;
@@ -277,11 +318,19 @@ namespace PrKit.Ff6
                     if (Verbose) Log($": CreateActData ability {__0}, plan waits for {queue.Peek().ability}: the PR's own targets");
                     return;
                 }
-                __1 = queue.Dequeue().targets;
+                var act = queue.Dequeue();
+                __state = act.lines;
+                if (act.targets == null) return;
+                __1 = act.targets;
                 plannedTargets = __1;   // SnesAiTargets.cs: the act keeps these
                 if (Verbose) Log($": CreateActData ability {__0}: the plan's {__1?.Length ?? 0} target(s)");
             }
             catch (Exception e) { Hooks.WarnOnce("enemy-ai-targets", e); }
+        }
+
+        public static void CaptureActLines_Postfix(BattleActData __result, List<string> __state)
+        {
+            if (__result != null && __state != null) actLines[__result.Pointer] = (__result, __state);
         }
 
         static ActSelectEnemyController Controller(BattleAICore bc) =>
@@ -388,7 +437,8 @@ namespace PrKit.Ff6
 
         // the interpreter's actions -> (ability, targets) acts and battle lines; everything else applied now
         static List<(int ability, Il2CppReferenceArray<BattleUnitData> targets)> Plan(Fight f, SnesAiMonster m, int snesId, int slot,
-            List<SnesAiAction> acts, BattleUnitData[] units, List<string> lines, List<SnesAiAction> entries)
+            List<SnesAiAction> acts, BattleUnitData[] units, List<string> lines, List<SnesAiAction> entries,
+            List<int> lineEnds = null)
         {
             var q = new List<(int, Il2CppReferenceArray<BattleUnitData>)>();
             // once a battle event the PR's battle script plays (a mode it reads) starts its scene, the turn's later
@@ -403,6 +453,7 @@ namespace PrKit.Ff6
                     if (Verbose) Log($": monster {snesId}: {a} dropped (after a PR-played battle event)");
                     continue;
                 }
+                int priorActs = q.Count;
                 switch (a.Op)
                 {
                     case SnesAiOp.Attack:
@@ -465,6 +516,7 @@ namespace PrKit.Ff6
                         if (Seen.Add($"{a.Op}:{snesId}")) Log($": monster {snesId}: {a} not done yet");
                         break;
                 }
+                if (priorActs < q.Count) lineEnds?.Add(lines.Count);
             }
             if (formationChange) entries.Clear(); // The imported wave supplies its own initial visibility.
             else if (D?.FormationFinalOnly.Contains(snesId) == true &&
@@ -592,6 +644,7 @@ namespace PrKit.Ff6
             var q = new List<(int, Il2CppReferenceArray<BattleUnitData>)>();
             var lines = new List<string>();
             var acts = new List<SnesAiAction>();
+            var lineEnds = new List<int>();
             int snesId = -1, slot = 0;
             if (me != null)
             {
@@ -618,7 +671,7 @@ namespace PrKit.Ff6
                 {
                     acts = SnesAi.RunMain(m, 4 + slot, new View(f, units));
                     var entries = new List<SnesAiAction>();
-                    q = Plan(f, m, snesId, slot, acts, units, lines, entries);
+                    q = Plan(f, m, snesId, slot, acts, units, lines, entries, lineEnds);
                     if (EraseAllIn(entries)) q.Insert(0, (EraseAll, null));
                     else
                     {
@@ -675,8 +728,10 @@ namespace PrKit.Ff6
                 FileLines(bc, q[0].Item1, lines);
                 return true;
             }
-            Rewrite(bc, MarkTurn, q, lines, true);
-            Plan(me, q);
+            // LoopAct copies its message list onto every ability. Attach each batch to its
+            // own queued act so later abilities don't restart the turn's dialogue.
+            Rewrite(bc, MarkTurn, q, new List<string>(), true);
+            Plan(me, q, lines.Count > 0 ? lines : null, lineEnds);
             return false;
         }
 
