@@ -709,18 +709,20 @@ namespace PrKit.Ff6
                 }
             }
             if (me != null && TakeForcedCast(out var forced)) { q.Clear(); q.Add(forced); lines.Clear(); }   // test only (aicast)
-            // A boss can wait at zero HP for a specific hit after handing control to a battle scene.
-            // The native idle act can stall in the executor when the scene resumes. The script still
-            // takes its turn above, and the enemy remains ready to counter the hit that ends the fight.
-            if (q.Count == 0 && lines.Count == 0 && me != null && f.AtZero.ContainsKey(me.UniqueId) &&
-                D?.ZeroWait.Contains(snesId) == true && c.ActSelect?.TryCast<ActSelectEnemy>() is ActSelectEnemy selector)
+            // Leave a preloaded hidden member on the native scheduler without adding an action to the
+            // battle. A boss waiting at zero HP also stays ready to counter without an idle action.
+            bool waitingAtZero = me != null && f.AtZero.ContainsKey(me.UniqueId) && D?.ZeroWait.Contains(snesId) == true;
+            bool hiddenPreload = me != null && D?.PreloadedParties.Contains(battleParty) == true &&
+                                 f.Hidden.Contains(slot) && f.HiddenKeepingCore.Contains(me.UniqueId);
+            if (q.Count == 0 && lines.Count == 0 && (waitingAtZero || hiddenPreload) &&
+                c.ActSelect?.TryCast<ActSelectEnemy>() is ActSelectEnemy selector)
             {
                 DropWaitingActs(me);
                 BattlePlugManager.Instance()?.BattleProgress?.TryCast<BattleProgressATB>()?.ChangeATBGaugeByUnitData(me, 0);
                 selector.isReadyActNormal = false;
                 c.SetActTurn(bc.turnCounter + 1);
                 Turns++;
-                LastTurn = $"monster {snesId} slot {slot}: waiting at 0 HP";
+                LastTurn = $"monster {snesId} slot {slot}: {(hiddenPreload ? "hidden" : "waiting at 0 HP")}";
                 if (Verbose) Log(" turn: " + LastTurn);
                 return true;
             }

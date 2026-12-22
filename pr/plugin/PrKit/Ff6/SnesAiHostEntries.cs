@@ -707,13 +707,16 @@ namespace PrKit.Ff6
                 if (D.Scripts.TryGetValue(member[0], out var script))
                     morphForms |= SnesAi.MorphReveals(script, s);
             }
+            bool keepAi = D?.PreloadedParties.Contains(battleParty) == true;
             for (int s = 0; s < f.Members.Length; s++)
             {
                 var m = f.Members[s];
                 if (m == null || m[2] != 0 || m[3] != 1) continue;
                 var unit = UnitAt(f, s);
                 if (unit == null) continue;
-                if ((morphForms & (1 << s)) != 0)
+                // Escape detaches the native AI when an opening is set up. Re-entering the
+                // interpreter when shown can leave the unit without a scheduled turn.
+                if (keepAi || (morphForms & (1 << s)) != 0)
                     f.HiddenKeepingCore.Add(unit.UniqueId);
                 else
                     bm.EventCommand.AddConditionEnemy(unit.UniqueId, GoneCondition);
