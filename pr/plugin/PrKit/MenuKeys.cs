@@ -30,7 +30,7 @@ namespace PrKit
     public static class MenuKeys
     {
         static bool applied, reading, querying;
-        static Func<bool> modalOwnsInput;
+        static readonly List<Func<bool>> modalOwners = new();
         static int modalClosedFrame = -1;
         static readonly List<Key> heldAtModalClose = new();
         static readonly HashSet<string> hidden = new HashSet<string>();
@@ -54,9 +54,9 @@ namespace PrKit
         public static void ApplyModal(Harmony h, Func<bool> ownsInput)
         {
             Apply(h);
-            if (modalOwnsInput != null) return;
-            modalOwnsInput = ownsInput;
-            Hooks.Patch(h, typeof(InputListener), "GetKeyUp", typeof(MenuKeys), postfix: nameof(ModalKey_Postfix));
+            if (modalOwners.Count == 0)
+                Hooks.Patch(h, typeof(InputListener), "GetKeyUp", typeof(MenuKeys), postfix: nameof(ModalKey_Postfix));
+            modalOwners.Add(ownsInput);
         }
 
         public static void ModalClosed()
@@ -75,10 +75,10 @@ namespace PrKit
 
         public static void ModalKey_Postfix(InputListener __instance, Key key, ref bool __result)
         {
-            if (!__result || querying || modalOwnsInput == null || key == null || !Hooks.IsA<InputListener>(__instance)) return;
+            if (!__result || querying || modalOwners.Count == 0 || key == null || !Hooks.IsA<InputListener>(__instance)) return;
             try
             {
-                if (modalClosedFrame == Time.frameCount || modalOwnsInput() ||
+                if (modalClosedFrame == Time.frameCount || modalOwners.Exists(ownsInput => ownsInput()) ||
                     heldAtModalClose.Exists(held => held.Pointer == key.Pointer))
                     __result = false;
             }
