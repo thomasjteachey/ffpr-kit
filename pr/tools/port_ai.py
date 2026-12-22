@@ -1195,6 +1195,10 @@ def snes_ai_data(van, bnw, ab, vmo, scripts, mp=None, resolver=None, battle_line
         v = sorted(profile_setting("snes_ai_" + key, []))
         if v:
             out[key] = v
+    # Deterministic player moves that finish a boss held at zero HP.
+    zero_hp_player_moves = profile_setting("snes_ai_zero_hp_player_moves", {})
+    if zero_hp_player_moves:
+        out["zero_hp_player_moves"] = zero_hp_player_moves
     # the SNES's battle event bits a mod's scene reads after the fight (the mod's Dadaluma: fed Dried Meat, he
     # leaves a Hell Claw, CA/96A9 -> ED/8E09 "if battle bit 4F"): the battle's vars $04-$17 hold $1DC9-$1DDC
     # (C2/2437 copies them in, C2/49D7 back out), so bit n is var 4 + n / 8, mask 1 << n % 8. Each gets a PR

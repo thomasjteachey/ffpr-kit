@@ -41,6 +41,8 @@ namespace PrKit.Ff6
         // "end the battle" / "everyone dies like a boss" to it), and bosses that wait at 0 HP for good (their
         // script keeps fighting there: a mod's Vargas until Pummel), not the host's one-minute limit
         public HashSet<int> PrEnds = new HashSet<int>(), ZeroWait = new HashSet<int>();
+        // Held SNES monster -> PR player ability -> SNES attack it resolves to in this fight.
+        public Dictionary<int, Dictionary<int, int>> ZeroHpPlayerMoves = new Dictionary<int, Dictionary<int, int>>();
         // SNES monsters whose formation change (F2) the fight's PR battle routine stages after their death (a mod's
         // Intangir: the PR brings in Intangir Z itself): at F2 the host lets the monster die the game's way
         public HashSet<int> FormationDeaths = new HashSet<int>();
@@ -144,6 +146,13 @@ namespace PrKit.Ff6
                                                ("scripted_defeats", d.BossDeath) })
                 if (sai.TryGetProperty(key, out var arr) && arr.ValueKind == JsonValueKind.Array)
                     foreach (var x in arr.EnumerateArray()) set.Add(x.GetInt32());
+            if (sai.TryGetProperty("zero_hp_player_moves", out var moves))
+                foreach (var p in moves.EnumerateObject())
+                {
+                    var map = new Dictionary<int, int>();
+                    Ints(moves, p.Name, map);
+                    d.ZeroHpPlayerMoves[int.Parse(p.Name)] = map;
+                }
             if (sai.TryGetProperty("event_bits", out var eb) && eb.ValueKind == JsonValueKind.Array)
                 foreach (var x in eb.EnumerateArray())
                 {

@@ -584,9 +584,7 @@ namespace PrKit.Ff6
             Filed(lines);
         }
 
-        // true: the turn's one act is queued here the way the PR's Act queues it (a normal act, its lines
-        // shown: the battle's message pass only shows lines for those); false: several acts, the row now
-        // holds them for the PR's LoopAct
+        // true: the host handled the turn; false: the row holds several acts for the PR's LoopAct.
         static bool Turn(BattleAICore bc, ActSelectEnemyController c)
         {
             var f = EnsureFight();
@@ -639,6 +637,21 @@ namespace PrKit.Ff6
                 }
             }
             if (me != null && TakeForcedCast(out var forced)) { q.Clear(); q.Add(forced); lines.Clear(); }   // test only (aicast)
+            // A boss can wait at zero HP for a specific hit after handing control to a battle scene.
+            // The native idle act can stall in the executor when the scene resumes. The script still
+            // takes its turn above, and the enemy remains ready to counter the hit that ends the fight.
+            if (q.Count == 0 && lines.Count == 0 && me != null && f.AtZero.ContainsKey(me.UniqueId) &&
+                D?.ZeroWait.Contains(snesId) == true && c.ActSelect?.TryCast<ActSelectEnemy>() is ActSelectEnemy selector)
+            {
+                DropWaitingActs(me);
+                BattlePlugManager.Instance()?.BattleProgress?.TryCast<BattleProgressATB>()?.ChangeATBGaugeByUnitData(me, 0);
+                selector.isReadyActNormal = false;
+                c.SetActTurn(bc.turnCounter + 1);
+                Turns++;
+                LastTurn = $"monster {snesId} slot {slot}: waiting at 0 HP";
+                if (Verbose) Log(" turn: " + LastTurn);
+                return true;
+            }
             if (q.Count == 0) q.Add((Nothing, IdleTarget(f, me, slot)));   // an idle turn: the PR's own "nothing"
             Turns++;
             LastTurn = $"monster {snesId} slot {slot}: {string.Join("; ", acts)} => {Show(q)}";
@@ -703,8 +716,10 @@ namespace PrKit.Ff6
                 actCounter = battleActData.isCounter;
                 actCommand = battleActData.Command?.Id ?? 0;
                 var list = battleActData.abilityList;
-                actAbility = list != null && list.Count > 0 && list[0] != null ? list[0].Id : 0;
                 var fight = Current;
+                if (fight != null && D?.ZeroHpPlayerMoves.Count > 0 && list?.Count == 1)
+                    ResolveHeldBossMove(fight, battleActData, list);
+                actAbility = list != null && list.Count > 0 && list[0] != null ? list[0].Id : 0;
                 if (fight != null && fight.EndBattleRequested && fight.EndingActUser == actUser &&
                     fight.EndingActAbility == actAbility)
                     fight.EndingActStarted = true;
@@ -744,6 +759,37 @@ namespace PrKit.Ff6
                 }
             }
             catch (Exception e) { Hooks.WarnOnce("enemy-ai-act", e); }
+        }
+
+        static void ResolveHeldBossMove(Fight fight, BattleActData act, Il2CppSystem.Collections.Generic.List<Last.Data.Master.Ability> abilities)
+        {
+            if (act.AttackUnitData?.TryCast<BattlePlayerData>() == null || abilities[0] == null) return;
+            var targets = act.TargetUnitDatas;
+            if (targets == null || targets.Length != 1 || targets[0]?.TryCast<BattleEnemyData>() is not BattleEnemyData enemy) return;
+            int uid = enemy.UniqueId;
+            if (!fight.AtZero.ContainsKey(uid) || !fight.SnesId.TryGetValue(uid, out int id) ||
+                !D.ZeroHpPlayerMoves.TryGetValue(id, out var moves) || !moves.TryGetValue(abilities[0].Id, out int attack) ||
+                !fight.Slot.TryGetValue(uid, out int slot) || !fight.Monsters.TryGetValue(uid, out var monster))
+                return;
+            var move = Master.Get<Last.Data.Master.Ability>(Mod.AbilityFor(id, attack));
+            if (move == null) return;
+            var units = Units();
+            int who = UnitIndex(act.AttackUnitData, units);
+            if (who < 0) return;
+            // The command is already committed. The source guarantees this hit, so run its finishing
+            // counter before the native effect loader can leave the held boss waiting for a hit callback.
+            fight.Retal[slot] = fight.PrevAttacker[slot] = fight.RetalCmdUnit[slot] = who;
+            fight.RetalCmd[slot] = SnesCommandOf(act.Command?.Id ?? 0, move.TypeId);
+            fight.RetalAtk[slot] = attack;
+            fight.RetalItm[slot] = 0xFF;
+            fight.RetalElemUnit[slot] = -1;
+            fight.RetalElem[slot] = fight.RetalFlags[slot] = 0;
+            var response = SnesAi.RunCounter(monster, 4 + slot, CounterView(fight, units, slot, true), false);
+            if (!D.EventModes.TryGetValue(id, out var events) ||
+                !response.Any(action => action.Op == SnesAiOp.BattleEvent && events.ContainsKey(action.B1))) return;
+            Plan(fight, monster, id, slot, response, units, new List<string>(), new List<SnesAiAction>());
+            fight.ScriptedPlayerFinish = act.Pointer;
+            if (Verbose) Log($": monster {id} held at 0 HP: committed player ability {abilities[0].Id} as SNES attack {attack:x2}");
         }
 
         // a mod's $327D for a hit: $80 a counterattack, $02 MP damage, $01 melee (physical and row-respecting:
@@ -1256,9 +1302,20 @@ namespace PrKit.Ff6
 
         static void ZeroHpChecks(Fight f)
         {
-            if (!f.EndBattleRequested && f.AtZero.Count == 0 && f.PendingKill.Count == 0 && f.EraseAllAt <= 0) return;
+            if (f.ScriptedPlayerFinish == IntPtr.Zero && !f.EndBattleRequested && f.AtZero.Count == 0 &&
+                f.PendingKill.Count == 0 && f.EraseAllAt <= 0) return;
             var bm = BattlePlugManager.Instance();
             if (bm == null) return;
+            if (f.ScriptedPlayerFinish != IntPtr.Zero &&
+                bm.BattleEndJugment?.GetEndJugment() == BattleEndJugment.ResultType.ForcedOnSave)
+            {
+                // The scene has already awarded the result. The native transition waits for the current act,
+                // which may still be loading an effect for the hit the SNES counter has already resolved.
+                var execution = bm.BattleActExection;
+                if (execution?.InStagingBattleActData?.Pointer == f.ScriptedPlayerFinish)
+                    execution.Clear();
+                f.ScriptedPlayerFinish = IntPtr.Zero;
+            }
             if (f.EndBattleRequested)
             {
                 if (f.Clock < f.EndingActUntil) return;
