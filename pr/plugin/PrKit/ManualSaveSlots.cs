@@ -18,8 +18,23 @@ namespace PrKit
 
         public static bool IsManual(int slot) => slot >= 1 && slot <= SaveSlotManager.SaveMaxSlotCount;
 
-        public static bool HasSave(int slot) => IsManual(slot) &&
-            SaveSlotManager.Instance()?.ExistenceSaveSlots?.TryGetValue(slot, out bool exists) == true && exists;
+        public static bool HasSave(int slot)
+        {
+            if (!IsManual(slot)) return false;
+            var manager = SaveSlotManager.Instance();
+            string folder = manager?.GetSavePath();
+            if (string.IsNullOrEmpty(folder)) return false;
+            try
+            {
+                // Legacy slots can have data on disk with no entry in the system index.
+                return File.Exists(FilePath(folder, manager.FileName + slot + manager.Extension));
+            }
+            catch (Exception e)
+            {
+                Hooks.WarnOnce("manual save filename", e);
+                return false;
+            }
+        }
 
         public static bool CanEdit
         {
