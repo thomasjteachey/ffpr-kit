@@ -135,6 +135,7 @@ namespace PrKit.Ff6
             updateConditionHp = AccessTools.Method(typeof(BattleConditionController), "UpdateConditionHp");
             if (updateConditionHp != null)
                 h.Patch(updateConditionHp, prefix: new HarmonyMethod(typeof(SnesAiHost), nameof(UpdateConditionHp_Prefix)));
+            StatusTickHooks.RegisterRegen(h, ScriptedDeathRegen, priority: int.MaxValue);
             EnemyLives.Provide(LivesLeft);   // a display's extra-lives count (SnesAiHostLives.cs)
             Log(": monsters' turns, counters and deaths run their SNES scripts" + (mod.Data != null ? $" ({mod.Data.Rules.Name} rules)" : ""));
         }
@@ -1188,6 +1189,13 @@ namespace PrKit.Ff6
                 if (Verbose) Log($": monster {id} (unique {uid}) at 0 HP: its script decides");
             }
             return true;
+        }
+
+        // The native 1 HP is a placeholder while the SNES death counter runs. Regen cannot revive it.
+        static int? ScriptedDeathRegen(BattleUnitData unit, int native)
+        {
+            return Active && Current is Fight f && unit?.TryCast<BattleEnemyData>() is BattleEnemyData enemy &&
+                f.AtZero.ContainsKey(enemy.UniqueId) ? 0 : null;
         }
 
         internal static bool RaiseFinalAttack(BattleEnemyData ed)
