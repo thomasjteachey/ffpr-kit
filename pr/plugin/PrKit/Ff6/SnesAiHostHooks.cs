@@ -709,12 +709,12 @@ namespace PrKit.Ff6
                 }
             }
             if (me != null && TakeForcedCast(out var forced)) { q.Clear(); q.Add(forced); lines.Clear(); }   // test only (aicast)
-            // Leave a preloaded hidden member on the native scheduler without adding an action to the
-            // battle. A boss waiting at zero HP also stays ready to counter without an idle action.
+            // Keep the native scheduler attached to a preloaded or temporarily hidden member.
+            // Only HiddenTurns runs a retreating member's script. Neither case needs an idle action.
             bool waitingAtZero = me != null && f.AtZero.ContainsKey(me.UniqueId) && D?.ZeroWait.Contains(snesId) == true;
-            bool hiddenPreload = me != null && D?.PreloadedParties.Contains(battleParty) == true &&
-                                 f.Hidden.Contains(slot) && f.HiddenKeepingCore.Contains(me.UniqueId);
-            if (q.Count == 0 && lines.Count == 0 && (waitingAtZero || hiddenPreload) &&
+            bool hiddenWithCore = me != null && f.Hidden.Contains(slot) && f.HiddenKeepingCore.Contains(me.UniqueId) &&
+                                  (f.HiddenByScript.Contains(slot) || D?.PreloadedParties.Contains(battleParty) == true);
+            if (q.Count == 0 && lines.Count == 0 && (waitingAtZero || hiddenWithCore) &&
                 c.ActSelect?.TryCast<ActSelectEnemy>() is ActSelectEnemy selector)
             {
                 DropWaitingActs(me);
@@ -722,7 +722,7 @@ namespace PrKit.Ff6
                 selector.isReadyActNormal = false;
                 c.SetActTurn(bc.turnCounter + 1);
                 Turns++;
-                LastTurn = $"monster {snesId} slot {slot}: {(hiddenPreload ? "hidden" : "waiting at 0 HP")}";
+                LastTurn = $"monster {snesId} slot {slot}: {(hiddenWithCore ? "hidden" : "waiting at 0 HP")}";
                 if (Verbose) Log(" turn: " + LastTurn);
                 return true;
             }
