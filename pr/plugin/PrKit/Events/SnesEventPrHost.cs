@@ -31,6 +31,7 @@ namespace PrKit.Events
         public readonly SortedSet<string> Missing = new SortedSet<string>();   // primitives this host doesn't do yet
         public Action<string> Log;
         string battleError;
+        bool choiceUnavailable;
 
         // nothing gathered and nothing playing
         public bool Idle => !playing && script.Empty;
@@ -74,6 +75,7 @@ namespace PrKit.Events
             afterWarp.Clear();
             playing = false;
             battleError = null;
+            choiceUnavailable = false;
         }
 
         // --- primitives ---------------------------------------------------------------------------------------
@@ -88,21 +90,33 @@ namespace PrKit.Events
                     {
                         int dlg = ins.Arg("dlg") & vm.Dialect.DialogMask;
                         p.Dialog.TryGetValue(dlg, out var line);
-                        string key = line?.Key;
-                        if (string.IsNullOrEmpty(key))
+                        var keys = (line?.Keys?.Length > 0 ? line.Keys : new[] { line?.Key })
+                            .Where(key => !string.IsNullOrEmpty(key) && GameText.Has(key)).ToArray();
+                        choiceUnavailable = false;
+                        if (keys.Length == 0 && !string.IsNullOrEmpty(line?.Text))
                         {
-                            // no PR line: the SNES text itself, under a key of the VM's own
-                            key = $"SNESEV_DLG_{dlg:D4}";
-                            GameText.Set(key, line?.Text ?? $"(SNES dialogue {dlg})");
+                            string key = $"SNESEV_DLG_{dlg:D4}";
+                            if (GameText.Set(key, line.Text)) keys = new[] { key };
                         }
-                        foreach (var k in line?.Keys != null && line.Keys.Length > 1 ? line.Keys : new[] { key })
+                        if (keys.Length == 0)
                         {
-                            script.Add("Msg", s: new[] { k }, comment: $"SNES dialogue {dlg}");
-                            // which text the line shows (a PR key's own, the package's, or a placeholder)
-                            string shown = GameText.Get(k) ?? "";
-                            vm.Trace.Add("msg", $"{k}={(shown.Length > 40 ? shown.Substring(0, 40) : shown)}");
+                            choiceUnavailable = true;
+                            // An authored empty line is deliberate unless it was supposed to prompt a choice.
+                            if (line?.Text != "" || line.Choices > 0)
+                                vm.Trace.Add("missing_dialogue", $"line {dlg} on SNES map {vm.SnesMap} at {ins.Addr:X6}");
+                            return null;
                         }
-                        if (line?.ChoiceKeys != null && line.ChoiceKeys.Length > 0) script.Add("Select", s: line.ChoiceKeys);
+                        foreach (var key in keys)
+                        {
+                            script.Add("Msg", s: new[] { key }, comment: $"SNES dialogue {dlg}");
+                            string shown = GameText.Get(key) ?? "";
+                            vm.Trace.Add("msg", $"{key}={(shown.Length > 40 ? shown.Substring(0, 40) : shown)}");
+                        }
+                        if (line?.ChoiceKeys?.Length > 0)
+                        {
+                            choiceUnavailable = !line.ChoiceKeys.All(key => !string.IsNullOrEmpty(key) && GameText.Has(key));
+                            if (!choiceUnavailable) script.Add("Select", s: line.ChoiceKeys);
+                        }
                         // a PR whose choice menu isn't part of the line (a yes/no window): Select with no keys
                         else if (line?.ChoiceKeys != null && line.Choices > 0) script.Add("Select");
                         return null;
@@ -111,12 +125,18 @@ namespace PrKit.Events
                 case "message_wait": return null;
                 case "choice":
                     {
+                        if (choiceUnavailable && ins.Op?.Prim != "ask")
+                        {
+                            vm.Stop($"choice for dialogue {vm.LastDialog} on SNES map {vm.SnesMap} has missing text");
+                            return null;
+                        }
                         SnesEventWait w = null;
                         w = new SnesEventWait(() =>
                         {
                             Pump();
                             if (!Idle) return false;
-                            w.Value = DataStorage.Instance?.GetMessageSelection() ?? 0;
+                            // An inline yes/no question with a missing prompt takes the event's no branch.
+                            w.Value = choiceUnavailable ? 1 : DataStorage.Instance?.GetMessageSelection() ?? 0;
                             return true;
                         });
                         return w;
