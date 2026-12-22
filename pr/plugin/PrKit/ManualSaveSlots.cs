@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using HarmonyLib;
 using Il2CppSystems.Files;
 using Last.Management;
+using UnityEngine;
 
 namespace PrKit
 {
@@ -59,7 +61,8 @@ namespace PrKit
             while (index < slots.Count && slots[index]?.Id != destination) index++;
             if (index == slots.Count) throw new InvalidOperationException("The save list is still loading.");
 
-            string slotName = manager.FileName + destination + manager.Extension;
+            string fileName = manager.FileName + destination;
+            string slotName = fileName + manager.Extension;
             string slotFile = FilePath(folder, slotName);
             string indexFile = FilePath(folder, manager.SystemFileName + manager.Extension);
             var newSlot = new SaveSlotData { Id = destination };
@@ -67,11 +70,13 @@ namespace PrKit
             if (source is int from)
             {
                 string sourceFile = FilePath(folder, manager.FileName + from + manager.Extension);
-                newSlot = SaveSlotManager.CloudConvertSlotData(File.ReadAllBytes(sourceFile));
-                if (newSlot == null || string.IsNullOrEmpty(newSlot.UserData) || string.IsNullOrEmpty(newSlot.MapData))
+                var original = manager.GetTargetSaveSlotData(from);
+                if (!File.Exists(sourceFile) || original == null ||
+                    string.IsNullOrEmpty(original.UserData) || string.IsNullOrEmpty(original.MapData))
                     throw new IOException("The source file could not be read.");
+                newSlot = JsonUtility.FromJson<SaveSlotData>(JsonUtility.ToJson(original));
                 newSlot.Id = destination;
-                slotBytes = SaveSlotManager.CloudConvertEncryptData(newSlot);
+                slotBytes = SerializeSlot(manager, folder, fileName, newSlot);
                 newSlot.CreateSlotListData();
             }
 
@@ -98,6 +103,28 @@ namespace PrKit
                     try { Write(entry.Key, entry.Value); }
                     catch (Exception e) { Kit.Warn($"[saves] Could not restore {Path.GetFileName(entry.Key)}: {e.Message}"); }
                 throw;
+            }
+        }
+
+        static byte[] SerializeSlot(SaveSlotManager manager, string folder, string name, SaveSlotData slot)
+        {
+            // Let the game's local save writer produce the file before touching the destination.
+            string staging = Path.Combine(folder, ".prkit-save-" + Guid.NewGuid().ToString("N"));
+            string stagedFile = FilePath(staging, name + manager.Extension);
+            Directory.CreateDirectory(staging);
+            try
+            {
+                var result = FileOperationUtility.FileWrite(name, staging + Path.DirectorySeparatorChar,
+                    manager.Extension, Encoding.UTF8.GetBytes(JsonUtility.ToJson(slot)),
+                    SaveSlotManager.Password, SaveSlotManager.Salt, SaveSlotManager.IterationCount);
+                if (result != FileOperationUtility.ResultCode.Success)
+                    throw new IOException("The game could not write the copy.");
+                return File.ReadAllBytes(stagedFile);
+            }
+            finally
+            {
+                File.Delete(stagedFile);
+                Directory.Delete(staging);
             }
         }
 
