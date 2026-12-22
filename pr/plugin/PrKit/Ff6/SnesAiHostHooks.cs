@@ -716,8 +716,10 @@ namespace PrKit.Ff6
                 actCounter = battleActData.isCounter;
                 actCommand = battleActData.Command?.Id ?? 0;
                 var list = battleActData.abilityList;
-                actAbility = list != null && list.Count > 0 && list[0] != null ? list[0].Id : 0;
                 var fight = Current;
+                if (fight != null && D?.ZeroHpPlayerMoves.Count > 0 && list?.Count == 1)
+                    ResolveHeldBossMove(fight, battleActData, list);
+                actAbility = list != null && list.Count > 0 && list[0] != null ? list[0].Id : 0;
                 if (fight != null && fight.EndBattleRequested && fight.EndingActUser == actUser &&
                     fight.EndingActAbility == actAbility)
                     fight.EndingActStarted = true;
@@ -757,6 +759,22 @@ namespace PrKit.Ff6
                 }
             }
             catch (Exception e) { Hooks.WarnOnce("enemy-ai-act", e); }
+        }
+
+        static void ResolveHeldBossMove(Fight fight, BattleActData act, Il2CppSystem.Collections.Generic.List<Last.Data.Master.Ability> abilities)
+        {
+            if (act.AttackUnitData?.TryCast<BattlePlayerData>() == null || abilities[0] == null) return;
+            var targets = act.TargetUnitDatas;
+            if (targets == null || targets.Length != 1 || targets[0]?.TryCast<BattleEnemyData>() is not BattleEnemyData enemy) return;
+            int uid = enemy.UniqueId;
+            if (!fight.AtZero.ContainsKey(uid) || !fight.SnesId.TryGetValue(uid, out int id) ||
+                !D.ZeroHpPlayerMoves.TryGetValue(id, out var moves) || !moves.TryGetValue(abilities[0].Id, out int attack))
+                return;
+            var move = Master.Get<Last.Data.Master.Ability>(Mod.AbilityFor(id, attack));
+            if (move == null) return;
+            int original = abilities[0].Id;
+            abilities[0] = move;
+            if (Verbose) Log($": monster {id} held at 0 HP: player ability {original} resolves to {move.Id}");
         }
 
         // a mod's $327D for a hit: $80 a counterattack, $02 MP damage, $01 melee (physical and row-respecting:
