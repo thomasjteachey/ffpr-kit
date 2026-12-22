@@ -1198,6 +1198,9 @@ def snes_ai_data(van, bnw, ab, vmo, scripts, mp=None, resolver=None, battle_line
     attack_exits = profile_setting("snes_ai_attack_exits", {})
     if attack_exits:
         out["attack_exits"] = attack_exits
+    preloaded = profile_setting("snes_ai_new_fights_preload_hidden", ())
+    if preloaded:
+        out["preloaded_parties"] = sorted(NEW_FIGHT_BASE + formation for formation in preloaded)
     # formation_deaths: monsters whose formation change (F2) the fight's PR routine stages after their death
     for key in ("pr_ends", "zero_hp_wait", "start_shows", "formation_deaths", "scripted_defeats"):
         v = sorted(profile_setting("snes_ai_" + key, []))

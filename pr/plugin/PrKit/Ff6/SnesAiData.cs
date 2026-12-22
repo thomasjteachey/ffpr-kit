@@ -55,6 +55,8 @@ namespace PrKit.Ff6
         // parties whose PR battle script hides a member the mod's formation shows from the start (Shiva by
         // NoSelect): the host lifts it in the battle's first seconds
         public HashSet<int> StartShows = new HashSet<int>();
+        // Formations preloaded by the porter keep their hidden members on the native AI scheduler.
+        public HashSet<int> PreloadedParties = new HashSet<int>();
         // SNES monsters in fights whose PR battle routine decides who is on screen (Chadarnook's switch, Air
         // Force's bays, the Stooges...): their scripts run, their own bring-ins and hides are the routine's
         public HashSet<int> PrEntrances = new HashSet<int>();
@@ -155,7 +157,7 @@ namespace PrKit.Ff6
                 }
             foreach (var (key, set) in new[] { ("pr_ends", d.PrEnds), ("zero_hp_wait", d.ZeroWait), ("start_shows", d.StartShows), ("pr_entrances", d.PrEntrances),
                                                ("formation_deaths", d.FormationDeaths), ("formation_final_only", d.FormationFinalOnly),
-                                               ("scripted_defeats", d.BossDeath) })
+                                               ("scripted_defeats", d.BossDeath), ("preloaded_parties", d.PreloadedParties) })
                 if (sai.TryGetProperty(key, out var arr) && arr.ValueKind == JsonValueKind.Array)
                     foreach (var x in arr.EnumerateArray()) set.Add(x.GetInt32());
             if (sai.TryGetProperty("zero_hp_player_moves", out var moves))
