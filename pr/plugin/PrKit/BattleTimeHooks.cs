@@ -17,10 +17,24 @@ namespace PrKit
         // delay, a status clock) can ask whether time is held now. Every plugin compiles its own copy of this class.
         public const string HoldKey = "pr.battle.timeHold";
 
+        // A battle mode can allow the clock to run through every installed hold. The delegate
+        // crosses plugin assembly boundaries in the same way as the hold test.
+        const string RunKey = "pr.battle.timeRun";
+
+        public static void RunWhile(Func<bool> test) => AppDomain.CurrentDomain.SetData(RunKey, test);
+
+        internal static bool RunRequested()
+        {
+            if (AppDomain.CurrentDomain.GetData(RunKey) is not Func<bool> test) return false;
+            try { return test(); }
+            catch (Exception e) { Hooks.WarnOnce("battle-time.run", e); return false; }
+        }
+
         // Time is held this frame: the hold test when a plugin installed one, else whether the last frame or this one was
         // held (a plugin built before HoldKey existed writes only HeldFrameKey).
         public static bool TimeHeld()
         {
+            if (RunRequested()) return false;
             var d = AppDomain.CurrentDomain;
             if (d.GetData(HoldKey) is Func<bool> test)
             {
@@ -68,7 +82,7 @@ namespace PrKit
         {
             try
             {
-                if (hold?.Invoke() != true) return false;
+                if (hold?.Invoke() != true || RunRequested()) return false;
                 if (part == BattleTimePart.Conditions)
                     AppDomain.CurrentDomain.SetData(HeldFrameKey, Time.frameCount);
                 onHeld?.Invoke(part);
