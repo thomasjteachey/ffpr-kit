@@ -446,6 +446,11 @@ namespace PrKit.Ff6
             // turn; the PR's Mash-joins scene already blows the party away, and the queued Gale Cut hung the battle)
             bool prScene = false, formationDeath = false, formationChange = false;
             int attacksBeforeEnd = 0;
+            int exited = 0;
+            List<SnesAiAction> afterAttack = null;
+            var owner = units[4 + slot]?.TryCast<BattleEnemyData>();
+            Dictionary<int, int> attackExits = null;
+            if (lineEnds != null && owner != null) D?.AttackExits.TryGetValue(snesId, out attackExits);
             foreach (var a in acts)
             {
                 if (prScene &&(a.Op == SnesAiOp.Attack || a.Op == SnesAiOp.Item || a.Op == SnesAiOp.Throw || a.Op == SnesAiOp.Command))
@@ -459,7 +464,21 @@ namespace PrKit.Ff6
                     case SnesAiOp.Attack:
                         {
                             int ab = Mod.AbilityFor(snesId, a.Attack);
-                            if (ab > 0) q.Add((ab, TargetsOf(a.Targets, units)));
+                            if (ab <= 0) break;
+                            afterAttack = null;
+                            int targets = a.Targets & ~exited;
+                            if (targets == 0 && a.Targets != 0)
+                                targets = SnesAi.DefaultTargets(new View(f, units), 4 + slot, a.Attack, m.Rules) & ~exited;
+                            q.Add((ab, TargetsOf(targets, units)));
+                            if (attackExits != null && attackExits.TryGetValue(a.Attack, out int exitSlots))
+                            {
+                                exited |= exitSlots << 8;
+                                afterAttack = new List<SnesAiAction>
+                                {
+                                    new SnesAiAction { Op = SnesAiOp.EntryExit, B1 = 0x04, B2 = 1, B3 = exitSlots }
+                                };
+                                f.EntriesAfterAttack[(owner.UniqueId, ab)] = afterAttack;
+                            }
                             break;
                         }
                     case SnesAiOp.Item:      // F6 00: uses an item (the item's own effect, as Square ported Harvester's Hi-Potion)
@@ -497,7 +516,7 @@ namespace PrKit.Ff6
                         lines.AddRange(LineKeys(a.B1));
                         break;
                     case SnesAiOp.EntryExit:
-                        entries.Add(a);
+                        (afterAttack ?? entries).Add(a);
                         break;
                     case SnesAiOp.ChangeBattle when QueueFormationChange(f, a, units[4 + slot]?.TryCast<BattleEnemyData>()):
                         formationChange = true;
@@ -1351,8 +1370,15 @@ namespace PrKit.Ff6
         public static void FinishScriptedAction(BattleUnitData __0)
         {
             var fight = Current;
-            if (fight != null && fight.EndingActStarted && __0?.Pointer == fight.EndingActUser)
+            if (fight == null || __0 == null) return;
+            if (fight.EndingActStarted && __0.Pointer == fight.EndingActUser)
                 fight.EndingActUntil = 0;
+            if (fight.EntriesAfterAttack.Count > 0 && __0.Pointer == actUser &&
+                __0.TryCast<BattleEnemyData>() is BattleEnemyData enemy &&
+                fight.EntriesAfterAttack.Remove((enemy.UniqueId, actAbility), out var entries) &&
+                !fight.ErasingAll && fight.Slot.TryGetValue(enemy.UniqueId, out int slot) &&
+                fight.SnesId.TryGetValue(enemy.UniqueId, out int snesId))
+                ApplyEntries(fight, slot, snesId, entries);
         }
 
         static void ZeroHpChecks(Fight f)
@@ -1407,7 +1433,9 @@ namespace PrKit.Ff6
                 {
                     var ed = e?.TryCast<BattleEnemyData>();
                     var p = ed?.BattleUnitDataInfo?.Parameter;
-                    if (ed == null || p == null || p.CurrentHP <= 0 || f.Dying.Contains(ed.UniqueId)) continue;
+                    // Zero HP alone can be provisional during a hit. A scripted boss can
+                    // return to 1 HP before the game commits its death.
+                    if (ed == null || p == null || HasCondition(ed, 5) || f.Dying.Contains(ed.UniqueId)) continue;
                     f.Erased.Add(ed.UniqueId);
                     Log($": unique {ed.UniqueId} dies: everyone dies like a boss (no erase-all came)");
                     Kill(f, ed, "everyone dies like a boss");
