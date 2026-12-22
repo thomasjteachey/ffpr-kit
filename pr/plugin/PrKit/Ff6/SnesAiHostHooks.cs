@@ -768,13 +768,28 @@ namespace PrKit.Ff6
             if (targets == null || targets.Length != 1 || targets[0]?.TryCast<BattleEnemyData>() is not BattleEnemyData enemy) return;
             int uid = enemy.UniqueId;
             if (!fight.AtZero.ContainsKey(uid) || !fight.SnesId.TryGetValue(uid, out int id) ||
-                !D.ZeroHpPlayerMoves.TryGetValue(id, out var moves) || !moves.TryGetValue(abilities[0].Id, out int attack))
+                !D.ZeroHpPlayerMoves.TryGetValue(id, out var moves) || !moves.TryGetValue(abilities[0].Id, out int attack) ||
+                !fight.Slot.TryGetValue(uid, out int slot) || !fight.Monsters.TryGetValue(uid, out var monster))
                 return;
             var move = Master.Get<Last.Data.Master.Ability>(Mod.AbilityFor(id, attack));
             if (move == null) return;
-            int original = abilities[0].Id;
-            abilities[0] = move;
-            if (Verbose) Log($": monster {id} held at 0 HP: player ability {original} resolves to {move.Id}");
+            var units = Units();
+            int who = UnitIndex(act.AttackUnitData, units);
+            if (who < 0) return;
+            // The command is already committed. The source guarantees this hit, so run its finishing
+            // counter before the native effect loader can leave the held boss waiting for a hit callback.
+            fight.Retal[slot] = fight.PrevAttacker[slot] = fight.RetalCmdUnit[slot] = who;
+            fight.RetalCmd[slot] = SnesCommandOf(act.Command?.Id ?? 0, move.TypeId);
+            fight.RetalAtk[slot] = attack;
+            fight.RetalItm[slot] = 0xFF;
+            fight.RetalElemUnit[slot] = -1;
+            fight.RetalElem[slot] = fight.RetalFlags[slot] = 0;
+            var response = SnesAi.RunCounter(monster, 4 + slot, CounterView(fight, units, slot, true), false);
+            if (!D.EventModes.TryGetValue(id, out var events) ||
+                !response.Any(action => action.Op == SnesAiOp.BattleEvent && events.ContainsKey(action.B1))) return;
+            Plan(fight, monster, id, slot, response, units, new List<string>(), new List<SnesAiAction>());
+            fight.ScriptedPlayerFinish = act.Pointer;
+            if (Verbose) Log($": monster {id} held at 0 HP: committed player ability {abilities[0].Id} as SNES attack {attack:x2}");
         }
 
         // a mod's $327D for a hit: $80 a counterattack, $02 MP damage, $01 melee (physical and row-respecting:
@@ -1287,9 +1302,20 @@ namespace PrKit.Ff6
 
         static void ZeroHpChecks(Fight f)
         {
-            if (!f.EndBattleRequested && f.AtZero.Count == 0 && f.PendingKill.Count == 0 && f.EraseAllAt <= 0) return;
+            if (f.ScriptedPlayerFinish == IntPtr.Zero && !f.EndBattleRequested && f.AtZero.Count == 0 &&
+                f.PendingKill.Count == 0 && f.EraseAllAt <= 0) return;
             var bm = BattlePlugManager.Instance();
             if (bm == null) return;
+            if (f.ScriptedPlayerFinish != IntPtr.Zero &&
+                bm.BattleEndJugment?.GetEndJugment() == BattleEndJugment.ResultType.ForcedOnSave)
+            {
+                // The scene has already awarded the result. The native transition waits for the current act,
+                // which may still be loading an effect for the hit the SNES counter has already resolved.
+                var execution = bm.BattleActExection;
+                if (execution?.InStagingBattleActData?.Pointer == f.ScriptedPlayerFinish)
+                    execution.Clear();
+                f.ScriptedPlayerFinish = IntPtr.Zero;
+            }
             if (f.EndBattleRequested)
             {
                 if (f.Clock < f.EndingActUntil) return;
