@@ -69,8 +69,9 @@ namespace PrKit.Ff6
             frame = f;
             held = acting = up = false;
             if (!On()) return false;
+            bool running = BattleTimeHooks.RunRequested();
             var ex = BattlePlugManager.Instance()?.BattleActExection;
-            acting = ex != null && ex.GetStatingAct();
+            acting = !running && ex != null && ex.GetStatingAct();
             int before = Hold.Holds;
             bool hold = Hold.Update(acting, Time.unscaledTime);
             if (Hold.Holds != before && logged < 3)
@@ -85,8 +86,8 @@ namespace PrKit.Ff6
                     Kit.Info($"{Tag} action freeze: an action held time over {Hold.GiveUp:0} s: time runs on until it ends ({Why()})");
             }
             else if (!Hold.GaveUp) gaveUpLogged = false;
-            up = WhileTurnUp() && SnesQuickfill.Waiting() > 0;
-            held = hold || up || Time.time < holdUntil;
+            up = !running && WhileTurnUp() && SnesQuickfill.Waiting() > 0;
+            held = !running && (hold || up || Time.time < holdUntil);
             WatchStall(Time.unscaledTime);
             return held;
         }
