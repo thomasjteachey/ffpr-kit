@@ -16,6 +16,7 @@ mod left as it was shows the PR's own translation through this map, and only the
 import os
 import re
 import sys
+from functools import cached_property
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -99,6 +100,11 @@ class Source(S.RomSource):
 
     def npc_script_lines(self, m, script):
         return [t & LINE_MASK for t in script[2]]
+
+    @cached_property
+    def npc_alignment(self):
+        return C.read_alignment(os.path.join(PR, "data", "snes_tile_alignment_ff5.json"),
+                                include_same_layout=True)
 
     def npc_place_keys(self, m):
         npc_type = C.NPC_TYPE

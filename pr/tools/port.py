@@ -1314,7 +1314,9 @@ def _main(profile):
     changed["monster_party"] =port_ap(van, bnw, tables) | port_escape(van, bnw, tables) | port_event_formations(van, bnw, tables)
     changed["product"] = port_shops(van, bnw, tables)
     import port_chests
-    for name, ids in port_chests.port(van, bnw, OUT, log, tables).items():
+    # chests the mod deleted: opt-in, profile.deleted_chest_gifts {(map, x, y): (content id, num)} (the mod's
+    # own pick-up there; {} = just remove them)
+    for name, ids in port_chests.port(van, bnw, OUT, log, tables, getattr(profile, "deleted_chest_gifts", None)).items():
         changed.setdefault(name, set()).update(ids)
     import port_merchants   # after port_chests: it adds NPCs to the entity files that wrote
     for name, ids in port_merchants.port(van, bnw, tables, OUT, log, profile).items():
@@ -1515,6 +1517,9 @@ def _main(profile):
         for name, ids in port_events.port(van, bnw, tables, encounters, OUT, log,
                                          bindings=getattr(profile, "event_pack_bindings", None)).items():
             changed.setdefault(name, set()).update(ids)
+    # the monsters drawn with another shape stand where the SNES puts them, in every party (after the party makers)
+    for name, ids in encounters.refit_changed_art(tables).items():
+        changed.setdefault(name, set()).update(ids)
     import port_ai
     # A mod whose plugin runs its monsters' own SNES scripts (the kit's SnesAiHost): a mod since 2026-11-19
     if getattr(profile, "snes_ai", False):

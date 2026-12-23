@@ -590,9 +590,8 @@ class EncounterPorter:
             out.update(got)
 
     # --- new parties for a mod formations -----------------------------------------------
-    def feet(self, e, x, y):
-        """SNES pixel where mod monster e drawn from tile (x, y) stands: the bottom-centre of its picture's
-        opaque box (the vanilla monster's box where the mod's image has no picture of it); None if neither."""
+    def box(self, e):
+        """Mod monster e's picture's opaque box (the vanilla monster's where the mod's image has no picture of it)."""
         if not hasattr(self, "_boxes"):
             self._boxes, self._sprites = {}, monster_sprites(self.bnw)
         if e not in self._boxes:
@@ -602,8 +601,77 @@ class EncounterPorter:
                 self._boxes[e] = None
             if not self._boxes[e]:
                 self._boxes[e] = vanilla_box(e)
-        b = self._boxes[e]
+        return self._boxes[e]
+
+    def feet(self, e, x, y):
+        """SNES pixel where mod monster e drawn from tile (x, y) stands: the bottom-centre of its picture's
+        opaque box (the vanilla monster's box where the mod's image has no picture of it); None if neither."""
+        b = self.box(e)
         return (8 * x + (b[0] + b[2]) / 2, 8 * y + b[3]) if b else None
+
+    def lineups(self):
+        """{sorted PR monster line-up: the mod's first formation fighting it} (formations 0-575)."""
+        if not hasattr(self, "_lineups"):
+            self._lineups = {}
+            for f in range(576):
+                members = tuple(sorted(M.monster(e) for e, _, _ in formation(self.bnw, f)))
+                if members:
+                    self._lineups.setdefault(members, f)
+        return self._lineups
+
+    def refit_changed_art(self, tables, n=384):
+        """Stand each monster the mod draws with another shape on its SNES feet, in every party (vanilla's and
+        the made ones): a party's place for a monster is the PR's hand-tuning for its vanilla picture. A mod's
+        Purple-D (vanilla's Storm Dragon, a wide flier on the top row) drawn as the tall Blue Dragon kept that
+        place and hung off the screen's top (the user's Deck screenshot, 2026-12-19). A monster counts when its
+        PR picture changed (monster_asset_id) and the mod's SNES sprite's box isn't vanilla's (a recolor of its
+        own shape keeps its place). Run after every porter that makes parties. -> {"monster_party": ids}."""
+        mon, vmon = tables.get("monster") or P.Table("monster"), P.Table("monster")
+        moved = {}
+        for e in range(n):
+            m = M.monster(e)
+            row, vrow = mon.rows.get(m), vmon.rows.get(m)
+            if not row or not vrow or row["monster_asset_id"] == vrow["monster_asset_id"]:
+                continue
+            b, v = self.box(e), vanilla_box(e)
+            # more than a tile wider/narrower or taller/shorter: another shape, not a touch-up
+            if b and v and (abs((b[2] - b[0]) - (v[2] - v[0])) > 8 or abs((b[3] - b[1]) - (v[3] - v[1])) > 8):
+                moved[m] = e
+        changed = set()
+        if not moved:
+            self.log("encounters: no monster drawn with another shape (no party refitted)")
+            return {"monster_party": changed}
+        pf = M.party_formation()
+        notes = []
+        for pid, row in self.mp.rows.items():
+            if not any(row.get(f"monster{k}", "0") in {str(m) for m in moved} for k in range(1, 10)):
+                continue
+            slots = PARTY_FEET.get(pid)
+            if slots is None and pid in pf:
+                slots = snes_slots(row, formation(self.bnw, pf[pid]), self.feet)
+            slots = list(slots or ())
+            placed = {s[0] for s in slots}
+            if any(int(row.get(f"monster{k}", "0") or 0) in moved and k not in placed for k in range(1, 10)):
+                # the mod fights this line-up in another formation and left the party's own one empty (a mod's
+                # dragons: Purple-D 367 -> 389, Silver-D, Gold-D): the mod's formation with the same line-up
+                f2 = self.lineups().get(party_members(row))
+                if f2 is not None:
+                    slots += [s for s in snes_slots(row, formation(self.bnw, f2), self.feet) if s[0] not in placed]
+            # a slot no formation of the mod's places keeps the PR's place: a guess from the boxes alone (the picture
+            # drawn from vanilla's tile) put a mod's Shemp 71 px over the ground where the PR's place looks right
+            for k, m, fx, fy in slots:
+                if m not in moved:
+                    continue
+                x, y = feet_offsets(k, (fx, fy))
+                old = (row[f"monster{k}_x_position"], row[f"monster{k}_y_position"])
+                if old != (str(x), str(y)):
+                    row[f"monster{k}_x_position"], row[f"monster{k}_y_position"] = str(x), str(y)
+                    changed.add(pid)
+                    notes.append(f"{pid} slot {k} monster {m}: {old[0]},{old[1]} -> {x},{y}")
+        self.changed["monster_party"] |= changed
+        self.log(f"encounters: {len(moved)} monsters drawn with another shape; {len(notes)} places refitted on "
+                 f"their SNES feet ({'; '.join(notes[:12])}{', ...' if len(notes) > 12 else ''})")
+        return {"monster_party": changed}
 
     def party_for(self, f, template_row):
         """The party fighting formation f with the template's look (the set's background and

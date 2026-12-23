@@ -8,7 +8,8 @@ where the PR's rooms and messages are. This module does the rest, the same way f
   other rooms that share the event's rarer words (a scene may play in a room its map isn't aligned to);
 - each event's lines aligned in order with one script's keys (a monotone path that maximizes word overlap: the SNES
   English and the PR English are two translations of one script, so names, places and many words agree);
-- an NPC's own line matched alone against its rooms' keys.
+- an NPC's own line matched alone against its rooms' keys, with a second pass for unmapped lines using the
+  script of the corresponding NPC.
 
 The map holds ids and keys only, nothing of the ROM. `load` keeps the pairs sure enough to put text on; `place` puts a
 mod's changed lines on the PR keys of their vanilla lines; `rows` gives the event VM's dialogue rows.
@@ -18,6 +19,8 @@ import json
 import os
 import re
 import sys
+
+from snes_event_common import match_object, script_names
 
 PR_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -56,6 +59,10 @@ class Source:
         """{line id: [PR keys]}: the talk keys of the PR NPCs standing where the SNES NPC that says the line stands
         (in any of its room's story layouts). A short, sure list: a line is matched there first."""
         return {}
+
+    def npc_script_keys(self):
+        """Yield (room name, script name, SNES line ids) for NPCs with a PR talk script."""
+        return ()
 
     def alignment(self):
         """{SNES map: [(PR map id, PR room name, ...)]}."""
@@ -123,6 +130,30 @@ class RomSource(Source):
 
     def room_objects(self, name):
         return self.events.room_objects(name)
+
+    @property
+    def npc_alignment(self):
+        return self.alignment()
+
+    def npc_script_keys(self):
+        master = os.path.join(self.game_dir, "master", "Assets", "GameAssets", "Serial", "Data", "Master")
+        try:
+            scripts = script_names(master)
+        except FileNotFoundError:
+            return
+        alignment = self.npc_alignment
+        for m, npcs in self.rom.npcs().items():
+            for _pid, room, dx, dy, aligned in alignment.get(m, ()):
+                if not aligned:
+                    continue
+                objects = self.room_objects(room)
+                for _slot, script, x, y in npcs:
+                    if script >= len(self.scripts):
+                        continue
+                    obj = match_object(objects, "npc", x + dx, y + dy)
+                    name = scripts.get(obj.get("script_id")) if obj else None
+                    if name:
+                        yield room, name, self.npc_script_lines(m, self.scripts[script])
 
 
 def words(text, sub=None):
@@ -193,6 +224,45 @@ def room_scripts(room_dir, name, story):
     if objects:
         out[f"{name}/objects"] = objects
     return out
+
+
+def complete_npc_lines(source, doc, scripts, snes_words, pr_words):
+    """Add unambiguous pairs missed by the first pass, using the NPC's own PR script."""
+    lines = doc["lines"]
+    used_keys = {key for pairs in lines.values() for key, _ in pairs}
+    scores = collections.defaultdict(dict)
+    for room, script, ids in source.npc_script_keys():
+        keys = set(scripts.get(f"{room}/{script}.json", ()))
+        ids = {i for i in ids if snes_words.get(i)}
+        unresolved = [i for i in ids if str(i) not in lines]
+        remaining = keys - used_keys
+        known = [lines.get(str(i), ()) for i in ids if str(i) in lines]
+        confirmed = {pairs[0][0] for pairs in known if len(pairs) == 1 and pairs[0][0] in keys}
+        if (len(unresolved) == len(remaining) == 1 and len(confirmed) >= 2
+                and len(ids) == len(keys) == len(confirmed) + 1):
+            # The NPC's other lines identify the script even when translations share few words.
+            scores[unresolved[0]][next(iter(remaining))] = 1.0
+        for i in unresolved:
+            for key in keys:
+                similarity = score(snes_words[i], pr_words[key])
+                if similarity >= PLACE_SCORE:
+                    scores[i][key] = max(similarity, scores[i].get(key, 0.0))
+
+    # Require a unique best match from both sides. A PR line with two equally good SNES candidates
+    # is safer left for a more specific mapping, even when they came from the same NPC.
+    def best(values):
+        winner = max(values, key=values.get)
+        return winner if list(values.values()).count(values[winner]) == 1 else None
+
+    by_key = collections.defaultdict(dict)
+    for i, keys in scores.items():
+        for key, similarity in keys.items():
+            by_key[key][i] = similarity
+    for i, keys in scores.items():
+        key = best(keys)
+        if key and key not in used_keys and best(by_key[key]) == i:
+            lines[str(i)] = [[key, round(keys[key], 3)]]
+    doc["lines"] = dict(sorted(lines.items(), key=lambda pair: int(pair[0])))
 
 
 def room_keys(room_dir, name, story):
@@ -323,6 +393,7 @@ def build(source, verbose=True, tag="line map"):
     order = {k: n for n, k in enumerate(story)}
     doc = {"version": 2, "min_score": MIN_SCORE,
            "lines": {str(i): sorted(ks, key=lambda x: order.get(x[0], 0)) for i, ks in sorted(keymap.items())}}
+    complete_npc_lines(source, doc, all_scripts, sw, kw)
     if verbose:
         print(f"[{tag}] {len(keymap)} SNES lines -> {len(best_for)} PR keys ({dict(stats)}; "
               f"SNES lines {len(texts)}, PR story keys {len(story)})")

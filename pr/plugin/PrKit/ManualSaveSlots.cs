@@ -126,7 +126,8 @@ namespace PrKit
             // Let the game's local save writer produce the file before touching the destination.
             string staging = Path.Combine(folder, ".prkit-save-" + Guid.NewGuid().ToString("N"));
             string stagedFile = FilePath(staging, name + manager.Extension);
-            Directory.CreateDirectory(staging);
+            // FileWrite doesn't create folders: a mod's per-seed list puts the file in "<Tag>/<list>/"
+            Directory.CreateDirectory(Path.GetDirectoryName(stagedFile));
             try
             {
                 var result = FileOperationUtility.FileWrite(name, staging + Path.DirectorySeparatorChar,
@@ -138,8 +139,8 @@ namespace PrKit
             }
             finally
             {
-                File.Delete(stagedFile);
-                Directory.Delete(staging);
+                try { Directory.Delete(staging, true); }
+                catch (Exception e) { Kit.Warn($"[saves] Could not remove {staging}: {e.Message}"); }
             }
         }
 
@@ -148,17 +149,32 @@ namespace PrKit
         static IEnumerable<(string Path, byte[] Content)> Sidecars(string folder, string slotName, string slotPath,
             int? source, int destination)
         {
-            string activeName = Path.GetFileName(slotPath);
+            var active = ActiveTag(folder, slotName, slotPath);
             var files = new Dictionary<string, byte[]>();
             if (source is int from)
-                foreach (var path in FindSidecars(folder, slotName, activeName, from))
+                foreach (var path in FindSidecars(folder, active, from))
                     files[path.Substring(0, path.LastIndexOf('_') + 1) + destination + ".txt"] = File.ReadAllBytes(path);
-            foreach (var path in FindSidecars(folder, slotName, activeName, destination))
+            foreach (var path in FindSidecars(folder, active, destination))
                 files.TryAdd(path, null);
             return files.Select(pair => (pair.Key, pair.Value));
         }
 
-        static IEnumerable<string> FindSidecars(string folder, string slotName, string activeName, int slot)
+        // Whose saves the resolved filename belongs to: a per-seed list's "<Tag>/<list>/<file>" names its tag;
+        // a flat file is the hash of "<Tag>_<slot>" ("game": the game's own slot name).
+        static Func<string, bool> ActiveTag(string folder, string slotName, string slotPath)
+        {
+            string relative = Path.GetRelativePath(folder, slotPath);
+            int cut = relative.IndexOfAny(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar });
+            if (cut > 0)
+            {
+                string listTag = relative.Substring(0, cut);
+                return tag => tag == listTag;
+            }
+            string activeName = Path.GetFileName(slotPath);
+            return tag => ModSaves.FileName(tag == "game" ? slotName : tag + "_" + slotName) == activeName;
+        }
+
+        static IEnumerable<string> FindSidecars(string folder, Func<string, bool> active, int slot)
         {
             foreach (var path in Directory.EnumerateFiles(folder, $"*_{slot}.txt"))
             {
@@ -166,9 +182,7 @@ namespace PrKit
                 for (int split = name.IndexOf('_'); split > 0 && split < name.LastIndexOf('_');
                     split = name.IndexOf('_', split + 1))
                 {
-                    string tag = name.Substring(0, split);
-                    string candidate = tag == "game" ? slotName : tag + "_" + slotName;
-                    if (ModSaves.FileName(candidate) != activeName) continue;
+                    if (!active(name.Substring(0, split))) continue;
                     yield return path;
                     break;
                 }
@@ -177,11 +191,14 @@ namespace PrKit
 
         static string FilePath(string folder, string name)
         {
-            // Call the same resolver as the game so existing ModSaves patches select the active namespace.
+            // Call the same resolver as the game so existing ModSaves patches select the active namespace:
+            // a bare file name, or "<Tag>/<list>/<file>" for a mod with one save list per seed (Worlds Collide).
             string file = (string)SaveFileName?.Invoke(null, new object[] { name });
-            if (string.IsNullOrEmpty(file) || Path.GetFileName(file) != file)
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+            string path = string.IsNullOrEmpty(file) || Path.IsPathRooted(file) ? null : Path.GetFullPath(Path.Combine(root, file));
+            if (path == null || !path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The game could not resolve a save filename.");
-            return Path.Combine(folder, file);
+            return path;
         }
 
         static bool SameDirectory(string first, string second) => !string.IsNullOrEmpty(second) &&

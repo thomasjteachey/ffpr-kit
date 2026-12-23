@@ -56,5 +56,17 @@ class FlagOrder(unittest.TestCase):
         self.assertEqual({i: st.claim[i] for i in range(15)}, {i: i + 10 for i in range(15)})
 
 
+class DeletedChests(unittest.TestCase):
+    def test_deleted_not_moved_or_merged(self):
+        import port_chests as C
+        chest = {"type": C.ITEM, "contents": 1}
+        gone, kept, moved_from, moved_to, other_map = (370, 7, 6), (1, 1, 1), (44, 121, 45), (44, 121, 43), (343, 5, 5)
+        merged = next(iter(C.MERGED))
+        vc = {k: chest for k in (gone, kept, moved_from, other_map, merged, (9, 9, 9))}
+        bc = {k: chest for k in (kept, moved_to, (next(iter(C.MOVED_MAPS)), 5, 5))}
+        flags = {k: [{}] for k in vc if k != (9, 9, 9)}     # (9, 9, 9): no PR chest
+        self.assertEqual(C.deleted_chests(vc, bc, flags, {moved_to: moved_from}), [gone])
+
+
 if __name__ == "__main__":
     unittest.main()
