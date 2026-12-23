@@ -138,6 +138,15 @@ class Animation(unittest.TestCase):
         self.assertEqual(int(cb[50 - 16, 18 - 16, 3]), 128)
 
 
+class Placement(unittest.TestCase):
+    def test_ff6_screen_origin(self):
+        # the party centred on screen (x 120..135, its cell's left edge at 120) on cell 19 with scroll 192: map x 304
+        my, mx = O.map_px(np.array([0]), np.array([120]), (192, 672), O.Ff6, 1024, 1024)
+        self.assertEqual((int(mx[0]), int(my[0])), (304, 673))
+        my, mx = O.map_px(np.array([0]), np.array([0]), (0, 0), O.Ff6, 1024, 1024)
+        self.assertEqual((int(mx[0]), int(my[0])), (1016, 1))   # wraps
+
+
 class Package(unittest.TestCase):
     def test_entries_per_pr_room(self):
         rgba = np.zeros((32, 32, 4), np.uint8)

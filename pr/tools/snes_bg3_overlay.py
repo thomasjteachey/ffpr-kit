@@ -72,6 +72,11 @@ class Ff6:
     wait = 420          # frames from power on to the map faded in
     bg1_scroll = (0x5C, 0x60)
     bg3_scroll = (0x6C, 0x70)
+    # map px = screen px + scroll word + screen_origin. The field's scroll words are 8 px right of the screen's
+    # left edge (the party, centred on screen x 128, stands on map x scroll + 128 - 8), and the SNES shows BG
+    # line VOFS + 1 on screen line 0. Fitted on BNW's ladder room against the PR's tiles (2026-12-23: without it the
+    # pool stood half a cell right, the water covering half of each ladder)
+    screen_origin = (-8, 1)
 
     @classmethod
     def patched(cls, rom, m, x, y):
@@ -199,6 +204,12 @@ def probe(rom, m, screens, game=Ff6):
     return None, None, None
 
 
+def map_px(sy, sx, scroll, game, W, H):
+    """(map y, map x) of screen pixels (arrays) under BG1 scroll words `scroll`, wrapped to the W x H px map"""
+    ox, oy = getattr(game, "screen_origin", (0, 0))
+    return (sy + scroll[1] + oy) % H, (sx + scroll[0] + ox) % W
+
+
 def capture(rom, m, size, game=Ff6, log=print):
     """(RGBA pictures of map m's BG3 as the SNES shows it, h*16 x w*16, uint8, one per picture of its cycle;
     the cycle's timeline [(picture, SNES frames held)] or None when BG3 holds still; blend; notes; pixels shown)."""
@@ -261,7 +272,7 @@ def capture(rom, m, size, game=Ff6, log=print):
                 errs[b][0] += e
                 errs[b][1] += int(shown.sum()) * 3
             sy, sx = np.nonzero(shown)
-            my, mx = (sy + s1[1]) % H, (sx + s1[0]) % W
+            my, mx = map_px(sy, sx, s1, game, W, H)
             new = ~seen[i][my, mx]   # the first screen that shows a pixel gives it
             colour[i][my[new], mx[new]] = B[sy[new], sx[new]]
             seen[i][my[new], mx[new]] = True
