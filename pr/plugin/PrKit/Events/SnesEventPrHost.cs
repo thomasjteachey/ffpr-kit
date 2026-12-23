@@ -88,21 +88,32 @@ namespace PrKit.Events
                     {
                         int dlg = ins.Arg("dlg") & vm.Dialect.DialogMask;
                         p.Dialog.TryGetValue(dlg, out var line);
-                        string key = line?.Key;
-                        if (string.IsNullOrEmpty(key))
+                        var keys = (line?.Keys?.Length > 0 ? line.Keys : new[] { line?.Key })
+                            .Where(key => !string.IsNullOrEmpty(key) && GameText.Has(key)).ToArray();
+                        if (keys.Length == 0)
                         {
-                            // no PR line: the SNES text itself, under a key of the VM's own
-                            key = $"SNESEV_DLG_{dlg:D4}";
-                            GameText.Set(key, line?.Text ?? $"(SNES dialogue {dlg})");
+                            // An authored empty line with no choice is deliberate: nothing to show.
+                            if (line?.Text == "" && line.Choices == 0) return null;
+                            // No PR line: the SNES text itself (or a placeholder) under a key of the VM's own, so the
+                            // player still reads something and a choice after it still gets asked.
+                            if (string.IsNullOrEmpty(line?.Text))
+                                vm.Trace.Add("missing_dialogue", $"line {dlg} on SNES map {vm.SnesMap} at {ins.Addr:X6}");
+                            string key = $"SNESEV_DLG_{dlg:D4}";
+                            GameText.Set(key, string.IsNullOrEmpty(line?.Text) ? $"(SNES dialogue {dlg})" : line.Text);
+                            keys = new[] { key };
                         }
-                        foreach (var k in line?.Keys != null && line.Keys.Length > 1 ? line.Keys : new[] { key })
+                        foreach (var key in keys)
                         {
-                            script.Add("Msg", s: new[] { k }, comment: $"SNES dialogue {dlg}");
-                            // which text the line shows (a PR key's own, the package's, or a placeholder)
-                            string shown = GameText.Get(k) ?? "";
-                            vm.Trace.Add("msg", $"{k}={(shown.Length > 40 ? shown.Substring(0, 40) : shown)}");
+                            script.Add("Msg", s: new[] { key }, comment: $"SNES dialogue {dlg}");
+                            string shown = GameText.Get(key) ?? "";
+                            vm.Trace.Add("msg", $"{key}={(shown.Length > 40 ? shown.Substring(0, 40) : shown)}");
                         }
-                        if (line?.ChoiceKeys != null && line.ChoiceKeys.Length > 0) script.Add("Select", s: line.ChoiceKeys);
+                        if (line?.ChoiceKeys?.Length > 0)
+                        {
+                            if (!line.ChoiceKeys.All(key => !string.IsNullOrEmpty(key) && GameText.Has(key)))
+                                vm.Trace.Add("missing_dialogue", $"a choice of line {dlg} on SNES map {vm.SnesMap} at {ins.Addr:X6}");
+                            script.Add("Select", s: line.ChoiceKeys);
+                        }
                         // a PR whose choice menu isn't part of the line (a yes/no window): Select with no keys
                         else if (line?.ChoiceKeys != null && line.Choices > 0) script.Add("Select");
                         return null;

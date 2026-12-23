@@ -20,6 +20,7 @@ import re
 
 import snes_event_common as C
 import snes_line_map as S
+from snes_event_common import script_names
 
 PLAY = {"PlayBGM": "songs", "PlaySE": "sounds"}
 
@@ -112,18 +113,6 @@ def pr_map_bgm(master_dir):
         for row in csv.DictReader(f):
             try:
                 out[int(row["id"])] = int(row["bgm_id"])
-            except (KeyError, ValueError):
-                pass
-    return out
-
-
-def script_names(master_dir):
-    """{script id: script file name} from script.csv (a PR object's script_id)."""
-    out = {}
-    with open(os.path.join(master_dir, "script.csv"), encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            try:
-                out[int(row["id"])] = row["script_name"]
             except (KeyError, ValueError):
                 pass
     return out

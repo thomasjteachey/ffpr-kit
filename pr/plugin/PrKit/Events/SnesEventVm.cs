@@ -689,6 +689,7 @@ namespace PrKit.Events
         // a host primitive is done (at once or after its wait)
         void After(SnesEventInstr ins, SnesEventWait w)
         {
+            if (!Running) return;
             switch (ins.Prim)
             {
                 case "choice":

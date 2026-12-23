@@ -33,6 +33,32 @@ class PriceTest(unittest.TestCase):
         self.assertEqual(F5.strip_symbol("Potion"), "Potion")
 
 
+class DialogueMapTest(unittest.TestCase):
+    def test_scripted_guard_in_a_room_variant(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import ff5_line_map as LM
+        import snes_line_map as SL
+
+        source = LM.Source.__new__(LM.Source)
+        source.game_dir = ""
+        source.npc_alignment = {97: [(55, "gate", -34, -38, True)]}
+        source.rom = SimpleNamespace(npcs=lambda: {97: [(0, 0, 43, 46), (1, 1, 47, 46)]})
+        source.scripts = [((), (), [408, 466, 412]), ((), (), [410])]
+        source.room_objects = lambda _: [
+            ("entity_default.json", 6, 9, 8, {"entity_id": 17, "script_id": 1}),
+            ("entity_default.json", 6, 13, 8, {"entity_id": 18, "script_id": 2}),
+        ]
+        scripts = {"gate/first.json": ["first", "meteor", "crystal"], "gate/second.json": ["treasure"]}
+        words = {408: ["invincible"], 412: ["meteor"], 466: ["crystal"], 410: ["treasure"]}
+        doc = {"lines": {"412": [["meteor", 1.0]], "466": [["crystal", 1.0]]}}
+        with patch.object(SL, "script_names", return_value={1: "first", 2: "second"}):
+            SL.complete_npc_lines(source, doc, scripts, words, {key: [key] for key in ["first", "meteor", "crystal", "treasure"]})
+        self.assertEqual(doc["lines"]["408"], [["first", 1.0]])
+        self.assertEqual(doc["lines"]["410"], [["treasure", 1.0]])
+        self.assertEqual(doc["lines"]["412"], [["meteor", 1.0]])
+
+
 @unittest.skipUnless(HAVE_DISASM, "needs build/ff5-disasm")
 class RipListTest(unittest.TestCase):
     def setUp(self):

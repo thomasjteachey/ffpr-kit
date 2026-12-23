@@ -15,6 +15,7 @@ needs and nothing a game's event format decides.
 """
 import argparse
 import base64
+import csv
 import json
 import os
 from collections import Counter
@@ -165,7 +166,19 @@ def match_object(objs, kind, x, y):
     return best[1] if best else None
 
 
-def read_alignment(path, skip=("empty",), world_at=0):
+def script_names(master_dir):
+    """Map a PR object's script ID to the script name in the master table."""
+    out = {}
+    with open(os.path.join(master_dir, "script.csv"), encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            try:
+                out[int(row["id"])] = row["script_name"]
+            except (KeyError, ValueError):
+                pass
+    return out
+
+
+def read_alignment(path, skip=("empty",), world_at=0, include_same_layout=False):
     """{SNES map: [(PR id, PR room name, dx, dy, aligned)]} from a tile alignment file (PR cell = SNES cell + (dx, dy)),
     aligned rooms first. Rows whose status is in skip are left out; world maps (ids 32768 and up) become world_at + n."""
     with open(path, encoding="utf-8") as f:
@@ -180,6 +193,9 @@ def read_alignment(path, skip=("empty",), world_at=0):
             snes = world_at + (snes - 32768)
         ox, oy = row["offset"]
         out.setdefault(snes, []).append((int(pid), name, -ox, -oy, row.get("status") == "aligned"))
+        if include_same_layout and row["status"] == "aligned":
+            for variant, vx, vy, *_ in row.get("same_layout", ()):
+                out.setdefault(variant, []).append((int(pid), name, -vx, -vy, True))
     for v in out.values():
         v.sort(key=lambda r: (not r[4], r[0]))
     return out
