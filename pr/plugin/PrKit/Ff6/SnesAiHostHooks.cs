@@ -120,7 +120,8 @@ namespace PrKit.Ff6
             var vm = AccessTools.Method(t, "ViewMes");
             if (vm != null) h.Patch(vm,
                 prefix: new HarmonyMethod(typeof(SnesAiHost), nameof(ViewMes_Prefix)),
-                postfix: new HarmonyMethod(typeof(SnesAiHost), nameof(ViewMes_Postfix)));
+                postfix: new HarmonyMethod(typeof(SnesAiHost), nameof(ViewMes_Postfix)),
+                finalizer: new HarmonyMethod(typeof(SnesAiHost), nameof(ViewMes_Finalizer)));
             var create = AccessTools.Method(typeof(InstantiateManager), "Create");
             if (create != null) h.Patch(create, postfix: new HarmonyMethod(typeof(SnesAiHost), nameof(Create_Postfix)));
             var clearEnemies = AccessTools.Method(typeof(BattleStatusControlInfo), "ClearEnemy");
@@ -206,13 +207,22 @@ namespace PrKit.Ff6
             catch (Exception e) { Hooks.WarnOnce("enemy-ai-msg-operands", e); }
         }
 
-        // Self-tests: what ViewMes hands to the message window.
-        public static void ViewMes_Postfix(BattleAICore __0, int __result, double? __state)
+        // A finalizer, so the script keeps its message duration even when ViewMes throws.
+        public static void ViewMes_Finalizer(BattleAICore __0, double? __state)
         {
             try
             {
                 if (__state is double seconds && __0?.op?.rValues?.Length > 0)
                     __0.op.rValues[0] = seconds;
+            }
+            catch (Exception e) { Hooks.WarnOnce("enemy-ai-viewmes-duration", e); }
+        }
+
+        // Self-tests: what ViewMes hands to the message window.
+        public static void ViewMes_Postfix(BattleAICore __0, int __result)
+        {
+            try
+            {
                 var sv = __0?.op?.sValues;
                 string k = sv != null && sv.Length > 0 ? sv[0] : "";
                 // ViewMes runs again while the window shows the line: count it once per turn; and the

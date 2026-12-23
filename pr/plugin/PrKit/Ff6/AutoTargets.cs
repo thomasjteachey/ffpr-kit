@@ -136,7 +136,9 @@ namespace PrKit.Ff6
             {
                 var attacker = act.AttackUnitData.GetOwnedCharacterData();
                 if (attacker == null) return;
-                var ally = anyAlly && targets.Length == 1 ? targets[0].GetOwnedCharacterData() : null;
+                // only a healing weapon's Fight: a normal swing at a confused ally isn't a heal to repeat
+                var ally = anyAlly && targets.Length == 1 && HealWeaponHits.HealingFight(act)
+                    ? targets[0].GetOwnedCharacterData() : null;
                 if (ally != null) manualFightAllies[attacker.Id] = ally.Id;
                 else manualFightAllies.Remove(attacker.Id);
             }
