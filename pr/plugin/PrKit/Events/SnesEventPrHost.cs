@@ -31,7 +31,6 @@ namespace PrKit.Events
         public readonly SortedSet<string> Missing = new SortedSet<string>();   // primitives this host doesn't do yet
         public Action<string> Log;
         string battleError;
-        bool choiceUnavailable;
 
         // nothing gathered and nothing playing
         public bool Idle => !playing && script.Empty;
@@ -75,7 +74,6 @@ namespace PrKit.Events
             afterWarp.Clear();
             playing = false;
             battleError = null;
-            choiceUnavailable = false;
         }
 
         // --- primitives ---------------------------------------------------------------------------------------
@@ -92,19 +90,17 @@ namespace PrKit.Events
                         p.Dialog.TryGetValue(dlg, out var line);
                         var keys = (line?.Keys?.Length > 0 ? line.Keys : new[] { line?.Key })
                             .Where(key => !string.IsNullOrEmpty(key) && GameText.Has(key)).ToArray();
-                        choiceUnavailable = false;
-                        if (keys.Length == 0 && !string.IsNullOrEmpty(line?.Text))
-                        {
-                            string key = $"SNESEV_DLG_{dlg:D4}";
-                            if (GameText.Set(key, line.Text)) keys = new[] { key };
-                        }
                         if (keys.Length == 0)
                         {
-                            choiceUnavailable = true;
-                            // An authored empty line is deliberate unless it was supposed to prompt a choice.
-                            if (line?.Text != "" || line.Choices > 0)
+                            // An authored empty line with no choice is deliberate: nothing to show.
+                            if (line?.Text == "" && line.Choices == 0) return null;
+                            // No PR line: the SNES text itself (or a placeholder) under a key of the VM's own, so the
+                            // player still reads something and a choice after it still gets asked.
+                            if (string.IsNullOrEmpty(line?.Text))
                                 vm.Trace.Add("missing_dialogue", $"line {dlg} on SNES map {vm.SnesMap} at {ins.Addr:X6}");
-                            return null;
+                            string key = $"SNESEV_DLG_{dlg:D4}";
+                            GameText.Set(key, string.IsNullOrEmpty(line?.Text) ? $"(SNES dialogue {dlg})" : line.Text);
+                            keys = new[] { key };
                         }
                         foreach (var key in keys)
                         {
@@ -114,8 +110,9 @@ namespace PrKit.Events
                         }
                         if (line?.ChoiceKeys?.Length > 0)
                         {
-                            choiceUnavailable = !line.ChoiceKeys.All(key => !string.IsNullOrEmpty(key) && GameText.Has(key));
-                            if (!choiceUnavailable) script.Add("Select", s: line.ChoiceKeys);
+                            if (!line.ChoiceKeys.All(key => !string.IsNullOrEmpty(key) && GameText.Has(key)))
+                                vm.Trace.Add("missing_dialogue", $"a choice of line {dlg} on SNES map {vm.SnesMap} at {ins.Addr:X6}");
+                            script.Add("Select", s: line.ChoiceKeys);
                         }
                         // a PR whose choice menu isn't part of the line (a yes/no window): Select with no keys
                         else if (line?.ChoiceKeys != null && line.Choices > 0) script.Add("Select");
@@ -125,18 +122,12 @@ namespace PrKit.Events
                 case "message_wait": return null;
                 case "choice":
                     {
-                        if (choiceUnavailable && ins.Op?.Prim != "ask")
-                        {
-                            vm.Stop($"choice for dialogue {vm.LastDialog} on SNES map {vm.SnesMap} has missing text");
-                            return null;
-                        }
                         SnesEventWait w = null;
                         w = new SnesEventWait(() =>
                         {
                             Pump();
                             if (!Idle) return false;
-                            // An inline yes/no question with a missing prompt takes the event's no branch.
-                            w.Value = choiceUnavailable ? 1 : DataStorage.Instance?.GetMessageSelection() ?? 0;
+                            w.Value = DataStorage.Instance?.GetMessageSelection() ?? 0;
                             return true;
                         });
                         return w;
