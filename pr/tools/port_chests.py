@@ -798,6 +798,16 @@ def moved_chests(vc, bc, flags):
     return out
 
 
+def deleted_chests(vc, bc, flags, moved):
+    """Vanilla chests the mod deleted, sorted: no chest at their spot in the mod, not moved (moved_chests,
+    MOVED_MAPS), not one of a MERGED pair, and with a PR chest (flags). The PR's chest would keep vanilla's
+    contents there: BNW's Fanatics' Tower rooms gave the Air Anchor (BNW's Mana Battery, item slot 36) and
+    the Gem Box where BNW has no chest and Terra's Pendant (an event)."""
+    kept = set(moved.values()) | set(MERGED) | set(MERGED.values())
+    kept |= {(MOVED_MAPS[m], x, y) for m, x, y in bc if m in MOVED_MAPS}
+    return sorted(k for k in vc if k not in bc and k not in kept and k in flags)
+
+
 def lineup(rom, f):
     """SNES formation f's monsters as PR monster ids, sorted (port_encounters' party_members)."""
     import port_encounters as E
@@ -889,9 +899,12 @@ def new_box(e, party, out_dir):
     return name, after, folder, sub
 
 
-def port(van, bnw, out_dir, log, tables=None):
+def port(van, bnw, out_dir, log, tables=None, deleted_gifts=None):
     """a mod's (a seed's) chests onto the PR's; with the porter's tables, a box with other monsters
-    fights them on the box's background (box_look). Returns {table: changed ids}."""
+    fights them on the box's background (box_look). With deleted_gifts (a dict, opt-in per mod: profile
+    deleted_chest_gifts; None leaves them as the PR has them), a chest the mod deleted (deleted_chests) goes
+    from the PR's map, or gives deleted_gifts' {(map, x, y): (content id, num)} (the mod's own pick-up
+    there, an event: BNW's Pendant), or, when its PR chest runs a script, is left empty. Returns {table: changed ids}."""
     vc, bc = snes_chests(van), snes_chests(bnw)
     changed_bits = {bit for bit, b in bc.items() if not vc.get(bit) or (vc[bit]["type"], vc[bit]["contents"]) != (b["type"], b["contents"])}
     flags = match_flags(vc, changed=changed_bits)
@@ -990,6 +1003,27 @@ def port(van, bnw, out_dir, log, tables=None):
             if e["script"] and v and v["type"] == MONSTER:
                 props["script_id"] = 0
             edits[e["file"]][e["obj"]] = props
+    # a chest the mod deleted: gone from the PR's map too (a scripted one can't go: its script may set
+    # a story flag, the Gem Box's sc_e_0880 does; it's left empty), or the mod's own pick-up there
+    removals = defaultdict(set)    # file -> object ids to drop
+    gone_log = []
+    deleted = deleted_chests(vc, bc, flags, moved)
+    if deleted_gifts is None and deleted:
+        log(f"chests: {len(deleted)} the mod deleted kept as the PR has them (profile deleted_chest_gifts is off)")
+    for k in deleted if deleted_gifts is not None else ():
+        gift = deleted_gifts.get(k)
+        for e in flags[k]:
+            if gift is None and not e["script"] and not e.get("empty"):
+                removals[e["file"]].add(e["obj"])
+                continue
+            new = gift or (1, 0)
+            if e.get("empty"):
+                fills[e["empty"]] = [new]
+            else:
+                edits[e["file"]][e["obj"]] = {"content_id": new[0], "content_num": new[1], "message_key": chest_message(*new)}
+        gone_log.append(f"{k} {'-> content %d' % gift[0] if gift else 'removed'}")
+    if gone_log:
+        log(f"chests: {len(gone_log)} the mod deleted ({', '.join(gone_log)})")
     # a chest the PR dropped beside a pick-up (MERGED): the pick-up gives both
     for gone, kept in MERGED.items():
         if gone not in bc or kept not in bc or kept not in flags:
@@ -1074,9 +1108,13 @@ def port(van, bnw, out_dir, log, tables=None):
         log(f"chests: {len(split)} PR chests on their own flags (the seed gave them their own bits: "
             f"{', '.join(sorted({os.path.relpath(f, P.VANILLA).split(os.sep)[0] for f, _ in split}))})")
     n = 0
-    for f, objs in edits.items():
+    for f in list(edits) + [f for f in removals if f not in edits]:
+        objs = edits.get(f, {})
         doc = json.load(open(f, encoding="utf-8"))
         for layer in doc.get("layers", []):
+            if removals.get(f) and layer.get("objects"):
+                n += sum(o["id"] in removals[f] for o in layer["objects"])
+                layer["objects"] = [o for o in layer["objects"] if o["id"] not in removals[f]]
             for o in layer.get("objects", []) or []:
                 if o["id"] in objs:
                     want = objs[o["id"]]
@@ -1102,5 +1140,5 @@ def port(van, bnw, out_dir, log, tables=None):
         os.makedirs(os.path.join(out_dir, group, "keys"), exist_ok=True)
         with open(os.path.join(out_dir, group, "keys", f"{P.file_tag()}_chests.json"), "w", encoding="utf-8") as fh:
             json.dump({"keys": [k for k, _ in items], "values": [v for _, v in items]}, fh, indent=1)
-    log(f"chests: {n} PR chests changed in {len(edits)} map files; skipped {dict(skipped)}")
+    log(f"chests: {n} PR chests changed in {len(set(edits) | set(removals))} map files; skipped {dict(skipped)}")
     return {"monster_party": made, "script": new_ids, **prices}
