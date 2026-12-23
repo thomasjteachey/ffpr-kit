@@ -609,6 +609,16 @@ class EncounterPorter:
         b = self.box(e)
         return (8 * x + (b[0] + b[2]) / 2, 8 * y + b[3]) if b else None
 
+    def lineups(self):
+        """{sorted PR monster line-up: the mod's first formation fighting it} (formations 0-575)."""
+        if not hasattr(self, "_lineups"):
+            self._lineups = {}
+            for f in range(576):
+                members = tuple(sorted(M.monster(e) for e, _, _ in formation(self.bnw, f)))
+                if members:
+                    self._lineups.setdefault(members, f)
+        return self._lineups
+
     def refit_changed_art(self, tables, n=384):
         """Stand each monster the mod draws with another shape on its SNES feet, in every party (vanilla's and
         the made ones): a party's place for a monster is the PR's hand-tuning for its vanilla picture. A mod's
@@ -639,7 +649,17 @@ class EncounterPorter:
             slots = PARTY_FEET.get(pid)
             if slots is None and pid in pf:
                 slots = snes_slots(row, formation(self.bnw, pf[pid]), self.feet)
-            for k, m, fx, fy in slots or ():
+            slots = list(slots or ())
+            placed = {s[0] for s in slots}
+            if any(int(row.get(f"monster{k}", "0") or 0) in moved and k not in placed for k in range(1, 10)):
+                # the mod fights this line-up in another formation and left the party's own one empty (a mod's
+                # dragons: Purple-D 367 -> 389, Silver-D, Gold-D): the mod's formation with the same line-up
+                f2 = self.lineups().get(party_members(row))
+                if f2 is not None:
+                    slots += [s for s in snes_slots(row, formation(self.bnw, f2), self.feet) if s[0] not in placed]
+            # a slot no formation of the mod's places keeps the PR's place: a guess from the boxes alone (the picture
+            # drawn from vanilla's tile) put a mod's Shemp 71 px over the ground where the PR's place looks right
+            for k, m, fx, fy in slots:
                 if m not in moved:
                     continue
                 x, y = feet_offsets(k, (fx, fy))
