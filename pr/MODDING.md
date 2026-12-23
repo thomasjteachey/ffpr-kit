@@ -319,7 +319,8 @@ as BNW's profile has it; a seed generator's port skips it; an error is logged an
 - `bg3_maps` picks the vanilla slots whose mod room has a BG3 layout where vanilla's has none. A BG3 the mod
   changed where vanilla already had one is logged, not drawn: the PR's tiles show vanilla's.
 - `capture` starts the SNES on the map at points across it and takes each screen four times with Snes9x's layer
-  switches (all, all but BG3, BG3 alone, none). A pixel BG3 changes on screen is BG3's, placed by the BG1 scroll.
+  switches (all, all but BG3, BG3 alone, none). A pixel BG3 changes on screen is BG3's, placed by the BG1 scroll
+  plus the game's `screen_origin` (FF VI: (-8, 1); without it BNW's pool stood half a cell right of its ladders).
   The blend under it is fitted (`blend_errors`: opaque, half, add, sub, half sub). FF VI's water is half.
 - An animated BG3 (BNW's pool: 8 pictures, each held 8 SNES frames) is found first (`probe`: BG3 alone watched
   for 256 frames on the first screen that shows it; `cycle` finds the period and holds). Every screen is then
