@@ -19,12 +19,21 @@ How BG3 meets the layers under it is fitted per map against the screens: opaque 
 The picture holds BG3's own colours with the alpha of that blend (opaque 255, the others 128: PrKit draws with
 alpha blending, so add and sub are only approximated, and say so in the log).
 
-Writes <out>/room_overlays/snes_<map>.png and <out>/room_overlays.json, one entry per PR room of each map (a SNES
-map's rooms are separate PR maps that each draw the whole layout: tools/snes_maps.py pairs them, lookalikes left
-out):
+BG3 may animate (BNW's pool ripples: 8 pictures, each held 8 SNES frames). The first screen that shows BG3 is
+watched alone for PROBE frames; when its pictures repeat in a cycle, every screen is taken once per picture of the
+cycle, in the middle of that picture's hold (the boots are frame-exact, so every screen's cycle keeps the same
+time), and the map gets one picture per step plus the order and holds. BG3 that changes without a cycle (a
+scroll) keeps one picture, noted in the log.
+
+Writes <out>/room_overlays/snes_<map>.png (and snes_<map>_<n>.png for the other pictures of a cycle) and
+<out>/room_overlays.json, one entry per PR room of each map (a SNES map's rooms are separate PR maps that each draw
+the whole layout: tools/snes_maps.py pairs them, lookalikes left out):
     {"overlays": [{"pr_map": 511, "pr_name": "Map_30801_4", "snes_map": 402, "png": "room_overlays/snes_402.png",
-                   "x": 0, "y": 0, "blend": "half", "cells": [64, 64]}]}
-x, y: the PR cell the picture's cell (0, 0) goes on (the pairing's dx, dy).
+                   "frames": ["room_overlays/snes_402.png", "room_overlays/snes_402_1.png", ...],
+                   "timeline": [[0, 8], [1, 8], ...], "x": 13, "y": 45, "blend": "half", "cells": [64, 64]}]}
+x, y: the PR cell the picture's cell (0, 0) goes on (the pairing's dx, dy plus the cells cropped off the map's
+top-left: the pictures hold only the cells BG3 shows on). frames and timeline only when BG3 animates: timeline is
+one cycle, [frame index, SNES frames held] in order.
 
 Only maps whose vanilla room had no BG3 are drawn: where vanilla had one, the PR's tiles already show vanilla's,
 and a picture on top would double it (such maps are listed in the log, not drawn).
@@ -50,6 +59,7 @@ SCREEN_STEP = (12, 10)            # cells between start points (a screen is 16 x
 BLENDS = ("opaque", "half", "add", "sub", "halfsub")
 ALPHA = {"opaque": 255, "half": 128, "add": 128, "sub": 128, "halfsub": 128}
 SURE = ("manual", "chests", "exits", "door", "door-in", "layout")   # snes_pr_maps pairings trusted for a picture
+PROBE = 256                       # SNES frames BG3 is watched for a cycle (two of the longest cycle found)
 
 
 class Ff6:
@@ -123,38 +133,127 @@ def blend_errors(screen, under, bg3, shown):
     return {b: float(np.abs(screen - p)[shown].sum()) for b, p in preds.items()}
 
 
-def capture(rom, m, size, game=Ff6, log=print):
-    """(RGBA picture of map m's BG3 as the SNES shows it, h*16 x w*16, uint8; blend; notes)."""
-    import numpy as np
+def cycle(keys):
+    """BG3's animation from one picture key per SNES frame: (start, period, timeline), timeline being one period
+    from `start` (the first frame the picture changes on) as [(picture, frames held)], pictures numbered in the
+    order they first show; None when the picture never changes or changes without repeating within the keys."""
+    n = len(keys)
+    changes = [t for t in range(1, n) if keys[t] != keys[t - 1]]
+    if not changes:
+        return None
+    period = next((p for p in range(2, n // 2 + 1) if all(keys[t] == keys[t + p] for t in range(n - p))), None)
+    s = changes[0]
+    if period is None or s + period > n:
+        return None
+    ids, timeline = {}, []
+    for t in range(s, s + period):
+        k = ids.setdefault(keys[t], len(ids))
+        if t > s and keys[t] == keys[t - 1]:
+            timeline[-1][1] += 1
+        else:
+            timeline.append([k, 1])
+    return s, period, [tuple(r) for r in timeline]
+
+
+def moments(start, period, timeline):
+    """[(picture, frame offset from the cycle's start)]: each picture once, in the middle of its first hold"""
+    out, at = {}, 0
+    for k, held in timeline:
+        out.setdefault(k, at + held // 2)
+        at += held
+    return sorted(out.items())
+
+
+def _boot(rom, m, x, y, game):
     from snes_harness import Snes
+    fd, path = tempfile.mkstemp(suffix=".sfc")
+    os.write(fd, game.patched(rom, m, x, y))
+    os.close(fd)
+    snes = Snes(path)
+    snes.run(game.wait)
+    return snes, path
+
+
+def probe(rom, m, screens, game=Ff6):
+    """(cycle(...) of map m's BG3 on the first screen that shows it, or None; that screen; its keys by frame
+    after the map faded in). The two layer switches take 2 frames each and the blank one: keys[i] is frame 5 + i,
+    the frame the emulator makes from frame count 5 + i after the fade-in."""
+    import numpy as np
+    for x, y in screens:
+        snes, path = _boot(rom, m, x, y, game)
+        try:
+            _layers(snes, set())
+            blank = _frame(snes)
+            _layers(snes, {3})
+            frames = [_frame(snes) for _ in range(PROBE)]
+        finally:
+            snes.close()
+            os.remove(path)
+        if not any((f != blank).any() for f in frames):
+            continue
+        keys = [hash(f.tobytes()) for f in frames]
+        c = cycle(keys)
+        if c:
+            c = (c[0] + 5, c[1], c[2])   # frames after the fade-in: blank (2 + 1), the switch back (2)
+        return c, (x, y), keys
+    return None, None, None
+
+
+def capture(rom, m, size, game=Ff6, log=print):
+    """(RGBA pictures of map m's BG3 as the SNES shows it, h*16 x w*16, uint8, one per picture of its cycle;
+    the cycle's timeline [(picture, SNES frames held)] or None when BG3 holds still; blend; notes; pixels shown)."""
+    import numpy as np
     w, h = size
     W, H = w * CELL, h * CELL
-    colour = np.zeros((H, W, 3), int)
-    seen = np.zeros((H, W), bool)
     errs = {b: [0.0, 0] for b in BLENDS}
     notes = []
     xs = sorted({min(w - 1, x) for x in range(8, w + 12, SCREEN_STEP[0])})
     ys = sorted({min(h - 1, y) for y in range(7, h + 10, SCREEN_STEP[1])})
-    for y in ys:
-        for x in xs:
-            fd, path = tempfile.mkstemp(suffix=".sfc")
-            os.write(fd, game.patched(rom, m, x, y))
-            os.close(fd)
-            snes = Snes(path)
-            try:
-                snes.run(game.wait)
-                s1 = (snes.rd16(game.bg1_scroll[0]), snes.rd16(game.bg1_scroll[1]))
-                s3 = (snes.rd16(game.bg3_scroll[0]), snes.rd16(game.bg3_scroll[1]))
+    screens = [(x, y) for y in ys for x in xs]
+    anim, first, keys = probe(rom, m, screens, game)
+    if anim:
+        start, period, timeline = anim
+        at = moments(start, period, timeline)   # (picture, frame after the fade-in)
+        at = [(k, start + o) for k, o in at]
+        notes.append(f"animates: {len(at)} pictures, a {period}-frame cycle")
+    else:
+        timeline = None
+        at = [(0, 0)]
+        if keys and len(set(keys)) > 1:
+            notes.append("BG3 changes without a cycle: one picture")
+    colour = [np.zeros((H, W, 3), int) for _ in at]
+    seen = [np.zeros((H, W), bool) for _ in at]
+    for x, y in screens:
+        snes, path = _boot(rom, m, x, y, game)
+        st = path + ".state"
+        shots = []
+        try:
+            s1 = (snes.rd16(game.bg1_scroll[0]), snes.rd16(game.bg1_scroll[1]))
+            s3 = (snes.rd16(game.bg3_scroll[0]), snes.rd16(game.bg3_scroll[1]))
+            clock = 0
+            for k, f in at:
+                snes.run(f - clock)
+                snes.save_state(st)
                 frames = {}
                 for name, on in (("all", {1, 2, 3, 4}), ("under", {1, 2, 4}), ("bg3", {3}), ("none", set())):
                     _layers(snes, on)
-                    frames[name] = _frame(snes)
-            finally:
-                snes.close()
-                os.remove(path)
-            if s1 != s3 and "parallax" not in notes:
-                notes.append("parallax")   # BG3 scrolls apart from BG1: the picture is where it stood at each start
+                    snes.load_state(st)
+                    frames[name] = _frame(snes)   # frame f, every time
+                clock = f + 1
+                shots.append((k, frames))
+        finally:
+            snes.close()
+            for p in (path, st):
+                if os.path.exists(p):
+                    os.remove(p)
+        if s1 != s3 and "parallax" not in notes:
+            notes.append("parallax")   # BG3 scrolls apart from BG1: the picture is where it stood at each start
+        for i, (k, frames) in enumerate(shots):
             A, N, B, Z = frames["all"], frames["under"], frames["bg3"], frames["none"]
+            # the probe's screen again, in another boot: its picture must be one the probe saw
+            if anim and (x, y) == first and hash(B.tobytes()) not in keys and \
+                    "out of step" not in " ".join(notes):
+                notes.append("cycle out of step between boots: pictures may not follow the SNES's order")
             shown = (A != N).any(-1) & (B != Z).any(-1)
             if not shown.any():
                 continue
@@ -163,18 +262,34 @@ def capture(rom, m, size, game=Ff6, log=print):
                 errs[b][1] += int(shown.sum()) * 3
             sy, sx = np.nonzero(shown)
             my, mx = (sy + s1[1]) % H, (sx + s1[0]) % W
-            new = ~seen[my, mx]   # the first screen that shows a pixel gives it (BG3 may animate)
-            colour[my[new], mx[new]] = B[sy[new], sx[new]]
-            seen[my[new], mx[new]] = True
+            new = ~seen[i][my, mx]   # the first screen that shows a pixel gives it
+            colour[i][my[new], mx[new]] = B[sy[new], sx[new]]
+            seen[i][my[new], mx[new]] = True
     fit = {b: (e / n if n else 99.0) for b, (e, n) in errs.items()}
     blend = min(fit, key=fit.get)
-    rgba = np.zeros((H, W, 4), np.uint8)
-    rgba[..., :3] = (colour * 255 // 31).astype(np.uint8)
-    rgba[..., 3] = np.where(seen, ALPHA[blend], 0)
+    pictures = []
+    for c, s in zip(colour, seen):
+        rgba = np.zeros((H, W, 4), np.uint8)
+        rgba[..., :3] = (c * 255 // 31).astype(np.uint8)
+        rgba[..., 3] = np.where(s, ALPHA[blend], 0)
+        pictures.append(rgba)
     if blend in ("add", "sub", "halfsub"):
         notes.append(f"{blend} drawn as half alpha")
     notes.append("fit " + ", ".join(f"{b} {v:.2f}" for b, v in sorted(fit.items(), key=lambda kv: kv[1])))
-    return rgba, blend, notes, int(seen.sum())
+    shown_any = np.logical_or.reduce(seen)
+    return pictures, timeline, blend, notes, int(shown_any.sum())
+
+
+def crop(pictures):
+    """(pictures cut to the whole cells any of them shows on, left cell, top cell)"""
+    import numpy as np
+    shown = np.logical_or.reduce([p[..., 3] > 0 for p in pictures])
+    ys, xs = np.nonzero(shown)
+    if not len(ys):
+        return pictures, 0, 0
+    x0, y0 = int(xs.min()) // CELL, int(ys.min()) // CELL
+    x1, y1 = int(xs.max()) // CELL + 1, int(ys.max()) // CELL + 1
+    return [p[y0 * CELL:y1 * CELL, x0 * CELL:x1 * CELL] for p in pictures], x0, y0
 
 
 def sprite_order(screen, no_bg3, no_sprites_no_bg3, bg3, blank, blend="half"):
@@ -273,12 +388,12 @@ def port(mod_path, out, log=print, vanilla_path=None, maps=None):
             continue
         p = SM.properties(mod, m, t.props)
         size = (p["bg1_size"][0], p["bg1_size"][1])
-        rgba, blend, notes, px = capture(mod, m, size, log=log)
+        pictures, timeline, blend, notes, px = capture(mod, m, size, log=log)
         if not px:
             log(f"room overlays: SNES map {m}: BG3 never shows on screen ({'; '.join(notes)}): not drawn")
             continue
         covers, cell = None, None
-        for c in covered_cells(rgba):   # (the party may not show on a cell: an NPC or the start's effect in the way)
+        for c in covered_cells(pictures[0]):   # (the party may not show on a cell: an NPC or the start's effect in the way)
             try:
                 covers, cell = covers_sprites(mod, m, c, blend), c
             except OSError as e:
@@ -288,8 +403,15 @@ def port(mod_path, out, log=print, vanilla_path=None, maps=None):
                 break
         over = "sprites" if covers else "tiles"
         notes.append(f"over {over}" + (f" (party on {cell[0]},{cell[1]})" if cell else "") + ("" if covers is not None else ": no sprite on it, under assumed"))
-        rel = f"{FOLDER}/snes_{m}.png"
-        Image.fromarray(rgba, "RGBA").save(os.path.join(out, rel))
+        pictures, cx, cy = crop(pictures)
+        rels = [f"{FOLDER}/snes_{m}.png" if i == 0 else f"{FOLDER}/snes_{m}_{i}.png" for i in range(len(pictures))]
+        for i in range(1, 64):   # an earlier port's frames this one no longer has
+            old = os.path.join(out, FOLDER, f"snes_{m}_{i}.png")
+            if i >= len(pictures) and os.path.exists(old):
+                os.remove(old)
+        for rgba, rel in zip(pictures, rels):
+            Image.fromarray(rgba, "RGBA").save(os.path.join(out, rel))
+        rel = rels[0]
         log(f"room overlays: SNES map {m}: {px} px of BG3, {blend} ({'; '.join(notes)}) -> {', '.join(r[0] for r in rooms)}")
         for name, pid, dx, dy, rank in rooms:
             if pid is None:
@@ -298,8 +420,11 @@ def port(mod_path, out, log=print, vanilla_path=None, maps=None):
                 pid = ids.get(name)
             if pid is None:
                 continue
-            e = {"pr_map": pid, "pr_name": name, "snes_map": m, "png": rel, "x": dx, "y": dy, "blend": blend, "over": over,
-                 "cells": [size[0], size[1]]}
+            e = {"pr_map": pid, "pr_name": name, "snes_map": m, "png": rel, "x": dx + cx, "y": dy + cy, "blend": blend,
+                 "over": over, "cells": [size[0], size[1]]}
+            if timeline and len(rels) > 1:
+                e["frames"] = rels
+                e["timeline"] = [[k, n] for k, n in timeline]
             if name not in best or rank < best[name][0]:
                 best[name] = (rank, e)
     entries = [e for _, e in sorted(best.values(), key=lambda v: v[1]["pr_map"])]

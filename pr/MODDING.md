@@ -321,18 +321,26 @@ as BNW's profile has it; a seed generator's port skips it; an error is logged an
 - `capture` starts the SNES on the map at points across it and takes each screen four times with Snes9x's layer
   switches (all, all but BG3, BG3 alone, none). A pixel BG3 changes on screen is BG3's, placed by the BG1 scroll.
   The blend under it is fitted (`blend_errors`: opaque, half, add, sub, half sub). FF VI's water is half.
+- An animated BG3 (BNW's pool: 8 pictures, each held 8 SNES frames) is found first (`probe`: BG3 alone watched
+  for 256 frames on the first screen that shows it; `cycle` finds the period and holds). Every screen is then
+  taken once per picture, in the middle of its hold, from a save state, so the four layer switches see one
+  moment (the boots are frame-exact, so all screens keep one clock). BG3 that changes without a cycle keeps one picture.
 - `covers_sprites` finds whether the layer covers the characters too (BG3's priority bit, as BNW's pool and FF VI's
   mist): the party stands on a cell the picture covers, one moment is taken with BG3 on and off (a save state), and
   the party's pixels are fitted (`sprite_order`). It records `over`: `sprites` or `tiles`.
-- It writes `room_overlays.json` and `room_overlays/snes_<map>.png` into the port's Magicite folder, one entry per
-  PR room the `snes_maps` pairing is sure of: `{"pr_map", "png", "x", "y", "blend", "over"}` (x, y: the PR cell under the
-  picture's cell 0, 0).
+- It writes `room_overlays.json` and `room_overlays/snes_<map>.png` (plus `snes_<map>_<n>.png` for a cycle's other
+  pictures) into the port's Magicite folder, one entry per PR room the `snes_maps` pairing is sure of:
+  `{"pr_map", "png", "x", "y", "blend", "over"}`, and `"frames"` and `"timeline"` (one cycle of [frame, SNES frames held])
+  when BG3 animates. The pictures are cropped to the cells BG3 shows on; x, y is the PR cell under the picture's cell 0, 0.
 - In game, `PrKit.Events.RoomOverlays` draws each picture as a sprite parented to the room's ground layer mesh, in
   front of its nearest tile, at alpha 128 for a half blend. With `over: tiles` the upper layers and the characters
   stay over it; with `over: sprites` it goes just past the field camera's near plane, after everything that camera
   draws (queue 4000), so a character in BNW's pool is under the water as on the SNES. The
   layer meshes are a window around the camera's centre cell (`BaseMapRenderer.centerCellX/Y` sits at the mesh's
-  local 0, 0), so the picture moves back by a cell each time the window refills. FeatureHost starts it; a plugin
+  local 0, 0), so the picture moves back by a cell each time the window refills: in a postfix on
+  `BaseMapRenderer.UpdateMapScrollIfNeed`, the moment the field moves the window, not in the next `Update` (which
+  left the picture a cell off for a frame at each crossing: BNW's pool flashed on the Deck). An animated picture
+  steps through its frames at the SNES's 60.1 frames a second. FeatureHost starts it; a plugin
   without one calls `RoomOverlays.Start()` once and `RoomOverlays.Update()` every frame (BNW's `BnwRunner`). Only
   the first kit copy that finds overlays draws them. Harness: `overlay [off|on|renderers|where]`.
 - Overlays aren't a port package (`PortData`), so they don't wake the event, shop or reward hosts.
