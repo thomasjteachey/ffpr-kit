@@ -75,6 +75,13 @@ class DroppedExits(unittest.TestCase):
         self.assertEqual(X._drop(doc, {2, 3}), 2)
         self.assertEqual(doc, {"layers": [{"objects": [{"id": 1}]}, {"layers": [{"objects": [{"id": 4}]}]}]})
 
+    def test_retarget_props(self):
+        import port_exits as X
+        doc = _doc((7, {"map_id": 566, "point_id": 5}), (8, {"map_id": 1, "point_id": 1}))
+        self.assertEqual(X._set(doc, {7: {"map_id": 565, "point_id": 8}}), 1)
+        self.assertEqual(PC.entity_props(doc, 7), {"map_id": 565, "point_id": 8})
+        self.assertEqual(PC.entity_props(doc, 8), {"map_id": 1, "point_id": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
