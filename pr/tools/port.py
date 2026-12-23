@@ -1356,6 +1356,10 @@ def _main(profile):
     import port_merchants   # after port_chests: it adds NPCs to the entity files that wrote
     for name, ids in port_merchants.port(van, bnw, tables, OUT, log, profile).items():
         changed.setdefault(name, set()).update(ids)
+    # opt-in: [(SNES map, x, y)] exits and event tiles the mod deleted (port_exits)
+    if getattr(profile, "dropped_exits", None) or getattr(profile, "dropped_triggers", None):
+        import port_exits
+        port_exits.drop(OUT, getattr(profile, "dropped_exits", None), log, getattr(profile, "dropped_triggers", None))
     import port_effects
     effects = port_effects.EffectPorter(van, bnw, tables, log, profile)
     for name, ids in effects.port().items():

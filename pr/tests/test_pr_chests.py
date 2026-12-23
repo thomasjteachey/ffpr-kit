@@ -68,5 +68,13 @@ class DeletedChests(unittest.TestCase):
         self.assertEqual(C.deleted_chests(vc, bc, flags, {moved_to: moved_from}), [gone])
 
 
+class DroppedExits(unittest.TestCase):
+    def test_drop_nested(self):
+        import port_exits as X
+        doc = {"layers": [{"objects": [{"id": 1}, {"id": 2}]}, {"layers": [{"objects": [{"id": 3}, {"id": 4}]}]}]}
+        self.assertEqual(X._drop(doc, {2, 3}), 2)
+        self.assertEqual(doc, {"layers": [{"objects": [{"id": 1}]}, {"layers": [{"objects": [{"id": 4}]}]}]})
+
+
 if __name__ == "__main__":
     unittest.main()
