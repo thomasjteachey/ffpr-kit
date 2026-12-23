@@ -134,9 +134,13 @@ namespace PrKit
             __state = default;
             float rate = Rate;
             bool force = everyStep?.Invoke() == true;
-            if ((rate == 1f && !force) || !Available) return;
+            if (!Available) return;
+            // Look for the SNES counter (and patch its Advance) on the first step, whatever the setting:
+            // once its caller has run often, the JIT may inline that tiny method and a later patch is skipped.
+            bool stock = StockCounter;
+            if (rate == 1f && !force) return;
             forcingEncounter = force && rate != 0f;
-            if (!StockCounter) return;
+            if (!stock) return;
             try
             {
                 var lot = (encounterMonitor.GetValue(__instance) as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)

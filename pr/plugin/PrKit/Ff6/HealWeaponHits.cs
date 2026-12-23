@@ -24,7 +24,7 @@ namespace PrKit.Ff6
             applied = true;
             tag = logTag;
             bool a = Hooks.Patch(h, typeof(CalcControllerProvider), nameof(CalcControllerProvider.GetFightStatus), typeof(HealWeaponHits),
-                prefix: nameof(GetFightStatus_Prefix), postfix: nameof(GetFightStatus_Postfix));
+                prefix: nameof(GetFightStatus_Prefix), finalizer: nameof(GetFightStatus_Finalizer));
             bool b = Hooks.Patch(h, typeof(WildFangConditionFunction), "CheckDefendInvoke", typeof(HealWeaponHits),
                 prefix: nameof(DefendInvoke_Prefix), priority: Priority.First);
             bool image = Hooks.Patch(h, typeof(BlinkConditionFunction), "IsInvalid", typeof(HealWeaponHits),
@@ -34,7 +34,8 @@ namespace PrKit.Ff6
         }
 
         public static void GetFightStatus_Prefix(CalcControllerProvider __instance) => fight = __instance;
-        public static void GetFightStatus_Postfix() => fight = null;
+        // a finalizer: a throwing GetFightStatus must not leave its provider for a later Interceptor check
+        public static void GetFightStatus_Finalizer() => fight = null;
 
         public static bool DefendInvoke_Prefix(WildFangConditionFunction __instance, ref bool __result)
         {
