@@ -1515,6 +1515,9 @@ def _main(profile):
         for name, ids in port_events.port(van, bnw, tables, encounters, OUT, log,
                                          bindings=getattr(profile, "event_pack_bindings", None)).items():
             changed.setdefault(name, set()).update(ids)
+    # the monsters drawn with another shape stand where the SNES puts them, in every party (after the party makers)
+    for name, ids in encounters.refit_changed_art(tables).items():
+        changed.setdefault(name, set()).update(ids)
     import port_ai
     # A mod whose plugin runs its monsters' own SNES scripts (the kit's SnesAiHost): a mod since 2026-11-19
     if getattr(profile, "snes_ai", False):
