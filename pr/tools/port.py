@@ -518,6 +518,13 @@ def port_enemies(van, bnw, tables):
 COPY_OWN_COLUMNS = {"id", "exp", "gill", "drop_rate", "drop_content_id1", "drop_content_id1_value",
                     "drop_content_id2", "drop_content_id2_value", "steal_content_id1", "steal_content_id2",
                     "script_id", "rage_ability_random_group_id", "disappear_type_id"}
+# ...but a copy an SNES formation's party fights (party 1-576: formation + 1) is a story fight's monster, not a
+# Coliseum one: the PR's Fanatics' Tower White-D (party 482) is copy 611. It shares its regular's loot (vanilla gives
+# both the same), so it takes the port's: BNW's White-D kept vanilla's steals (rare Longinus), no drop and 0 EXP
+# (the user, 2026-12-23; SNES BNW: steal Black Heart, drop Longinus, 5000 EXP)
+STORY_COPY_SHARED = {"exp", "gill", "drop_rate", "drop_content_id1", "drop_content_id1_value", "drop_content_id2",
+                     "drop_content_id2_value", "steal_content_id1", "steal_content_id2"}
+SNES_FORMATIONS = 576
 
 
 def scan_status(van, bnw, mo, groups, ch, new_groups):
@@ -558,28 +565,47 @@ def monster_copies(van=None):
     return out
 
 
+def story_copies(copies, parties=None):
+    """The copies (of monster_copies) an SNES formation's party fights (vanilla monster_party 1-576), e.g. the
+    Fanatics' Tower White-D (611, party 482): story fights, so their loot is the regular's (STORY_COPY_SHARED)."""
+    parties = parties or P.Table("monster_party")
+    out = set()
+    for pid, r in parties.rows.items():
+        if 1 <= pid <= SNES_FORMATIONS:
+            for k in range(1, 10):
+                m = int(r.get(f"monster{k}") or 0)
+                if m in copies:
+                    out.add(m)
+    return out
+
+
 def sync_monster_copies(tables, log):
     """The PR's Coliseum fights copies of monsters (ids 500+; in vanilla each has its regular's
     name key and stats, and differs only in COPY_OWN_COLUMNS). The port writes only the regulars
     (SNES enemy + 1), so a copy kept vanilla's stats: each copy takes its regular's ported value in
-    every column vanilla had equal. Opt-in per mod (profile.sync_monster_copies, 2026-11-20)."""
+    every column vanilla had equal. Opt-in per mod (profile.sync_monster_copies, 2026-11-20).
+    A story fight's copy (story_copies) takes the regular's loot, EXP and gil too (STORY_COPY_SHARED)."""
     mo = tables.get("monster")
     if mo is None:
         return {}
     van = P.Table("monster")
+    copies = monster_copies(van)
+    story = story_copies(copies)
     ch, pairs = set(), 0
-    for c, j in monster_copies(van).items():
+    for c, j in copies.items():
         if c not in mo.rows or j not in mo.rows:
             continue
         vc = van.rows[c]
         pairs += 1
         vj, pj, pc = van.rows[j], mo.rows[j], mo.rows[c]
+        own = COPY_OWN_COLUMNS - STORY_COPY_SHARED if c in story else COPY_OWN_COLUMNS
         for col in mo.columns:
-            if col in COPY_OWN_COLUMNS or col not in vj or col not in vc:
+            if col in own or col not in vj or col not in vc:
                 continue
             if vc[col] == vj[col] and pj[col] != vj[col]:
                 setv(pc, col, pj[col], ch)
-    log(f"monster copies: {pairs} Coliseum copies matched to their regulars; {len(ch)} took the port's changes")
+    log(f"monster copies: {pairs} Coliseum copies matched to their regulars ({len(story)} story fights': "
+        f"{sorted(story)}); {len(ch)} took the port's changes")
     return {"monster": ch}
 
 
