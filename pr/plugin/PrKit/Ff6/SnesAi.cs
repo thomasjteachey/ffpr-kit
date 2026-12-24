@@ -365,7 +365,7 @@ namespace PrKit.Ff6
                             }
                         case 0xF1:
                             // An earlier F5 has not reached the battle host yet. A direct slot target
-                            // can still name that member (BNW's Wrexsoul reveals Shemp, then targets him).
+                            // can still name that member (a mod's Wrexsoul reveals Shemp, then targets him).
                             r.Fc = b1 >= 0x30 && b1 < 0x36 && (r.Revealed & (1 << (b1 - 0x30))) != 0
                                 ? MaskOf(4 + b1 - 0x30)
                                 : Target(r.B, r.Self, b1, false, r.M.Rules);
@@ -452,7 +452,7 @@ namespace PrKit.Ff6
             int t = attack >= 0xEE ? 0x41 : table[attack];
             if (t < 0 || (t & 0x84) != 0) return 0;
             // C2/5883: targeting byte exactly $02 (Escape, Wallchange) is the caster itself, not one of its side
-            // (BNW's Larry fled the Stooges fight as Moe or Curly; a Lv.8 Mage sent a Lv.7 Mage away)
+            // (a mod's Larry fled the Stooges fight as Moe or Curly; a Lv.8 Mage sent a Lv.7 Mage away)
             if (t == 0 || t == 0x02) return MaskOf(self);
             int z = 0;
             for (int s = 0; s < 4; s++) if (b.CharActor(s) >= 0) z |= MaskOf(s);
@@ -475,7 +475,7 @@ namespace PrKit.Ff6
             unit = UnitOf(mask);
             // C2/1D4F-1D52: "self" was meant to leave no forced target, but STZ $FC runs twice with an 8-bit A,
             // so only $FC (the characters' byte) is cleared and a monster's own bit in $FD stays: its "if itself
-            // has / lacks status" checks work (BNW Hidon's Clyde stops recasting Safeguard once Safe), and an
+            // has / lacks status" checks work (a mod's Clyde, Hidon's, stops recasting Safeguard once Safe), and an
             // attack after an "if itself" check with no F1 goes at itself (Flame Eater's Fire off its own Reflect)
             if (code == 0x36) r.Fc &= ~0xFF;
             return true;
