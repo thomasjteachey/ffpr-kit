@@ -1,0 +1,85 @@
+"""prkit/room_walk.py: walking a room's collision and following doors from room to room, on small made-up rooms.
+
+    .venv/Scripts/python -m unittest tests.test_room_walk -v
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+from prkit import room_walk as W  # noqa: E402
+
+CHARS = {".": 0, "#": 1, "R": 3, "L": 5}
+
+
+def tiles(rows, layer="GroundCollision"):
+    return {"layers": [{"type": "tilelayer", "name": layer, "width": len(rows[0]), "height": len(rows),
+                        "data": [CHARS[c] for r in rows for c in r]}]}
+
+
+def obj(i, kind, x, y, **p):
+    p = dict(p, object_type=kind)
+    return {"id": i, "name": "o", "x": 16 * x, "y": 16 * (y + 1), "width": 16, "height": 16, "gid": 1,
+            "properties": [{"name": k, "value": v} for k, v in p.items()]}
+
+
+def entities(*objects):
+    return {"layers": [{"type": "objectgroup", "name": "GroundObject", "objects": list(objects)}]}
+
+
+class Walk(unittest.TestCase):
+    def test_a_wall_stops_the_walk_and_an_opened_cell_lets_it_through(self):
+        room = W.Room(tiles(["...#..."]), entities())
+        self.assertEqual({(1, 0, 0), (1, 1, 0), (1, 2, 0)}, room.reach([(1, 0, 0)]))
+        self.assertIn((1, 6, 0), room.reach([(1, 0, 0)], opened=[(3, 0)]))
+
+    def test_half_a_cell_blocks_one_way_through_it(self):
+        room = W.Room(tiles([".R."]), entities())      # its right half is a wall
+        self.assertEqual({(1, 0, 0), (1, 1, 0)}, room.reach([(1, 0, 0)]))
+
+    def test_a_tile_object_stands_on_the_cell_above_its_corner(self):
+        self.assertEqual([(3, 2)], W.cells(obj(1, W.GOTO_MAP, 3, 2)))
+
+    def test_a_door_in_a_wall_is_touched_from_beside(self):
+        room = W.Room(tiles(["..#"]), entities())
+        area = room.reach([(1, 0, 0)])
+        self.assertTrue(W.touches(area, 1, obj(1, W.GOTO_MAP, 2, 0)))
+        self.assertFalse(W.touches(area, 0, obj(1, W.GOTO_MAP, 2, 0)))
+
+
+class Rooms(unittest.TestCase):
+    def world(self, rooms, links=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for m, (rows, objects) in rooms.items():
+            os.makedirs(os.path.join(tmp.name, str(m)))
+            for name, doc in (("collision", tiles(rows)), ("entity_default", entities(*objects))):
+                with open(os.path.join(tmp.name, str(m), name + ".json"), "w", encoding="utf-8") as f:
+                    json.dump(doc, f)
+        return W.World(lambda m: [os.path.join(tmp.name, str(m))], links)
+
+    def test_doors_are_followed_and_a_door_to_nowhere_is_named(self):
+        w = self.world({1: (["..."], [obj(7, W.GOTO_MAP, 2, 0, map_id=2, point_id=5),
+                                      obj(8, W.GOTO_MAP, 0, 0, map_id=2, point_id=6)]),
+                        2: (["...#."], [obj(1, W.POINT_IN, 1, 0, object_id=5)])})
+        reached, broken = w.explore([(1, 1, 1, 0)])
+        self.assertEqual({(1, 0, 0), (1, 1, 0), (1, 2, 0)}, reached[2])
+        self.assertEqual([(1, 8, (2, 6))], broken)
+
+    def test_an_arrival_inside_a_wall_is_a_door_to_nowhere(self):
+        w = self.world({1: (["."], [obj(7, W.GOTO_MAP, 0, 0, map_id=2, point_id=5)]),
+                        2: (["#"], [obj(1, W.POINT_IN, 0, 0, object_id=5)])})
+        self.assertEqual([(1, 7, (2, 5))], w.explore([(1, 1, 0, 0)])[1])
+
+    def test_a_script_moves_the_party_on_from_its_arrival(self):
+        w = self.world({1: (["."], [obj(7, 2, 0, 0, script_id=9)]),
+                        2: ([".#."], [obj(1, W.POINT_IN, 0, 0, object_id=5)])},
+                       links=lambda p: [(2, 5, [("by", 2, 0)])] if p["script_id"] == 9 else [])
+        self.assertEqual({(1, 2, 0)}, w.explore([(1, 1, 0, 0)])[0][2])
+
+
+if __name__ == "__main__":
+    unittest.main()

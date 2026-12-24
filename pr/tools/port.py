@@ -1241,6 +1241,8 @@ def follow_moved_tables(profile):
     for t, why in problems:
         log(f"  NOT FOLLOWED {t}: {why}")
     if copied or layout:
+        if id(mod) in S.EXTENDED and S.EXTENDED[id(mod)].get("_image") is mod:   # what the profile said of its image
+            S.extend(image, **{k: v for k, v in S.EXTENDED[id(mod)].items() if k != "_image"})
         S.MEMORY[key] = image
         layout["_image"] = image
         S.LAYOUT[id(image)] = layout
