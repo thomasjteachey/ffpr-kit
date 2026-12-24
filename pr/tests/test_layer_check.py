@@ -154,6 +154,12 @@ class Mod(Case):
         write(self.mod, {"kit/pr/tools/port_spells.py": KIT["pr/tools/port_spells.py"]})
         self.clean(self.mod)
 
+    def test_against_a_revision_of_the_kit(self):
+        self.commit(self.kit)
+        os.remove(os.path.join(self.kit, "pr", "tools", "port_spells.py"))
+        self.assertEqual(self.run_check(self.mod)[0], 1)              # (the kit there now lost what the mod imports)
+        self.clean(self.mod, "--kit", self.kit + "@HEAD")
+
     def test_a_mod_must_say_which_it_is(self):
         self.known(self.mod)
         self.assertEqual(self.run_check(self.mod)[0], 2)

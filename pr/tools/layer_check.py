@@ -2,6 +2,7 @@
 
     python tools/layer_check.py                                 the kit itself
     python kit/pr/tools/layer_check.py --repo .                 a mod's repository, against the kit it pins
+    ... --kit DIR[@REV]                                         ... against another kit, or a revision of one
     ... --base origin/main                                      also: nothing worse than that revision
     ... --list [RULE]                                           every finding with its lines, known ones too
     ... --update                                                lower the known list to what is still there
@@ -404,21 +405,20 @@ def lowered(doc, now):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=KIT, help="the repository to check (default: this kit)")
-    ap.add_argument("--kit", default=KIT, help="the kit a mod's repository is checked against (default: this one)")
+    ap.add_argument("--kit", default=KIT, metavar="DIR[@REV]", help="the kit a mod is checked against (default: this one)")
     ap.add_argument("--base", help="a revision the repository may not be worse than (a pull request's target)")
     ap.add_argument("--list", nargs="?", const="", metavar="RULE", help="print every finding, known ones too")
     ap.add_argument("--update", action="store_true", help="lower the known list to what is still there")
     a = ap.parse_args(argv)
     try:
-        repo, kit = os.path.abspath(a.repo), os.path.abspath(a.kit)
-        with open(os.path.join(kit, *LEVELS.split("/")), encoding="utf-8") as f:
-            levels = Levels(json.load(f))
+        repo, (kit, _, rev) = os.path.abspath(a.repo), a.kit.partition("@")
         files = working_files(repo)
+        kit_files = files if KIT_CS + "PrKit.props" in files else files_at(kit, rev) if rev else working_files(os.path.abspath(kit))
+        levels = Levels(json.loads(kit_files[LEVELS]))
         path, doc, known, arriving = baseline(files)
         is_kit = KIT_CS + "PrKit.props" in files
         if not is_kit and doc.get("mod") not in levels.doc["mods"]:
             raise ValueError(f"{repo} has no {BASELINES[0]} naming its mod ({', '.join(levels.doc['mods'])})")
-        kit_files = files if is_kit else working_files(kit)
         now = findings(files, kit_files, levels, {} if is_kit else doc)
         then = known_then = None
         if a.base:
