@@ -704,16 +704,26 @@ def _alignment(twins=True):
     if twins:
         out = dict(_alignment(twins=False))
         out.update(twin_rooms()[0])
-        return out
+        return _repaired(out, room_pairs().get("after") or {})
     path = os.path.join(DATA, "snes_tile_alignment_ff5.json")
     out = C.read_alignment(path, skip=("empty", "unmatched"))
-    fix = room_pairs()
-    with open(path, encoding="utf-8") as f:
-        ids = {name: int(pid) for name, _, pid in (k.partition("#") for k in json.load(f))}
-    for m, rooms in fix["drop"].items():
+    return _repaired(out, room_pairs())
+
+
+@lru_cache(maxsize=None)
+def _room_ids():
+    """{PR room name: its PR map id}, of the rooms the tile alignment names."""
+    with open(os.path.join(DATA, "snes_tile_alignment_ff5.json"), encoding="utf-8") as f:
+        return {name: int(pid) for name, _, pid in (k.partition("#") for k in json.load(f))}
+
+
+def _repaired(al, fix):
+    """An alignment with the checked pairs put in: fix {"drop": {map: [rooms]}, "pairs": {map: [[room, dx, dy ...]]}}."""
+    out = {m: list(rows) for m, rows in al.items()}
+    for m, rooms in fix.get("drop", {}).items():
         out[int(m)] = [r for r in out.get(int(m), []) if r[1] not in rooms]
-    for m, rows in fix["pairs"].items():
-        out.setdefault(int(m), []).extend((ids[r[0]], *r[:3], True) for r in rows)
+    for m, rows in fix.get("pairs", {}).items():
+        out.setdefault(int(m), []).extend((_room_ids()[r[0]], *r[:3], True) for r in rows)
     return {m: rows for m, rows in out.items() if rows}
 
 

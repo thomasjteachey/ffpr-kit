@@ -508,6 +508,16 @@ class ScriptWeightsTest(unittest.TestCase):
         self.assertEqual(cut(0, "World", objs, trig, cell), [])
 
 
+class RepairedPairsTest(unittest.TestCase):
+    def test_a_drop_and_a_pair(self):
+        import ff5_events as EV
+        with unittest.mock.patch.object(EV, "_room_ids", lambda: {"B": 8}):
+            al = {10: [(7, "A", 0, 0, True), (8, "B", 1, 1, True)], 11: [(9, "C", 0, 0, True)]}
+            got = EV._repaired(al, {"drop": {"10": ["B"], "11": ["C"]}, "pairs": {"12": [["B", 2, -1]]}})
+            self.assertEqual(got, {10: [(7, "A", 0, 0, True)], 12: [(8, "B", 2, -1, True)]})
+            self.assertEqual(len(al[10]), 2)        # (the cached alignment stays as it was)
+
+
 class OwnedMapsTest(unittest.TestCase):
     """What makes the port own a map the mod left alone, and the room changes the PR's scripts show for an event."""
     NAMES = {1: "sc_team", 2: "sc_wall", 3: "sc_stairs", 4: "sc_talk"}
