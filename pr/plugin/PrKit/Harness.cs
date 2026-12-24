@@ -391,7 +391,7 @@ namespace PrKit
         }
 
         // a battle in its set-up phases or opening messages (the phases tools/test_batch.py waits out too)
-        static bool BattleOpening()
+        internal static bool BattleOpening()
         {
             if (!InBattle || StaleBattle()) return false;
             try
@@ -899,6 +899,17 @@ namespace PrKit
                    (note != "" ? note : waited > 0.4f ? $" (after {waited:0.0} s for the field to settle)" : "");
         }
 
+        // the warp itself, at once (the walker waits for the field itself): null, or why not
+        internal static string WarpNow(int map, int point)
+        {
+            var ep = Object.FindObjectOfType<MainGame>()?.eventProcedure;
+            if (ep == null || map < 0) return "no event procedure or map";
+            var ld = new LoadData();
+            ld.NextMapData(map, point, (ViewType)0);
+            ep.EventGotoMap(ld, true, false);
+            return null;
+        }
+
         static float mapLoadAsked;
 
         // the field's map load: a load that stalls leaves the field in ChangeMap (a probe for the title's load of a save)
@@ -938,7 +949,7 @@ namespace PrKit
         // why the field isn't ready for a harness warp (null: it is). A map's own script (sc_map_*) can stay alive the
         // whole time the player walks it (map 112's sc_map_20160: every state for 40 s, a mod's atb-configcheck,
         // 2026-11-21), so a script counts only when it isn't one; the main game's sub-scene state says the rest.
-        static string FieldBusy()
+        internal static string FieldBusy()
         {
             // Only a map change in flight waits (a map-change race). Waiting out a running event or message did harm: a mod's
             // warps sent in its opening then fired at the 20 s cap, mid-scene, and map 112's own script never let go
@@ -954,7 +965,7 @@ namespace PrKit
 
         // the main game's sub-scene (Player = the player has the field; ChangeMap, FieldReady, Event, Message ...), null
         // when there's none or it can't be read
-        static SubSceneManagerMainGame.State? FieldState()
+        internal static SubSceneManagerMainGame.State? FieldState()
         {
             try
             {
@@ -1464,7 +1475,7 @@ namespace PrKit
 
         // the battle flag left up with no battle: no units and no battle phase (live, 2026-11-20: the title's attract
         // demo went back to the title mid-battle, and "scene battle" stayed through the next New Game's field)
-        static bool StaleBattle()
+        internal static bool StaleBattle()
         {
             try
             {
@@ -1720,7 +1731,7 @@ namespace PrKit
         }
 #if !FF6_BUILD
 
-        static string EndFight()
+        internal static string EndFight()
         {
             if (!InBattle) return "error: not in battle";
             var battle = BattlePlugManager.Instance();

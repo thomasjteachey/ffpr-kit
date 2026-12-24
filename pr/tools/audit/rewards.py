@@ -49,7 +49,8 @@ def run(seed):
         vanilla = (o.get("kind"), o.get("id")) == (s["kind"], s["value"])
         native = bool(o) and "kind" in o and n not in skipped and not vanilla     # the remaster's script was edited
         live = [g for g in gives.get(n, []) if g[2]]
-        if live and not any(g[3] or g[4] for g in live):
+        nothing = s["kind"] == "gil" and not s["value"]       # the seed put no reward in the slot: no command to miss
+        if live and not nothing and not any(g[3] or g[4] for g in live):
             out.append(finding(AUDIT, "no-command", f"slot:{n}", "high",
                                f"{what}: event {live[0][0]} reaches the reward command but the port has no PR command "
                                f"for it there", slot=n, events=[g[0] for g in live]))
