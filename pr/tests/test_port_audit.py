@@ -355,6 +355,17 @@ class Walker(Gate):
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, got["c0007"], {}, set())[0], "confirmed")
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, ["absent", "seconds 1.0"], {}, set())[0], "harmless")
 
+    def test_two_npcs_on_a_cell_the_one_whose_list_holds_the_event_shown_alone(self):
+        class Seed:
+            pkg = {"maps": {"9": {"npcs": [[0, 5, 6, 0x200080, 0x280], [1, 5, 6, 0x200385, 0x585], [2, 7, 7, 0x200011, 0x211]],
+                                  "rooms": [{"name": "R", "triggers": [["npc", 5, 6, 0x200080, -1, -1, 27],
+                                                                       ["npc", 5, 6, 0x200385, -1, -1, 27]]}]}},
+                   "entries": {str(0x200080): {"cases": [[[], 0]]}, str(0x200385): {"cases": [[[], 1677]]}}}
+        self.assertEqual(walker._tied(Seed, 9, 5, 6)[2], 0x200080)
+        self.assertEqual(walker._tied(Seed, 9, 5, 6, event=1677)[2], 0x200385)
+        self.assertEqual(walker.shown(Seed, 9, 0x200385), ["+1413", "-640"])
+        self.assertEqual(walker.shown(Seed, 9, 0x200999), [])
+
 
 class VanillaTriggers(unittest.TestCase):
     """A trigger the mod left as the original game has it: the same cell, case list and events."""

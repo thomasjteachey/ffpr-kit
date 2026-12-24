@@ -65,13 +65,23 @@ def _point(seed, room):
         return 1
 
 
-def _tied(seed, m, x, y, entry=None):
-    """(room row, entity, entry) of the PR object the package ties to SNES map m's trigger at (x, y), or None."""
-    for r in seed.pkg["maps"].get(str(m), {}).get("rooms", []):
-        for t in r.get("triggers", []):
-            if (t[1], t[2]) == (x, y) and (entry is None or t[3] == entry) and t[6] and t[6] > 0:
-                return r, t[6], t[3]
-    return None
+def _tied(seed, m, x, y, entry=None, event=None):
+    """(room row, entity, entry) of the PR object the package ties to SNES map m's trigger at (x, y), or None.
+    event: of several triggers on the cell (two NPCs, one shown at a time), the one whose case list holds it."""
+    hits = [(r, t[6], t[3]) for r in seed.pkg["maps"].get(str(m), {}).get("rooms", []) for t in r.get("triggers", [])
+            if (t[1], t[2]) == (x, y) and (entry is None or t[3] == entry) and t[6] and t[6] > 0]
+    holds = [h for h in hits if any(e == event for _c, e in (seed.pkg["entries"].get(str(h[2])) or {}).get("cases", []))]
+    return (holds or hits or [None])[0]
+
+
+def shown(seed, m, entry):
+    """["+N" | "-N"]: the show flags that put an NPC of SNES map m on its cell and take the others of that cell off
+    (the router gives a cell's action to the first NPC shown there)."""
+    npcs = seed.pkg["maps"].get(str(m), {}).get("npcs", [])
+    me = next((n for n in npcs if n[3] == entry), None)
+    if not me:
+        return []
+    return [f"+{me[4]}"] + [f"-{n[4]}" for n in npcs if (n[1], n[2]) == (me[1], me[2]) and n[4] != me[4]]
 
 
 def target_event(seed, ev, entry):
@@ -124,6 +134,8 @@ def cases(seed, findings, evidence, jobs=None):
                     "events": list(events), "near": near, "cell": cell, "text": f["text"]})
         if entry is not None and events:
             out[-1]["set"], out[-1]["face"] = conditions(seed, entry, list(events))
+            if kind == "routed":
+                out[-1]["set"] = sorted(set(out[-1]["set"]) | set(shown(seed, snes_map, entry)))
     for f in findings:
         if f["severity"] not in ("high", "medium") or valid(evidence, f):
             continue
@@ -147,7 +159,7 @@ def cases(seed, findings, evidence, jobs=None):
             e = d.get("event")
             if e in jobs:
                 m, x, y, _why = jobs[e]
-                hit = _tied(seed, m, x, y)
+                hit = _tied(seed, m, x, y, event=e)
                 if hit:
                     add(f, "routed", hit[0]["name"], m, f"e{hit[1]}", [e], entry=hit[2])
     for i, c in enumerate(out):
@@ -310,7 +322,8 @@ def against_snes(seed, g, rec, home, reads):
         return None
     out = []
     if g["stuck"]:
-        out.append(g["stuck"])
+        out.append(g["stuck"] + (" (ended by force, not won: what the event gives after the fight wasn't seen)"
+                                 if "held" in g["stuck"] else ""))
     if s["fights"] != g["fights"]:
         out.append(f"the SNES fights {s['fights']} time(s), the game {g['fights']}")
     items = seed.pkg.get("items") or {}

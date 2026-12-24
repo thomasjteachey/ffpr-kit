@@ -128,8 +128,15 @@ gained by one case stay for the next (the party, the bag and the gil are put bac
 its own state with nothing running is `stuck the field's state is Event`, and ends at the next case's room load.
 
 A run of one port: about 90 s to launch, install and start a New Game, then 4-6 s for a case that only loads a room
-(`look`, `enter`, an object that isn't there) and 6-20 s for one that plays a scene or a fight; 150 cases to a
-launch by default (`--per-launch`).
+(`look`, `enter`, an object that isn't there) and 6-30 s for one that plays a scene or a fight (a scripted fight is
+about 17 s; a battle its own script holds is ended by force after 20 s); 150 cases to a launch by default
+(`--per-launch`). Career Day's first seed, 2026-12-24: 202 cases in two launches, 36 and 7 minutes (2,075 s of
+cases); the other five website seeds added none and the two legacy seeds 9 each. The command also waits for the
+test machine, which other runs may hold: the seconds it prints include that wait.
+
+Two NPCs on one cell are story variants, one shown at a time. A `routed` case takes the one whose case list holds
+the event and sets the show flags that way (`walker.shown`: its own on, the others of the cell off), because the
+router gives the cell's talk to the first NPC shown.
 
 Before the walker, `native` cuts its own list: a trigger or NPC the mod left exactly as the original game has it
 (the same cell, case list and events, byte for byte: `ff5_events.vanilla_triggers`, from the two ROMs) is

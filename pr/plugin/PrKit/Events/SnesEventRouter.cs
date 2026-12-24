@@ -190,7 +190,13 @@ namespace PrKit.Events
         {
             var s = SnesEventRunner.State;
             var npc = room.Npcs.FirstOrDefault(n => n.X == t.X && n.Y == t.Y && n.Event == t.Event);
-            return npc == null || s == null || npc.ShowBit < 0x300 || s.Bit(npc.ShowBit);
+            // a show bit below the game's first NPC switch is no switch: always shown. FF VI's start at 0x300; a package
+            // that carries the new game's NPC switches (init_bits: FF V's, from 0x200) says where its own start. (With
+            // 0x300 for FF V, an NPC under switch 0x100 counted as shown whatever its switch said, and took the talk
+            // from the story variant on its cell that was: Career Day's event 1677 never started.)
+            var pkg = SnesEventRunner.Package;
+            int first = pkg != null && pkg.InitFirst >= 0 ? pkg.InitFirst : 0x300;
+            return npc == null || s == null || npc.ShowBit < first || s.Bit(npc.ShowBit);
         }
 
         // each frame: a new room on the field -> its SNES entrance event, once the room's own load script is done
