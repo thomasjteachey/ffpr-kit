@@ -445,7 +445,7 @@ port gets it):
   inns.
 - The case word (1A0-1AF, later on 2026-12-09, was T-Edition's dialect): a call to the ROM's facing
   routine (found by its bytes, `facing_routines`) and tests of 1B0-1B3 → `BranchByPlayerDirection`;
-  the party loads (DE-E4) → `BranchByCharacter` / `BranchByLeader`; word set/add/sub/compare on the
+  the party loads (DE-E4) and the roster bits (2E0 + c recruited, 2F0 + c available) → `BranchByCharacter` / `BranchByLeader`; word set/add/sub/compare on the
   shared counters (`WORD_VARIABLES`) → `Calc` / `Branch` on their ScenarioVariable; BE switches after
   either. 1B5 (cleared by the map load; scenes guard a once-a-visit run with it) reads as clear, like
   the other walk-in bits (`STATIC_ENGINE_BITS`, a review note: the PR entity may run again in the

@@ -1488,6 +1488,19 @@ class Translator:
             out += self.cond(_with_bits(ins, rest)) if rest else [op("Jump", i=[target])]
             return out + [lab(skip)]
 
+        roster = [(b, w) for b, w in bits if b in CHAR_BITS and b not in self.own_bits
+                  and (b & 0xF) < 14]
+        if roster:
+            # a story-bit test of "character c recruited / available": the PR keeps no flag for it (char_bit turns the
+            # writes into joins and leaves), its roster answers: BranchByCharacter's scope 1 reads the characters who
+            # may be put in a party. As a flag of its own nothing would ever set it.
+            self.report[("flow", "roster check")] += 1
+
+            def per(b, w, to, negate):
+                return [op("BranchByCharacter", i=[(b & 0xF) + 1, 0 if w != negate else 1, 1, to],
+                           comment=f"SNES bit {b:03X}")]
+            return split(roster, None, per)
+
         if self.case_kind == "case_leader":
             lead = [(b, w) for b, w in bits if b in CASE_BITS]
             if lead:

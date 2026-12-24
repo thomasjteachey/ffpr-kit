@@ -147,6 +147,29 @@ class EventPorting(unittest.TestCase):
                 self.assertEqual([o["mnemonic"] for o in t.cond(clear)], [] if action else ["Jump"])
                 self.assertEqual([o["mnemonic"] for o in t.cond(either)], ["Jump" if action else "Branch"])
 
+    def test_roster_bits_ask_the_roster(self):
+        """2E0 + c / 2F0 + c (character c recruited / available): no PR flag stands for them (a write joins or drops
+        the character), so a test reads the roster: BranchByCharacter, scope 1."""
+        import event_translate as T
+
+        program = self.program({0x10: "C0 F1 02 30 00 00 FE", 0x20: "C9 F0 82 01 80 30 00 00 FE",
+                                0x28: "C1 F0 82 FD 82 30 00 00 FE", 0x30: "FE"})
+        t = T.Translator(program.rom, "sc_trigger", prog=program)
+        t.flag = lambda bit: ("ScenarioFlag1", bit)
+
+        def ops(off):
+            return [(o["mnemonic"], o["operands"]["iValues"][:3]) for o in t.cond(program.code[(off, "field")])
+                    if o["mnemonic"] != "Nop"]
+        locke = ops(0x10)                                                     # Locke here: past the jump
+        self.assertEqual((locke[0], locke[1][0]), (("BranchByCharacter", [2, 0, 1]), "Jump"))
+        any_of = ops(0x20)
+        self.assertEqual(any_of[0], ("BranchByCharacter", [1, 0, 1]))         # Terra is here, or flag 1
+        self.assertEqual(any_of[1][0], "Branch")
+        self.assertEqual(ops(0x28), [("BranchByCharacter", [1, 1, 1]), ("BranchByCharacter", [14, 1, 1]),
+                                     ("Jump", ops(0x28)[2][1])])              # both here: a missing one skips it
+        t.own_bits = frozenset([0x2F1])                                       # a mod's own use of the bit: its flag
+        self.assertEqual(ops(0x10)[0][0], "Branch")
+
     def test_shared_battles_keep_return_paths(self):
         import event_translate as T
 
