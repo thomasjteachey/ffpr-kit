@@ -351,5 +351,21 @@ class VeldtFlags(unittest.TestCase):
         self.assertEqual(dropped, [0, 1, 2, 3, 4, 7])
 
 
+class ItemIdentity(unittest.TestCase):
+    def test_the_baseline_holds_a_mods_slots_past_255(self):
+        # a mod's slot 257 on the row of vanilla's item 5: the baseline has a slot 257 to compare it with, vanilla's record
+        # in it (the item porters go slot by slot and stop at the shorter list)
+        import item_identity as I
+        at, size, _ = S.ITEMS
+        van = S.Rom.__new__(S.Rom)
+        van.data = bytearray(0x300000)
+        van.data[at + 5 * size:at + 6 * size] = item(b0=5, b20=7)
+        van.data = bytes(van.data)
+        base = S.Rom.__new__(S.Rom)
+        base.data = I.baseline_image(van, [I.Slot(257, "relic", "armor", 100, template=5, occupant=5)])
+        got = S.items(base)
+        self.assertEqual((len(got), got[257].type, got[257].power), (258, "relic", 7))
+
+
 if __name__ == "__main__":
     unittest.main()

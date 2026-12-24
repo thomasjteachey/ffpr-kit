@@ -36,12 +36,8 @@ GENERIC_SYSCALLS = {"WaitBattleEndEnemyDisappear", "血塗られた盾", "PauseE
 SAFE_SCRIPTS = {"sc_b_0239", "sc_b_2019", "sc_b_2024"}
 # The PR's copies of its monsters' vanilla AI in their battle scripts (lines, forced acts), by SNES
 # origin: tools/pr_battle_origins.py. drop_vanilla_ai_remnants removes them from fights the plugin
-# runs on the mod's own scripts. The kit ships the table beside its tools (data/); a host repository that
-# pins the kit as a submodule has its own pr/data (P.ROOT), which keeps it only if it made its own copy.
-ORIGINS = next((p for p in (os.path.join(P.ROOT, "data", "pr_battle_origins_ff6.json"),
-                            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data",
-                                         "pr_battle_origins_ff6.json")) if os.path.exists(p)),
-               os.path.join(P.ROOT, "data", "pr_battle_origins_ff6.json"))
+# runs on the mod's own scripts.
+ORIGINS = P.data_file("pr_battle_origins_ff6.json")
 REMNANT = "vanilla AI the mod's SNES script replaces (port_ai.drop_vanilla_ai_remnants)"
 # acts whose controller waits for them: a Nop alone stalls the fight, so they're reported, not dropped
 # (a mod rewrites the controller itself)
