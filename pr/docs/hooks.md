@@ -211,6 +211,8 @@ The highest-priority claim on a table owns it, and equal priorities keep registr
 
 `SnesHpAmountCap.Apply(harmony, on, log)` keeps an attack or heal worth a unit's HP (functions 32-34: Pearl Wind, Exploder, Life) at 9999 at most, as on the SNES. The native functions have no cap, so a monster with more HP than that could take or give all of it at once. It hooks `BaseValueFixedHPFunction.Calc`, before the `BattleCalcs` sites.
 
+`SnesUndeadAbsorb.Apply(harmony, on, log)` keeps a heal a heal on a target that is undead and also absorbs the heal's element: the SNES flips it twice, the native calculator once.
+
 ### FF6 battle calculator policies
 
 `BattleCalcs` composes mod policies on every battle result that starts as a number. A battle function's `Calc` sets the attacker, target, ability, and item on the calculator, then calls a site through `ICalcControllerProvider` and keeps the returned `ICalcResult`. The function's `UpdateParameter` applies that result to HP or MP later. The physical, magic, and recovery sites run `CalcExecuteFF6.PhysicalExecution` or `MagicExecution`, then `ExchangeValueForCondition`, then build the `CalcResult`. `RecoveryExection` only calls `MagicExecution`. The execution methods keep the number within ±9999. The sites have no direct callers, and none shares its code with another method.

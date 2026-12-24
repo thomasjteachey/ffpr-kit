@@ -7,8 +7,8 @@ namespace PrKit.Ff6
 {
     // An attack or heal worth a unit's HP (Pearl Wind, Exploder: the caster's current HP; Life: a share of the
     // target's max HP) changes at most 9999 HP, as every SNES hit does (C2/0C90: CMP #10000, LDA #9999). The PR caps
-    // its other formulas but not these, so a monster with more HP than that goes past it: BNW's White-D absorbs Holy,
-    // its own Holy Wind hurts it (SNES C2/0BDE flips an absorbed heal into damage), and it took all 50002 HP at once.
+    // its other formulas but not these, so a monster with more HP than that goes past it: BNW's White-D (50002 HP)
+    // casting Holy Wind on itself moved all 50002 at once, where the SNES moves 9999.
     public static class SnesHpAmountCap
     {
         public const int Max = BattleCalcRules.MaxValue;
