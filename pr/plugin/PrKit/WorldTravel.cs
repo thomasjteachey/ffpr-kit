@@ -19,7 +19,11 @@ namespace PrKit
     {
         public static WorldTravelRules Rules { get; private set; }
         public static float LastFactor { get; private set; } = 1;
-        static bool held, steering;
+        static bool steering;
+        static int heldFrame = -10;
+
+        // OnKey comes every frame while the button is down, so a button let go in a menu (no OnKeyUp here) is up again
+        static bool Held => Time.frameCount - heldFrame <= 1;
 
         public static void Apply(Harmony h, WorldTravelRules rules)
         {
@@ -29,7 +33,6 @@ namespace PrKit
             var keys = typeof(FieldPlayerKeyController);
             Hooks.Patch(h, keys, "OnKeyDown", typeof(WorldTravel), postfix: nameof(Down_Postfix));
             Hooks.Patch(h, keys, "OnKey", typeof(WorldTravel), postfix: nameof(Down_Postfix));
-            Hooks.Patch(h, keys, "OnKeyUp", typeof(WorldTravel), postfix: nameof(Up_Postfix));
             Hooks.Patch(h, keys, "OnTouchPadCallback", typeof(WorldTravel), prefix: nameof(Step_Prefix), finalizer: nameof(Step_Finalizer));
             Hooks.Patch(h, typeof(FieldPlayer), "ChangeEntityMoveMagnificationByCurrentMoveState", typeof(WorldTravel), postfix: nameof(Speed_Postfix));
             Harness.Register("travel", _ => State(), "travel: the world map speeds (the kit's WorldTravel) and the player's current one");
@@ -43,12 +46,7 @@ namespace PrKit
 
         public static void Down_Postfix(FieldPlayerKeyController __instance, FieldInputKey __0)
         {
-            if (__0 == FieldInputKey.Dush && Hooks.IsA<FieldPlayerKeyController>(__instance)) held = true;
-        }
-
-        public static void Up_Postfix(FieldPlayerKeyController __instance, FieldInputKey __0)
-        {
-            if (__0 == FieldInputKey.Dush && Hooks.IsA<FieldPlayerKeyController>(__instance)) held = false;
+            if (__0 == FieldInputKey.Dush && Hooks.IsA<FieldPlayerKeyController>(__instance)) heldFrame = Time.frameCount;
         }
 
         public static void Step_Prefix(FieldPlayerKeyController __instance)
@@ -65,7 +63,7 @@ namespace PrKit
             try
             {
                 bool autoRun = (UserDataManager.Instance()?.Config?.IsAutoDash ?? 0) != 0;
-                LastFactor = Rules.Factor((int)__instance.moveState, held, autoRun);
+                LastFactor = Rules.Factor((int)__instance.moveState, Held, autoRun);
                 if (LastFactor != 1) __instance.entityMoveMagnification *= LastFactor;
             }
             catch (Exception e) { Hooks.WarnOnce("travel.speed", e); }
@@ -75,7 +73,7 @@ namespace PrKit
         {
             var p = UnityEngine.Object.FindObjectOfType<FieldMap>()?.fieldController?.player;
             return FormattableString.Invariant($"travel: run x{Rules.FootRun} vehicle x{Rules.Vehicle} slow x{Rules.VehicleSlow} airship slow x{Rules.AirshipSlow}; ") +
-                   (p == null ? "no player" : FormattableString.Invariant($"{p.moveState} speed {p.entityMoveMagnification:0.##} (last factor {LastFactor:0.##}, dash button {(held ? "held" : "up")}) at {p.transform.localPosition.x / 16:0.##} {p.transform.localPosition.y / 16:0.##}, frame {Time.frameCount}"));
+                   (p == null ? "no player" : FormattableString.Invariant($"{p.moveState} speed {p.entityMoveMagnification:0.##} (last factor {LastFactor:0.##}, dash button {(Held ? "held" : "up")}) at {p.transform.localPosition.x / 16:0.##} {p.transform.localPosition.y / 16:0.##}, frame {Time.frameCount}"));
         }
     }
 }
