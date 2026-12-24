@@ -1235,7 +1235,7 @@ class Translator:
     def call_crosses_battle(self, target, mode):
         if target in self.fallbacks or self.game_over_check(target):
             return False
-        calls = self.battle_continuations.calls
+        calls = self.battle_continuations.calls if self.battle_continuations else {}
         key = (target, mode)
         if key not in calls:
             calls[key] = any(
