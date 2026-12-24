@@ -560,6 +560,40 @@ class Unanswered(unittest.TestCase):
         self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("e27", 200))
 
 
+class Recheck(unittest.TestCase):
+    """The remaster's scripts the walker saw running, played again once the audit no longer lists them."""
+
+    def test_cut_and_tied_objects(self):
+        class Seed:
+            owned = {5}
+            events = [0] * 9
+            pkg = {"maps": {"5": {"npcs": [], "rooms": [{"name": "R", "dx": 0, "dy": 0, "cut": [4],
+                                                         "triggers": [["tile", 1, 2, 100, -1, -1, 6]]}]},
+                            "6": {"npcs": [], "rooms": [{"name": "R", "dx": 0, "dy": 0, "cut": [6], "triggers": []}]}},
+                   "entries": {"100": {"cases": [[[[7, 1]], 3]]}}, "owned": [5]}
+            room_ids = staticmethod(lambda: {"R": 31})
+            room_objects = staticmethod(lambda room: [{"x": 8, "y": 9, "props": {"entity_id": 4}}])
+        seen = lambda verdict="confirmed": {"verdict": verdict, "content": "x"}                # noqa: E731
+        evidence = {"native/live-reward/R:ev_a:e4": seen(), "native/live-scene/R:ev_a:e6": seen(),
+                    "native/live-reward/R:ev_b:e6": seen("harmless"), "native/live-reward/R:ev_c:e4": seen(),
+                    "native/unfired/5:1,2": seen(), "native/live-reward/Gone:ev_a:e1": seen()}
+        keep = walker.Events, walker.target_event, walker._point
+        walker.Events, walker.target_event, walker._point = lambda seed: None, lambda seed, ev, entry: [3], lambda seed, room: 1
+        try:
+            got = walker.recheck_cases(Seed, evidence, {"native/live-reward/R:ev_c:e4"})
+        finally:
+            walker.Events, walker.target_event, walker._point = keep
+        self.assertEqual([(c["key"], c["kind"], c["snes_map"], c["target"], c["events"], c["near"]) for c in got],
+                         [("native/live-reward/R:ev_a:e4", "live", 5, "e4", [], [8, 9]),
+                          ("native/live-scene/R:ev_a:e6", "routed", 5, "e6", [3], None)])
+        self.assertEqual(got[1]["set"], ["+7"])
+        # quiet now: out of the evidence; one of two still at it: stays
+        a, b = got
+        walker.settle_rechecks(evidence, [(a, [], "harmless", ""), (b, [], "harmless", ""), (b, [], "confirmed", "gives")])
+        self.assertNotIn(a["key"], evidence)
+        self.assertIn(b["key"], evidence)
+
+
 class LoadsAs(unittest.TestCase):
     """An FF V map that loads under another map's id reads that map's event triggers and NPCs, and its own exits."""
 

@@ -510,12 +510,65 @@ def asked_triggers(seed, triggers):
     return out
 
 
+LIVE_KEY = re.compile(r"native/(?:live-reward|live-scene|ported-reward)/(?P<room>[^:]+):[^:]+:e(?P<entity>\d+)$")
+
+
+def recheck_cases(seed, evidence, listed):
+    """[case] for the remaster's own scripts the walker saw running (a confirmed native/live-* finding) and the audit no
+    longer lists: the object started again, once per thing the package now says of it. Tied to a trigger: the event of
+    its case list that does the most, set against the SNES's record. Cut: nothing may happen."""
+    ev, ids, rows_of, out, seen = Events(seed), seed.room_ids(), {}, [], set()
+    for m, d in seed.pkg["maps"].items():
+        if int(m) in seed.owned:
+            for r in d["rooms"]:
+                rows_of.setdefault(r["name"], []).append((int(m), r))
+    for key, e in sorted(evidence.items()):
+        k = LIVE_KEY.match(key)
+        if not k or e["verdict"] != "confirmed" or key in listed or k["room"] not in ids:
+            continue
+        room, entity = k["room"], int(k["entity"])
+        near = next(([o["x"], o["y"]] for o in seed.room_objects(room) if o["props"].get("entity_id") == entity), None)
+
+        def add(kind, m, events=(), entry=None):
+            if (key, kind, tuple(events)) in seen:
+                return
+            seen.add((key, kind, tuple(events)))
+            c = {"key": key, "content": "", "kind": kind, "room": room, "map": ids[room], "point": _point(seed, room),
+                 "snes_map": m, "target": f"e{entity}", "events": list(events), "near": near, "cell": None, "text": key}
+            if entry is not None:
+                c["set"], c["face"] = conditions(seed, entry, list(events))
+                c["set"] = sorted(set(c["set"]) | set(shown(seed, m, entry)))
+            out.append(c)
+        for m, r in rows_of.get(room, []):
+            if entity in r.get("cut", ()):
+                add("live", m)
+            for t in r["triggers"]:
+                if t[6] == entity:
+                    for e2 in target_event(seed, ev, t[3]):
+                        add("routed", m, [e2], t[3])
+    return out
+
+
+def settle_rechecks(evidence, done):
+    """The played rechecks put into the evidence: a script that no longer does anything of its own leaves it (the
+    finding is gone from the audit and from the game), one that still does stays confirmed with what was seen now.
+    done: [(case, lines, verdict, why)] -> {key: [(verdict, why)]}."""
+    by = {}
+    for case, _lines, verdict, why in done:
+        by.setdefault(case["key"], []).append((verdict, why))
+    for key, rows in by.items():
+        if all(v == "harmless" for v, _w in rows):
+            evidence.pop(key, None)
+    return by
+
+
 def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, limit=None, per_launch=150, dry=False,
-         say=print, events=(), triggers=()):
+         say=print, events=(), triggers=(), recheck=False):
     """Every port's unwalked candidates played, port by port (a later port only plays what the earlier ones didn't
     settle: most findings are the base's, the same in every seed). image_of(port) -> the port's SNES ROM or None.
     events: SNES events to play as well, finding or not (each from the trigger the SNES comparison starts it at), set
-    against the SNES's record; what the game did is printed and kept under "snes/asked/event:N"."""
+    against the SNES's record; what the game did is printed and kept under "snes/asked/event:N".
+    recheck: only the confirmed scripts the audit no longer lists (recheck_cases), on every port asked for."""
     from . import gate
     import shutil
     import time
@@ -534,7 +587,7 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         jobs = compare.jobs(port)
         asked = [finding("snes", "asked", f"event:{e}", "high", f"event {e}: played because it was asked for", event=e)
                  for e in events]
-        todo = cases(port, found, evidence, jobs)
+        todo = recheck_cases(port, evidence, {f["key"] for f in found}) if recheck else cases(port, found, evidence, jobs)
         if limit and len(todo) > limit:        # a sample across the kinds (a first try of a new setup)
             todo = todo[::len(todo) // limit][:limit]
         extra = cases(port, asked + asked_triggers(port, triggers), {}, jobs)
@@ -584,7 +637,11 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         # (a case the game never played, held in a battle the walker couldn't end, has no record: the next walk's)
         seen = {k: v for k, v in seen.items() if not (v and v[0].startswith("error the game is held"))}
         done = [(c, seen[c["id"]], *judge(port, c, seen[c["id"]], records, reads)) for c in todo if c["id"] in seen]
-        save(evidence_path, record(evidence, done, port.name, tools))
+        again = [d for d in done if d[0]["content"] == ""]
+        for key, rows in sorted(settle_rechecks(evidence, again).items()):
+            for verdict, why in rows:
+                say(f"walker: {port.name}: again: {key}: {verdict}: {why}")
+        save(evidence_path, record(evidence, [d for d in done if d[0]["content"] != ""], port.name, tools))
         n = {v: sum(1 for d in done if d[2] == v) for v in ("harmless", "confirmed")}
         play = sum(game_shape(d[1])["seconds"] for d in done)
         say(f"walker: {port.name}: {len(done)}/{len(todo)} case(s) answered in {took:.0f} s ({play:.0f} s of cases, "
