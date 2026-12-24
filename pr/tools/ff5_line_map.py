@@ -117,6 +117,15 @@ def _lines(data):
     return out, over
 
 
+def text_at(data, addr):
+    """The message (PR text) a mod's own code shows from an address of its own, outside the dialogue's table."""
+    rl = F5.Game(data).rl
+    rom = data[0x200:] if len(data) % 0x8000 == 0x200 else data
+    at = addr & 0x3FFFFF
+    raw = bytes(rom[at:at + OVERRUN])
+    return pr_text(rl.codec(rl._name("dlg_en", rl.text)).decode(raw[:raw.find(0) + 1]))
+
+
 def texts(data, raw=False):
     """{line id: text} of a ROM (PR message text; raw: the SNES markup)."""
     return {i: (t if raw else pr_text(t)) for i, t in enumerate(_lines(data)[0])}

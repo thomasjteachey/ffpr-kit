@@ -46,6 +46,18 @@ namespace PrKit.Events
             }
         }
 
+        public static bool InParty(int character) => Members().Any(m => m.Id == character);
+
+        // These characters' HP (or MP) back to its most, those in the party
+        public static void Refill(int[] characters, bool mp)
+        {
+            foreach (var m in Members())
+            {
+                if (Array.IndexOf(characters, m.Id) < 0 || m.Parameter is not { } p) continue;
+                if (mp) p.CurrentMP = p.ConfirmedMaxMp(); else p.CurrentHP = p.ConfirmedMaxHp();
+            }
+        }
+
         public static string Name(int character) => Character(character)?.Name;
 
         public static void Rename(int character, string name)

@@ -10,6 +10,8 @@ from collections import namedtuple
 from functools import lru_cache
 
 Cmd = namedtuple("Cmd", "event pos op args")
+# primitives that do nothing by themselves: the package has the command's PR ops, or it is skipped
+OWN_WORK = ("unsupported", "offer", "name_check", "vehicle", "tint")
 SIZES = {"b": 1, "w": 2, "e": 2, "a": 3}
 
 
@@ -36,7 +38,8 @@ class Effects:
     def __init__(self):
         self.rewards, self.battles, self.warps, self.lines = [], [], [], []
         self.bits, self.shops, self.party, self.items, self.vehicles = [], [], [], [], []
-        self.unsupported = []       # (op name, pos): commands the host has no primitive or PR op for
+        self.unsupported = []       # (op name, pos): commands the host has no primitive or PR op for, and no reason
+        self.limits = []            # (op name, pos): the same, with the reason in the dialect's row ("limit")
         self.pr_ops = []            # the PR commands the port gave its commands
         self.events = set()
 
@@ -99,7 +102,9 @@ class Events:
             v = int.from_bytes(raw[here:here + size], "little")
             if "mask" in opts:
                 v &= opts["mask"]
-            return (v >> opts.get("shift", 0)) * opts.get("mul", 1) + opts.get("add", 0)
+            bit, factor = opts.get("mul_if", (0, 1))
+            mul = factor if int.from_bytes(raw[here:here + size], "little") & bit else opts.get("mul", 1)
+            return (v >> opts.get("shift", 0)) * mul + opts.get("add", 0)
         return None
 
     @lru_cache(maxsize=None)
@@ -124,7 +129,8 @@ class Events:
             if x in seen or not 0 < x < len(self.seed.events):
                 continue
             seen.add(x)
-            todo.extend(self.arg(c, "event") or 0 for c in self.cmds(x) if self._is(c, "call"))
+            # (a call, or a command whose event starts later by itself: a timer's)
+            todo.extend(self.arg(c, "event") or 0 for c in self.cmds(x))
         return frozenset(seen)
 
     @lru_cache(maxsize=None)
@@ -157,7 +163,9 @@ class Events:
                     out.vehicles.append(name)
                 if str(c.pos) in pr_ops:
                     out.pr_ops.append((c.pos, pr_ops[str(c.pos)]))
-                elif prim == "unsupported" and str(c.pos) not in bit_cases:
+                elif row.get("limit"):
+                    out.limits.append((name, c.pos))
+                elif prim in OWN_WORK and str(c.pos) not in bit_cases:
                     out.unsupported.append((name, c.pos))
                 if prim == "warp" and str(c.pos) not in warps:
                     out.unsupported.append(("warp with no PR arrival", c.pos))

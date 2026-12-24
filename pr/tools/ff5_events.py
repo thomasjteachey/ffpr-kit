@@ -15,6 +15,7 @@ it) as data, the way tools/ff4_events.py gives it FF IV:
               F0      a yes/no line; "no" skips the 4 bytes after it
               F1      jump forward 2 + 4 * (random & mask)
               F3/F4   map tile changes: 4 + w * h bytes (w, h in the third byte's nibbles)
+              E7      jump into a table of 4-byte entries by which characters can act (fit_skip)
             A mod's own commands (a new handler in the command table) get rows by their handler (extensions()):
             a known mod's eight are known.
   package   what one run needs, from a ROM (a mod's, at port time): the event bodies packed into one code blob (FF V's
@@ -82,7 +83,9 @@ VEHICLES = {1: 3, 2: 5, 3: 4, 4: 8, 5: 2, 6: 6}
 VEHICLE_GRAPHICS = {(6, 21): 17}
 VEHICLE_ROWS = {1: (3, 9), 2: (5,), 3: (4,), 4: (8, 13), 5: (2, 10, 14, 15, 18), 6: (6, 7, 11, 12, 17, 19, 20)}
 # the primitives the port gives PR ops (package pr_ops): the host's own ones aside, a shop opens the PR's product group
-PR_OP_PRIMS = ("unsupported", "shop", "sound_driver", "starting_jobs")
+PR_OP_PRIMS = ("unsupported", "shop", "sound_driver", "starting_jobs", "offer", "name_check")
+# the airship's rows that sail (transportation.csv type 2 beside the ship's own 2 and 10): the SNES's vehicle 6 afloat
+AFLOAT_ROWS = (12, 14, 15, 17, 18)
 WORLD_SNES = 32768             # the alignment's id of world map n (0-4)
 WORLDS = 5
 NEW_GAME_EVENT = 0x10        # field-main.asm NewGame: `ldx #$0010` (the intro) before the field loop
@@ -109,6 +112,7 @@ def _k(key, value):
     return [key, "b", {"at": 0, "mask": 0, "add": value}]
 
 
+GIL = {"mask": 0x7F, "mul": 10, "mul_if": [0x80, 1000]}
 WAITS = (1, 2, 3, 4, 6, 8)     # $70-$75: 15-frame units (_c0bcef)
 
 # code -> (name, primitive, args, size): sizes from the handlers (field-main.asm), meanings from their comments
@@ -126,17 +130,18 @@ OPS = {
     0xA5: ("bit_hi_clear", "event_bit", [_a("bit", add=256)], 2),
     0xA6: ("battle_bit_set", "battle_bit", [_a("bit")], 2),
     0xA7: ("battle_bit_clear", "battle_bit", [_a("bit")], 2),
-    0xA8: ("hp", "restore", [_a("hp")], 2),
-    0xA9: ("mp", "restore", [_a("mp")], 2),
+    0xA8: ("hp", "restore", [_a("char", at=1, mask=0xC0, shift=6), _a("amount", at=1, mask=0x3F)], 2),
+    0xA9: ("mp", "restore", [_a("char", at=1, mask=0xC0, shift=6), _a("amount", at=1, mask=0x3F)], 2),
     0xAA: ("item_add", "item", [_a("item")], 2),
     0xAB: ("item_remove", "item", [_a("item")], 2),
     0xAC: ("spell_learn", "unsupported", [_a("spell")], 2),
-    0xAD: ("inn", "inn", [_a("price")], 2),
+    0xAD: ("inn", "offer", [_a("price")], 2),
     0xAE: ("pixelate", "unsupported", [_a("mode")], 2),
     # the SNES gives ten times the operand (AF 32 in a new game: 500 gil; tools/audit/compare.py saw it on the emulator)
-    0xAF: ("gil_add", "gil", [_a("gil", mul=10)], 2),
-    0xB0: ("gil_remove", "gil", [_a("gil")], 2),
-    0xB1: ("party_gfx", "unsupported", [_a("gfx")], 2),
+    # and a thousand times one with the high bit set (C0/BF60: B0 E4 takes 100,000)
+    0xAF: ("gil_add", "gil", [_a("gil", **GIL)], 2),
+    0xB0: ("gil_remove", "gil", [_a("gil", **GIL)], 2),
+    0xB1: ("party_gfx", "word", [_k("word", 0), _a("value")], 2),      # the party's figure, kept: LOOK_RAM
     0xB2: ("wait_frames", "wait", [_a("frames")], 2),
     0xB3: ("wait_15", "wait", [_a("frames", mul=15)], 2),
     0xB4: ("song", "song", [_a("song")], 2),
@@ -145,9 +150,9 @@ OPS = {
     0xB7: ("party_change", "unsupported", [_a("char")], 2),
     0xB8: ("color_add", "tint", [_a("color")], 2),
     0xB9: ("color_sub", "tint", [_a("color")], 2),
-    0xBA: ("status_remove", "status", [_a("char"), _a("status")], 3),
-    0xBB: ("status_set", "status", [_a("char"), _a("status")], 3),
-    0xBC: ("status_toggle", "status", [_a("char"), _a("status")], 3),
+    0xBA: ("status_remove", "status", [_a("char", mask=7), _a("status")], 3),
+    0xBB: ("status_set", "status", [_a("char", mask=7), _a("status")], 3),
+    0xBC: ("status_toggle", "status", [_a("char", mask=7), _a("status")], 3),
     0xBD: ("battle", "battle", [_a("pack", mask=0x7F), _a("bg")], 3),
     0xBE: ("shake", "shake", [_a("mode")], 2),
     0xBF: ("special", "unsupported", [_a("sub")], 2),
@@ -168,7 +173,7 @@ OPS = {
     0xCE: ("repeat", "block", [_a("count"), _a("length")], 3),
     0xCF: ("repeat_together", "block", [_a("count"), _a("length")], 3),
     0xD0: ("spc", "sound_driver", [_a("cmd"), _a("value")], 3),
-    0xD1: ("timer", "unsupported", [_a("time", "w"), _a("event")], 4),
+    0xD1: ("timer", "unsupported", [_a("time"), _a("event", "e")], 4),
     0xD2: ("vehicle_show", "unsupported", [_a("map"), _a("x"), _a("y"), _a("vehicle")], 5),
     # D3: object, ddxxxxxx (facing, x), y; D8: ddoooooo (facing, object), the step from the party (x, y nibbles, signed)
     0xD3: ("object_pos", "object_pos", [_a("obj", at=1, mask=0x7F), _a("x", at=2, mask=0x3F),
@@ -177,7 +182,7 @@ OPS = {
     0xD4: ("song_volume", "song", [_a("song"), _a("fade_frames", at=2, mask=0xF0), _a("volume", at=3)], 4),
     0xD5: ("sound_volume", "sound", [_a("sound"), _a("pan"), _a("volume")], 4),
     0xD6: ("vehicle", "unsupported", [_a("map", "w"), _a("vehicle")], 4),
-    0xD7: ("timer_music", "unsupported", [_a("time", "w"), _a("event")], 4),
+    0xD7: ("timer_shown", "unsupported", [_a("time"), _a("event", "e")], 4),
     0xD8: ("object_pos_rel", "object_pos", [_a("obj", at=1, mask=0x1F), _a("dir", at=1, mask=0xC0, shift=6),
                                             _a("x", at=2, mask=0xF0, shift=4, signed=4),
                                             _a("y", at=2, mask=0x0F, signed=4), _k("rel", 1)], 3),
@@ -185,7 +190,7 @@ OPS = {
     0xDA: ("da", "unsupported", [_a("a"), _a("b"), _a("c")], 4),
     0xDB: ("party_gfx_update", "nop", [], 1),
     0xDC: ("tutorial_menu", "unsupported", [_a("menu")], 2),
-    0xDD: ("char_data", "unsupported", [_a("a"), _a("b"), _a("c")], 4),
+    0xDD: ("char_data", "unsupported", [_a("at", "w"), _a("value")], 4),
     0xDE: ("de", "unsupported", [], 1),
     0xDF: ("df", "unsupported", [], 1),
     0xE0: ("map", "warp", [_a("map", "w", mask=0x3FF), _a("x", at=3, mask=0x3F), _a("dir", at=3, mask=0xC0, shift=6),
@@ -197,7 +202,7 @@ OPS = {
                                     _a("dir", at=3, mask=0xC0, shift=6), _a("y", at=4),
                                     _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
     0xE4: ("wait_spc2", "nop", [], 1), 0xE5: ("wait_spc3", "nop", [], 1),
-    0xE6: ("grayscale", "unsupported", [], 1), 0xE7: ("e7", "unsupported", [], 1),
+    0xE6: ("grayscale", "unsupported", [], 1), 0xE7: ("who_acts", "fit_skip", [], 1),
     0xE8: ("ending_battle", "unsupported", [_a("a"), _a("b")], 3),
     0xE9: ("ending_stats", "unsupported", [_a("value")], 2),
     0xEA: ("map_title", "nop", [], 1),
@@ -211,12 +216,15 @@ OPS = {
 
 # A mod's own commands (a new handler in the command table), by what the handler does (tools/ff5_mod_code.py reads
 # the handler's bytes): name, prim, args, size. "destination" stores its operand in RAM (a mod's warp
-# destination), "reward" gives reward slot b1 from a (type, id) table (DE), "reward_line" rewrites itself as the
+# destination; "destination_unread": nothing in the ROM loads it again), "name_check" compares a name the player gives
+# with the mod's (own_commands), "reward" gives reward slot b1 from a (type, id) table (DE), "reward_line" rewrites itself as the
 # dialogue command with the line the last reward's type picks (one byte: DF, C8 02/04 00), "vehicle_if" a vehicle
 # command (D2) behind the mod's own test; any other handler that steps the event pointer by n is "size<n>".
 EXT_ROWS = {
     "starting_jobs": ("starting_jobs", "starting_jobs", [], 1),
     "destination": ("destination", "unsupported", [_a("dest")], 2),
+    "destination_unread": ("destination", "nop", [_a("dest")], 2),
+    "name_check": ("name_check", "name_check", [], 1),
     "reward": ("reward", "unsupported", [_a("slot")], 2),
     "reward_line": ("reward_line", "unsupported", [], 1),
     "vehicle_if": ("vehicle_if", "unsupported", [_a("map"), _a("x"), _a("y"), _a("vehicle")], 5),
@@ -230,6 +238,46 @@ ACTIONS = [[]] + [["move", d, 1] for d in range(4)] + [["pose", k] for k in rang
 ACTIONS[0x09] = ["show"]
 ACTIONS[0x0A] = ["hide"]
 
+
+# the PR characters of the SNES's character numbers: Bartz, Lenna, Galuf, Faris, Krile, Galuf and Krile in one place in the
+# party (C0/C164 takes 2 and 4 for the same)
+CHARACTERS = [[1], [2], [3, 5], [4], [3, 5]]
+# the PR's condition of each bit of a member's first status byte ($051A): dark, zombie, poison, float, mini, toad, stone,
+# wounded
+STATUSES = [9, 34, 10, 409, 401, 402, 11, 5]
+# E7: the bits the handler ORs together for the characters that can act, and the table it jumps into (15 calls of 4 bytes)
+FIT = [[1, 1], [2, 2], [3, 4], [4, 8], [5, 4]]
+FIT_STRIDE, FIT_ENTRIES = 4, 15
+# more of a command's dialect row than its arguments (SnesEventOp)
+ROW_FIELDS = {
+    0xA8: {"characters": CHARACTERS, "full": 0x1F}, 0xA9: {"characters": CHARACTERS, "full": 0x1F},
+    0xBA: {"characters": CHARACTERS, "statuses": STATUSES}, 0xBB: {"characters": CHARACTERS, "statuses": STATUSES},
+    0xBC: {"characters": CHARACTERS, "statuses": STATUSES},
+    0xE7: {"stride": FIT_STRIDE, "fit": FIT}, 0xF1: {"stride": 4},
+}
+# what a command does on the SNES that the port leaves out, and why ("limit" of its row; the port audit lists a command a
+# player can reach that has no primitive, no PR command and no reason here)
+_VIEW = "a picture effect of the SNES's own (it changes nothing in the story): "
+LIMITS = {
+    0x7B: _VIEW + "the background scrolls by itself, by a register the remaster's maps have no part for",
+    0x7D: _VIEW + "the window mask is turned off, and the port never draws the mask (C0)",
+    0x7F: _VIEW + "the ending's own drawing mode",
+    0xAE: _VIEW + "the mosaic; the remaster's fades play around it",
+    0xB1: "the VM keeps the number (a trigger can ask for it); the party's figure stays the remaster's own",
+    0xB6: "a cutscene drawn by its own program (the title, the crystals breaking, the ending): the remaster's are movies "
+          "and scripts of its own",
+    0xB8: _VIEW + "a colour added to the screen", 0xB9: _VIEW + "a colour taken from the screen",
+    0xBF: _VIEW + "programs of the SNES's scenes (the ground giving way, the meteorite, the tornado)",
+    0xC0: _VIEW + "a circle of light that closes or opens around the party",
+    0xC1: _VIEW + "which layers and sprites the colour effects take in",
+    0xD9: _VIEW + "one background palette changed for another",
+    0xDA: _VIEW + "one colour of a palette",
+    0xDD: "a byte of a party member's record: none but the monster they caught is kept that way in the remaster (it counts "
+          "the party's escapes itself, what the Brave Blade's event resets)",
+    0xE6: _VIEW + "the ending's sepia picture (the remaster's own needs an end the SNES event never gives)",
+    0xE8: "the ending's battle pictures: the remaster's ending has its own",
+    0xE9: "the ending's records: the remaster's ending has its own",
+}
 
 # The flags the game clears itself, with no event command. An event sets 1FC or 1FD to keep the trigger it stands on
 # quiet (55 case lists want 1FC clear) and the next step the party takes clears both (C0/102F and C0/1357, the start of
@@ -249,14 +297,16 @@ def dialect(ext=None):
         name, prim, args, size = row[:4]
         r = {"name": name, "flow": "end" if prim == "return" else "next", "cls": row[4] if len(row) > 4 else "",
              "prim": prim, "size": size, "args": args}
-        if prim == "random_skip":
-            r["stride"] = 4
+        if code not in (ext or {}):
+            r.update(ROW_FIELDS.get(code, {}))
+            if code in LIMITS:
+                r["limit"] = LIMITS[code]
         ops[f"{code:02X}"] = r
     return {
         "game": "ff5", "version": VERSION,
         "address_bank": 0, "dialog_mask": 0x7FFF,     # bit 15 of a line id: the window at the bottom
         "bit_count": BIT_COUNT,
-        "case_first_bit": -1, "word_count": 0, "battle_lost_bit": -1,
+        "case_first_bit": -1, "word_count": 1, "battle_lost_bit": -1,
         "step_clears": list(STEP_CLEARS), "load_clears": list(LOAD_CLEARS),
         "frame_rate": FRAME_RATE,
         "keep_song_bit": KEEP_SONG_BIT,
@@ -349,6 +399,8 @@ def branch_reach(code, pos, op, n):
         return pos + 2 + 4 * code[pos + 1] if pos + 1 < len(code) else pos
     if op in (0xC7, 0xCE, 0xCF):
         return pos + n + code[pos + n - 1]
+    if op == 0xE7:
+        return pos + 1 + FIT_STRIDE * (FIT_ENTRIES - 1)
     return None
 
 
@@ -374,6 +426,11 @@ def ram_bits(addr, mask):
     return [off * 8 + b for b in range(8) if mask >> b & 1]
 
 
+def _ram_bits(addr, mask):
+    """ram_bits of a word's address and mask."""
+    return ram_bits(addr, mask & 0xFF) + ram_bits(addr + 1, mask >> 8)
+
+
 def ram_bit(addr, mask):
     """A RAM bit test -> the VM bit (event and NPC flags), or None."""
     if mask & (mask - 1) or not mask:
@@ -387,6 +444,8 @@ def ram_bit(addr, mask):
 GIL_RAM = 0x0947               # 3 bytes
 RIDING_RAM = 0x0ADC            # the vehicle the party rides (0: on foot)
 VEHICLE_RAM = 0x0ADD           # 4 bytes a vehicle (1-6): map/graphic, flags, x, y
+LOOK_RAM = 0x0ADA              # the party's figure (B1 writes it: the VM's word 0)
+MEMBER_RAM, MEMBER_SIZE, HELD = 0x0500, 0x50, 0x15    # a party member's record, and in it the monster they caught
 COMPARE_OPS = ("==", ">=", "<")
 
 
@@ -402,6 +461,11 @@ def ram_compare(addr, kind, value, size):
         return ["gil", "<", [0x10000]]
     if addr == RIDING_RAM and size == 1 and kind == 0:
         return ["riding", "==", list(VEHICLE_ROWS.get(value, ())) if value else [0]]
+    if addr == LOOK_RAM and size == 1:
+        return ["word:0", op, [value]]
+    who, k = divmod(addr - MEMBER_RAM, MEMBER_SIZE)
+    if 0 <= who < 4 and k == HELD and size == 1 and kind == 0:
+        return [f"held_monster:{who}", "==", [value]]  # the SNES's monster: package() gives it the PR's id
     v, k = divmod(addr - VEHICLE_RAM, 4)
     if 0 <= v < 6 and k in (2, 3) and size == 1 and v + 1 in VEHICLES:
         return [f"vehicle_{'xy'[k - 2]}:{VEHICLES[v + 1]}", op, [value]]
@@ -490,6 +554,8 @@ def extensions(mod, van):
     ext, notes = {}, []
     for code, d in sorted(MC.own_commands(mod, van, sizes=MC.vanilla_sizes()).items()):
         kind = d.get("kind")
+        if kind == "destination" and d.get("read") is False:
+            kind = "destination_unread"
         if kind in EXT_ROWS:
             ext[code] = kind
             notes.append(f"{code:02X}: the mod's own command (handler {d['handler'] & 0xFFFF:04X}): {kind}")
@@ -505,6 +571,9 @@ def job_of_bit(b):
 
 for _n in range(1, 8):
     EXT_ROWS[f"size{_n}"] = (f"mod_{_n}", "unsupported", [], _n)
+
+
+EXTRA_LIST = 0x40     # how far a condition list past the table's own is read (cases() stops at its first plain case)
 
 
 class Rom:
@@ -557,7 +626,7 @@ class Rom:
         if self.vanilla is None:
             return {}, []
         import ff5_mod_code as MC
-        count = self.at["eventCond"][2]
+        count = self.at["eventCond"][2] + len(self.added_triggers()[1])
         events = {(m, x, y) for m, rows in self._triggers().items() for x, y, kind, *_ in rows if kind == "event"}
         spots, spans = {}, []
         for o in MC.cond_overrides(self.data, self.vanilla):
@@ -570,6 +639,48 @@ class Rom:
                 spans.append(span)
             spots[key] = count + spans.index(span)
         return spots, spans
+
+    @lru_cache(maxsize=None)
+    def added_triggers(self):
+        """({(map, x, y): condition list index}, [(start, end) of lists past the table's own], {(map, x, y): {"unless":
+        [bits], "sets": [bits]}}): the event triggers the mod's own code adds to a map's (ff5_mod_code.trigger_spots:
+        a rift's door, the second world's submarine): the first row for the party's cell from the hook's first to
+        its last. A list index past the table's own is read through the pointers there, as the field code would."""
+        if self.vanilla is None:
+            return {}, [], {}
+        import ff5_mod_code as MC
+        ptr, base, count = self.at["eventCond"]
+        spots, spans, rules = {}, [], {}
+        ids = self.loads_as()
+        for o in MC.trigger_spots(self.data, self.vanilla):
+            t = hirom(o["table"])
+            m = ids.get(o["map"], o["map"])
+            first = o["from"] if o["from"] is not None else self.records("eventTrigger")[m][0] - t
+            row = next((j for j in range(t + first, t + o["to"], 4)
+                        if self.data[j] == o["x"] and self.data[j + 1] == o["y"]), None)
+            if row is None:
+                continue
+            k = self.data[row + 2] | self.data[row + 3] << 8
+            if k >= count:
+                p = hirom(ptr) + 2 * k
+                s = self.data[p] | self.data[p + 1] << 8
+                spans.append((hirom(base) + s, hirom(base) + s + EXTRA_LIST))
+                k = count + len(spans) - 1
+            key = (m, o["x"], o["y"])
+            spots[key] = k
+            rule = {"unless": _ram_bits(*o["unless"]) if o["unless"] else [],
+                    "sets": [b for a, mask in o["sets"] for b in _ram_bits(a, mask)]}
+            if rule["unless"] or rule["sets"]:
+                rules[key] = rule
+        return spots, spans, rules
+
+    @lru_cache(maxsize=None)
+    def trigger_rules(self):
+        """{condition list index: {"unless", "sets"}} of the added triggers with a test or writes of their own (lists only
+        they read: cond_lists adds the test to every case, package() the writes)."""
+        spots, _spans, rules = self.added_triggers()
+        own = self.cond_overrides()[0]
+        return {own.get(key, spots[key]): rule for key, rule in rules.items()}
 
     @lru_cache(maxsize=None)
     def npc_overrides(self):
@@ -598,7 +709,12 @@ class Rom:
 
     @lru_cache(maxsize=None)
     def cond_lists(self):
-        return [cases(self.data[s:e]) for s, e in self.records("eventCond") + self.cond_overrides()[1]]
+        out = [cases(self.data[s:e]) for s, e in
+               self.records("eventCond") + self.added_triggers()[1] + self.cond_overrides()[1]]
+        for k, rule in self.trigger_rules().items():
+            cs, notes = out[k]
+            out[k] = [([(b, False) for b in rule["unless"]] + conds, event) for conds, event in cs], notes
+        return out
 
     @lru_cache(maxsize=None)
     def npc_scripts(self):
@@ -668,6 +784,8 @@ class Rom:
         events = {m: [(self.data[j], self.data[j + 1], "event", self.data[j + 2] | self.data[j + 3] << 8, 0, 0)
                       for j in range(s, e - 3, 4)]
                   for m, (s, e) in enumerate(self.records("eventTrigger"))}
+        for (m, x, y), k in self.added_triggers()[0].items():
+            events[m] = [t for t in events.get(m, []) if t[:2] != (x, y)] + [(x, y, "event", k, 0, 0)]
         ids = self.loads_as()
         out = {m: list(events.get(ids.get(m, m), [])) for m in events}
         for m, (s, e) in enumerate(self.records("entranceTrigger")):
@@ -903,6 +1021,57 @@ def party_ops(b, mn):
                comment=f"SNES B7 {b[0]:02X}")]
 
 
+def command_ops(op, b, mn):
+    """The PR ops of commands of the game's own that need nothing a port knows: 7A (the player names Bartz), DD (writes a
+    byte of a party member's record: none for the monster they caught, what the frog's buyer takes). None for the rest."""
+    if op == 0x7A:
+        return [mn("SysCall", s=["名前入力：" + PARTY_NAMES[0]], comment="SNES 7A")]
+    if op == 0xDD and len(b) == 3 and b[2] == 0xFF and (b[0] | b[1] << 8) % MEMBER_SIZE == HELD:
+        return [mn("SysCall", s=["コルナゴ消費"], comment="SNES DD")]
+    return None
+
+
+TIMERS = {0xD1: (1, 0), 0xD7: (4, 0x10)}   # the timer commands: seconds a unit, and the kit timer's "shown" flag
+
+
+def timer_ops(op, b, events, mn):
+    """D1/D7 <time> <event> (7C: off) -> the kit's field timer, which runs the event when it is up (KIT:timer_start: PrKit's
+    FieldTimers); events: where each event starts in the package. None for anything else."""
+    if op == 0x7C:
+        return [mn("SysCall", s=["KIT:timer_reset 0"], comment="SNES 7C")]
+    if op not in TIMERS or len(b) != 3:
+        return None
+    seconds, shown = TIMERS[op]
+    frames = round(b[0] * seconds * FRAME_RATE)
+    return [mn("SysCall", s=[f"KIT:timer_start 0 {frames} {shown} snesev:{events[b[1] | b[2] << 8]}"],
+               comment=f"SNES {op:02X}: {b[0] * seconds} s")]
+
+
+def step_riding(rom):
+    """Which transportation the world maps' event triggers answer (the package's "step_riding"): on foot, on a chocobo
+    and in the ship (C0/061E: $0ADC 0, 1 or 5 while the map's number is below 3), and the cells the mod's own code opens
+    to one more (ff5_mod_code.step_riding: a canal's gate, to the airship afloat)."""
+    ship = [r for r in VEHICLE_ROWS[5] if r not in AFLOAT_ROWS]
+    out = {"maps": [0, 1, 2], "riding": [0, *VEHICLE_ROWS[1], *ship], "cells": []}
+    if rom.vanilla is not None:
+        import ff5_mod_code as MC
+        for o in MC.step_riding(rom.data, rom.vanilla):
+            rows = AFLOAT_ROWS if o["vehicle"] == 6 else VEHICLE_ROWS.get(o["vehicle"], ())
+            out["cells"].append([o["map"], o["x"], o["y"], list(rows)])
+    return out
+
+
+INN = 0xAD
+NAME_RAM = 0x0990              # the characters' names, six letters each
+INN_PRICES = 0xC0BC41          # gil by the inn command's operand (words)
+INN_LINES = {"ask": 13, "paid": 14, "poor": 15}   # its lines in the dialogue's table
+
+
+def inn_price(rom, k):
+    a = hirom(INN_PRICES) + 2 * k
+    return rom.data[a] | rom.data[a + 1] << 8
+
+
 FRAME_RATE = 60.0988   # the SNES's frames a second (NTSC)
 
 
@@ -958,8 +1127,8 @@ def calls(rom, e, seen=None):
     seen.add(e)
     body = _body_bytes(rom, rom.events[e])
     for pos, op, n in walk(body, 0, rom.dl):
-        if op == 0xCD and n == 3:
-            calls(rom, body[pos + 1] | body[pos + 2] << 8, seen)
+        if op == 0xCD and n == 3 or op in TIMERS:       # (a timer's event starts by itself when it runs out)
+            calls(rom, body[pos + n - 2] | body[pos + n - 1] << 8, seen)
     return seen
 
 
@@ -1072,14 +1241,14 @@ def _cond(c):
 
 
 def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None, parties=None, battle_groups=None,
-            pr_ops=None, dialog=None, songs=None, sounds=None, ambience=None, hosts=None):
+            pr_ops=None, dialog=None, songs=None, sounds=None, ambience=None, hosts=None, monsters=None):
     """The VM package (a dict) for FF V ROM bytes `data`.
     vanilla: RPGe's bytes (owned maps = those the mod changed; own="all" owns every map, a list owns those);
     items: {SNES item id: PR content id}; parties: the PR monster_party ids that exist; battle_groups: {event battle
     index: SNES formation} (the event battle table); pr_ops: fn(rom, op, operand bytes) -> [PR ops] or None, for the
     commands the port gives the PR's own commands (jobs, spells, rewards); dialog: {line id: row} (the text step's);
     songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff5_song_map.py), ambience: {SNES song: the PR SE its
-    ambient channel plays for it}; hosts: {SNES map: {"room", "dx", "dy"}}, a
+    ambient channel plays for it}; monsters: {SNES monster: PR monster} (a case that asks what a member caught); hosts: {SNES map: {"room", "dx", "dy"}}, a
     PR room the mod's data gives a map no PR room stands for: the map's talking NPCs that fall inside it and have no PR
     object get new ones (added_npcs), shown only while the room stands for that map (the package's "added")."""
     global HOSTS, HOST_SIZE
@@ -1101,7 +1270,18 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     notes = Counter()
     for t in list(conds) + list(scripts):
         notes.update(t[1])
-    entries = FE.entries(conds, scripts, _cond)
+
+    def cond(c):
+        # (a caught monster by the PR's id; one it has no pair for: unread)
+        if isinstance(c, list) and str(c[0]).startswith("held_monster:"):
+            ids = [monsters[v] for v in c[2] if v in (monsters or {})]
+            return [c[0], c[1], ids] if ids else [UNMET, 1]
+        return _cond(c)
+    entries = FE.entries(conds, scripts, cond)
+    for k, rule in rom.trigger_rules().items():
+        row = entries[str(TRIGGER_BASE + k)]
+        if rule["sets"]:
+            row["sets"] = [[[b, 1] for b in rule["sets"]] for _ in row["cases"]]
     # dialogue: yes/no lines get the PR's two-answer window
     lines = dict(dialog or {})
     for d in FE.asks(code, events, dl, lambda b, pos, op, n: b[pos + 1] | b[pos + 2] << 8 if op == 0xF0 and n == 3 else None):
@@ -1206,6 +1386,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                 w = warp(dest, wx, wy)
             if w:
                 warps[str(pos)] = w
+        elif got := timer_ops(op, bytes(code[pos + 1:pos + n]), events, pr_op):
+            ops[str(pos)] = {"ops": got}
         elif pr_ops is not None and dl["ops"].get(f"{op:02X}", {}).get("prim") in PR_OP_PRIMS:
             got = pr_ops(rom, op, bytes(code[pos + 1:pos + n]))
             if got:
@@ -1218,6 +1400,10 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                         and ((code[next_pos + 2] << 8 | code[next_pos + 1]) & 0x3FF) == code[pos + 1] < WORLDS):
                     row["after_warp"] = next_pos
                 ops[str(pos)] = row
+    for row in ops.values():
+        if "offer" in row:
+            ask = str(row["offer"]["ask"])
+            lines[ask] = FE.ask_row(dict(lines.get(ask, {})))
     # a mod that rewrote the new-game event starts there (the kit's PortStart), not in the PR's own opening
     start = None
     if vrom is not None:
@@ -1235,6 +1421,13 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         # the maps that load under another's id (their triggers and NPCs above are that map's): the SNES names them
         # by that id (the port audit's records)
         extra["loads_as"] = {str(m): k for m, k in sorted(rom.loads_as().items())}
+    extra["step_riding"] = step_riding(rom)
+    added_spots = rom.added_triggers()[0]
+    if added_spots:
+        # the triggers the mod's own code adds to a map's (in "maps" with the rest): SNES map, cell, the entry used
+        own = rom.cond_overrides()[0]
+        extra["added_triggers"] = [{"snes_map": m, "x": x, "y": y, "entry": TRIGGER_BASE + own.get((m, x, y), k)}
+                                   for (m, x, y), k in sorted(added_spots.items())]
     spots = rom.cond_overrides()[0]
     if spots:
         # the mod's own condition lists for set trigger spots (its key item locks): SNES map, cell, the entry used

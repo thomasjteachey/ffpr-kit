@@ -20,6 +20,10 @@ namespace PrKit.Events
         public SnesEventArg[] Mods = Array.Empty<SnesEventArg>();
         public int Stride;            // random_skip, fit_skip: bytes per option
         public (int Character, int Bit)[] Fit = Array.Empty<(int, int)>();   // fit_skip: PR character -> its bit
+        // restore, status: the PR characters each of the SNES's character numbers stands for (the one in the party counts)
+        public int[][] Characters = Array.Empty<int[]>();
+        public int Full = -1;         // restore: the amount that means all of it
+        public int[] Statuses = Array.Empty<int>();   // status: the PR condition of each bit of the mask, lowest first (0: none)
         public int Bits;              // cond: how many bit words
         public bool Any;              // cond: any of them (else all)
         public override string ToString() => $"{Code:X2} {Name}";
@@ -164,6 +168,9 @@ namespace PrKit.Events
                     Stride = Int(o, "stride", 0),
                     Any = o.TryGetProperty("any", out var any) && any.ValueKind == JsonValueKind.True,
                 };
+                if (o.TryGetProperty("characters", out var who)) op.Characters = who.EnumerateArray().Select(x => x.EnumerateArray().Select(v => v.GetInt32()).ToArray()).ToArray();
+                if (o.TryGetProperty("statuses", out var states)) op.Statuses = states.EnumerateArray().Select(v => v.GetInt32()).ToArray();
+                op.Full = Int(o, "full", -1);
                 if (o.TryGetProperty("fit", out var fit)) op.Fit = fit.EnumerateArray().Select(x => (x[0].GetInt32(), x[1].GetInt32())).ToArray();
                 var size = o.GetProperty("size");
                 if (size.ValueKind == JsonValueKind.Number) op.Size = size.GetInt32();

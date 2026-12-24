@@ -221,8 +221,26 @@ namespace PrKit.Events
                 case "restore":
                     if (n == "hp_restore") script.Add("RecoveryHP", new object[] { 9999, 1, 1 });
                     else if (n == "mp_restore") script.Add("RecoveryMP", new object[] { 9999, 1, 1, 1 });
+                    else if (ins.Op?.Full >= 0 && ins.Arg("amount") == ins.Op.Full)
+                    {
+                        // one character's
+                        var whose = Characters(ins);
+                        return SyncThen(() => PartyState.Refill(whose, mp: n.StartsWith("mp")));
+                    }
                     else if (!Splice(vm, ins)) Note(n);
                     return null;
+                case "status":
+                    {
+                        // a mask of one character's statuses: those left clear are cured (remove), those set given (set)
+                        if (ins.Op == null || ins.Op.Statuses.Length == 0 || n.EndsWith("toggle")) goto default;
+                        int mask = ins.Arg("status");
+                        bool cure = n.EndsWith("remove");
+                        foreach (int who in Characters(ins).Where(PartyState.InParty))
+                            for (int b = 0; b < ins.Op.Statuses.Length; b++)
+                                if (ins.Op.Statuses[b] != 0 && ((mask >> b & 1) != 0) != cure)
+                                    script.Add(cure ? "RemoveCondition" : "AddCondition", new object[] { ins.Op.Statuses[b], who });
+                        return null;
+                    }
                 case "name_check":
                     if (!p.TryOps(ins.Addr, Room?.Id ?? -1, out var check) || check.Name is not { } wanted) { Note(ins.Prim); return null; }
                     return SyncThen(() =>
@@ -294,6 +312,13 @@ namespace PrKit.Events
                 script.AddRaw(ops.Main, ops.Blocks, $"SNES {ins.Name} {ins.Addr:X6}");
             Write(vm, ops.Bits);
             return true;
+        }
+
+        // the PR characters a command's own character number stands for
+        static int[] Characters(SnesEventInstr ins)
+        {
+            int k = ins.Arg("char");
+            return ins.Op != null && k >= 0 && k < ins.Op.Characters.Length ? ins.Op.Characters[k] : Array.Empty<int>();
         }
 
         static void Write(SnesEventVm vm, List<(int Bit, bool On)> bits)

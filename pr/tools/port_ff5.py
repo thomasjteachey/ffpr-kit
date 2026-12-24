@@ -227,6 +227,10 @@ class Port(SnesPort):
                      if p.get("data", {}).get("starting_jobs")), None)
 
     # --- stages -------------------------------------------------------------------------------
+    def name_text(self, raw):
+        """A character's name as the ROM holds it (letters, $FF past the end) -> text."""
+        return clean(self.van.rl.codec("magic_name").decode(raw.rstrip(b"\xff")))
+
     def port_character_names(self):
         """The names the game gives Lenna, Galuf, Faris and Krile (Bartz's is the player's), when the mod has others."""
         names = character_names(self.mod.data)
@@ -235,7 +239,7 @@ class Port(SnesPort):
         for key, raw, mark in zip(CHARACTER_KEYS, names, same):
             if name_mark(raw) == mark:
                 continue
-            name = clean(self.van.rl.codec("magic_name").decode(raw.rstrip(b"\xff")))
+            name = self.name_text(raw)
             if name and readable(name):
                 msg[key] = name
                 n += 1
@@ -1116,13 +1120,42 @@ class Port(SnesPort):
         self.mm.text("story_mes_en")[key] = text.replace("(NUM)", str(amount))
         return key
 
+    def port_inn_offers(self):
+        """{inn command operand: the package's offer} (tools/ff5_events.py inn_offer): what the port's inns charge, the
+        group that puts the price in the line's (KINGAKU) tag, and the lines a mod's own code gives an inn (new ids past
+        the dialogue's). Before the tables are written, for the price groups."""
+        import prdata
+        import ff5_events as EV
+        import ff5_line_map as LM
+        import ff5_mod_code as MC
+        self.inn_offers, self.inn_lines = {}, {}
+        products, groups = self.mm.table("product"), self.mm.table("product_group")
+        line = max(self._texts()[0]) + 1
+        rom = EV.Rom(self.mod.data, self.van.data)
+        own = {o["arg"]: o for o in MC.inn_offers(self.mod.data, self.van.data)}
+        used = {body[p + 1] for body in (EV.event_bytes(rom, e) for e in range(1, len(rom.events)))
+                for p, op, n in EV.walk(body, 0, rom.dl) if op == EV.INN and n == 2}
+        for k in sorted(used):
+            offer = {"price": EV.inn_price(rom, k), **EV.INN_LINES}
+            if k in own:
+                offer.update(price=own[k]["price"], free=own[k]["free"])
+                for which in ("ask", "paid"):
+                    self.inn_lines[line] = LM.text_at(self.mod.data, own[k][which])
+                    offer[which] = line
+                    line += 1
+            group, pid = prdata.gil_group(products.rows, groups.rows, offer["price"])
+            if pid is not None:
+                products.touch(pid)
+                groups.touch(group)
+            self.inn_offers[k] = {"ops": [script_op("SetGilTag", i=[group], comment=f"SNES inn {k}")], "offer": offer}
+
     def port_reward_lines(self):
         """The gil lines a mod's reward slots can show, written before the tables are (the event package, which shows
         them, is written after)."""
         for r in self.mod_rewards()["slots"]:
             a = r["address"] & 0x3FFFFF
             kind, value = self.reward_of(self.mod.data[a], self.mod.data[a + 1])
-            if kind == "gil":
+            if kind == "gil" and value:
                 self.gil_line(value)
 
     def reward_key(self, kind, value, count=None):
@@ -1272,6 +1305,24 @@ class Port(SnesPort):
                 if not got:
                     missing["party"] += 1
                 return got
+            if op == EV.INN and b:
+                return self.inn_offers.get(b[0])
+            got = EV.command_ops(op, b, script_op)
+            if got:
+                return got
+            if kind_of == "name_check":
+                d = commands[op]
+                at = EV.hirom(d["text"])
+                return {"ops": [], "name": [(d["ram"] - EV.NAME_RAM) // d["letters"] + 1,
+                                            self.name_text(bytes(mod[at:at + d["letters"]]))],
+                        "bits": [[x, 1] for at, mask in d["bits"] for x in EV.ram_bits(at, mask)]}
+            if kind_of == "vehicle_if" and len(b) == 4:
+                got = EV.vehicle_ops(0xD2, b, script_op)
+                tests = [EV.ram_bits(at, mask) for v, at, mask in commands[op]["when"] if v == b[3]]
+                if not got or not tests or not tests[0]:
+                    missing["vehicle"] += 1
+                    return None
+                return {"ops": got, "when": [[x, 1] for x in tests[0]]}
             if op == 0xD0:
                 got = EV.spc_ops(b, script_op, audio["sounds"])
                 if got is None:
@@ -1292,6 +1343,8 @@ class Port(SnesPort):
                 return {"ops": spells, "starting_jobs": jobs}
             if kind_of == "reward_line":
                 got = self.reward_line(*last["reward"]) if last.get("reward") else None
+                if last.get("reward") == NO_REWARD:
+                    return {"ops": []}
                 if not got:
                     missing["reward_line"] += 1
                 return got
@@ -1318,6 +1371,8 @@ class Port(SnesPort):
                 a = slots[b[0]]["address"] & 0x3FFFFF
                 kind, value = self.reward_of(mod[a], mod[a + 1])
                 last["reward"] = (kind, value)
+                if (kind, value) == NO_REWARD:
+                    return {"ops": []}         # an empty slot: the command gives nothing
                 if kind == "key":
                     got = self.key_item_reward(value)
                     if got is None:
@@ -1332,7 +1387,9 @@ class Port(SnesPort):
         hosts = {int(m): h for p in self.patches for m, h in p.get("data", {}).get("room_hosts", {}).items()}
         pkg = EV.package(mod, self.name, vanilla=van, own="changed", items=items, parties=parties,
                          battle_groups=EV.battle_groups(mod), pr_ops=pr_ops, hosts=hosts,
-                         dialog={str(i): r for i, r in self.dialog_rows().items()}, **audio)
+                         dialog={**{str(i): r for i, r in self.dialog_rows().items()},
+                                 **{str(i): {"text": t} for i, t in self.inn_lines.items()}},
+                         monsters=self.idm.monsters, **audio)
         rom = EV.Rom(mod, van)
         if not pkg["owned"]:
             self.report["events"] = {"owned_maps": 0}
@@ -1619,7 +1676,7 @@ class Port(SnesPort):
         return group, path
 
     STAGES = ("port_levels", "port_items", "port_item_events", "port_spells", "port_monsters", "port_formations", "port_key_items", "port_shops",
-              "port_chests", "port_rewards", "port_reward_lines", "port_weapon_effects", "port_names", "port_character_names", "port_dialogue",
+              "port_chests", "port_rewards", "port_reward_lines", "port_inn_offers", "port_weapon_effects", "port_names", "port_character_names", "port_dialogue",
               "write_battle_extra")
     WRITE_STAGES = ("port_events",)
     vanilla_rom_path = staticmethod(F5.vanilla_rom_path)
@@ -1637,6 +1694,7 @@ class Port(SnesPort):
 
 
 ARMOR_NONE = F5.ARMOR.start
+NO_REWARD = ("gil", 0)      # an empty reward slot (type 0, id 0)
 
 
 LEVEL_EXP = (0x115000, 99)              # D1/5000: the total EXP of levels 1-99, 3 bytes each
