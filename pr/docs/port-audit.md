@@ -144,6 +144,10 @@ cases), and 57 cases in one 15-minute launch when the audit's list changed; the 
 they word differently (9 for a legacy seed, one to three for a website seed). The command also waits for the test
 machine, which other runs may hold: the seconds it prints include that wait.
 
+With a fight in it, a case is held to what the event's own commands give: what the two games' fights drop or teach
+differs and isn't the event's. A fight ended by force counts against a case only when something the SNES leaves is
+missing.
+
 Two NPCs on one cell are story variants, one shown at a time. A `routed` case takes the one whose case list holds
 the event and sets the show flags that way (`walker.shown`: its own on, the others of the cell off), because the
 router gives the cell's talk to the first NPC shown.
@@ -202,6 +206,10 @@ original game's with an event that writes a flag the mod's case lists go by), ro
 | an NPC with a scripted object of the remaster's on its cell or beside it (a crystal shard, a sealed weapon, a piano) | a `triggers` row for that object with an eighth column 3 (stand-in) | the mod's event while the SNES NPC's own switch is set; nothing once it is off (the object's own script never runs) |
 | an NPC a scene-actor match gave a PR entity | a `triggers` row for that entity with an eighth column 2 (gated) | the entity's talk while the SNES NPC's own switch is set; the remaster's own otherwise |
 | any other NPC | an NPC object of the port's own (`added`, entities 9000+), on the NPC record's cell, with the PR look of its SNES sprite (none known: the look of the SNES's unseen NPCs) | shown while the room stands for the map and the NPC's switch is set |
+
+One PR object can stand for several of these (an NPC and the step cell before it, story variants, neighbouring cells the
+remaster made one object). The router takes the one whose case list runs an event now, and among several the step cell
+the party stands on (`SnesEventRouter.Pick`).
 
 What stays `native/unfired` after that is a cell no room of the map draws (a map with no PR room, or a part of it
 the rooms leave out): the alignment's business, not a trigger's. For FF V that is `data/ff5_room_pairs.json`: a pair is
