@@ -223,16 +223,19 @@ class Port(SnesPort):
     def add_gear(self, van, mod):
         """FF V keeps gear it never gives (the Mythril Staff, the Cursed Shield) and the PR has no row for it. Where the
         mod hands one out: a new PR row, a copy of its nearest kin's (the same equip type, the closest strength) under
-        the mod's name -> {"weapon" | "armor": [(kin, the mod's record, new row)]}, whose stats port_rows then sets."""
+        the mod's name (one the mod left alone: the data's, NAMES "unused_gear"; a ROM-free base has no text there)
+        -> {"weapon" | "armor": [(kin, the mod's record, new row)]}, whose stats port_rows then sets."""
         given, out = self.items_given(), {"weapon": [], "armor": []}
-        self.gear_contents = {}
+        ours, old = {int(k, 16): v for k, v in NAMES["unused_gear"].items()}, {v.id: v.name for v in van}
+        self.gear_contents, report = {}, {}
         for m in mod:
             if m.kind not in out or m.id not in given or self.content_of_item(m.id) is not None:
                 continue
             of = lambda it: self.idm.item(it.id)      # noqa: E731
             kin = [v for v in van if v.kind == m.kind and of(v) and of(v)[0] == m.kind and
                    v.props["equip_type"] == m.props["equip_type"]]
-            if not m.name or not kin:
+            name = ours.get(m.id) if m.name == old.get(m.id) else clean(m.name)
+            if not name or not kin:
                 continue
             kin = min(kin, key=lambda v: (abs(v.props["power"] - m.props["power"]), v.id))
             table, row = self.mm.table(m.kind), of(kin)[1]
@@ -241,11 +244,12 @@ class Port(SnesPort):
             like = content.rows[self.idm.item_content(kin.id)]
             key, msg = f"MSG_ITEM_NAME_PRKIT_{m.id:02X}", self.mm.text("system_en")
             icon = re.match(r"(<[^>]*>)?", msg.get(like["mes_id_name"], "")).group(0)
-            msg[key] = icon + m.name
+            msg[key] = icon + name
+            report[name] = new
             self.gear_contents[m.id] = content.add({"mes_id_name": key, "type_value": new}, copy_of=int(like["id"]))
             out[m.kind].append((kin, m, new))
         if self.gear_contents:
-            self.report["new_gear"] = {m.name: new for rows in out.values() for _kin, m, new in rows}
+            self.report["new_gear"] = report
         return out
 
     def port_items(self):
