@@ -46,6 +46,7 @@ namespace PrKit.Events
                     finishing = false;
                     if (Host.PositionMarks) Vm.Trace.Add("pos", "end " + Positions());
                     Kit.Info($"[snesev] done: {Vm.Steps} instructions, {Host.Scripts} PR scripts" + (Vm.Error != null ? $", error {Vm.Error}" : ""));
+                    if (Vm.Error == null) SnesEventRouter.EventDone(Host.Landing);
                 }
             }
             catch (Exception e) { Kit.Warn($"[snesev] {e}"); Vm.Stop("exception"); finishing = false; }
