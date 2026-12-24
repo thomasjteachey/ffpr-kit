@@ -957,12 +957,12 @@ class LoadsAs(unittest.TestCase):
             def snes_maps_of(self):
                 return {}
         g = walker.game_shape(["routed step", "bit +10D", "map 261 10 31", "here 160 unowned"])
-        rec, case = {"trace": ["bit +10D"], "map": 207}, {"snes_map": 207, "near": [37, 8]}
+        rec, case = {"trace": ["bit +10D"], "map": 207}, {"snes_map": 207, "at": (37, 8)}
         door = lambda c, shape: walker.through_door(Seed(), c, shape)      # noqa: E731
         self.assertTrue(door(case, g))
         self.assertEqual(walker.against_snes(Seed(), g, rec, 207, {0x10D}, (), True), [])
         self.assertEqual(len(walker.against_snes(Seed(), g, rec, 207, {0x10D})), 1)
-        self.assertFalse(door({"snes_map": 207, "near": [45, 8]}, g))      # no door on the cell
+        self.assertFalse(door({"snes_map": 207, "at": (45, 8)}, g))      # no door on the cell
         self.assertFalse(door(case, walker.game_shape(["here 12 owned"])))  # not where its exits lead
 
 

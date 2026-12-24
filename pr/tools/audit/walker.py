@@ -156,7 +156,7 @@ def cases(seed, findings, evidence, jobs=None):
             return
         out.append({"key": f["key"], "content": content(f), "kind": kind, "room": room, "map": ids[room],
                     "point": _point(seed, room), "snes_map": -1 if snes_map is None else snes_map, "target": target,
-                    "events": list(events), "near": near, "cell": cell, "text": f["text"]})
+                    "events": list(events), "near": near, "cell": cell, "at": at, "text": f["text"]})
         if entry is not None and events:
             out[-1]["set"], out[-1]["face"] = conditions(seed, entry, list(events))
             if kind == "routed":
@@ -354,9 +354,9 @@ def through_door(seed, case, g):
     """Whether the game's party left through an SNES exit on the trigger's own cell: with a door there too (a PASS
     row), the exit takes the party once the event is over, and the SNES record ends with the event."""
     from snes_event_common import PASS
-    m, near, here = str(case["snes_map"]), case.get("near"), g["here"]
-    return bool(near and here and here[0] in ((seed.pkg.get("exits") or {}).get(m) or ())
-                and any(t[1:3] == list(near) and t[7:8] == [PASS]
+    m, at, here = str(case["snes_map"]), case.get("at"), g["here"]
+    return bool(at and here and here[0] in ((seed.pkg.get("exits") or {}).get(m) or ())
+                and any(t[1:3] == list(at) and t[7:8] == [PASS]
                         for r in seed.pkg["maps"].get(m, {}).get("rooms", []) for t in r["triggers"]))
 
 
