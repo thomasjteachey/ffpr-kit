@@ -486,6 +486,16 @@ class RoomPairsTest(unittest.TestCase):
         # a room across the edge the SNES map wraps at, among the pairs taken after the twins
         self.assertEqual(EV.part_area(463, "Map_30540", 1, -49), (0, 49, 63, 63))
 
+    def test_a_dropped_room_stands_somewhere_else(self):
+        # taken from a lookalike map and given to none, a room would run the remaster's own scripts with nobody told
+        import ff5_events as EV
+        doc = EV.room_pairs()
+        docs = (doc, doc["after"]) if EV.twin_rooms()[0] else (doc,)       # "after" speaks of the twins' rooms (the ROM)
+        dropped = {r for d in docs for rooms in d["drop"].values() for r in rooms}
+        stands = {r[1] for rows in EV.alignment().values() for r in rows}
+        self.assertEqual(sorted(dropped - stands), [])
+        self.assertEqual([r[1:4] for r in EV.alignment()[199]], [("Map_30170", 0, 0)])     # not its twin's room (378)
+
     def test_rooms_in_use(self):
         import ff5_events as EV
 

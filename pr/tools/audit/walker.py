@@ -605,6 +605,20 @@ def recheck_cases(seed, evidence, listed):
     return out
 
 
+def left_alone(seed, evidence, listed):
+    """{key: [SNES maps]} of the confirmed scripts of this port the audit no longer lists because their room stands
+    only for maps the mod left as the original has them: there the remaster's own script is the port."""
+    maps = seed.snes_maps_of()
+    out = {}
+    for key, e in evidence.items():
+        k = LIVE_KEY.match(key)
+        if k and e["verdict"] == "confirmed" and e.get("port") == seed.name and key not in listed:
+            ms = [m for m, _r in maps.get(k["room"], [])]
+            if ms and not set(ms) & set(seed.owned):
+                out[key] = ms
+    return out
+
+
 def settle_rechecks(evidence, done):
     """The played rechecks put into the evidence: a script that no longer runs leaves it (the finding is gone from the
     audit and from the game), one that still does stays. An object the router gave to the mod's event is out too when
@@ -651,7 +665,24 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         jobs = compare.jobs(port)
         asked = [finding("snes", "asked", f"event:{e}", "high", f"event {e}: played because it was asked for", event=e)
                  for e in events]
-        todo = recheck_cases(port, evidence, {f["key"] for f in found}) if recheck else cases(port, found, evidence, jobs)
+        if recheck:
+            listed = {f["key"] for f in found}
+            alone = left_alone(port, evidence, listed)
+            for key, ms in sorted(alone.items()):
+                say(f"walker: {port.name}: {key}: its room stands for SNES map {', '.join(map(str, ms))}, which the mod "
+                    f"left alone: the remaster's script is the port's")
+                del evidence[key]
+            if alone and not dry:
+                save(evidence_path, evidence)
+            todo = recheck_cases(port, evidence, listed)
+            asked_again = {c["key"] for c in todo} | listed
+            for key, e in sorted(evidence.items()):
+                if LIVE_KEY.match(key) and e["verdict"] == "confirmed" and e.get("port") == port.name \
+                        and key not in asked_again:
+                    say(f"walker: {port.name}: {key}: neither listed by the audit nor playable again: nothing answers "
+                        f"for it")
+        else:
+            todo = cases(port, found, evidence, jobs)
         if limit and len(todo) > limit:        # a sample across the kinds (a first try of a new setup)
             todo = todo[::len(todo) // limit][:limit]
         extra = cases(port, asked + asked_triggers(port, triggers), {}, jobs)

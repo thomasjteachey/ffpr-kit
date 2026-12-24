@@ -823,6 +823,41 @@ class Recheck(unittest.TestCase):
         self.assertNotIn(b["key"], evidence)
 
 
+    def test_a_room_of_a_map_the_mod_left_alone(self):
+        class Seed:
+            name, owned = "web", {5}
+            snes_maps_of = staticmethod(lambda: {"R": [(6, {})], "S": [(6, {}), (5, {})]})
+        seen = lambda **k: dict({"verdict": "confirmed", "port": "web"}, **k)                  # noqa: E731
+        key = "native/live-reward/{}:ev_a:e4".format
+        evidence = {key("R"): seen(), key("S"): seen(), key("Unpaired"): seen(), "native/live-scene/R:ev_a:e5": seen(port="x"),
+                    "native/live-scene/R:ev_a:e6": seen(verdict="harmless"), "native/live-scene/R:ev_a:e7": seen()}
+        self.assertEqual(walker.left_alone(Seed, evidence, {"native/live-scene/R:ev_a:e7"}), {key("R"): [6]})
+
+
+class UnpairedRoom(unittest.TestCase):
+    """A room no SNES map stands for: what the mod made of the place is unknown, so the remaster's reward there is a
+    finding, story flag or not; in a room of a map the mod left alone the remaster's own is the port."""
+
+    def test_live(self):
+        from audit import native
+        from types import SimpleNamespace as NS
+
+        class Seed:
+            owned = set()
+            shared = {}
+            area = staticmethod(lambda room: "")
+            place = staticmethod(lambda m: f"SNES map {m}")
+            rooms = staticmethod(lambda: {1: "Alone", 2: "Unpaired"})
+            snes_maps_of = staticmethod(lambda: {"Alone": [(7, {"dx": 0, "dy": 0})]})
+        o = {"layer": "ev_a", "type": 2, "name": "fight", "x": 3, "y": 4, "props": {"entity_id": 9, "script_id": 5}}
+        script = NS(reads=set(), ported=False, sets=lambda: [], summary=lambda: "starts battle 1", effects=[])
+        rooms = NS(room=lambda room: (None, [o], []), run_object=lambda room, obj: script, names={5: "sc"})
+        with mock.patch.object(native, "weight", lambda r: r and "reward"):
+            got, _sets = native.live(Seed, rooms)
+        self.assertEqual([f["key"] for f in got], ["native/live-reward/Unpaired:ev_a:e9"])
+        self.assertIn("No SNES map is known to be this room", got[0]["text"])
+
+
 class LoadsAs(unittest.TestCase):
     """An FF V map that loads under another map's id reads that map's event triggers and NPCs, and its own exits."""
 

@@ -125,8 +125,9 @@ def reward_keys(effects):
 
 def classify(r, owned):
     """(rule, severity) of a script of the remaster's that still runs, or None when nobody would mind.
-    owned: the room stands for an SNES map the mod changed; else the mod left the map alone and the remaster's own is
-    the port, wrong only where it goes by a story flag (which a ported game never sets as the remaster would)."""
+    owned: the room stands for an SNES map the mod changed, or for none anybody knows of (what the mod made of the
+    place is unknown); else the mod left the map alone and the remaster's own is the port, wrong only where it goes by
+    a story flag (which a ported game never sets as the remaster would)."""
     w = weight(r)
     if w is None:
         return None
@@ -155,10 +156,11 @@ def live(seed, rooms=None, depth=0):
             maps = som.get(room, [])
             m, row = maps[0] if maps else (None, None)
             owned = [(m, row, [o for o in objs if acts(o)])]
+        ours = is_owned or not som.get(room)
         what = "although the port owns" if is_owned else "in a room the port leaves to the remaster,"
         m0 = owned[0][0]
         # the room's own script: a scene it plays by itself on entering, from this story state
-        c = classify(res, is_owned)
+        c = classify(res, ours)
         if c and c[0] != "ported-reward" and (res.heavy() or res.lines()):
             out.append(finding(AUDIT, "entry-scene", room, sev_of("high" if res.heavy() else "medium"),
                                f"{room}{seed.area(room)}: entering can play the remaster's own scene ({res.summary()}) "
@@ -180,14 +182,15 @@ def live(seed, rooms=None, depth=0):
                 name = rooms.names.get(v, f"script {v}")
                 if r:
                     sets |= set(r.sets())
-                c = classify(r, is_owned)
+                c = classify(r, ours)
                 if not c:
                     continue
                 rule, sev = c
                 if rule == "ported-reward":         # for the rewards audit: what the port's own edits give, live
                     seed.shared.setdefault("native_gives", set()).update(reward_keys(r.effects))
                 near = f" For SNES map {m}, {_near(seed, m, row, o)}" if is_owned else ""
-                reads = "" if is_owned else " It goes by story flag(s) " + ", ".join(
+                near = near or ("" if som.get(room) else " No SNES map is known to be this room.")
+                reads = "" if ours else " It goes by story flag(s) " + ", ".join(
                     f"{seg + 1}:{i}" for seg, i in sorted(r.reads)[:6]) + "."
                 out.append(finding(AUDIT, rule, f"{room}:{o['layer']}:e{eid}", sev_of(sev),
                                    f"{room}{seed.area(room)}: the remaster's own {name} still runs from "
