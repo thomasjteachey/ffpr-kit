@@ -81,13 +81,13 @@ class Stale(unittest.TestCase):
 
     def test_what_the_last_install_had_and_this_one_dropped(self):
         doc = {"files": {f"{self.M}/a.json": "1"}, "complete": []}
-        prev = [f"{self.M}/a.json", f"{self.M}/sc_ai_bnw_001.json", "BepInEx/config/T.cfg", "BepInEx/plugins/TestMod/old.dll"]
-        self.assertEqual(manifest.stale(prev, doc), ["BepInEx/plugins/TestMod/old.dll", f"{self.M}/sc_ai_bnw_001.json"])
+        prev = [f"{self.M}/a.json", f"{self.M}/sc_ai_mod_001.json", "BepInEx/config/T.cfg", "BepInEx/plugins/TestMod/old.dll"]
+        self.assertEqual(manifest.stale(prev, doc), ["BepInEx/plugins/TestMod/old.dll", f"{self.M}/sc_ai_mod_001.json"])
 
     def test_a_complete_folder_loses_everything_the_zip_does_not_hold(self):
         doc = {"files": {f"{self.M}/a.json": "1"}, "complete": [self.M]}
-        on_disk = [f"{self.M}/a.json", f"{self.M}/sc_ai_bnw_001.json", f"{self.M}x/other.json"]
-        self.assertEqual(manifest.stale(None, doc, on_disk), [f"{self.M}/sc_ai_bnw_001.json"])
+        on_disk = [f"{self.M}/a.json", f"{self.M}/sc_ai_mod_001.json", f"{self.M}x/other.json"]
+        self.assertEqual(manifest.stale(None, doc, on_disk), [f"{self.M}/sc_ai_mod_001.json"])
 
     def test_without_complete_a_first_install_removes_nothing(self):
         doc = {"files": {f"{self.M}/a.json": "1"}, "complete": []}

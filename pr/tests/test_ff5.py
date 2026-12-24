@@ -206,6 +206,7 @@ class PortTest(unittest.TestCase):
 
     def test_legible_weapon(self):
         import ff5_idmap as M5
+        import port_ff5 as P
         content = {int(r["id"]): r for r in self.gd.table("content")}
         row = content[self.p.content_of_item(3)]
         msg = self.p.mm.text("system_en")
@@ -214,6 +215,8 @@ class PortTest(unittest.TestCase):
         self.assertTrue(name.endswith(">Cura Knife"), name)                # RPGe's Cure2 in the PR's name
         self.assertEqual(desc, "A knife that casts Cura on every hit.")
         self.assertEqual(M5.load().spell(0x18), self.p.ability_of_spell(0x18))
+        # a ROM-free port knows vanilla's names for the spell by their digests only
+        self.assertIn(P.name_mark(P._short_key("Cure2")), P.spell_name_marks(self.p.van.data)[0x18])
 
     def test_weapon_effects(self):
         import ff5_idmap as M5

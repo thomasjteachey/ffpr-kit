@@ -47,11 +47,12 @@ namespace PrKit
         // called by a plugin that runs the SNES counter, so the stock threshold is left to it
         public static void MarkSnesCounter() => AppDomain.CurrentDomain.SetData(SnesCounterKey, true);
 
+        // rate null: this caller leaves the rate to whoever sets it (another plugin's option)
         public static bool Apply(Harmony harmony, Func<float> rate, Func<bool> forceEveryStep = null)
         {
             owner = harmony;
             everyStep = forceEveryStep;
-            AppDomain.CurrentDomain.SetData(RateKey, rate);
+            if (rate != null) AppDomain.CurrentDomain.SetData(RateKey, rate);
             encounterMonitor = AccessTools.Property(typeof(FootMonitoring), "encountMonitor");
             var method = AccessTools.Method(typeof(FootMonitoring), "ImmediatelyBeforeMoveingAction");
             if (encounterMonitor == null || !Hooks.Patch(harmony, method, typeof(RandomEncounterFrequency),

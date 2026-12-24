@@ -40,8 +40,8 @@ def vanilla_extra():
 
 
 class ProcPorter:
-    def __init__(self, van, bnw, tables, sp, log, profile=None):
-        self.van, self.bnw, self.tables, self.sp, self.log = van, bnw, tables, sp, log
+    def __init__(self, van, mod, tables, sp, log, profile=None):
+        self.van, self.mod, self.tables, self.sp, self.log = van, mod, tables, sp, log
         self.special_procs = dict(VANILLA_SPECIAL_PROCS)
         self.special_procs.update(getattr(profile, "special_procs", None) or {})
         self.odds = getattr(profile, "proc_odds", None)
@@ -108,7 +108,7 @@ class ProcPorter:
         applied where a mod's bits differ."""
         import ff6snes as S
         wt, odd, changed = self.tables["weapon"], [], []
-        for iv, ib in zip(S.items(self.van), S.items(self.bnw)):
+        for iv, ib in zip(S.items(self.van), S.items(self.mod)):
             m = M.item(iv.id)
             if not m or m[0] != "weapon" or m[1] not in wt.rows:
                 continue
@@ -149,7 +149,7 @@ class ProcPorter:
         their spells: it decides procs some other way, so keep vanilla's."""
         import ff6snes as S
         procs = cleared = 0
-        for iv, ib in zip(S.items(self.van), S.items(self.bnw)):
+        for iv, ib in zip(S.items(self.van), S.items(self.mod)):
             m = M.item(iv.id)
             if m and m[0] == "weapon" and iv.raw[18] & 0x40:
                 procs += 1
@@ -169,7 +169,7 @@ class ProcPorter:
         done, sets = 0, []
         for g in range(self.MORPH_SET_COUNT):
             at = self.MORPH_SETS + 4 * g
-            a, b = list(self.van.data[at:at + 4]), list(self.bnw.data[at:at + 4])
+            a, b = list(self.van.data[at:at + 4]), list(self.mod.data[at:at + 4])
             if a == b:
                 continue
             pa, pb = [M.item_content(i) for i in a], [M.item_content(i) for i in b]
@@ -202,7 +202,7 @@ class ProcPorter:
         changed = 0
         for i in range(384):
             at = self.MONSTERS + self.MONSTER_SIZE * i + self.MORPH_BYTE
-            v, b = self.van.data[at], self.bnw.data[at]
+            v, b = self.van.data[at], self.mod.data[at]
             if v == b:
                 continue
             rate, g, mid = b >> 5, b & 0x1F, M.monster(i)
@@ -212,7 +212,7 @@ class ProcPorter:
                     changed += 1
                 continue
             at = self.MORPH_SETS + 4 * g
-            items = [M.item_content(x) for x in self.bnw.data[at:at + 4]]
+            items = [M.item_content(x) for x in self.mod.data[at:at + 4]]
             if None in items:
                 continue
             e = by_id.get(mid)
@@ -249,7 +249,7 @@ class ProcPorter:
                 self.write_extra(out_dir, extra)
             return self.changed
         self.usage()
-        vprocs, bprocs = self.weapons(self.van), self.weapons(self.bnw)
+        vprocs, bprocs = self.weapons(self.van), self.weapons(self.mod)
         copies = self.vanilla_copies(vprocs)
         # vanilla's change-ability copies (Tempest -> Wind Slash) count as copies too
         for e in self.extra["change_ability_by_weapon"]:
@@ -260,7 +260,7 @@ class ProcPorter:
         for spell_id, proc_id in copies.items():
             self.sync(proc_id, spell_id)
         entries, changes, new, rates, skipped = [], [], [], {}, []
-        for it in S.items(self.bnw):
+        for it in S.items(self.mod):
             m = M.item(it.id)
             if not m or m[0] != "weapon":
                 continue
@@ -316,5 +316,5 @@ class ProcPorter:
         odd = sorted({e["ability_per"] for e in entries})
         self.log(f"weapon procs: {len(entries)} weapons ({len(gained)} new, {len(swapped)} other spell, "
                  f"{len(lost)} removed; chances {odd}%), {len(changes)} attack swaps (vanilla {len(old_changes)}); "
-                 f"{len(new)} new proc copies; {len(self.changed['ability']) - len(new)} copies synced to BNW's spell")
+                 f"{len(new)} new proc copies; {len(self.changed['ability']) - len(new)} copies synced to the mod's spell")
         return self.changed

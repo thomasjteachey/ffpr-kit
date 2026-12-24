@@ -19,6 +19,7 @@ Output: pr/mods/<Name>/ (a Magicite folder). Nothing of the ROM is copied except
 and text.
 """
 import glob
+import hashlib
 from collections import Counter
 import json
 import os
@@ -47,11 +48,15 @@ def _key(text):
     return re.sub(r"[^a-z0-9]", "", (text or "").lower())
 
 
+def _short_key(text):
+    s = _key(text)
+    return s[:-1] if len(s) > 1 and s.endswith("1") else s
+
+
 def abbreviates(short, full):
     """short is an abbreviation of full: its letters in order, the same first letter ("StmcAcid" of
     "Stomach Acid", "EShock" of "Electric Shock"); a trailing 1 is dropped ("Fire1")."""
-    s, f = _key(short), _key(full)
-    s = s[:-1] if len(s) > 1 and s.endswith("1") else s
+    s, f = _short_key(short), _key(full)
     if not s or not f or s[0] != f[0]:
         return False
     it = iter(f)
@@ -97,7 +102,10 @@ class Port(SnesPort):
     # and FF V's SNES ATB on it, on by default (user, 2026-12-11: a seed option, on; kit PrKit/Ff5/OriginalAtb)
     snes_atb = "snes"
 
-    def __init__(self, mod_data, name, vanilla_data=None, gd=None, idmap=None, out=None, combat=None, atb=None):
+    def __init__(self, mod_data, name, vanilla_data=None, gd=None, idmap=None, out=None, combat=None, atb=None,
+                 declared=()):
+        """declared: [{"id", "data"}] catalogue patches the caller says the mod has, for an image that was not
+        assembled with them (a seed's options decide them, the shipped base has the defaults)."""
         super().__init__(name, "ff5", gd, idmap or M5.load(), out, combat, atb)
         self.van = F5.Game(vanilla_data if vanilla_data is not None else open(F5.vanilla_rom_path(), "rb").read())
         self.mod = F5.Game(mod_data, self.van.rl)
@@ -105,7 +113,9 @@ class Port(SnesPort):
         # the known code patches the mod carries (patch_catalog: the kit's data/snes_patches.json and the mod's own
         # registered catalogue, base "ff5") and what they give the port:
         # a chest hook's reward codes, a reward table's slots
-        self.patches = self.known_patches()
+        found = self.known_patches()
+        have = {p["id"] for p in found}
+        self.patches = found + [p for p in declared if p["id"] not in have]
         self.chest_codes = {int(k, 16): v for p in self.patches for k, v in p.get("data", {}).get("chest_codes", {}).items()}
         # a mod's progressive rewards: an ability or spell reward id is a slot in a table of chains ({kind: (offset,
         # entry size)}; the patch's data)
@@ -209,7 +219,46 @@ class Port(SnesPort):
                         self._learned[F5.learned_index(a)] = c
         return self._learned.get(index)
 
+    def starting_job_slots(self):
+        """Where a known patch says the starting jobs are, one (job, spell) pair per party member (the patch's data
+        "starting_jobs"), or None: the addresses the mod's own command reads."""
+        import patch_catalog as PCat
+        return next(([PCat.offset(at) for at in p["data"]["starting_jobs"]] for p in self.patches
+                     if p.get("data", {}).get("starting_jobs")), None)
+
     # --- stages -------------------------------------------------------------------------------
+    def port_character_names(self):
+        """The names the game gives Lenna, Galuf, Faris and Krile (Bartz's is the player's), when the mod has others."""
+        names = character_names(self.mod.data)
+        same = character_name_marks(self.van.data)
+        msg, n = self.mm.text("system_en"), 0
+        for key, raw, mark in zip(CHARACTER_KEYS, names, same):
+            if name_mark(raw) == mark:
+                continue
+            name = clean(self.van.rl.codec("magic_name").decode(raw.rstrip(b"\xff")))
+            if name and readable(name):
+                msg[key] = name
+                n += 1
+            elif name:
+                self.skip(f"character name {key}: {name!r} has codes no table gives")
+        self.report["text"]["character_names"] = n
+
+    def port_levels(self):
+        """The EXP each level needs, where the mod changed it."""
+        van, mod = level_exp(self.van.data), level_exp(self.mod.data)
+        if van == mod:
+            return
+        t = self.mm.table("exp_table")
+        n = 0
+        for i, r in t.rows.items():
+            if (r["type_id"], r["group_id"]) != CHARACTER_EXP:
+                continue
+            lv = int(r["lv"]) - 1
+            if lv < len(mod) and mod[lv] != van[lv]:
+                t.set(i, "total_exp", mod[lv])
+                n += 1
+        self.report["tables"]["exp_table"] = n
+
     def items_given(self):
         """The item ids the mod hands out: its shops, chests, event rewards and monsters."""
         out = {i for kind, stock in self.mod.shops() if kind & 7 for i in stock}
@@ -479,7 +528,8 @@ class Port(SnesPort):
 
     # --- legible weapons ---------------------------------------------------------------------
     def spell_names(self, sid):
-        """(the PR's name for SNES spell sid, the mod's own names for it: long and short)."""
+        """(the PR's name for SNES spell sid, the mod's own names for it: long and short; none where a ROM-free port
+        has vanilla's, which spell_name_marks knows)."""
         if not hasattr(self, "_shorts"):
             self._spells = {s.id: s for s in self.mod.spells()}
             magic, attacks = self.mod.texts("magic_name"), self.mod.texts("attack_name")
@@ -501,10 +551,12 @@ class Port(SnesPort):
     def legible_weapon(self, v, m):
         """(name, description) in the PR's words for a weapon the mod changed; None for either keeps the usual.
         A weapon named after the spell it casts takes the PR's name for that spell ("Cure2 Knife" -> "Cura Knife");
-        creature killers spell out the type; every proc weapon says what it casts and how often."""
-        if m.props == v.props and m.name == v.name:
+        creature killers spell out the type; every proc weapon says what it casts and how often. One that kept its name
+        keeps the PR's, and is "a weapon" in its description (a ROM-free port has no vanilla name to read)."""
+        same = m.name == v.name
+        if m.props == v.props and same:
             return None, None
-        words = clean(m.name).split(" ")
+        words = ["", "Weapon"] if same else clean(m.name).split(" ")
         if len(words) < 2:
             return None, None
         noun = NAMES["nouns"].get(words[-1], words[-1])
@@ -512,10 +564,12 @@ class Port(SnesPort):
         p = m.props
         at, pct, sid = p.get("atk_type"), p.get("param2", 0), p.get("param3", 0)
         if at in NAMES["proc_types"] and pct and sid:
+            marks = spell_name_marks(self.van.data)      # asked for either way, so a build with a ROM records it
             pr, own = self.spell_names(sid)
             if not pr or self.ability_of_spell(sid) is None:     # no PR spell to cast: no proc is ported
                 return None, None
-            named = any(abbreviates(prefix, x) for x in own | {pr})
+            named = not same and (any(abbreviates(prefix, x) for x in own | {pr}) or
+                                  not own and name_mark(_short_key(prefix)) in marks[sid])
             name = f"{pr} {noun}" if named else None
             how = "on every hit" if pct >= 100 else f"on about {pct}% of its hits"
             return name, f"{a_an(noun.lower()).capitalize()} that casts {pr} {how}."
@@ -528,7 +582,7 @@ class Port(SnesPort):
             what = ("every kind of monster" if word == "Omni" else
                     ", ".join(known[:-1]) + (" and " if len(known) > 1 else "") + known[-1] if known else None)
             # a kind the PR has no species for (toads, heavy monsters): no edge in the PR, so a plain description
-            return (f"{word} Killer {noun}",
+            return (None if same else f"{word} Killer {noun}",
                     f"{a_an(noun.lower()).capitalize()} that is effective against {what}." if what
                     else f"{a_an(noun.lower()).capitalize()}.")
         return None, None
@@ -1225,8 +1279,7 @@ class Port(SnesPort):
                 return got
             if kind_of == "starting_jobs":
                 jobs, spells = [], []
-                for addr in commands[op]["jobs"]:
-                    offset = EV.hirom(addr)
+                for offset in self.starting_job_slots() or map(EV.hirom, commands[op]["jobs"]):
                     job = self.idm.job(mod[offset])
                     if not job:
                         missing["starting_job"] += 1
@@ -1565,8 +1618,8 @@ class Port(SnesPort):
         group, path = rel.split("/", 1)
         return group, path
 
-    STAGES = ("port_items", "port_item_events", "port_spells", "port_monsters", "port_formations", "port_key_items", "port_shops",
-              "port_chests", "port_rewards", "port_reward_lines", "port_weapon_effects", "port_names", "port_dialogue",
+    STAGES = ("port_levels", "port_items", "port_item_events", "port_spells", "port_monsters", "port_formations", "port_key_items", "port_shops",
+              "port_chests", "port_rewards", "port_reward_lines", "port_weapon_effects", "port_names", "port_character_names", "port_dialogue",
               "write_battle_extra")
     WRITE_STAGES = ("port_events",)
     vanilla_rom_path = staticmethod(F5.vanilla_rom_path)
@@ -1584,6 +1637,49 @@ class Port(SnesPort):
 
 
 ARMOR_NONE = F5.ARMOR.start
+
+
+LEVEL_EXP = (0x115000, 99)              # D1/5000: the total EXP of levels 1-99, 3 bytes each
+CHARACTER_EXP = ("1", "1")              # exp_table.csv's (type, group) of the characters' levels: the same 99 figures
+
+
+def level_exp(rom):
+    at, n = LEVEL_EXP
+    raw = rom[at: at + 3 * n]
+    return [int.from_bytes(raw[3 * i: 3 * i + 3], "little") for i in range(n)]
+
+
+CHARACTER_NAMES = (0x00BEC9, 4, 8)      # C0/BEC9: four names of eight letters, $FF past the end
+CHARACTER_KEYS = ("MSG_CHAR_NAME_02", "MSG_CHAR_NAME_03", "MSG_CHAR_NAME_04", "MSG_CHAR_NAME_05")
+
+
+def character_names(rom):
+    at, n, size = CHARACTER_NAMES
+    return [bytes(rom[at + size * i: at + size * (i + 1)]) for i in range(n)]
+
+
+def name_mark(raw):
+    return hashlib.sha256(raw.encode("utf-8") if isinstance(raw, str) else raw).hexdigest()[:16]
+
+
+@fact
+def character_name_marks(van):
+    """A digest of each of the vanilla names (a fact: a ROM-free port carries no vanilla text)."""
+    return [name_mark(raw) for raw in character_names(van)]
+
+
+@fact
+def spell_name_marks(van):
+    """Per spell, digests of its vanilla names (long and short) as a weapon named after it writes them (a fact: a
+    ROM-free port carries no vanilla text)."""
+    game = F5.Game(van)
+    magic, attacks = game.texts("magic_name"), game.texts("attack_name")
+    out = []
+    for s in game.spells():
+        i = s.id - F5.SPELL_NAMES
+        short = magic[s.id] if i < 0 else attacks[i] if i < len(attacks) else ""
+        out.append(sorted({name_mark(_short_key(clean(x))) for x in (s.name, short) if _short_key(clean(x))}))
+    return out
 
 
 @fact
