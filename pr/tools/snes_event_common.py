@@ -167,15 +167,18 @@ def match_object(objs, kind, x, y):
 
 
 def scripted_on(objs, x, y):
-    """The PR objects on cell (x, y) that run a script when the player acts on them and are neither NPCs nor doors
-    (the remaster's event objects: a pedestal, a sealed weapon, a boss's spot), the room's own layout first. Where an
-    SNES NPC has no PR NPC, these are what the player talks to in its place."""
+    """The PR objects at cell (x, y) that run a script when the player acts on them and are neither NPCs nor doors
+    (the remaster's event objects: a pedestal, a sealed weapon, a piano, a boss's spot), the room's own layout first:
+    those on the cell, else those one cell from it (the remaster puts a piano's object on the piano, the SNES its NPC
+    on the stool). Where an SNES NPC has no PR NPC, these are what the player talks to in its place."""
     out = []
     for fn, t, ox, oy, p in objs:
-        if (ox, oy) == (x, y) and t not in (NPC_TYPE, 3) and (p.get("script_id") or 0) > 0 and "entity_id" in p:
-            out.append((fn != "entity_default.json", p["entity_id"], p))
+        dist = abs(ox - x) + abs(oy - y)
+        if dist <= 1 and t not in (NPC_TYPE, 3) and (p.get("script_id") or 0) > 0 and "entity_id" in p:
+            out.append((dist, fn != "entity_default.json", p["entity_id"], p))
+    near = min((r[0] for r in out), default=0)
     seen, rows = set(), []
-    for _late, eid, p in sorted(out, key=lambda r: r[:2]):
+    for _dist, _late, eid, p in sorted((r for r in out if r[0] == near), key=lambda r: r[:3]):
         if eid not in seen:
             seen.add(eid)
             rows.append(p)

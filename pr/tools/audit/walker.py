@@ -252,8 +252,8 @@ def game_shape(lines):
             out["party"].append(p[1])
         elif p[0] in ("prflag", "chest"):
             out["prflags"].append(" ".join(p))
-        elif p[0] in ("stuck", "error", "unsettled"):
-            out["stuck"] = line
+        elif p[0] in ("stuck", "error", "unsettled", "held"):
+            out["stuck"] = out["stuck"] or line         # (held battle: a fight its own script holds, ended by force)
         elif p[0] in ("routed", "own", "absent", "hidden", "entered"):
             out["how"] = (out["how"] + ", " if out["how"] else "") + line
         elif p[0] == "script":
@@ -463,8 +463,9 @@ def run_batch(workshop, path, machine, wait=180):
     """Run a batch on a test machine through the workshop's runner -> [run log paths] (from its report)."""
     logs = os.path.join(workshop, "build", "test_logs")
     before = set(os.listdir(logs)) if os.path.isdir(logs) else set()
+    # --stale 2: a test game still up in this lane when this runner holds the machine is a walk that was stopped
     cmd = [sys.executable, os.path.join(workshop, "tools", "remote_batch.py"), "--machine", machine, "--no-reuse",
-           "--wait", str(wait), path]
+           "--wait", str(wait), "--stale", "2", path]
     r = subprocess.run(cmd, cwd=workshop, capture_output=True, text=True, encoding="utf-8", errors="replace")
     tail = (r.stdout + r.stderr)[-1200:]
     out = []
@@ -545,6 +546,8 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         for log in logs:
             seen.update(read_log(log))
         reads = read_bits(port)
+        # (a case the game never played, held in a battle the walker couldn't end, has no record: the next walk's)
+        seen = {k: v for k, v in seen.items() if not (v and v[0].startswith("error the game is held"))}
         done = [(c, seen[c["id"]], *judge(port, c, seen[c["id"]], records, reads)) for c in todo if c["id"] in seen]
         save(evidence_path, record(evidence, done, port.name, tools))
         n = {v: sum(1 for d in done if d[2] == v) for v in ("harmless", "confirmed")}

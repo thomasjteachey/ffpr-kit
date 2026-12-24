@@ -67,7 +67,18 @@ namespace PrKit.Events
         static (int X, int Y)? near;
         static float since, limit, started;
         static bool inFight, stuckSaid;
-        static int dead;
+        static int dead, heldFights;
+        static float fightSince;
+
+        // a battle that knocking the monsters out doesn't end: its battle script holds it (a fight the story decides,
+        // like one the party is meant to lose). Every script is ended, then the monsters: the game judges a battle
+        // with no script running won.
+        static void EndHard()
+        {
+            try { Integrator.Instance?.ExitAll(); }
+            catch (Exception e) { Kit.Warn("[walk] ExitAll: " + e.Message); }
+            Harness.EndFight();
+        }
         static readonly List<string> lines = new List<string>();
         static readonly List<string> scripts = new List<string>();
         static readonly List<(int Bit, bool On)> setBits = new List<(int, bool)>();
@@ -248,6 +259,13 @@ namespace PrKit.Events
                     {
                         if (basePicture == null) return "error: walk: `snesev walk base` first";
                         if (phase != Phase.Idle && phase != Phase.Done) return $"error: walk {id} runs";
+                        if (heldFights >= 2 && Harness.InBattle && !Harness.StaleBattle())
+                        {
+                            // two cases in a row ended inside a battle nothing ends: the rest of this launch would only
+                            // wait on it. Each case left says so at once; the next launch plays them.
+                            phase = Phase.Done;
+                            return result = $"walk error {(a.Length > 2 ? a[2] : "?")} | the game is held in a battle the walker can't end";
+                        }
                         if (a.Length < 7 || !int.TryParse(a[3], out prMap) || !int.TryParse(a[4], out point) || !int.TryParse(a[5], out snesMap))
                             return "error: snesev walk start ID MAP POINT SNESMAP e<entity>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]";
                         id = a[2];
@@ -258,6 +276,7 @@ namespace PrKit.Events
                         bitsHex = null; limit = 60f; near = null;
                         setBits.Clear();
                         SnesEventPrHost.WalkFacing = -1;
+            heldFights = Harness.InBattle && !Harness.StaleBattle() ? heldFights + 1 : 0;
                         foreach (var x in a.Skip(7))
                         {
                             if (x.StartsWith("bits=")) bitsHex = x.Substring(5);
@@ -323,6 +342,7 @@ namespace PrKit.Events
             if (here != null && pkg != null)
                 lines.Add($"here {here.Value.SnesMap} {(pkg.Owned.Contains(here.Value.SnesMap) ? "owned" : "unowned")}");
             SnesEventPrHost.WalkFacing = -1;
+            heldFights = Harness.InBattle && !Harness.StaleBattle() ? heldFights + 1 : 0;
             result = $"walk done {id} | " + string.Join("; ", lines) + $"; seconds {Time.realtimeSinceStartup - started:0.0}";
             Kit.Info("[walk] " + result);
             phase = Phase.Done;
@@ -349,8 +369,13 @@ namespace PrKit.Events
             // a fight: counted once, ended once it plays; a window or a question: action
             bool fight = Harness.InBattle && !Harness.StaleBattle();
             if (fight && !inFight && phase >= Phase.Act) fights++;
+            if (fight && !inFight) fightSince = now;
             inFight = fight;
-            if (fight && !Harness.BattleOpening() && frames % 45 == 0) Harness.EndFight();
+            if (fight && !Harness.BattleOpening() && frames % 45 == 0)
+            {
+                if (now - fightSince > 20f) { if (!lines.Contains("held battle")) lines.Add("held battle"); EndHard(); }
+                else Harness.EndFight();
+            }
             if (busy != null && frames % 12 == 0 && phase != Phase.Warp) Harness.HoldKey("action", 2);
             if (phase >= Phase.Act)
             {
