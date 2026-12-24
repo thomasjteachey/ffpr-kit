@@ -17,8 +17,8 @@ namespace PrKit.Events
     //   snesev walk base                      the story state every case starts from: the remaster's story and chest
     //                                         flags and the VM's bits as they are now (a new game's, past its opening)
     //   snesev walk start ID MAP POINT SNESMAP TARGET [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]
-    //                                         TARGET: e<entity id> (its action asked, as talking to it or stepping on
-    //                                         it asks), or `enter` (only the room entered). SNESMAP: the SNES map the
+    //                                         TARGET: e<entity id> (its action asked, as talking to it or stepping on it
+    //                                         asks; e<id>/<id>: the first of them that is there), or `enter` (only the room entered). SNESMAP: the SNES map the
     //                                         room stands for (-1: the router chooses). bits: the VM's bits for the case
     //                                         (default: the base's), then set: bits set (+) and cleared (-), the
     //                                         trigger's own conditions. face: the way the party is taken to face (0 up,
@@ -64,7 +64,8 @@ namespace PrKit.Events
         static Phase phase = Phase.Idle;
         static Picture basePicture, before;
         static string id = "", result = "", target = "", bitsHex;
-        static int prMap, point, snesMap, entity, quiet, fights, frames;
+        static int prMap, point, snesMap, quiet, fights, frames;
+        static int[] entities = Array.Empty<int>();
         static (int X, int Y)? near;
         // a step case (target c<x>,<y>: a PR cell): the cell, the key that walks onto it and the router's count before
         static (int X, int Y)? cell;
@@ -249,7 +250,7 @@ namespace PrKit.Events
                 if (p == null) continue;
                 var (x, y) = CellOf(fc, e);
                 if (Math.Abs(x - cell.X) + Math.Abs(y - cell.Y) > 2) continue;
-                sb.Append($" e{p.EntityId}/{p.ObjectType}@{x},{y}{(e.gameObject != null && !e.gameObject.activeInHierarchy ? " hidden" : "")}");
+                sb.Append($" e{p.EntityId}/{p.ObjectType}@{x},{y}{(Shows(e) ? "" : " hidden")}");
             }
             return sb.ToString();
         }
@@ -277,14 +278,14 @@ namespace PrKit.Events
                             return result = $"walk error {(a.Length > 2 ? a[2] : "?")} | the game is held in a battle the walker can't end";
                         }
                         if (a.Length < 7 || !int.TryParse(a[3], out prMap) || !int.TryParse(a[4], out point) || !int.TryParse(a[5], out snesMap))
-                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]";
+                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>[/<entity>...]|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]";
                         id = a[2];
                         target = a[6].ToLowerInvariant();
-                        entity = -1; cell = null;
+                        entities = Array.Empty<int>(); cell = null;
                         if (target.StartsWith("c") && target.Split(',') is { Length: 2 } xy && int.TryParse(xy[0].Substring(1), out int cx) && int.TryParse(xy[1], out int cy))
                             cell = (cx, cy);
-                        else if (target != "enter" && !(target.StartsWith("e") && int.TryParse(target.Substring(1), out entity)))
-                            return "error: walk: the target is e<entity id>, c<x>,<y> (a cell the party steps onto) or enter";
+                        else if (target != "enter" && !(target.StartsWith("e") && Array.TrueForAll(entities = target.Substring(1).Split('/').Select(t => int.TryParse(t, out int n) ? n : -1).ToArray(), n => n >= 0)))
+                            return "error: walk: the target is e<entity id>[/<entity id>...] (the first that is there), c<x>,<y> (a cell the party steps onto) or enter";
                         bitsHex = null; limit = 60f; near = null;
                         setBits.Clear();
                         SnesEventPrHost.WalkFacing = -1;
@@ -330,6 +331,8 @@ namespace PrKit.Events
             var w = fc.ConvertCellPositionToWorldPosition(new Vector3(x - o.X, y - o.Y, 0));
             fc.player.transform.position = new Vector3(w.x, w.y, fc.player.transform.position.z);
         }
+
+        static bool Shows(FieldEntity e) => e.gameObject == null || e.gameObject.activeInHierarchy;
 
         // the tilemap cell an object of the field stands on
         static (int X, int Y) CellOf(Last.Map.FieldController fc, FieldEntity e)
@@ -488,11 +491,14 @@ namespace PrKit.Events
                         FieldEntity hit = null;
                         if (cell == null)
                         {
+                            // (of several, the first that shows; else the first that is there at all)
                             if (fc?.entityList != null)
-                                foreach (var e in fc.entityList)
-                                    if (e?.Property != null && e.Property.EntityId == entity) { hit = e; break; }
+                                foreach (int id in entities)
+                                    foreach (var e in fc.entityList)
+                                        if (e?.Property != null && e.Property.EntityId == id &&
+                                            (hit == null || !Shows(hit) && Shows(e))) hit = e;
                             if (hit == null || ep == null) { lines.Add("absent"); Finish(); return; }
-                            if (hit.gameObject != null && !hit.gameObject.activeInHierarchy) lines.Add("hidden");
+                            if (!Shows(hit)) lines.Add("hidden");
                             else if (hit.TryCast<EventTriggerEntity>() != null)
                             {
                                 // an object the party steps on: walked onto like a bare cell, so the game itself asks for it

@@ -469,7 +469,8 @@ namespace PrKit.Events
 
         // The trigger an action on a PR object means, of the several it can stand for: story variants of one NPC (the one
         // whose show bit is set), an NPC and the step trigger before it, neighbouring step triggers the remaster made one
-        // object. One whose case list runs an event now comes before one that has nothing to do; among those the step
+        // object. One whose case list runs an event now comes before one that has nothing to do; among those an NPC of the
+        // very cell the party stepped on (the SNES's stands there and answers before anyone could step on), the step
         // trigger the party stands on, then the NPC on the cell the party faces (two NPCs side by side the remaster made
         // one object).
         static SnesEventPackage.Trigger Pick(List<SnesEventPackage.Trigger> hits, int snesMap, SnesEventPackage.Room room, SnesEventPackage.PrRoom pr)
@@ -480,7 +481,7 @@ namespace PrKit.Events
             if (runs.Count < 2) return runs.FirstOrDefault() ?? shown[0];
             (int X, int Y)? on = SnesEventRunner.PlayerCell() is { } cell ? pr.SnesCell(cell.X, cell.Y) : null;
             var ahead = on is { } o ? Ahead(o) : null;
-            return runs.Find(t => t.Kind == "tile" && (t.X, t.Y) == on) ?? runs.Find(t => t.Kind == "npc" && (t.X, t.Y) == ahead) ?? runs[0];
+            return runs.Find(t => t.Kind == "npc" && (t.X, t.Y) == on) ?? runs.Find(t => t.Kind == "tile" && (t.X, t.Y) == on) ?? runs.Find(t => t.Kind == "npc" && (t.X, t.Y) == ahead) ?? runs[0];
         }
 
         // the cell the party faces from (x, y); null without a field

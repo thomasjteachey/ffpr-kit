@@ -70,7 +70,7 @@ def _point(seed, room):
 
 def _tied(seed, m, x, y, entry=None, event=None):
     """(room row, target, entry) of what answers SNES map m's trigger at (x, y) in the game, or None: "e<entity>", the
-    PR object the package ties to it, else "c<x>,<y>", the PR cell of a step trigger the router answers by cell (a
+    PR object the package ties to it ("e<entity>/<entity>": objects of different story layouts, whichever is there), else "c<x>,<y>", the PR cell of a step trigger the router answers by cell (a
     room's "steps").
     A step cell of the router's comes before an object that can be missing: the router leaves the cell to the object
     only while it is there. Of several objects, the one that stands for the fewest other cells: the others may be a
@@ -90,7 +90,12 @@ def _tied(seed, m, x, y, entry=None, event=None):
     always = [h for h in hits if False not in seed.met(h[0]["name"], int(h[1][1:]))]
     hits = always + steps + [h for h in hits if h not in always]
     holds = [h for h in hits if any(e == event for _c, e in (seed.pkg["entries"].get(str(h[2])) or {}).get("cases", []))]
-    return (holds or hits or [None])[0]
+    first = (holds or hits or [None])[0]
+    if first and first[1][0] == "e" and first not in always:
+        r, t, entry = first
+        rest = [h[1][1:] for h in holds or hits if h[1][0] == "e" and h[1] != t and (h[0]["name"], h[2]) == (r["name"], entry)]
+        first = (r, "/".join([t, *dict.fromkeys(rest)]), entry)
+    return first
 
 
 def shown(seed, m, entry, cell=None):
@@ -345,11 +350,22 @@ def rewards_of(seed, e):
     return [(s["kind"], s["value"]) for s in rows if s["kind"]]
 
 
-def against_snes(seed, g, rec, home, reads, rewards=()):
+def through_door(seed, case, g):
+    """Whether the game's party left through an SNES exit on the trigger's own cell: with a door there too (a PASS
+    row), the exit takes the party once the event is over, and the SNES record ends with the event."""
+    from snes_event_common import PASS
+    m, near, here = str(case["snes_map"]), case.get("near"), g["here"]
+    return bool(near and here and here[0] in ((seed.pkg.get("exits") or {}).get(m) or ())
+                and any(t[1:3] == list(near) and t[7:8] == [PASS]
+                        for r in seed.pkg["maps"].get(m, {}).get("rooms", []) for t in r["triggers"]))
+
+
+def against_snes(seed, g, rec, home, reads, rewards=(), door=False):
     """[difference] between a game record and an SNES record of one event. home: the SNES map the game played it on (the
     record can be of the same event on another map: its "map"). rewards: what the event's own commands give
     (rewards_of): with a fight, the two records also hold what each game's fight dropped and taught, so there the
-    event's rewards are looked for in the game's record instead of the two compared whole."""
+    event's rewards are looked for in the game's record instead of the two compared whole. door: the game's party left
+    by the exit on the trigger's cell (through_door)."""
     s = compare.shape(rec["trace"], False)
     if s["stuck"]:
         return None
@@ -385,7 +401,7 @@ def against_snes(seed, g, rec, home, reads, rewards=()):
     ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
     home, began = ids.get(home, home), rec.get("map", home)
     smap = None if s["map"] == ids.get(began, began) else s["map"]
-    if smap is None and g["map"] is not None and home not in _snes_maps(seed, g["map"]):
+    if smap is None and g["map"] is not None and not door and home not in _snes_maps(seed, g["map"]):
         out.append(f"the SNES stays on map {home}, the game ends on PR map {g['map']}")
     elif smap is not None and g["map"] is None:
         out.append(f"the SNES ends on map {smap}, the game stays in its room")
@@ -429,13 +445,15 @@ def judge(seed, case, lines, records, reads):
         return "harmless", f"in the game ({how}) nothing is given, fought or left{flags}"
     if case["kind"] == "look":
         return "confirmed", f"in the game nothing answers on the cell ({g['near'] or 'no object list'})"
+    if "routed" not in how:
+        return "confirmed", f"in the game ({how}) no event of the mod's answered"
     best = None
     for e in case["events"]:
         rec = records.get(e)
         if not rec:
             continue
         home = case["snes_map"]
-        diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e))
+        diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e), through_door(seed, case, g))
         if diffs is None:
             continue
         if best is None or len(diffs) < len(best[1]):

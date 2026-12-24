@@ -400,6 +400,8 @@ class Walker(Gate):
                          ({251: 1}, {0x1A2: 1}, 1, 131, ["sc_e_0070"]))
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, got["c0007"], {}, set())[0], "confirmed")
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, ["absent", "seconds 1.0"], {}, set())[0], "harmless")
+        # a trigger nothing of the port's answered isn't shown to work, even when its event would leave nothing
+        self.assertEqual(walker.judge(None, {"kind": "routed", "events": [7], "snes_map": 1}, ["absent"], {7: {}}, set())[0], "confirmed")
 
     def test_two_ports_wording_one_finding_two_ways_both_keep_their_evidence(self):
         a = {"key": "a/r/k", "text": "as the website's seeds word it", "detail": {"events": [1]}}
@@ -669,6 +671,9 @@ class Unanswered(unittest.TestCase):
         Seed.met = staticmethod(lambda room, entity: {True, False})
         room["steps"].append([5, 6, 200])
         self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("c7,7", 200))            # (e27 may be missing: the router's cell)
+        room["steps"].pop()
+        room["triggers"].append(["npc", 5, 6, 200, -1, -1, 29])
+        self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("e27/29", 200))          # (either layout's object: the one there)
 
 
 class StoryLayouts(unittest.TestCase):
@@ -939,6 +944,26 @@ class LoadsAs(unittest.TestCase):
         rec = {"trace": ["ability +39", "bit +1FC"], "map": 5}
         got = walker.game_shape(["routed e8", "taught +914"])
         self.assertEqual(walker.against_snes(Seed(), got, rec, 5, {0x1FC}), [])
+
+    def test_a_door_on_the_triggers_cell_takes_the_party_after_the_event(self):
+        class Seed:
+            dl = {}
+            pkg = {"exits": {"207": [160]}, "items": {}, "maps": {"207": {"rooms": [
+                {"triggers": [["tile", 37, 8, 9, -1, -1, 0, 1], ["tile", 45, 8, 9, -1, -1, 0]]}]}}}
+
+            def rooms(self):
+                return {}
+
+            def snes_maps_of(self):
+                return {}
+        g = walker.game_shape(["routed step", "bit +10D", "map 261 10 31", "here 160 unowned"])
+        rec, case = {"trace": ["bit +10D"], "map": 207}, {"snes_map": 207, "near": [37, 8]}
+        door = lambda c, shape: walker.through_door(Seed(), c, shape)      # noqa: E731
+        self.assertTrue(door(case, g))
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 207, {0x10D}, (), True), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 207, {0x10D})), 1)
+        self.assertFalse(door({"snes_map": 207, "near": [45, 8]}, g))      # no door on the cell
+        self.assertFalse(door(case, walker.game_shape(["here 12 owned"])))  # not where its exits lead
 
 
 def contextlib_null():
