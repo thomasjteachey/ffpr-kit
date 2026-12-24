@@ -140,10 +140,11 @@ def build():
     equipment = P.Table("battle_equipment_asset").rows
     for row, w in P.Table("weapon").rows.items():
         snes = int(row) - 2                       # row 1 is the bare fist
-        if not 0 <= snes < 90 or str(w["battle_equipment_asset_id"]) not in equipment:
+        art = equipment.get(int(w["battle_equipment_asset_id"] or 0))
+        if not 0 <= snes < 90 or art is None:
             continue
         r = rom[0x2CE408 + 8 * snes:0x2CE408 + 8 * snes + 8]
-        weapons[row] = [equipment[w["battle_equipment_asset_id"]]["asset_name"], r[2]]
+        weapons[row] = [art["asset_name"], r[2]]
         if w["battle_effect_asset_id"] not in ("0", ""):
             shown(w["battle_effect_asset_id"], [r[4]])
 
