@@ -594,6 +594,24 @@ class OwnClearsTest(unittest.TestCase):
         self.assertFalse(EV.quiet_on_arrival([[392, 1], [0x1F1, 0]]))
 
 
+class EventBattlesTest(unittest.TestCase):
+    """The event battle table: 128 groups of two formations (C0/BD5E: 4 * battle, the second word one time in four)."""
+
+    def test_groups_and_packs(self):
+        import struct
+        import ff5_events as EV
+        data = bytearray(EV.hirom(0xD07800) + 512)
+        struct.pack_into("<6H", data, EV.hirom(0xD07800), 438, 438, 439, 439, 449, 450)
+        groups = EV.battle_groups(data)
+        self.assertEqual((len(groups), groups[0], groups[1], groups[2]), (128, (438, 438), (439, 439), (449, 450)))
+        packs = EV.FE.packs({k: groups[k] for k in (0, 1, 2)}, {439, 440, 450, 451}, EV.RARE_ODDS)
+        self.assertEqual(packs, {"0": {"formation": 438, "party": 439}, "1": {"formation": 439, "party": 440},
+                                 "2": {"formation": 449, "party": 450, "rare": {"formation": 450, "party": 451, "odds": 64}}})
+        # one formation a battle (another game's), a party the PR doesn't have
+        self.assertEqual(EV.FE.packs({7: 7, 8: 8}, {8}), {"7": {"formation": 7, "party": 8}})
+        self.assertNotIn("rare", EV.FE.packs({2: (449, 450)}, {450}, 64)["2"])
+
+
 class SongsTest(unittest.TestCase):
     """The bard's songs, which the two games name differently, are the PR's 195-202 in the same order."""
 

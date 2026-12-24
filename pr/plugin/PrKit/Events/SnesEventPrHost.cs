@@ -465,6 +465,8 @@ namespace PrKit.Events
             return steps;
         }
 
+        readonly System.Random rng = new System.Random();     // which of a battle group's two formations
+
         // --- battle: the scene so far plays, then EncountBoss with the pack's PR monster party; back on the field
         // the wait's Value says lost (1) or won (0) for the VM's battle-lost bit
         SnesEventWait Battle(SnesEventVm vm, SnesEventInstr ins)
@@ -475,6 +477,7 @@ namespace PrKit.Events
                 Note($"battle pack {pack} (no PR party)");
                 return null;
             }
+            int party = pp.Choose(rng);
             int stage = 0, frame = 0;
             bool lost = false;
             SnesEventWait w = null;
@@ -486,14 +489,14 @@ namespace PrKit.Events
                     case 0:
                         Pump();
                         if (!Idle || MapScripts.Busy) return false;
-                        var r = Harness.StartBattle(pp.Party);
-                        if (r.StartsWith("error")) { battleError = r; Log?.Invoke($"battle {pp.Party}: {r}"); return frame > 600; }
-                        Log?.Invoke($"battle: pack {pack} -> PR party {pp.Party}: {r}");
+                        var r = Harness.StartBattle(party);
+                        if (r.StartsWith("error")) { battleError = r; Log?.Invoke($"battle {party}: {r}"); return frame > 600; }
+                        Log?.Invoke($"battle: pack {pack} -> PR party {party}: {r}");
                         stage = 1; frame = 0;
                         return false;
                     case 1:
                         if (Harness.InBattle) { stage = 2; frame = 0; }
-                        else if (frame > 1800) { Log?.Invoke($"battle {pp.Party} didn't start"); return true; }
+                        else if (frame > 1800) { Log?.Invoke($"battle {party} didn't start"); return true; }
                         return false;
                     case 2:
                         if (Harness.InBattle)
