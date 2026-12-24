@@ -40,7 +40,8 @@ namespace PrKit
     //   points at group + key); added to AssetBundlePathMatch (as Magicite adds its new keys), and the
     //   address is in completeAssetDic from Load on, so the game never asks its bundles for it.
     // - new_groups: {group: {"like": an existing NPC group, "atlas": name}}: a field NPC group the game never shipped,
-    //   its atlas a renamed copy of `like`'s (ArtNewGroups.cs); the mod's frames come from `atlases` under its name.
+    //   its atlas a renamed copy of `like`'s (ArtNewGroups.cs); the mod's frames come from `atlases` under its name,
+    //   the others are `like`'s, repainted when the group has a "grade".
     // Two plugins serving the same thing: ArtClaims decides (a mod's own art over an add-on's), checked again in Tick.
     public static class ArtSwap
     {
@@ -112,7 +113,7 @@ namespace PrKit
             Hooks.Patch(h, typeof(ResourceManager), "CheckCompleteAsset", typeof(ArtSwap), postfix: nameof(CheckCompletePost));
             Hooks.Patch(h, typeof(Il2CppSystem.Asset.AssetBundlePathMatch), "GetAssetKeys", typeof(ArtSwap), postfix: nameof(GroupKeysPost));
             Hooks.Patch(h, typeof(SpriteAtlas), "GetSprite", typeof(ArtSwap), prefix: nameof(GetSpritePre),
-                postfix: liveAtlas == null ? null : nameof(GetSpritePost), args: new[] { typeof(string) });
+                postfix: nameof(GetSpritePost), args: new[] { typeof(string) });
             Hooks.Patch(h, typeof(SpriteAtlas), "GetSprites", typeof(ArtSwap), postfix: nameof(GetSpritesPost),
                 args: new[] { typeof(Il2CppReferenceArray<Sprite>) });
             if (liveAtlas != null)
@@ -653,6 +654,8 @@ namespace PrKit
         static readonly HashSet<string> askedFor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly HashSet<string> warnedFor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly List<ArtNewGroups.Group> pendingGroups = new List<ArtNewGroups.Group>();
+        static readonly Dictionary<string, ColorGrade> grades = new Dictionary<string, ColorGrade>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, Sprite> repainted = new Dictionary<string, Sprite>(StringComparer.Ordinal);
         static readonly HashSet<string> madeGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static void AddGroup(ArtNewGroups.Group g)
         {
@@ -670,6 +673,7 @@ namespace PrKit
                 {
                     newAtlases[plan.NewAtlasAddress] = (plan.LikeAtlasAddress, g.Atlas, g.Like, g.Like.ToUpperInvariant());
                     newGroupNames.Add(g.Name);
+                    if (g.Grade != null) grades[g.Atlas] = g.Grade; else grades.Remove(g.Atlas);
                 }
                 InstallGroupHooks();
             }
@@ -941,6 +945,24 @@ namespace PrKit
             return n != null && atlases.TryGetValue(n, out var m) ? m : null;
         }
 
+        // a frame of the game's in a new group's colors (null: the group has none of its own)
+        static Sprite Repainted(SpriteAtlas atlas, string frame, Sprite game)
+        {
+            if (grades.Count == 0 || game == null || atlas == null) return null;
+            var name = atlas.name;
+            if (name == null || !grades.TryGetValue(name, out var grade)) return null;
+            var key = name + "/" + frame;
+            if (!repainted.TryGetValue(key, out var made) || made == null)
+            {
+                var px = SpritePixels.Read(game, out int w, out int h);
+                grade.Apply(px);
+                repainted[key] = made = SpritePixels.Make(game, px, w, h, key);
+                made.name = frame;
+            }
+            AtlasServed++;
+            return UnityEngine.Object.Instantiate(made);
+        }
+
         static bool GetSpritePre(SpriteAtlas __instance, string name, ref Sprite __result, out bool __state)
         {
             __state = false;
@@ -963,11 +985,13 @@ namespace PrKit
             catch (Exception ex) { Hooks.WarnOnce("art GetSprite", ex); return true; }
         }
 
-        static void GetSpritePost(SpriteAtlas __instance, string name, Sprite __result, bool __state)
+        static void GetSpritePost(SpriteAtlas __instance, string name, ref Sprite __result, bool __state)
         {
             try
             {
-                if (__state || name == null || __result == null || !liveAtlas(__instance.name ?? "")) return;
+                if (__state || name == null || __result == null) return;
+                lock (gate) __result = Repainted(__instance, name, __result) ?? __result;
+                if (liveAtlas == null || !liveAtlas(__instance.name ?? "")) return;
                 lock (gate) NoteAtlasFrame(__result, __instance, name);
             }
             catch (Exception ex) { Hooks.WarnOnce("art track atlas frame", ex); }
@@ -984,7 +1008,7 @@ namespace PrKit
                     var m = AtlasOf(__instance);
                     if (sprites == null) return;
                     bool live = liveAtlas?.Invoke(__instance.name ?? "") == true;
-                    if (m == null && !live) return;
+                    if (m == null && !live && grades.Count == 0) return;
                     int changed = 0;
                     for (int i = 0; i < Math.Min(__result, sprites.Length); i++)
                     {
@@ -994,7 +1018,11 @@ namespace PrKit
                         if (name.EndsWith("(Clone)", StringComparison.Ordinal))
                             name = name.Substring(0, name.Length - "(Clone)".Length);
                         if (live) NoteAtlasFrame(original, __instance, name);
-                        if (m == null || !m.TryGetValue(name, out var entry)) continue;
+                        if (m == null || !m.TryGetValue(name, out var entry))
+                        {
+                            sprites[i] = Repainted(__instance, name, original) ?? original;
+                            continue;
+                        }
                         var spr = Make(__instance.name + "/" + name, entry);
                         if (spr == null) continue;
                         var copy = UnityEngine.Object.Instantiate(spr);

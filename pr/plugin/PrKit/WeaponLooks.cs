@@ -85,31 +85,9 @@ namespace PrKit
 
         static Sprite Make(WeaponPictures.Look look, Sprite game, string name)
         {
-            var sheet = game.texture;
-            var r = game.rect;
-            int w = (int)r.width, h = (int)r.height;
-            var all = BattleBackdropTextures.Pixels(sheet);
-            var raw = new byte[4 * w * h];
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
-                {
-                    var p = all[((int)r.y + y) * sheet.width + (int)r.x + x];
-                    int at = 4 * (y * w + x);
-                    raw[at] = p.r; raw[at + 1] = p.g; raw[at + 2] = p.b; raw[at + 3] = p.a;
-                }
+            var raw = SpritePixels.Read(game, out int w, out int h);
             var picture = pictures.Make(look, game.name, raw, w, h);
-            var px = new Color32[picture.Width * picture.Height];
-            for (int i = 0; i < px.Length; i++)
-                px[i] = new Color32(picture.Rgba[4 * i], picture.Rgba[4 * i + 1], picture.Rgba[4 * i + 2], picture.Rgba[4 * i + 3]);
-            var tex = new Texture2D(picture.Width, picture.Height, TextureFormat.RGBA32, false)
-            { name = name, filterMode = sheet.filterMode, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
-            tex.SetPixels32(px);
-            tex.Apply(false, false);
-            var pivot = game.pivot;
-            var sprite = Sprite.Create(tex, new Rect(0, 0, picture.Width, picture.Height),
-                new Vector2((pivot.x + picture.Left) / picture.Width, (pivot.y + picture.Bottom) / picture.Height), game.pixelsPerUnit);
-            sprite.name = game.name;
-            sprite.hideFlags = HideFlags.HideAndDontSave;
+            var sprite = SpritePixels.Make(game, picture.Rgba, picture.Width, picture.Height, name, picture.Left, picture.Bottom);
             Made++;
             Last = $"{name}: {look.Asset} {game.name}{(look.Drawing == null ? "" : $", drawing {look.Drawing}")}, {picture.Width}x{picture.Height}";
             return sprite;

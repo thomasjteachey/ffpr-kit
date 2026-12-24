@@ -3045,12 +3045,15 @@ def pr_animations(asset):
 _asset_names = None
 
 
+MOVES_AS = {}       # a mod's own mapobject ids: {id: the game's group whose animations it has}
+
+
 def asset_name(asset):
-    """A PR field sprite's asset name by its mapobject id (None: none)."""
+    """A PR field sprite's asset name by its mapobject id (None: none); for a mod's own sprite, the one it moves as."""
     global _asset_names
     if _asset_names is None:
         _asset_names = {int(row["id"]): row["asset_name"] for row in P.Table("mapobject")}
-    return _asset_names.get(asset)
+    return MOVES_AS.get(asset) or _asset_names.get(asset)
 
 
 _pose_pictures = None

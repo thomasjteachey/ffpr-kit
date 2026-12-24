@@ -965,6 +965,11 @@ harness `bo snes screen` counts them. Field characters re-set frames from their 
 the old look until the map reloads. One per thing
 switched on its own: T-Edition's costumes (`"costume:<Name>"`), battle-only looks set at a battle's start
 and cleared at its end. Both return a line for the log.
+**New field groups** (`PrKit/ArtNewGroups.cs`, art.json `new_groups` {group: {like, atlas, grade}} plus a mapobject row):
+an NPC look the game never shipped, a copy of `like`'s atlas under a new name. The mod's frames go in `atlases`; frames
+it doesn't give are `like`'s own, repainted by `grade` (a ColorGrade table) if there is one, so one of the game's figures
+in a mod's colors ships no picture. For FF VI, `tools/ff6_npc_looks.py` decides by comparing sheets which of the
+remaster's groups an SNES sprite and palette is: that group, that group repainted, or the mod's own drawing.
 **Whose art shows** (`PrKit/ArtClaims.cs`): a mod's own art for what the mod changed, an add-on's (another look for the
 game's art, e.g. SNES sprites) for everything else, whichever plugin loaded first. A mod whose art is its own calls
 `ArtClaims.Own()` before its first `ArtSwap.Load`; what its layers serve is then claimed, layer by layer, and every
@@ -1060,7 +1065,7 @@ animation, the SNES's event tile edits (doors, entrance changes), BG3, the world
   changed (map.csv's with `place_sets_in_maps`, for a plugin without the encounter hook), the event parties fought
   there, and the world grounds' backgrounds (foot_information). An entry with one of the game's drawings and colors
   is the game's row; a drawing no vanilla entry has is named in the log (`PrKit/BattleBackdrop.cs` can show one).
-- Harness: `backdrop` (the row the last battle loaded, what was repainted).
+- Harness: `battlebackdrop` (the row the last battle loaded, what was repainted).
 
 ### A battle effect's look, a battle entry, a Rage's weapon (`PrKit/EffectLooks.cs`, `PrKit/Ff6`)
 
@@ -1068,6 +1073,14 @@ animation, the SNES's event tile edits (doors, entrance changes), BG3, the world
   another way. The mod's data names the effect's particle layers and gives each a colour, a size, a PNG or `hide`, and
   can add layers of another effect. Timing, place and sound stay the game's, and rows that share the prefab keep
   their look. Harness: `effectlooks` lists the layers of the last effect built.
+  A layer's `ramp` (`tools/color_grade.py`) gives its picture a palette's colors by how light each pixel is.
+- **Spells and attacks in a mod's colors** (FF VI: `tools/port_attack_looks.py`, `attack_looks` in a profile): each of the
+  mod's attacks takes the effect of the original attack it is animated as, in ramps of its own palettes where they
+  differ; `likes` and `layers` in the profile settle what the tables can't. To see one: `tools/snes_attack_film.py`
+  films any attack of a ROM beside the original's.
+- **Weapons** (FF VI: `PrKit/WeaponLooks.cs`, `tools/port_weapon_looks.py`, `weapon_looks` in a profile): each weapon
+  row takes the battle sprite that is its SNES drawing, in the mod's colors, with the pixels the mod changed, and the
+  hit it had there. The file holds color tables and the mod's own pixels only. Harness: `weaponlooks`.
 - **SNES battle animations** (FF VI: `tools/ff6_battle_anim.py`): `BattleAnims(rom).sprites(animation, palette)` cuts an
   animation's sprites out of a ROM (for those PNGs), `.entries(slots)` reads the table of battle-start motions.
 - **Battle entries** (FF VI: `BattleEntryMotions.Apply(harmony, whose, active)`): a character comes into battle with

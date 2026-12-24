@@ -110,12 +110,14 @@ static class ArtChecks
         return Convert.ToBase64String(packed.ToArray());
     }
 
+    public static string Swapped() => Pack(18, (r, g, b) => (b, g, r));
+
     public static void Grades()
     {
         var same = ColorGrade.Parse(Pack(18, (r, g, b) => (r, g, b)));
         foreach (var c in new[] { (1, 2, 3), (255, 255, 255), (16, 200, 77), (254, 0, 128) })
             Is(same.Map((byte)c.Item1, (byte)c.Item2, (byte)c.Item3) == ((byte)c.Item1, (byte)c.Item2, (byte)c.Item3), $"the same color back: {c}");
-        var swapped = ColorGrade.Parse(Pack(18, (r, g, b) => (b, g, r)));
+        var swapped = ColorGrade.Parse(Swapped());
         var px = new byte[] { 10, 20, 30, 255, 10, 20, 30, 0, 0, 0, 0, 255, 10, 20, 30, 128 };
         swapped.Apply(px);
         Is(string.Join(",", px) == "30,20,10,255,10,20,30,0,0,0,0,255,30,20,10,128", "red and blue swapped, see-through and black kept: " + string.Join(",", px));
