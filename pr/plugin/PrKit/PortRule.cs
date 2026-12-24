@@ -8,10 +8,16 @@ namespace PrKit
     // runs is looked at again (FeatureHost.ReloadPort); once hooked, the rule reads the setting as it plays.
     public sealed class PortRule
     {
-        readonly string name, setting;
+        readonly string name, setting, claimKey;
         bool started;
 
-        public PortRule(string name, string setting) { this.name = name; this.setting = setting; }
+        // claimKey: the process-wide mark of the plugin that hooked it, where older copies of the kit know another
+        public PortRule(string name, string setting, string claimKey = null)
+        {
+            this.name = name;
+            this.setting = setting;
+            this.claimKey = claimKey ?? "prkit.port_rule." + name;
+        }
 
         public string State { get; private set; } = "not started";
 
@@ -29,12 +35,11 @@ namespace PrKit
                 if (turn == PortClaim.Turn.Wait) started = false;   // the retry starts it again on the first frame
                 return;
             }
-            string key = "prkit.port_rule." + name;
             var d = AppDomain.CurrentDomain;
             lock (d)
             {
-                if (d.GetData(key) != null) { State = PortClaim.Taken(name, d.GetData(key) as string, folder); return; }
-                d.SetData(key, Kit.ModName);
+                if (d.GetData(claimKey) != null) { State = PortClaim.Taken(name, d.GetData(claimKey) as string, folder); return; }
+                d.SetData(claimKey, Kit.ModName);
             }
             string error = install();
             State = error == null ? $"hooked in {Kit.ModName}" : $"off: {error}";
