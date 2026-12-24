@@ -214,6 +214,7 @@ namespace PrKit.Events
             var f = FieldMaps.Active;
             if (f == null) return;
             ShowAdded(f.Value.MapId);
+            SnesRoomSong.Update();
             if (f.Value.Revision != lastRevision)
             {
                 // the room left: its SNES map is where the next room's exits are read from
@@ -230,6 +231,8 @@ namespace PrKit.Events
             if (!entranceDue || UnityEngine.Time.frameCount - changedFrame < 3 || MapScripts.Busy || SnesEventRunner.Busy) return;
             entranceDue = false;
             var h = Here();
+            if (h != null) SnesRoomSong.Entered(h.Value.SnesMap);
+            else SnesRoomSong.Left();
             if (h == null || h.Value.Room.Entrance <= 0) return;
             int ev = h.Value.Room.Entrance;
             Routed++;

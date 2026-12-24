@@ -54,6 +54,7 @@ namespace PrKit.Events
         {
             public int PrMap = -1; public string PrName; public readonly Dictionary<int, int> Entities = new Dictionary<int, int>();
             public int Entrance = -1;
+            public int Song = -1;       // the SNES song the map starts when it loads ("song"); -1: the PR's own business
             public readonly List<PrRoom> PrRooms = new List<PrRoom>();
             public readonly Dictionary<(int X, int Y), int> Tiles = new Dictionary<(int, int), int>();
             public readonly List<Npc> Npcs = new List<Npc>();
@@ -99,8 +100,9 @@ namespace PrKit.Events
         {
             public int AfterWarp = -1; // run the PR instructions after this warp if the VM executes both commands
             public int[] StartingJobs = Array.Empty<int>();
-            // fade the playing BGM to this volume (0-1) over these seconds ("bgm_fade": a sound-driver command)
-            public (float Volume, float Seconds)? BgmFade;
+            // fade the playing BGM, or the sounds, to this volume (0-1; sounds at 0 stop) over these seconds ("bgm_fade",
+            // "se_fade": a sound-driver command)
+            public (float Volume, float Seconds)? BgmFade, SeFade;
             public List<PrScriptBuilder.Op> Main = new List<PrScriptBuilder.Op>();
             public List<(string Label, List<PrScriptBuilder.Op> Ops)> Blocks = new List<(string, List<PrScriptBuilder.Op>)>();
             public List<(int Bit, bool On)> Bits = new List<(int, bool)>();
@@ -243,6 +245,7 @@ namespace PrKit.Events
                     if (x.Value.TryGetProperty("entities", out var ents))
                         foreach (var en in ents.EnumerateObject()) room.Entities[Convert.ToInt32(en.Name, 16)] = en.Value.GetInt32();
                     if (x.Value.TryGetProperty("entrance", out var ent) && ent.ValueKind == JsonValueKind.Number) room.Entrance = ent.GetInt32();
+                    if (x.Value.TryGetProperty("song", out var song) && song.ValueKind == JsonValueKind.Number) room.Song = song.GetInt32();
                     if (x.Value.TryGetProperty("tiles", out var tl))
                         foreach (var t in tl.EnumerateArray()) room.Tiles[(t[0].GetInt32(), t[1].GetInt32())] = t[2].GetInt32();
                     if (x.Value.TryGetProperty("npcs", out var np))
@@ -392,8 +395,10 @@ namespace PrKit.Events
             if (v.TryGetProperty("after_warp", out var warp)) ops.AfterWarp = warp.GetInt32();
             if (v.TryGetProperty("starting_jobs", out var jobs))
                 ops.StartingJobs = jobs.EnumerateArray().Select(j => j.GetInt32()).ToArray();
-            if (v.TryGetProperty("bgm_fade", out var fade) && fade.GetArrayLength() == 2)
-                ops.BgmFade = ((float)fade[0].GetDouble(), (float)fade[1].GetDouble());
+            (float, float)? Fade(string key) => v.TryGetProperty(key, out var f) && f.GetArrayLength() == 2
+                ? ((float)f[0].GetDouble(), (float)f[1].GetDouble()) : null;
+            ops.BgmFade = Fade("bgm_fade");
+            ops.SeFade = Fade("se_fade");
             foreach (var o in v.GetProperty("ops").EnumerateArray()) ops.Main.Add(ReadOp(o));
             if (v.TryGetProperty("blocks", out var bl))
                 foreach (var b in bl.EnumerateArray())

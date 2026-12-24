@@ -180,18 +180,23 @@ namespace PrKit.Events
                     {
                         int song = ins.Arg("song");
                         if (n == "song") song &= 0x7F;
-                        if (song == 0) { script.Add("StopBGM", r: new[] { 0.0 }); return null; }
-                        if (p.Songs.TryGetValue(song, out var bgm)) script.Add("PlayBGM", new object[] { bgm, 1 }, comment: $"SNES song {song}");
-                        else Note($"song {song} (no PR song)");
+                        // the package's PR id of the song; 0, or a song 0 the package doesn't have, is silence
+                        if (!p.Songs.TryGetValue(song, out var bgm) && song != 0) { Note($"song {song} (no PR song)"); return null; }
+                        SnesRoomSong.Asked(bgm);
+                        if (bgm <= 0) script.Add("StopBGM", r: new[] { 0.0 }, comment: $"SNES song {song}");
+                        else script.Add("PlayBGM", new object[] { bgm, 1 }, r: new[] { ins.Arg("fade_frames") / vm.Dialect.FrameRate }, comment: $"SNES song {song}");
                         return null;
                     }
                 case "song_stop": script.Add("StopBGM", r: new[] { 0.7 }); return null;
                 case "song_resume": script.Add("ReplayBgm"); return null;
                 case "sound_driver":
-                    if (p.TryOps(ins.Addr, Room?.Id ?? -1, out var driver) && driver.BgmFade is { } fade)
-                        return SyncThen(() => FadePlayingBgm(fade.Volume, fade.Seconds));
-                    if (!Splice(vm, ins)) Note(ins.Prim);
-                    return null;
+                    if (!Splice(vm, ins)) { Note(ins.Prim); return null; }
+                    if (!p.TryOps(ins.Addr, Room?.Id ?? -1, out var driver) || (driver.BgmFade ?? driver.SeFade) == null) return null;
+                    return SyncThen(() =>
+                    {
+                        if (driver.BgmFade is { } song) FadePlayingBgm(song.Volume, song.Seconds);
+                        if (driver.SeFade is { } se) FadePlayingSounds(se.Volume, se.Seconds);
+                    });
                 case "starting_jobs":
 #if FF5_BUILD
                     if (p.TryOps(ins.Addr, Room?.Id ?? -1, out var setup) && setup.StartingJobs.Length > 0)
@@ -273,6 +278,7 @@ namespace PrKit.Events
         {
             Room = vm.Package.ByPrMap(warp.PrMap, warp.SnesMap)?.Pr;
             SnesEventRouter.Arrived(warp.PrMap, warp.SnesMap);
+            SnesRoomSong.Entered(warp.SnesMap);
             if (afterWarp.Remove(ins.Addr, out var ops))
                 script.AddRaw(ops.Main, ops.Blocks, $"SNES arrival {ins.Addr:X6}");
         }
@@ -364,6 +370,21 @@ namespace PrKit.Events
             for (int i = 0; i < channels.Length; i++)
                 if (audio.IsPlaying(audio.bgmChannel, i)) channels[i]?.SetVolume(volume, seconds);
             Log?.Invoke($"scene BGM volume {volume:P0} over {seconds:0.00} s");
+        }
+
+        // The sounds that play now (a script's StopSE only knows the last one that script started). The next sound is at
+        // full volume again, as on the SNES.
+        void FadePlayingSounds(float volume, float seconds)
+        {
+            var audio = AudioManager.Instance;
+            var playing = audio?.seChannel?.instances;
+            if (playing == null) return;
+            var ids = new List<int>();
+            foreach (var kv in playing) ids.Add(kv.Key);
+            foreach (int id in ids)
+                if (volume <= 0) audio.Stop(id, seconds);
+                else audio.SetVolumeSe(id, volume, seconds);
+            Log?.Invoke($"scene sounds ({ids.Count}) volume {volume:P0} over {seconds:0.00} s");
         }
 
         // a wait that plays what gathered, then does `then` once the interpreter is free
