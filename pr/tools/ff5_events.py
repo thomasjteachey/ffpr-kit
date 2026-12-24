@@ -1207,6 +1207,7 @@ def scene_cells(rom, m):
 
 
 NO_SPRITE = 0     # the SNES sprite of an NPC with no picture (a spot that is talked to): its PR look draws nothing
+UNSEEN = (NO_SPRITE, 0xFF)
 
 
 def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed={}):
@@ -1233,6 +1234,20 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags
                        r["triggers"], look=look or npc_looks().get(NO_SPRITE))
     return FE.answer(maps, left, lambda m, r: HOST_SIZE.get(m) or room_size(r["name"]), room_objects, add,
                      no_object=lambda m, slot: sprites.get(m, {}).get(slot) in CHARACTER_SPRITES, met=met)
+
+
+def actors_left(rom, maps, owned):
+    """{SNES map: {NPC slot: sprite}}: the NPCs of the owned maps that no object stands for in any of the map's rooms, so an
+    event that places or moves one shows nothing there. Those with no picture (UNSEEN) lose nothing by it; the rest are
+    pictures the remaster's room has no object for (effects of a scene, mostly) and the port knows no look for."""
+    out, sprites = {}, rom.npc_sprites()
+    for m in sorted(owned):
+        rooms = (maps.get(str(m)) or {}).get("rooms", ())
+        tied = {slot for r in rooms for slot in r["entities"]}
+        left = {str(slot): sprites.get(m, {}).get(slot) for slot, *_ in rom.npcs().get(m, ()) if f"{slot:02X}" not in tied}
+        if rooms and left:
+            out[str(m)] = left
+    return out
 
 
 def _cond(c):
@@ -1441,6 +1456,9 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     # NPCs the mod shows from the start (its warp area's stars) aren't hidden
     a, n = INIT_NPC_SWITCH
     extra["init_bits"] = {"first": NPC_BIT, "hex": bytes(rom.data[hirom(a):hirom(a) + n]).hex()}
+    left = actors_left(rom, maps, owned)
+    if left:
+        extra["actors_left"] = left
     if flags:
         extra["native_flags"] = flags
     if added_points:
@@ -1459,6 +1477,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         FE.exits(rom, maps), songs, sounds, **extra,
         notes={"unread_conditions": notes.get("ram", 0), "state_compares": notes.get("compare", 0),
                "bad_condition_lists": notes.get("bad", 0),
+               "actors_without_object": sum(g not in UNSEEN for row in left.values() for g in row.values()),
+               "actors_unseen": sum(g in UNSEEN for row in left.values() for g in row.values()),
                "scene_actors": tally["actors"], "added_npcs": tally["added_npcs"],
                "step_cells": tally["step_cells"], "door_triggers": tally["door_triggers"],
                "actor_talks": tally["actor_talks"], "stand_ins": tally["stand_ins"], "unanswered": tally["unanswered"],

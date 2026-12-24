@@ -333,7 +333,11 @@ class EventDialectTest(unittest.TestCase):
         self.assertEqual(cs[0][0], [["riding", "==", list(EV.VEHICLE_ROWS[1])]])
         cs, _ = EV.cases(bytes([0xFA, 0xE4, 0x05, 0x79, 0xFF, 1, 0]))              # $0AE4: vehicle 2's y
         self.assertEqual(cs[0][0], [[f"vehicle_y:{EV.VEHICLES[2]}", "==", [0x79]]])
-        cs, notes = EV.cases(bytes([0xFA, 0x15, 0x00, 0x5F, 0xFF, 1, 0]))          # $0515: a character byte
+        cs, _ = EV.cases(bytes([0xFA, 0x65, 0x00, 0x5F, 0xFF, 1, 0]))              # $0565: what the second member caught
+        self.assertEqual(cs[0][0], [["held_monster:1", "==", [0x5F]]])
+        cs, _ = EV.cases(bytes([0xFA, 0xDA, 0x05, 0x08, 0xFF, 1, 0]))              # $0ADA: the party's figure (B1)
+        self.assertEqual(cs[0][0], [["word:0", "==", [8]]])
+        cs, notes = EV.cases(bytes([0xFA, 0x16, 0x00, 0x5F, 0xFF, 1, 0]))          # $0516: another character byte
         self.assertEqual(cs[0][0], [(EV.UNMET, True)])
         self.assertEqual(notes["ram"], 1)
 
@@ -566,6 +570,137 @@ class SpotListsTest(unittest.TestCase):
             self.assertEqual(spans, [(EV.hirom(self.TABLE) + 0x10, EV.hirom(self.TABLE) + 0x19)])
             self.assertEqual([rom.npc_switch(900), rom.npc_switch(6)], [5, 6])      # its own script's flag shows it
             self.assertEqual(rom.npcs(), {280: [(0, 900, 8, 6), (1, 6, 20, 20)], 281: [(0, 5, 8, 6)]})
+
+
+class ModCodeTest(unittest.TestCase):
+    """What a mod's hooks on the field do, read from their bytes (ff5_mod_code)."""
+    HOOK, FREE = 0xC0F000, 0xC0F800
+
+    def roms(self, sites, extra=()):
+        """(mod, vanilla): code at each site's hook; extra [(address, bytes)]."""
+        van = bytearray(b"\xEA" * 0x240000)
+        mod = bytearray(van)
+        at = self.HOOK
+        for site, code in sites:
+            mod[site & 0x3FFFFF:(site & 0x3FFFFF) + 4] = b"\x5C" + at.to_bytes(3, "little")
+            mod[at & 0x3FFFFF:(at & 0x3FFFFF) + len(code)] = code
+            at += 0x100
+        for a, code in extra:
+            mod[a & 0x3FFFFF:(a & 0x3FFFFF) + len(code)] = code
+        return bytes(mod), bytes(van)
+
+    @staticmethod
+    def code(text):
+        return bytes.fromhex(text)
+
+    def test_added_triggers(self):
+        import ff5_mod_code as MC
+        setter = self.FREE.to_bytes(3, "little").hex()
+        code = self.code(
+            # map 3 (169,164), from the map's own rows on, a flag set by a setter
+            "ADD60A C90300 D01C ADD80A C9A9A4 D014 A91260 8523 E220 A902 A22C00 22" + setter + "C220 4C00F9"
+            # map 0 (84,79), rows of the mod's own, unless a flag is set
+            "ADD60A C90000 D01C ADD80A C9544F D014 AD1A0A 290100 D00C A98812 8526 AA A98C12 8523 4C00F9"
+            "BF0024CE 6B")
+        mod, van = self.roms([(MC.TRIGGER_SCAN, code)], [(self.FREE, self.code("1D000A9D000A6B"))])
+        self.assertEqual(MC.trigger_spots(mod, van), [
+            {"map": 3, "x": 169, "y": 164, "from": None, "to": 0x6012, "unless": None, "sets": [[0x0A2C, 2]], "table": 0xCE2400},
+            {"map": 0, "x": 84, "y": 79, "from": 0x1288, "to": 0x128C, "unless": [0x0A1A, 1], "sets": [], "table": 0xCE2400}])
+        self.assertEqual(MC.trigger_spots(van, van), [])
+
+    def test_a_cell_open_to_another_vehicle(self):
+        import ff5_mod_code as MC
+        code = self.code("ADDC0A C906 F004 5C2B06C0 ADD80A C9AA D0F5 ADD90A C958 D0EE ADF20A C980 D0E7 ADD60A D0E2 80E0")
+        mod, van = self.roms([(MC.STEP_RIDING, code)])
+        self.assertEqual(MC.step_riding(mod, van), [{"vehicle": 6, "map": 0, "x": 0xAA, "y": 0x58, "needs": [[0x0AF2, 0x80]]}])
+
+    def test_an_inn_of_the_mods_own(self):
+        import ff5_mod_code as MC
+        text = self.code("85B1 E220 ADDF0B C9F0 D01C C220 A9B693 85B1 E220 A9E1 8DD519 C220 A97094 85B1 E220 A9E1 8DD519 6B")
+        gil = self.code("ADDF0B C9F0 D00E A950 8D370B A9C3 8D380B AD4709 6B AD4709 6B")
+        mod, van = self.roms([(MC.INN_TEXT, text), (MC.INN_GIL, gil)])
+        self.assertEqual(MC.inn_offers(mod, van), [{"arg": 0xF0, "price": 50000, "ask": 0xE193B6, "paid": 0xE19470, "free": True}])
+
+    def test_command_shapes(self):
+        import ff5_mod_code as MC
+        import snes_disasm as D
+
+        def ins(text):
+            rom = MC._rom(self.code(text).ljust(0x10000, b"\xEA"))
+            return MC._walk(rom, 0xC00000, limit=20, stop_at_return=False)
+        self.assertEqual(MC._name_shape(ins("AD9009 CF0009F8 D010 AD9109 CF0109F8 D008 A908 0C200A")),
+                         {"ram": 0x0990, "text": 0xF80900, "letters": 2, "bits": [[0x0A20, 8]]})
+        self.assertIsNone(MC._name_shape(ins("AD9009 CF0009F8 D010 AD9209 CF0109F8 D008 A908 0C200A")))
+        self.assertEqual(MC._vehicle_tests(ins("A00400 B7D6 C96C D010 AF4A0A00 2904 C904 F000 A00400 B7D6 C990 D010 AF4A0A00 2902")),
+                         [[0x6C, 0x0A4A, 4], [0x90, 0x0A4A, 2]])
+
+
+class FieldCommandsTest(unittest.TestCase):
+    """The commands the port gives the kit's own: timers, the held monster, gil by the thousand, who can act."""
+
+    def test_timers(self):
+        import ff5_events as EV
+        events = [0] * 0x200
+        events[0x10E] = 4242
+
+        def call(op, b):
+            return EV.timer_ops(op, bytes(b), events, EV.pr_op)[0]["operands"]["sValues"][0]
+        self.assertEqual(call(0xD1, [60, 0x0E, 1]), "KIT:timer_start 0 3606 0 snesev:4242")
+        self.assertEqual(call(0xD7, [15, 0x0E, 1]), "KIT:timer_start 0 3606 16 snesev:4242")     # a unit is 4 seconds
+        self.assertEqual(call(0x7C, []), "KIT:timer_reset 0")
+        self.assertIsNone(EV.timer_ops(0xD2, bytes(3), events, EV.pr_op))
+
+    def test_command_ops(self):
+        import ff5_events as EV
+        self.assertEqual(EV.command_ops(0x7A, b"", EV.pr_op)[0]["operands"]["sValues"][0], "名前入力：バッツ")
+        self.assertEqual(EV.command_ops(0xDD, bytes([0x65, 0, 0xFF]), EV.pr_op)[0]["operands"]["sValues"][0], "コルナゴ消費")
+        self.assertIsNone(EV.command_ops(0xDD, bytes([0xB4, 4, 0]), EV.pr_op))
+
+    def test_every_row_says_what_it_lacks(self):
+        """A command with nothing behind it: the port gives it a PR command, or its row has the reason."""
+        import ff5_events as EV
+        given = {0x7A, 0x7C, 0xD1, 0xD7, 0xDD, 0xAC, 0xB7, 0xC2, 0xC6, 0xD2, 0xD6, 0xDC, 0xDE, 0xDF, 0xEB,
+                 0xCC}        # (the original game never uses CC)
+        rows = {int(k, 16): r for k, r in EV.dialect()["ops"].items()}
+        self.assertEqual([f"{k:02X}" for k, r in rows.items() if r["prim"] in ("unsupported", "tint", "cutscene")
+                          and "limit" not in r and k not in given], [])
+
+    def test_the_audit_reads_the_rows(self):
+        from types import SimpleNamespace
+        import ff5_events as EV
+        from audit.events import Events
+        code = bytes([0xB0, 0xE4, 0xAF, 0x32, 0xD1, 9, 2, 0, 0xC0, 1, 0x7A, 0xFF, 0xFF])
+        ev = Events(SimpleNamespace(dl=EV.dialect(), pkg={"entries": {}}, code=code, events=[0, 0, 12], owned=[]))
+        self.assertEqual([ev.arg(c, "gil") for c in ev.cmds(1)[:2]], [100000, 500])
+        self.assertEqual(ev.calls(1), {1, 2})                        # (a timer's event starts too)
+        fx = ev.effects(1)
+        self.assertEqual([n for n, _ in fx.limits], ["circle_mask"])
+        self.assertEqual([n for n, _ in fx.unsupported], ["timer", "name_menu"])   # this package gives them nothing
+
+    def test_who_can_act_keeps_its_table(self):
+        """E7 jumps into a table of 15 calls, each with an end after it: the event's body holds them all."""
+        import ff5_events as EV
+        body = bytes([0xE7]) + b"".join(bytes([0xCD, k, 0, 0xFF]) for k in range(1, 16)) + bytes(8)
+        got = EV.FE.body(body, 0, EV.dialect())
+        self.assertEqual(len(got), 1 + 4 * 15)
+
+    def test_step_riding(self):
+        import ff5_events as EV
+        from types import SimpleNamespace
+        got = EV.step_riding(SimpleNamespace(data=b"", vanilla=None))
+        self.assertEqual((got["maps"], got["cells"]), ([0, 1, 2], []))
+        self.assertIn(0, got["riding"])
+        self.assertFalse(set(got["riding"]) & (set(EV.AFLOAT_ROWS) | set(EV.VEHICLE_ROWS[4]) | set(EV.VEHICLE_ROWS[6])))
+
+    def test_gil_group(self):
+        import prdata
+        row = {"id": "1", "content_id": "77", "group_id": "1", "coefficient": "0", "purchase_limit": "0"}
+        products = {1: row, 2: dict(row, id="2", content_id="0", group_id="101", coefficient="10")}
+        groups = {1: {"id": "1"}, 120: {"id": "120"}}
+        self.assertEqual(prdata.gil_group(products, groups, 10), (101, None))
+        self.assertEqual(prdata.gil_group(products, groups, 50000), (121, 3))
+        self.assertEqual((products[3]["coefficient"], groups[121]), ("50000", {"id": "121"}))
+        self.assertEqual(prdata.gil_group(products, groups, 50000), (121, None))
 
 
 class ScriptWeightsTest(unittest.TestCase):

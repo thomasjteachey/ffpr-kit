@@ -131,10 +131,26 @@ def run(port):
                     out.append(finding(AUDIT, "object", f"{short(path)}:e{eid}:line", "medium",
                                        f"{rel(path)} object {eid} ({o.get('name', '')}): the line {key} has no text"))
     if port.pkg:
+        out += commands(port)
         out += dialog(port, texts)
         out += wording(port)
         out += audio(port)
     return out
+
+
+def commands(port):
+    """The commands of the events a player can start that the port can't run (no primitive, no PR command) and whose
+    dialect row doesn't say why ("limit")."""
+    from .events import Events, NO_ARRIVAL
+    ev, seen = Events(port), {}
+    for e in sorted(ev.reachable()):
+        own = {c.pos: c for c in ev.cmds(e)}
+        for name, pos in ev.effects(e).unsupported:
+            if pos in own and name != NO_ARRIVAL:       # (a warp with no arrival: the SNES comparison plays it)
+                seen.setdefault((own[pos].op, name), []).append(e)
+    return [finding(AUDIT, "command", f"{op:02X}", "high",
+                    f"event command {op:02X} ({name}) does nothing in the port, in events {', '.join(map(str, es[:8]))}")
+            for (op, name), es in sorted(seen.items())]
 
 
 def _npc_lines(ev, entry):

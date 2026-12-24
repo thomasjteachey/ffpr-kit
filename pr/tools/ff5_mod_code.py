@@ -484,8 +484,11 @@ MAP_RAM = 0x0AD5                # a 16-bit read here: low byte = map index high 
 
 
 def _long_hook(rom, at):
-    """A JML's target when the mod put one at `at`, else None."""
-    i = D.decode(rom, at)
+    """A JML's target when the mod put one at `at`, else None (nor in a ROM too short to have code there)."""
+    try:
+        i = D.decode(rom, at)
+    except ValueError:
+        return None
     return i.target if i.mn == "JML" and i.mode == D.LONG else None
 
 

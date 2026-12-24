@@ -107,6 +107,9 @@ namespace PrKit.Events
         // an event address: "CC9B71", "CC/9B71" (SNES bank/offset) or the VM's own offset from the dialect's bank
         public static int Address(string s)
         {
+            // an event by its number in the SNES's table ("event:1238"): its place in the code moves with every port
+            if (s.StartsWith("event:"))
+                return Package.Events.TryGetValue(int.Parse(s.Substring(6)), out int start) ? start : throw new FormatException("no " + s);
             if (s.Contains('/'))
             {
                 var p = s.Split('/');
@@ -350,7 +353,7 @@ namespace PrKit.Events
         public static void Register()
         {
             Harness.Register("snesev", Command,
-                "snesev load <dialect.json> <package.json> | bits <hex> | bit <hex bit> [0|1] | answer <n ...> | run <address> [SNES map] | status | trace | " +
+                "snesev load <dialect.json> <package.json> | bits <hex> | bit <hex bit> [0|1] | answer <n ...> | run <address|event:number> [SNES map] | status | trace | " +
                 "route on|off [own <SNES map ...>] | talk <object id>|e<entity id> | objects | routed | here | stop | cores | state | host | positions [on|off] | items | useitem [content]: the kit's SNES event VM (paths from BepInEx/); " +
                 "run answers when the event starts, status says done or running (and where a PR script waits); route: the trigger router in the package's owned " +
                 "rooms (own adds rooms); here: which SNES map the room on the field stands for and why; stop: end the VM's event and its PR script; cores: the interpreter's running cores; " +
@@ -426,7 +429,7 @@ namespace PrKit.Events
                         foreach (var x in a.Skip(1)) Vm.Answers.Enqueue(int.Parse(x));
                         return $"answers {string.Join(" ", Vm.Answers)}";
                     case "run":
-                        if (a.Length < 2) return "error: snesev run <address> [SNES map]";
+                        if (a.Length < 2) return "error: snesev run <address|event:number> [SNES map]";
                         return Run(Address(a[1]), a.Length > 2 ? int.Parse(a[2]) : -1);
                     case "status":
                         return StatusLine();

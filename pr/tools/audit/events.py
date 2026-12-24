@@ -11,6 +11,7 @@ from functools import lru_cache
 
 Cmd = namedtuple("Cmd", "event pos op args")
 # primitives that do nothing by themselves: the package has the command's PR ops, or it is skipped
+NO_ARRIVAL = "warp with no PR arrival"
 OWN_WORK = ("unsupported", "offer", "name_check", "vehicle", "tint")
 SIZES = {"b": 1, "w": 2, "e": 2, "a": 3}
 
@@ -168,7 +169,7 @@ class Events:
                 elif prim in OWN_WORK and str(c.pos) not in bit_cases:
                     out.unsupported.append((name, c.pos))
                 if prim == "warp" and str(c.pos) not in warps:
-                    out.unsupported.append(("warp with no PR arrival", c.pos))
+                    out.unsupported.append((NO_ARRIVAL, c.pos))
         return out
 
     def bytes_of(self, e):
