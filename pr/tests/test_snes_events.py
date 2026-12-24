@@ -153,7 +153,7 @@ class EventPorting(unittest.TestCase):
         import event_translate as T
 
         program = self.program({0x10: "C0 F1 02 30 00 00 FE", 0x20: "C1 F0 82 01 80 30 00 00 FE",
-                                0x29: "C9 F0 82 FD 82 32 00 00 FE", 0x30: "FE", 0x32: "FE"})
+                                0x40: "C9 F0 82 FD 82 30 00 00 FE", 0x30: "FE"})
         t = T.Translator(program.rom, "sc_trigger", prog=program)
         t.flag = lambda bit: ("ScenarioFlag1", bit)
 
@@ -164,8 +164,8 @@ class EventPorting(unittest.TestCase):
         any_of = ops(0x20)
         self.assertEqual(any_of[0], ("BranchByCharacter", [1, 0, 1]))         # Terra is here, or flag 1
         self.assertEqual(any_of[1][0], "Branch")
-        self.assertEqual(ops(0x29), [("BranchByCharacter", [1, 1, 1]), ("BranchByCharacter", [14, 1, 1]),
-                                     ("Jump", ops(0x29)[2][1])])              # both here: a missing one skips it
+        self.assertEqual(ops(0x40), [("BranchByCharacter", [1, 1, 1]), ("BranchByCharacter", [14, 1, 1]),
+                                     ("Jump", ops(0x40)[2][1])])              # both here: a missing one skips it
         t.own_bits = frozenset([0x2F1])                                       # a mod's own use of the bit: its flag
         self.assertEqual(ops(0x10)[0][0], "Branch")
 
