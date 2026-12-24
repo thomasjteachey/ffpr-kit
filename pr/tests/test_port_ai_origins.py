@@ -1,5 +1,6 @@
-"""port_ai finds the kit's own battle-origins table when it runs from a host repository whose pr/data lacks it
-(the kit pinned as a submodule: P.ROOT is the host's pr/), so a port made there drops the same vanilla AI remnants."""
+"""The porters find the kit's own data tables when they run from a host repository whose pr/data lacks them (the kit
+pinned as a submodule: prdata.ROOT is the host's pr/; prdata.data_file): a port made there drops the same vanilla AI
+remnants and ties the same story flags."""
 import os
 import subprocess
 import sys
@@ -31,6 +32,14 @@ class TestOriginsTable(unittest.TestCase):
             own = Path(host, "data", "pr_battle_origins_ff6.json")
             own.write_text("{}", encoding="utf-8")
             self.assertEqual(self.origins(host), own.resolve())
+
+    def test_story_flag_ties_from_the_kit(self):
+        with tempfile.TemporaryDirectory() as host:
+            env = dict(os.environ, FF6PR_ROOT=host, PYTHONIOENCODING="utf-8")
+            p = subprocess.run([sys.executable, "-c", "import event_translate as T; print(len(T.maps()['flags']))"],
+                               cwd=str(TOOLS), env=env, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(p.returncode, 0, p.stderr[-800:])
+            self.assertGreater(int(p.stdout.strip().splitlines()[-1]), 400)
 
 
 if __name__ == "__main__":
