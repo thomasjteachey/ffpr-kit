@@ -78,11 +78,11 @@ class MatchFlags(unittest.TestCase):
         import port_chests as C
         ents = [{"file": "a/r/x.json", "group": "g", "obj": i, "x": 16 * at, "y": 16 * at, "script": 0, "flag": 50 + i,
                  "key": ("content", M.default_item(i))} for i, at in enumerate((10, 20))]
-        chest = {"type": C.ITEM, "size": (32, 32), "id": 0}
+        chest = {"type": C.ITEM, "size": (32, 32), "id": 9999}     # an id no area lists
         vanilla = {(1, 10, 10): dict(chest, map=1, x=10, y=10, contents=0, bit=7),
                    self.HERE: dict(chest, map=1, x=20, y=20, contents=1, bit=8),
                    self.COPY: dict(chest, map=2, x=20, y=20, contents=1, bit=8)}
-        with mock.patch.multiple(C, pr_chests=lambda: ents, _flags=lambda e: e, miab_scripts=dict, wc_areas=dict,
+        with mock.patch.multiple(C, pr_chests=lambda: ents, _flags=lambda e: e, miab_scripts=dict,
                                  pr_size=lambda d: None), \
                 mock.patch.object(M, "item_content", M.item), mock.patch.dict(M.ITEM_OVERRIDES, overrides or {}):
             out = C.match_flags(vanilla, changed=changed)
