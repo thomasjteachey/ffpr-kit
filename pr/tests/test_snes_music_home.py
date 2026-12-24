@@ -1,6 +1,6 @@
 """tools/snes_music.py: a randomizer's songs read from a ROM and from data without the sound code.
 
-    .venv/Scripts/python -m unittest tests.test_snes_music   (from pr/)"""
+    .venv/Scripts/python -m unittest tests.test_snes_music_home   (from pr/)"""
 import os
 import sys
 import unittest
