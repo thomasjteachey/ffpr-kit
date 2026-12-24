@@ -1,4 +1,4 @@
-# Battle Options Enemy ATB: when an enemy's death (down/fizzle) animation starts
+# Enemy ATB bars: when an enemy's death (down/fizzle) animation starts
 UnableFightConditionFunction\$\$
 AnimStateController\$\$SetIsDown$
 AnimStateController\$\$UpdateEntity$

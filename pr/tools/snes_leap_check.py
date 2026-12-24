@@ -1,5 +1,5 @@
 """Is Leap greyed in a formation on the SNES? Measured in the windowless harness (snes_harness.py) on a mod's ROM.
-Written 2026-12-10 for a report that BNW's Stray Cat battle (formation 42: Cricket, Stray Cat, Beakor) greys Leap
+Written 2026-12-10 for a report that a mod's Stray Cat battle (formation 42: Cricket, Stray Cat, Beakor) greys Leap
 in the port: prove what the SNES game does.
 
     python tools/snes_leap_check.py ROM FORMATION [FORMATION...] [--shots DIR]
