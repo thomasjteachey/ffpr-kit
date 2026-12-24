@@ -22,6 +22,13 @@ def _kit():
     return EV
 
 
+def answered(room):
+    """[(kind, x, y, entry)] of one PR room row of the package: every SNES trigger and NPC the router answers there,
+    through a PR object tied to it ("triggers") or by the party's cell ("steps": a step trigger no object stands for)."""
+    return [(t[0], t[1], t[2], t[3]) for t in room.get("triggers", [])] + \
+           [("tile", s[0], s[1], s[2]) for s in room.get("steps", [])]
+
+
 class Effects:
     """What an event (with the events it calls) does, as far as a static read tells."""
 
@@ -208,7 +215,7 @@ class Events:
             if int(m) not in self.seed.owned:
                 continue
             for r in d.get("rooms", []):
-                for kind, x, y, entry, *_rest in r.get("triggers", []):
+                for kind, x, y, entry in answered(r):
                     out.setdefault(entry, []).append(f"{kind} ({x},{y}) of SNES map {m} in {r['name']}")
         for cid, it in (self.seed.pkg.get("item_events") or {}).items():
             out.setdefault(it["entry"], []).append(f"item content {cid}")

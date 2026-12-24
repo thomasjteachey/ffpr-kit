@@ -474,6 +474,78 @@ class Weight(Tmp):
         self.assertIsNone(self.weigh(op("PlaySE", i=[3])))
 
 
+class Unanswered(unittest.TestCase):
+    """The mod's triggers and NPCs no PR object stands for: which ones the port answers itself, and how."""
+
+    ENTRIES = {"100": {"cases": [[[[0x40, 1]], 7]]},        # the mod's own step trigger: runs event 7 when flag 40 is set
+               "101": {"cases": [[[], 8]]},                 # the original game's own, sets nothing the mod reads
+               "102": {"cases": [[[], 9]]},                 # the original game's own, writes flag 40
+               "103": {"cases": [[[], 0]]},                 # runs no event
+               "200": {"cases": [[[], 10]]}, "201": {"cases": [[[], 11]]}, "202": {"cases": [[[], 12]]}}
+
+    def maps(self):
+        return {"5": {"tiles": [[3, 4, 100], [6, 6, 101], [7, 7, 102], [8, 8, 103], [9, 9, 100], [40, 4, 100]],
+                      "npcs": [[0, 10, 10, 200, 0x280], [1, 11, 11, 201, 0x281], [2, 50, 50, 202, 0x282]],
+                      "rooms": [{"id": 31, "name": "R", "dx": 2, "dy": 1, "entities": {"01": 17},
+                                 "triggers": [["tile", 9, 9, 100, -1, -1, 4]]},
+                                {"id": 32, "name": "S", "dx": 0, "dy": 0, "entities": {}, "triggers": []}]},
+                "6": {"tiles": [[1, 1, 100]], "npcs": [], "rooms": [{"id": 33, "name": "T", "dx": 0, "dy": 0, "triggers": []}]}}
+
+    def test_the_mods_own_and_what_its_lists_wait_on_room_by_room(self):
+        import snes_event_common as C
+        same = {5: {("tile", 6, 6, 101), ("tile", 7, 7, 102)}}
+        got = C.FrontEnd.unanswered(self.maps(), {5}, self.ENTRIES, same, lambda entry: {0x40} if entry == 102 else set())
+        self.assertEqual(sorted(got), [5])                                   # (map 6 isn't owned)
+        self.assertEqual([r[:4] for r in got[5][0]],
+                         [("tile", 3, 4, 100), ("tile", 7, 7, 102), ("tile", 40, 4, 100),
+                          ("npc", 10, 10, 200), ("npc", 11, 11, 201), ("npc", 50, 50, 202)])
+        # the second room has no object for the trigger the first one ties
+        self.assertIn(("tile", 9, 9, 100, -1), got[5][1])
+
+    def test_a_step_cell_a_door_an_actor_and_an_added_npc(self):
+        import ff5_events as EV
+
+        class Rom:
+            dl = {"ops": {}}
+
+            def npc_sprites(self):
+                return {5: {0: 0x12, 1: 0x12, 2: 0x4D}}
+        keep = EV.vanilla_triggers, EV.room_size, EV.room_objects
+        EV.vanilla_triggers = lambda rom, vrom: {}
+        EV.room_size = lambda name: (32, 32)
+        # a door of the remaster's on the first trigger's cell in room R (PR cell = SNES cell + (2, 1))
+        EV.room_objects = lambda name: [("entity_default.json", 3, 5, 5, {"entity_id": 9})] if name == "R" else []
+        added = []
+
+        def add_npc(m, slot, sc, x, y, pid, rname, dx, dy, ents, trig, scene_actor=False, look=None):
+            added.append((m, slot, rname, x + dx, y + dy))
+            return True
+        try:
+            maps = self.maps()
+            tally = EV._answer_untied(Rom(), None, maps, {5}, self.ENTRIES, b"", [0], add_npc)
+        finally:
+            EV.vanilla_triggers, EV.room_size, EV.room_objects = keep
+        r, s2 = maps["5"]["rooms"]
+        # steps: the cells inside the room (40 + 2 is outside R's 32 columns; nothing for the entry that runs no event)
+        self.assertEqual(r["steps"], [[3, 4, 100], [6, 6, 101], [7, 7, 102]])
+        self.assertIn([9, 9, 100], s2["steps"])
+        self.assertIn(["tile", 3, 4, 100, -1, -1, 9, 1], r["triggers"])           # the door gives way: a pass trigger
+        self.assertIn(["npc", 11, 11, 201, -1, -1, 17, 2], r["triggers"])         # slot 1 has a PR entity already: gated
+        self.assertIn((5, 0, "R", 12, 11), added)                                  # slot 0 gets an object of the port's
+        self.assertNotIn(2, [a[1] for a in added])                                 # a party character's sprite: none
+        self.assertEqual((tally["step_cells"], tally["door_triggers"], tally["actor_talks"]), (7, 1, 1))
+
+    def test_the_audit_and_the_walker_read_a_step_cell_as_answered(self):
+        from audit import events
+        room = {"name": "R", "dx": 2, "dy": 1, "triggers": [["npc", 5, 6, 200, -1, -1, 27]], "steps": [[3, 4, 100]]}
+        self.assertEqual(events.answered(room), [("npc", 5, 6, 200), ("tile", 3, 4, 100)])
+
+        class Seed:
+            pkg = {"maps": {"9": {"npcs": [], "rooms": [room]}}, "entries": self.ENTRIES}
+        self.assertEqual(walker._tied(Seed, 9, 3, 4)[1:], ("c5,5", 100))            # the PR cell the party steps onto
+        self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("e27", 200))
+
+
 class LoadsAs(unittest.TestCase):
     """An FF V map that loads under another map's id reads that map's event triggers and NPCs, and its own exits."""
 

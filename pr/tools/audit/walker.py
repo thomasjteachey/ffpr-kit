@@ -37,7 +37,7 @@ import sys
 
 from . import compare, native
 from . import snes_ff5 as snes
-from .events import Events
+from .events import Events, answered
 from .model import finding
 
 VERSION = 1
@@ -66,10 +66,15 @@ def _point(seed, room):
 
 
 def _tied(seed, m, x, y, entry=None, event=None):
-    """(room row, entity, entry) of the PR object the package ties to SNES map m's trigger at (x, y), or None.
+    """(room row, target, entry) of what answers SNES map m's trigger at (x, y) in the game, or None: "e<entity>", the
+    PR object the package ties to it, else "c<x>,<y>", the PR cell of a step trigger the router answers by cell (a
+    room's "steps").
     event: of several triggers on the cell (two NPCs, one shown at a time), the one whose case list holds it."""
-    hits = [(r, t[6], t[3]) for r in seed.pkg["maps"].get(str(m), {}).get("rooms", []) for t in r.get("triggers", [])
+    rooms = seed.pkg["maps"].get(str(m), {}).get("rooms", [])
+    hits = [(r, f"e{t[6]}", t[3]) for r in rooms for t in r.get("triggers", [])
             if (t[1], t[2]) == (x, y) and (entry is None or t[3] == entry) and t[6] and t[6] > 0]
+    hits += [(r, "c%d,%d" % native.pr_cell(r, x, y), t[2]) for r in rooms for t in r.get("steps", [])
+             if (t[0], t[1]) == (x, y) and (entry is None or t[2] == entry)]
     holds = [h for h in hits if any(e == event for _c, e in (seed.pkg["entries"].get(str(h[2])) or {}).get("cases", []))]
     return (holds or hits or [None])[0]
 
@@ -157,11 +162,12 @@ def cases(seed, findings, evidence, jobs=None):
                 add(f, "look", r["name"], m, "enter", near=list(native.pr_cell(r, x, y)))
         elif kind == "routed":
             e = d.get("event")
-            if e in jobs:
-                m, x, y, _why = jobs[e]
+            at = d.get("at") or (jobs[e][:3] if e in jobs else None)     # (at: a trigger that was asked for by its cell)
+            if at:
+                m, x, y = at
                 hit = _tied(seed, m, x, y, event=e)
                 if hit:
-                    add(f, "routed", hit[0]["name"], m, f"e{hit[1]}", [e], entry=hit[2])
+                    add(f, "routed", hit[0]["name"], m, hit[1], [e], entry=hit[2])
     for i, c in enumerate(out):
         c["id"] = f"c{i:04d}"
     return out
@@ -488,8 +494,24 @@ def run_batch(workshop, path, machine, wait=180):
     return out, tail
 
 
+def asked_triggers(seed, triggers):
+    """[finding] for triggers asked for by their place ((SNES map, x, y): any the router answers, through an object
+    or by cell): each played from that trigger, against the SNES record of the event of its case list that does the
+    most. Kept under "snes/asked/trigger:M:X,Y"."""
+    ev = Events(seed)
+    out = []
+    for m, x, y in triggers:
+        rows = [row for r in seed.pkg["maps"].get(str(m), {}).get("rooms", []) for row in answered(r) if row[1:3] == (x, y)]
+        for entry in sorted({row[3] for row in rows}):
+            for e in (target_event(seed, ev, entry) or sorted(ev.entry_events(entry))[:1]):
+                out.append(finding("snes", "asked", f"trigger:{m}:{x},{y}:{e}", "high",
+                                   f"the trigger at ({x},{y}) of SNES map {m}, event {e}: played because it was asked for",
+                                   event=e, at=[m, x, y]))
+    return out
+
+
 def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, limit=None, per_launch=150, dry=False,
-         say=print, events=()):
+         say=print, events=(), triggers=()):
     """Every port's unwalked candidates played, port by port (a later port only plays what the earlier ones didn't
     settle: most findings are the base's, the same in every seed). image_of(port) -> the port's SNES ROM or None.
     events: SNES events to play as well, finding or not (each from the trigger the SNES comparison starts it at), set
@@ -515,7 +537,7 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         todo = cases(port, found, evidence, jobs)
         if limit and len(todo) > limit:        # a sample across the kinds (a first try of a new setup)
             todo = todo[::len(todo) // limit][:limit]
-        extra = cases(port, asked, {}, jobs)
+        extra = cases(port, asked + asked_triggers(port, triggers), {}, jobs)
         for e in set(events) - {c["events"][0] for c in extra}:
             say(f"walker: {port.name}: event {e} can't be played: no PR object is tied to a trigger that starts it")
         todo += extra

@@ -23,7 +23,8 @@ namespace PrKit
         public static bool Observe(Harmony harmony, Observer observer)
         {
             if (observer == null) throw new ArgumentNullException(nameof(observer));
-            if (!Game.Is(PrGame.FF6)) return false;
+            // (FF VI and FF V: the games it has been played on; FieldController is the same class in each)
+            if (!Game.Is(PrGame.FF6) && !Game.Is(PrGame.FF5)) return false;
             var domain = AppDomain.CurrentDomain;
             lock (domain)
             {

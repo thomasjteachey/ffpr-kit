@@ -55,9 +55,27 @@ namespace PrKit.Events
                     if (x >= p.X0 && x <= p.X1 && y >= p.Y0 && y <= p.Y1) return (x + p.Dx, y + p.Dy);
                 return (x + Dx, y + Dy);
             }
+            // the SNES cell of a PR cell (Cell backwards)
+            public (int X, int Y) SnesCell(int x, int y)
+            {
+                foreach (var p in Parts)
+                {
+                    int sx = x - p.Dx, sy = y - p.Dy;
+                    if (sx >= p.X0 && sx <= p.X1 && sy >= p.Y0 && sy <= p.Y1 && Cell(sx, sy) == (x, y)) return (sx, sy);
+                }
+                return (x - Dx, y - Dy);
+            }
+            // the SNES map's step triggers no PR object stands for (the room's "steps"): SNES cell -> its entry. The
+            // router starts one when the party steps on the cell (SnesEventRouter.Stepped)
+            public readonly Dictionary<(int X, int Y), int> Steps = new Dictionary<(int, int), int>();
         }
-        // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties)
-        public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; }
+        // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties).
+        // Pass (an eighth column, 1): an object of the remaster's that shares the cell with a step trigger (a door): its
+        // own action goes on when the trigger's case list runs no event, as the SNES checks a cell's event before its exit
+        // Gated (the eighth column 2): an object of the remaster's that takes an SNES NPC's talk only while that NPC's own
+        // switch is set (a scene actor's stand-in: the object has no switch of its own, and the mod's event hides its NPC
+        // once it has given its reward)
+        public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; public bool Pass, Gated; }
         public sealed class Npc { public int Index, X, Y, Event, ShowBit; }
         // an SNES map: its first PR room (PrMap, PrName, Entities: phase 1's form), all its PR rooms, and its own
         // triggers from the ROM's tables (entrance event, tile events, NPC talk events)
@@ -277,12 +295,17 @@ namespace PrKit.Events
                                     {
                                         Kind = t[0].GetString(), X = t[1].GetInt32(), Y = t[2].GetInt32(), Event = t[3].GetInt32(),
                                         ObjectId = t[4].GetInt32(), PropObjectId = t[5].GetInt32(), EntityId = t[6].GetInt32(),
+                                        Pass = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && t[7].GetInt32() == 1,
+                                        Gated = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && t[7].GetInt32() == 2,
                                     });
                             if (r.TryGetProperty("cut", out var cu))
                                 foreach (var v in cu.EnumerateArray()) pr2.Cut.Add(v.GetInt32());
                             if (r.TryGetProperty("parts", out var pts))
                                 foreach (var t in pts.EnumerateArray())
                                     pr2.Parts.Add((t[0].GetInt32(), t[1].GetInt32(), t[2].GetInt32(), t[3].GetInt32(), t[4].GetInt32(), t[5].GetInt32()));
+                            if (r.TryGetProperty("steps", out var stepRows))
+                                foreach (var t in stepRows.EnumerateArray())
+                                    pr2.Steps[(t[0].GetInt32(), t[1].GetInt32())] = t[2].GetInt32();
                             room.PrRooms.Add(pr2);
                         }
                     p.Maps[int.Parse(x.Name)] = room;

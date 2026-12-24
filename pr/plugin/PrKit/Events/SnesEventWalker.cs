@@ -58,13 +58,17 @@ namespace PrKit.Events
             public (int X, int Y) Cell;
         }
 
-        enum Phase { Idle, Settle, Warp, Arrive, Act, Run, Done }
+        enum Phase { Idle, Settle, Warp, Arrive, Act, Walk, Run, Done }
 
         static Phase phase = Phase.Idle;
         static Picture basePicture, before;
         static string id = "", result = "", target = "", bitsHex;
         static int prMap, point, snesMap, entity, quiet, fights, frames;
         static (int X, int Y)? near;
+        // a step case (target c<x>,<y>: a PR cell): the cell, the key that walks onto it and the router's count before
+        static (int X, int Y)? cell;
+        static string walkKey;
+        static int walkRouted;
         static float since, limit, started;
         static bool inFight, stuckSaid;
         static int dead, heldFights;
@@ -267,12 +271,14 @@ namespace PrKit.Events
                             return result = $"walk error {(a.Length > 2 ? a[2] : "?")} | the game is held in a battle the walker can't end";
                         }
                         if (a.Length < 7 || !int.TryParse(a[3], out prMap) || !int.TryParse(a[4], out point) || !int.TryParse(a[5], out snesMap))
-                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]";
+                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]";
                         id = a[2];
                         target = a[6].ToLowerInvariant();
-                        entity = -1;
-                        if (target != "enter" && !(target.StartsWith("e") && int.TryParse(target.Substring(1), out entity)))
-                            return "error: walk: the target is e<entity id> or enter";
+                        entity = -1; cell = null;
+                        if (target.StartsWith("c") && target.Split(',') is { Length: 2 } xy && int.TryParse(xy[0].Substring(1), out int cx) && int.TryParse(xy[1], out int cy))
+                            cell = (cx, cy);
+                        else if (target != "enter" && !(target.StartsWith("e") && int.TryParse(target.Substring(1), out entity)))
+                            return "error: walk: the target is e<entity id>, c<x>,<y> (a cell the party steps onto) or enter";
                         bitsHex = null; limit = 60f; near = null;
                         setBits.Clear();
                         SnesEventPrHost.WalkFacing = -1;
@@ -309,6 +315,14 @@ namespace PrKit.Events
                 default:
                     return "error: snesev walk base | start ... | status | stop";
             }
+        }
+
+        // the party on a tilemap cell (the map files' cells), as a warp leaves it
+        static void Place(Last.Map.FieldController fc, int x, int y)
+        {
+            var o = SnesEventRunner.Origin(fc);
+            var w = fc.ConvertCellPositionToWorldPosition(new Vector3(x - o.X, y - o.Y, 0));
+            fc.player.transform.position = new Vector3(w.x, w.y, fc.player.transform.position.z);
         }
 
         static void Go(Phase p)
@@ -426,6 +440,37 @@ namespace PrKit.Events
                         before = Take();
                         var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
                         var ep = UnityEngine.Object.FindObjectOfType<global::MainGame>()?.eventProcedure;
+                        if (cell is { } to)
+                        {
+                            // a step trigger by cell: the party beside the cell, then one step onto it with the key held,
+                            // so the game's own step report starts the router (SnesEventRouter.Stepped)
+                            if (fc?.player == null) { lines.Add("absent"); Finish(); return; }
+                            walkRouted = SnesEventRouter.Routed;
+                            walkKey = null;
+                            if (!SnesEventRunner.Walkable(fc, fc.player, to.X, to.Y))
+                            {
+                                lines.Add("stuck the party can't step on the cell (the room's own collision)");
+                                Finish();
+                                return;
+                            }
+                            foreach (var (key, dx, dy) in new[] { ("up", 0, 1), ("down", 0, -1), ("left", 1, 0), ("right", -1, 0) })
+                            {
+                                if (!SnesEventRunner.Walkable(fc, fc.player, to.X + dx, to.Y + dy)) continue;
+                                Place(fc, to.X + dx, to.Y + dy);
+                                walkKey = key;
+                                break;
+                            }
+                            if (walkKey == null)
+                            {
+                                // no cell to step from: the party put on it, and the router asked as a step would
+                                Place(fc, to.X, to.Y);
+                                lines.Add(SnesEventRouter.Stepped("placed") ? "routed " + SnesEventRouter.LastRoute.Replace(';', ',') : "own nothing answers (placed)");
+                                Go(Phase.Run);
+                                return;
+                            }
+                            Go(Phase.Walk);
+                            return;
+                        }
                         Last.Entity.Field.FieldEntity hit = null;
                         if (fc?.entityList != null)
                             foreach (var e in fc.entityList)
@@ -445,6 +490,29 @@ namespace PrKit.Events
                         var act = ep.RequestEntityAction(hit);
                         lines.Add(SnesEventRouter.Routed > routed ? "routed " + SnesEventRouter.LastRoute.Replace(';', ',')
                                   : "own " + (act == null ? "no action" : "action started"));
+                        Go(Phase.Run);
+                        return;
+                    }
+                case Phase.Walk:
+                    {
+                        var at = SnesEventRunner.PlayerCell();
+                        bool there = at != null && cell != null && at.Value == cell.Value;
+                        if (SnesEventRouter.Routed > walkRouted)
+                        {
+                            lines.Add("routed " + SnesEventRouter.LastRoute.Replace(';', ','));
+                            Go(Phase.Run);
+                            return;
+                        }
+                        if (busy != null && waited > 0.5f)
+                        {
+                            // something of the game's own took the step (a door, a script)
+                            lines.Add("own action started");
+                            Go(Phase.Run);
+                            return;
+                        }
+                        if (!there && waited < 4f) { Harness.HoldKey(walkKey, 2); return; }
+                        if (there && quiet++ < 30) return;       // on the cell: the step's report comes when it ends
+                        lines.Add(there ? "own nothing answers" : $"stuck the party didn't reach the cell (at {at?.X},{at?.Y})");
                         Go(Phase.Run);
                         return;
                     }

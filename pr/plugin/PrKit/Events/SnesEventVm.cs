@@ -325,27 +325,47 @@ namespace PrKit.Events
         // the end of the innermost block being run (a length-bounded repeat), or -1
         int BlockEnd() => stack.Count > 0 && stack.Peek().Loop && stack.Peek().End >= 0 ? stack.Peek().End : -1;
 
+        // the event an address would run from the state as it is, with nothing started: an entry's first holding case's
+        // event (0: its case list runs none), or -1 for an address that is no entry (an event's own). The router asks
+        // before it takes a step or a door's action for a trigger
+        public int EventOf(int addr)
+        {
+            if (!Package.Entries.TryGetValue(addr, out var en)) return -1;
+            int k = Case(en);
+            return k < 0 ? 0 : Math.Max(0, en.Cases[k].Event);
+        }
+
+        // an entry's first case whose bits and compares hold, or -1
+        int Case(SnesEventPackage.Entry en)
+        {
+            for (int k = 0; k < en.Cases.Count; k++)
+            {
+                bool ok = true;
+                foreach (var (bit, set) in en.Cases[k].Conds)
+                    if (State.Bit(bit) != set) { ok = false; break; }
+                if (ok && k < en.Compares.Count)
+                    ok = Holds(en.Compares[k]);
+                if (ok) return k;
+            }
+            return -1;
+        }
+
         // a trigger's case list (SnesEventPackage.Entry): the first case whose bits all hold names the event to run
         void RunEntry(int at, SnesEventPackage.Entry en)
         {
             NpcList = en.NpcList;
-            for (int k = 0; k < en.Cases.Count; k++)
+            int k = Case(en);
+            if (k < 0)
             {
-                var (conds, ev) = en.Cases[k];
-                bool ok = true;
-                foreach (var (bit, set) in conds)
-                    if (State.Bit(bit) != set) { ok = false; break; }
-                if (ok && k < en.Compares.Count)
-                    ok = Holds(en.Compares[k]);
-                if (!ok) continue;
-                Trace.Add("entry", $"{at:X6} case {k} -> event {ev}");
-                if (ev <= 0) { Stop("no event"); return; }
-                if (!Package.Events.TryGetValue(ev, out var a)) { Fail($"event {ev} isn't in the package"); return; }
-                Pc = a;
+                Trace.Add("entry", $"{at:X6} no case holds");
+                Stop("no event");
                 return;
             }
-            Trace.Add("entry", $"{at:X6} no case holds");
-            Stop("no event");
+            int ev = en.Cases[k].Event;
+            Trace.Add("entry", $"{at:X6} case {k} -> event {ev}");
+            if (ev <= 0) { Stop("no event"); return; }
+            if (!Package.Events.TryGetValue(ev, out var a)) { Fail($"event {ev} isn't in the package"); return; }
+            Pc = a;
         }
 
         // a case's state compares: "snes_map" is the VM's own (the SNES map the event runs on), the rest the host's

@@ -202,6 +202,11 @@ def part_cell(parts):
     return lambda x, y: next(((x + p[0], y + p[1]) for p in parts if in_area(p[2:], x, y)), None)
 
 
+def row_cell(row, x, y):
+    """The PR cell of an SNES cell in a room row of the package ("parts": None where no part of the room takes it)."""
+    return part_cell(row.get("parts") or [[row["dx"], row["dy"]]])(x, y)
+
+
 SAME_SCRIPT_NEAR = 2      # cells
 
 
@@ -499,6 +504,38 @@ class FrontEnd:
             for _slot, sc, _x, _y in rows:
                 if sc < len(npcs):
                     out.setdefault(m, set()).update(e for _, e in npcs[sc][0] if e)
+        return out
+
+    @staticmethod
+    def unanswered(maps, owned, entries, same, writes):
+        """{SNES map: {room index: [(kind, x, y, entry, slot)]}}: the triggers ("tile", slot -1) and NPCs ("npc") of the
+        owned maps that no PR object stands for in that room of the map, and that the port has to answer itself: the
+        mod's own, or the original game's with an event that writes a flag one of the mod's own case lists goes by.
+        same: {map: {(kind, x, y, entry)}}, the triggers the mod left exactly as the original game has them (the
+        remaster plays its own version of those, as in a map the mod didn't change); writes(entry) -> {bit}.
+        The port audit's `native/unfired` is the same rule read from the finished package (audit/native.py)."""
+        def rows_of(d):
+            return [("tile", t[0], t[1], t[2], -1) for t in d.get("tiles", [])] + \
+                   [("npc", n[1], n[2], n[3], n[0]) for n in d.get("npcs", [])]
+        reads = set()
+        for m in owned:
+            for kind, x, y, entry, _slot in rows_of(maps.get(str(m)) or {}):
+                if (kind, x, y, entry) in same.get(m, ()):
+                    continue
+                for conds, _ev in (entries.get(str(entry)) or {}).get("cases", []):
+                    reads.update(c[0] for c in conds or [] if isinstance(c, list) and len(c) == 2 and isinstance(c[0], int))
+        out = {}
+        for m in sorted(owned):
+            d = maps.get(str(m)) or {}
+            for k, r in enumerate(d.get("rooms", [])):
+                tied = {(t[0], t[1], t[2], t[3]) for t in r.get("triggers", [])}
+                for row in rows_of(d):
+                    kind, x, y, entry, _slot = row
+                    if row[:4] in tied or not any(ev for _c, ev in (entries.get(str(entry)) or {}).get("cases", [])):
+                        continue
+                    if row[:4] in same.get(m, ()) and not (writes(entry) & reads):
+                        continue
+                    out.setdefault(m, {}).setdefault(k, []).append(row)
         return out
 
     def owned(self, own, maps, rom, vanilla):

@@ -24,7 +24,7 @@ import tempfile
 from concurrent.futures import ProcessPoolExecutor
 
 from . import snes_ff5 as snes
-from .events import Events
+from .events import Events, answered
 from .model import finding
 
 AUDIT = "snes"
@@ -44,7 +44,7 @@ def jobs(seed):
         if int(m) not in seed.owned:
             continue
         for r in d.get("rooms", []):
-            for kind, x, y, entry, *_rest in r.get("triggers", []):
+            for kind, x, y, entry in answered(r):
                 for e in ev.entry_events(entry):
                     out.setdefault(e, (int(m), x, y, f"{kind} at ({x},{y}) of {seed.place(int(m))}"))
     return out
