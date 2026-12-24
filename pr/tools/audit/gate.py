@@ -47,12 +47,15 @@ class Profile:
     depends   [(folder, lambda file name: bool)]: the files a port is made from; a port made under other contents
               is stale
     jobs      ports made at a time
+    after     after(port, findings) -> findings, once a port's audits are done: evidence from outside the audits
+              applied to them (the walker's: walker.after), or None
     """
 
     def __init__(self, name, tool, root, seeds, make, open, audits, depends=(), jobs=4):
         self.name, self.tool, self.root = name, os.path.abspath(tool), os.path.abspath(root)
         self.seeds, self.make, self.open, self.audits = list(seeds), make, open, dict(audits)
         self.depends, self.jobs = list(depends), jobs
+        self.after = None
         self.work = os.path.join(self.root, "build", "audit")
         self.seed_dir = os.path.join(self.work, "seeds")
         self.baseline = os.path.join(self.root, "data", "audit", "baseline.json")
@@ -136,6 +139,7 @@ def run(profile, only=None, audits=None, show_all=False, limit=40):
     by_key, where, took = {}, defaultdict(list), Counter()
     for folder in folders:
         port = profile.open(folder)
+        mine = []
         for a in names:
             t = time.time()
             try:
@@ -144,10 +148,13 @@ def run(profile, only=None, audits=None, show_all=False, limit=40):
                 found = [{"audit": a, "rule": "crashed", "key": f"{a}/crashed/{type(x).__name__}", "severity": "high",
                           "text": f"the {a} audit stopped on {os.path.basename(folder)}: {type(x).__name__}: {x}",
                           "detail": {"trace": traceback.format_exc()[-1500:]}}]
-            for f in found:
-                by_key.setdefault(f["key"], f)
-                where[f["key"]].append(os.path.basename(folder))
+            mine += found
             took[a] += time.time() - t
+        if profile.after:
+            mine = list(profile.after(port, mine))
+        for f in mine:
+            by_key.setdefault(f["key"], f)
+            where[f["key"]].append(os.path.basename(folder))
     accepted = baseline(profile)
     new = sorted((f for f in by_key.values() if f["severity"] in GATING and f["key"] not in accepted),
                  key=lambda f: (ORDER[f["severity"]], f["key"]))

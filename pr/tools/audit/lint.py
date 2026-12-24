@@ -166,9 +166,10 @@ def dialog(port, texts=()):
         gone = [k for k in keys if texts and k not in texts]
         if row and (row.get("text") or keys) and not gone:
             continue
-        why = f"is told by the PR line {gone[0]}, which has no text" if gone else "has no text in the port"
-        out.append(finding(AUDIT, "dialog", f"line:{d}", "medium",
-                           f"the mod's line {d} ({where}) {why}: the window is blank or skipped", line=d, where=where))
+        why = f"is told by the PR line {gone[0]}, which has no text: the window is blank" if gone else \
+            f"has no text in the port: the game shows \"(SNES dialogue {d})\" (the VM's placeholder)"
+        out.append(finding(AUDIT, "dialog", f"line:{d}", "medium", f"the mod's line {d} ({where}) {why}", line=d,
+                           where=where))
     return out
 
 

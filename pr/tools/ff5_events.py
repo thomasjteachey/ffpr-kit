@@ -457,6 +457,9 @@ TABLES = {
     "entranceTrigger": (0xCE36C0, 0xCE36C0, 511),
     "npcProp": (0xCE59C0, 0xCE59C0, 511),
 }
+# the maps' properties (26-byte records; a record's first word is the id the map loads under: Rom.loads_as). Read where
+# the original game has it: a mod that moved it would need its address found as the tables above are.
+MAP_PROPS, MAP_PROPS_SIZE = 0xCE9C00, 26
 EVENT_COUNT = (0xC849DC - 0xC83320) // 3
 FIELD_CODE = (0x000000, 0x010000)          # bank $C0
 DISPATCH_TBL = 0xC0A508                     # EventCmdTbl: $70-$7F, then $A0-$FF
@@ -569,34 +572,57 @@ class Rom:
         return out
 
     @lru_cache(maxsize=None)
-    def npcs(self):
-        """{map: [(slot, NPC script, x, y)]} (NPC properties: 7-byte records)."""
-        out = {}
-        for m, (s, e) in enumerate(self.records("npcProp")):
-            out[m] = [(k, (self.data[j] | self.data[j + 1] << 8) & 0x3FFF, self.data[j + 3] & 0x3F,
-                       self.data[j + 4] & 0x3F) for k, j in enumerate(range(s, e - 6, 7))]
+    def loads_as(self):
+        """{map: the id it loads under}, only where that is another map's. A map's properties start with the id the
+        field code keeps as "the map" from then on ($0AD6: C0/5B25), and its event triggers (C0/0644) and NPCs
+        (C0/3EA0) are read from that id's lists; only its exits are its own ($0AD4: C0/0683). The original game: the
+        Pyramid of Moore's rooms (373, 375, 377, 379-383, 385) and 322. Such a map's own trigger and NPC lists are
+        never read."""
+        p, out = hirom(MAP_PROPS), {}
+        for m in range(self.at["eventTrigger"][2]):
+            j = p + MAP_PROPS_SIZE * m
+            if j + 1 >= len(self.data):
+                break
+            k = (self.data[j] | self.data[j + 1] << 8) & 0x0FFF
+            if k != m and WORLDS <= k < self.at["eventTrigger"][2] and m >= WORLDS:
+                out[m] = k
         return out
+
+    @lru_cache(maxsize=None)
+    def npcs(self):
+        """{map: [(slot, NPC script, x, y)]} (NPC properties: 7-byte records), a map that loads under another's id
+        with that one's."""
+        rows = {m: [(k, (self.data[j] | self.data[j + 1] << 8) & 0x3FFF, self.data[j + 3] & 0x3F,
+                     self.data[j + 4] & 0x3F) for k, j in enumerate(range(s, e - 6, 7))]
+                for m, (s, e) in enumerate(self.records("npcProp"))}
+        ids = self.loads_as()
+        return {m: rows.get(ids.get(m, m), []) for m in rows}
 
     @lru_cache(maxsize=None)
     def npc_sprites(self):
         """{map: {slot: sprite}} (byte 2 of an NPC's properties: its graphics)."""
-        return {m: {k: self.data[j + 2] for k, j in enumerate(range(s, e - 6, 7))}
+        rows = {m: {k: self.data[j + 2] for k, j in enumerate(range(s, e - 6, 7))}
                 for m, (s, e) in enumerate(self.records("npcProp"))}
+        ids = self.loads_as()
+        return {m: rows.get(ids.get(m, m), {}) for m in rows}
 
     @lru_cache(maxsize=None)
     def map_triggers(self):
         """{map: [(x, y, kind, a, b, c)]}: kind "event" (a = condition list), "exit" (a = map, b = x, c = y). An event
         trigger on a spot the mod's code gives its own list (cond_overrides) reads that list."""
-        spots = self.cond_overrides()[0]
-        return {m: [(x, y, k, spots.get((m, x, y), a) if k == "event" else a, b, c) for x, y, k, a, b, c in rows]
+        spots, ids = self.cond_overrides()[0], self.loads_as()
+        return {m: [(x, y, k, spots.get((ids.get(m, m), x, y), a) if k == "event" else a, b, c)
+                    for x, y, k, a, b, c in rows]
                 for m, rows in self._triggers().items()}
 
     @lru_cache(maxsize=None)
     def _triggers(self):
-        out = {}
-        for m, (s, e) in enumerate(self.records("eventTrigger")):
-            out[m] = [(self.data[j], self.data[j + 1], "event", self.data[j + 2] | self.data[j + 3] << 8, 0, 0)
+        """Event triggers by the id a map loads under (loads_as), exits by the map itself."""
+        events = {m: [(self.data[j], self.data[j + 1], "event", self.data[j + 2] | self.data[j + 3] << 8, 0, 0)
                       for j in range(s, e - 3, 4)]
+                  for m, (s, e) in enumerate(self.records("eventTrigger"))}
+        ids = self.loads_as()
+        out = {m: list(events.get(ids.get(m, m), [])) for m in events}
         for m, (s, e) in enumerate(self.records("entranceTrigger")):
             for j in range(s, e - 5, 6):
                 x, y, lo, hi, dx, dy = self.data[j:j + 6]
@@ -819,6 +845,17 @@ def owned_maps(mod, van):
                            case_key=lambda c: c[0], npc_key=lambda c: (c[0], c[2]))
 
 
+def vanilla_triggers(mod, van):
+    """{SNES map: [[kind, x, y, entry]]} ("tile" or "npc", the package's entry key): the triggers and NPCs the mod left
+    exactly as the original game has them (their cell, case list and every event they can run), for the port audit:
+    on those the port has nothing of the mod's to carry (FrontEnd.same_triggers)."""
+    got = FE.same_triggers(mod, van, Rom.cond_lists, Rom.npc_scripts, calls,
+                           lambda rom, e: _body_bytes(rom, rom.events[e]),
+                           case_key=lambda c: c[0], npc_key=lambda c: (c[0], c[2]))
+    return {m: [[k, x, y, (TRIGGER_BASE if k == "tile" else NPC_BASE) + i] for k, x, y, i in rows]
+            for m, rows in sorted(got.items())}
+
+
 def npc_objects(objs):
     """[(entity id, asset id, x, y, rank)]: a PR room's NPC objects, in any of its layouts (rank 0: the room's own
     layout entity_default.json, always on the field; 1: a story layout)."""
@@ -1011,6 +1048,10 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             start = FE.start(code, events, dl, warps, NEW_GAME_EVENT,
                              lambda b, pos, op, n: b[pos + 1] | b[pos + 2] << 8 if op == 0xCD and n == 3 else None)
     extra = {"start": start} if start else {}
+    if rom.loads_as():
+        # the maps that load under another's id (their triggers and NPCs above are that map's): the SNES names them
+        # by that id (the port audit's records)
+        extra["loads_as"] = {str(m): k for m, k in sorted(rom.loads_as().items())}
     spots = rom.cond_overrides()[0]
     if spots:
         # the mod's own condition lists for set trigger spots (its key item locks): SNES map, cell, the entry used
