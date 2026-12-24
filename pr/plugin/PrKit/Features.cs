@@ -196,6 +196,7 @@ namespace PrKit
             try { Ff5.OriginalAtb.Start(Harmony); }
             catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
 #endif
+            StartPortRules();
             return error;
         }
 
@@ -239,6 +240,23 @@ namespace PrKit
             try { Ff5.OriginalAtb.Start(Harmony); }
             catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
 #endif
+            StartPortRules();
+        }
+
+        // the battle rules a port may ask for in its combat.json, each only when it does (PortRule)
+        void StartPortRules()
+        {
+            try
+            {
+#if FF5_BUILD
+                PortRewards.Install = Ff5.BattleRewards.Apply;
+#elif FF6_BUILD
+                PortRewards.Install = (harmony, mod) => Ff6.SnesBattleRewards.Apply(harmony, mod);
+#endif
+                PortRewards.Start(Harmony);
+                PortEncounters.Start(Harmony);
+            }
+            catch (Exception e) { Kit.Error($"[port] rules: {e}"); }
         }
 #endif
 

@@ -43,6 +43,8 @@ static class Program
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
+        Test("a port's reward rules: multiplied, capped, absent", PortRewardRules);
+        Test("seed options: a typed value's spelling", FlagSpelling);
         Test("battle ledger: the ring keeps the newest rows", LedgerChecks.Ring);
         Test("battle ledger: CSV cells, columns and notes", LedgerChecks.Csv);
         Test("bug report: zip names, the file plan, a log's tail", LedgerChecks.BundlePlan);
@@ -50,6 +52,35 @@ static class Program
         Test("battle ledger and bug report: config keys, no game needed to bind", LedgerChecks.Config);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
+    }
+
+    static void PortRewardRules()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(
+            "{\"experience\": {\"times\": 4, \"max\": 65535}, \"ability_points\": {\"times\": 2}, \"bad\": 3}");
+        var experience = RewardScale.Read(doc.RootElement, "experience");
+        Eq(400, experience.Value.Of(100), "four times");
+        Eq(65535, experience.Value.Of(40000), "no more than the counter holds");
+        Eq(65535, experience.Value.Of(int.MaxValue), "no overflow on the way");
+        Eq(0, experience.Value.Of(-5), "a negative total is none");
+        Eq(600, RewardScale.Read(doc.RootElement, "ability_points").Value.Of(300), "no cap named: none");
+        Eq(false, RewardScale.Read(doc.RootElement, "bad").HasValue, "not a rule");
+        Eq(false, RewardScale.Read(doc.RootElement, "gil").HasValue, "none named");
+        Eq(false, RewardScale.Read(default, "experience").HasValue, "no rules at all");
+    }
+
+    static void FlagSpelling()
+    {
+        var set = PrKit.Seeds.FlagSet.Load("{\"style\": \"colon\", \"flags\": {\"who\": {\"type\": \"str\"}, "
+            + "\"boss\": {\"type\": \"str\", \"choices\": [\"Random\", \"BigOne\"]}, "
+            + "\"rate\": {\"type\": \"int\", \"min\": 1, \"max\": 9, \"special\": \"random\"}, \"fast\": {\"type\": \"bool\"}}, "
+            + "\"sections\": [{\"title\": \"All\", \"rows\": [{\"kind\": \"flag\", \"flag\": \"who\"}, {\"kind\": \"flag\", \"flag\": \"boss\"}, "
+            + "{\"kind\": \"flag\", \"flag\": \"rate\"}, {\"kind\": \"flag\", \"flag\": \"fast\"}]}]}");
+        var values = new PrKit.Seeds.FlagValues(set);
+        values.Parse("fast rate:RANDOM boss:bigone who:LeNa other:X");
+        Eq("who:LeNa boss:BigOne rate:random fast other:X", values.Serialize(), "choices as listed, text as typed");
+        values.Parse("\"who:Le Na\"");
+        Eq("\"who:Le Na\"", values.Serialize(), "text with a space is quoted");
     }
 
     static void SnesMorphSelectors()
