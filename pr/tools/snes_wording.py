@@ -4,7 +4,8 @@ and a port ships none of them. The translation's script itself can't be in the r
 hashes (32 bits) of its runs of WORDS words and of its short lines: enough to know a sentence again, not to read it.
 
     IX = load(path); share("What the text says", IX) -> 0.0 to 1.0, the part of its word runs the script has
-    ff5_line_map.py build writes data/ff5_wording.bin from the vanilla ROM; audit/lint.py checks a port with it.
+    data/<game>_wording.bin (path) is written with the game's line map (a game's *_line_map.py build, from the ROM the
+    mods are built on); audit/lint.py checks every port of that game with it.
 """
 import array
 import hashlib
@@ -38,6 +39,11 @@ def build(texts):
 def share(text, index):
     got = runs(text)
     return sum(h in index for h in got) / len(got) if got else 0.0
+
+
+def copied(texts, index):
+    """[(name, share)] of the texts ({name: text}) that are the indexed script's wording"""
+    return [(k, s) for k, t in texts.items() if (s := share(t, index)) >= COPIED]
 
 
 def write(index, path):

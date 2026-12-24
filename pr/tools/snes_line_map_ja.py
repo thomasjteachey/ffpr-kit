@@ -3,8 +3,8 @@
 A fan or official SNES English and the PR's English are two translations: comparing them by words (snes_line_map.build)
 leaves many lines out and ties some to the wrong key. The PR's Japanese follows the Super Famicom's nearly character
 for character, and a line keeps its number in every version of a game's ROM. So where the Japanese ROM is at hand a
-line is matched through it: the ROM's text codes are learned from the PR's own story_mes_ja (no font and no table from
-anywhere else), and each SNES line gets the run of one scene's PR keys that says the same, no more and no less.
+line is matched through it: the ROM's text codes are learned from the PR's own story_mes_ja (snes_japanese.py, which FF
+VI's dialog_map.py uses too), and each SNES line gets the run of one scene's PR keys that says the same, no more and no less.
 
     lines = {SNES line id: [glyph code, ...]}      (codes: any strings; NEWLINE for a row or page break)
     table = learn(lines, ja, anchors)              anchors: {line id: [PR keys]}, a rough map to start from
@@ -13,40 +13,34 @@ anywhere else), and each SNES line gets the run of one scene's PR keys that says
 Only ids and keys come out: nothing of either game's text is written.
 """
 import collections
-import difflib
 import functools
 import re
 from dataclasses import dataclass, field
 
+import snes_japanese as J
+from snes_japanese import UNKNOWN, kana
+
 NEWLINE = "\n"
-HERO = "＠"               # the hero's name, one character in both scripts
+HERO = "＠"               # the hero's name, one character in both scripts: the caller puts it for the PR's own tag
 TAG = re.compile(r"<[^>]*>|\\n")
 SPEAKER = re.compile(r"(^|\n)[^\n「]{1,9}「")           # a SNES line names its speaker; the PR keeps it in story_cha
 NOISE = re.compile(r"[\s　「」『』…・。、！？!?.,ーｰ〜~\-]")
-KATA = {chr(c): chr(c - 0x60) for c in range(0x30A1, 0x30F7)}
 WIDE = {chr(0xFF10 + i): str(i) for i in range(10)}
-UNKNOWN = "□"
 MAX_RUN = 14             # PR keys one SNES line may be split over
 SURE = 0.8               # a match that is the same text
 RELATED = 0.3            # as little as two lines tied by their English may share
 GOOD = 0.55              # the same line, reworded or with kanji for kana
 
 
-def clean(text, hero="(BARTZ)"):
-    """A PR message line as plain text: no tags, the hero's name one character."""
-    return TAG.sub("", text.replace(hero, HERO))
+def clean(text):
+    """A PR message line without its tags."""
+    return TAG.sub("", text)
 
 
 def plain(text):
     """The characters that carry a line's words: no speakers, spaces, dots or long marks; katakana as hiragana."""
     t = NOISE.sub("", SPEAKER.sub(r"\1", text))
-    return "".join(KATA.get(WIDE.get(c, c), WIDE.get(c, c)) for c in t)
-
-
-@functools.lru_cache(maxsize=1 << 16)
-def kana(text):
-    """plain() without kanji (one side writes kanji where the other writes kana)."""
-    return "".join(c for c in text if not ("一" <= c <= "鿿" or c in "々〆ヶ" + UNKNOWN))
+    return "".join(J.KATA.get(WIDE.get(c, c), WIDE.get(c, c)) for c in t)
 
 
 @functools.lru_cache(maxsize=1 << 16)
@@ -82,9 +76,8 @@ def similarity(a, b):
 
 
 def learn(lines, ja, anchors, speakers=None, rounds=5, longest=70):
-    """{code: text}: what each glyph code writes, voted by lines set against the PR text of their anchor keys. A code
-    may write a whole word (the SNES's dictionary codes: a name, a name with its bracket). speakers: {PR key: name},
-    since the SNES writes the speaker in the line. longest: longer lines cost much and teach little."""
+    """{code: text} (snes_japanese.learn) from lines set against the PR text of their anchor keys. speakers: {PR key:
+    name}, since the SNES writes the speaker in the line. longest: longer lines cost much and teach little."""
     pairs, heads = [], collections.defaultdict(collections.Counter)
     for i, keys in sorted(anchors.items()):
         codes = [c for c in lines.get(i, ()) if c != NEWLINE]
@@ -103,62 +96,11 @@ def learn(lines, ja, anchors, speakers=None, rounds=5, longest=70):
     uses = collections.Counter(c for codes, _t in pairs for c in codes)
     fixed = {c: v.most_common(1)[0][0] for c, v in heads.items()
              if v.most_common(1)[0][1] >= max(5, 0.6 * uses[c])}
-    votes = collections.defaultdict(collections.Counter)
-    for codes, text in pairs:
-        if len(codes) == len(text):
-            for a, b in zip(codes, text):
-                votes[a][b] += 1
-    table = {a: v.most_common(1)[0][0] for a, v in votes.items() if v.most_common(1)[0][1] >= 2}
-    table.update(fixed)
-    for _ in range(rounds):
-        votes = collections.defaultdict(collections.Counter)
-        for codes, text in pairs:
-            dec, owner = [], []
-            for n, c in enumerate(codes):
-                s = table.get(c, "\0")
-                dec += s
-                owner += [n] * len(s)
-            sm = difflib.SequenceMatcher(None, dec, text, autojunk=False)
-            if sm.ratio() < 0.3:
-                continue
-            says = {}                        # {code's place: what it writes here}
-            ops = sm.get_opcodes()
-            for op, a1, a2, b1, b2 in ops:
-                here = sorted(set(owner[a1:a2]))
-                if op == "equal":
-                    for n in here:
-                        if sum(owner[p] == n for p in range(a1, a2)) == len(table[codes[n]]):
-                            says[n] = table[codes[n]]
-                elif op == "replace" and len(here) == 1 and b2 - b1 <= 8:
-                    says[here[0]] = text[b1:b2]
-                elif op == "replace" and len(here) == b2 - b1:
-                    says.update((n, text[q]) for n, q in zip(here, range(b1, b2)))
-            grown = []
-            for op, a1, a2, b1, b2 in ops:
-                if op == "insert" and b2 - b1 <= 6:
-                    # text no code accounts for: one of its neighbours writes more than the table says
-                    if a1 > 0 and says.get(owner[a1 - 1]):
-                        grown.append((owner[a1 - 1], says[owner[a1 - 1]] + text[b1:b2]))
-                    if a1 < len(owner) and says.get(owner[a1]):
-                        grown.append((owner[a1], text[b1:b2] + says[owner[a1]]))
-            for n, _t in grown:
-                says.pop(n, None)
-            for n, t in list(says.items()) + grown:
-                votes[codes[n]][t] += 1
-        new = {}
-        for a, v in votes.items():
-            s, n = v.most_common(1)[0]
-            if n >= 2 and n >= 0.4 * sum(v.values()):
-                new[a] = s
-        new.update(fixed)
-        if new == table:
-            break
-        table = new
-    return table
+    return J.learn(pairs, fixed, rounds)
 
 
 def decode(codes, table):
-    return "".join(c if c == NEWLINE else table.get(c, UNKNOWN) for c in codes)
+    return J.decode(codes, {**table, NEWLINE: NEWLINE})
 
 
 def scene(key):

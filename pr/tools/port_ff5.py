@@ -1431,7 +1431,6 @@ class Port(SnesPort):
             given = {int(i): t for i, t in self.line_texts.items()}
             mod = {**LM.mod_texts(self.mod.data, vanilla), **{i: t for i, t in given.items() if isinstance(t, str)}}
             self._moved = {**SL.moved(mod, vanilla), **{i: j for i, j in given.items() if not isinstance(j, str)}}
-            mod.update((i, vanilla.get(i, "")) for i in self._moved)
             self._dlg = (mod, vanilla, LM.load(),
                          LM.load(min_score=SL.MIN_EVENT_PAIR, max_keys=SL.PLACE_MAX_KEYS))
         return self._dlg
@@ -1443,14 +1442,7 @@ class Port(SnesPort):
         import ff5_line_map as LM
         import snes_line_map as SL
         mt, vt, sure, weak = self._texts()
-        keys, own = {**weak, **sure}, LM.load_own()
-        for table in (keys, own):
-            said = {i: table.get(j) for i, j in self._moved.items()}
-            table.update((i, x) for i, x in said.items() if x)
-            for i in self._moved:
-                if not said[i]:
-                    table.pop(i, None)
-        return SL.rows(mt, vt, keys, own=own)
+        return SL.rows(mt, vt, {**weak, **sure}, own=LM.load_own(), moved=self._moved)
 
     def audio(self):
         """{"songs", "sounds"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
@@ -1504,8 +1496,7 @@ class Port(SnesPort):
             owned_ids.update(src.npc_lines(m))
         if self._moved:     # a vanilla scene's line that now says another line: the PR's own words for that one
             story, own = self.gd_text("story_mes_en"), LM.load_own()
-            mt = {**mt, **{i: "<P>\\n".join(story[k] for k in sure[j]) if j in sure else own.get(j, mt[i])
-                           for i, j in self._moved.items()}}
+            mt = {**mt, **{i: SL.told(j, sure, story, own) or vt.get(i) for i, j in self._moved.items()}}
         placed = SL.place(mt, vt, sure, owned_ids, also=LM.load_also())
         if placed:
             self.mm.text("story_mes_en").update(placed)

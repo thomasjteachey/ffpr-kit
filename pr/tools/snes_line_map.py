@@ -85,6 +85,7 @@ class Source:
         return None
 
     choices = ""            # a table of lines settled by hand (add_choices), or ""
+    hero = ""               # the PR's tag for the hero's name in its text, where a game has one
     ja_fixed = {}           # glyph codes known beforehand: {code: text} (the hero's name: snes_line_map_ja.HERO)
 
 
@@ -430,12 +431,14 @@ def by_japanese(source, doc, codes, sw, kw, rooms):
     the run that says it, in order; "also" holds the other runs with the same text (the same line in another room);
     "english" lists the lines only their English ties (the Japanese found none)."""
     import snes_line_map_ja as JA
-    ja = story_lines(source.msg_dir, "ja")
+    def named(text):
+        return text.replace(source.hero, JA.HERO) if source.hero else text
+    ja = {k: named(v) for k, v in story_lines(source.msg_dir, "ja").items()}
     speakers = {}
     path = os.path.join(source.msg_dir, "story_cha_ja.txt")
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
-            speakers = {k: v for k, _, v in (row.rstrip("\n").partition("\t") for row in f) if v}
+            speakers = {k: named(v) for k, _, v in (row.rstrip("\n").partition("\t") for row in f) if v}
     where = collections.defaultdict(set)
     for m, keys in rooms.items():
         for i in {i for seq in source.event_sequences(m) for i in seq} | set(source.npc_lines(m)):
@@ -579,24 +582,31 @@ def place(mod_texts, van_texts, lmap, owned_lines=(), also=None):
     return out
 
 
-def rows(mod_texts, van_texts, lmap, ids=None, own=None):
+def rows(mod_texts, van_texts, lmap, ids=None, own=None, moved=None):
     """The event VM's dialogue rows {line id: {"key"/"keys"} or {"text"}} (PrKit/Events SnesEventPackage "dialog"):
     a line the mod left as it was shows the PR's own keys for it (the PR's translation: the SNES English isn't
     shipped); a line the mod wrote or changed shows the mod's text (PR message text already). A vanilla line with no
     PR key shows own's text (load_own: our words for it); with neither it gets no row (the host shows a placeholder).
-    ids: the lines to give rows (default: all of the mod's)."""
+    moved: {line id: the vanilla line it says} (moved()): told as that line is. ids: the lines to give rows (default:
+    all of the mod's)."""
     out = {}
     for i in (mod_texts if ids is None else ids):
         if i not in mod_texts:
             continue
-        if mod_texts[i] != van_texts.get(i):
+        says = (moved or {}).get(i, i)
+        if says == i and mod_texts[i] != van_texts.get(i):
             out[i] = {"text": mod_texts[i]}
-        elif i in lmap:
-            keys = lmap[i]
+        elif says in lmap:
+            keys = lmap[says]
             out[i] = {"key": keys[0]} if len(keys) == 1 else {"key": keys[0], "keys": keys}
-        elif own and i in own:
-            out[i] = {"text": own[i]}
+        elif own and says in own:
+            out[i] = {"text": own[says]}
     return out
+
+
+def told(i, lmap, story, own=None):
+    """The text a vanilla line is told with: its keys' own (story: {PR key: text}), or our words; None with neither."""
+    return "<P>\\n".join(story[k] for k in lmap[i]) if i in lmap else (own or {}).get(i)
 
 
 def build_game(source_cls, rom_path, verbose=True):

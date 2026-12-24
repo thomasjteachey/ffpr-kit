@@ -173,12 +173,6 @@ def dialog(port, texts=()):
     return out
 
 
-def copied(texts, index):
-    """[(name, share)] of the texts ({name: text}) that are the indexed script's wording"""
-    import snes_wording as W
-    return [(k, s) for k, t in texts.items() if (s := W.share(t, index)) >= W.COPIED]
-
-
 def _own_lines(port):
     """{key: text} of the port's message lines that aren't the game's, and the game's own lines"""
     def read(root):
@@ -206,4 +200,4 @@ def wording(port, index=None):
     texts.update((f"line:{i}", r["text"]) for i, r in (port.pkg.get("dialog") or {}).items() if r.get("text"))
     texts = {k: t for k, t in texts.items() if t not in theirs}         # the PR's own English, on another key
     return [finding(AUDIT, "wording", k, "high", f"{k} is the base translation's wording, not the PR's or the mod's own "
-                    f"({s:.0%} of its word runs): {texts[k][:80]!r}") for k, s in copied(texts, index)]
+                    f"({s:.0%} of its word runs): {texts[k][:80]!r}") for k, s in W.copied(texts, index)]

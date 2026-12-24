@@ -155,6 +155,7 @@ class Source(S.RomSource):
     msg_dir = MSG
     game_dir = E.GAME_DIR
     tag = "ff5 line map"
+    hero = HERO
 
     def texts(self):
         return texts(self.data, raw=True)
@@ -224,6 +225,12 @@ def wording(rom_path=None):
     import snes_wording as W
     with open(rom_path or F5.vanilla_rom_path(), "rb") as f:
         return W.build(texts(f.read()).values())
+
+
+def copied(data):
+    """[(line id, share)] of a ROM image's lines that are RPGe's wording (a ROM-free base file must hold none)"""
+    import snes_wording as W
+    return W.copied({i: t for i, t in texts(data).items() if t}, W.load(W.path(F5.GAME)))
 
 
 def main(argv=None):
