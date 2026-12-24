@@ -43,8 +43,7 @@
    "where": {
     "pr/tools/ff4_maps.py -> snes_maps": 1,
     "pr/tools/ff4_maps.py -> snes_rooms": 1,
-    "pr/tools/ff5_events.py -> ff4_events": 1,
-    "pr/tools/port_ff4.py -> engine_package": 1
+    "pr/tools/ff5_events.py -> ff4_events": 1
    }
   },
   {
