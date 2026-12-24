@@ -1417,6 +1417,10 @@ class Port(SnesPort):
     # dialogue line ids the mod deleted although its image reads them as vanilla's (a ROM-free base zeroes vanilla's
     # text: snes_basedata.blanked): they show blank, not the PR's line
     cleared_lines = ()
+    # {line id: text}: a mod's lines in our own words, for one that changes what a vanilla line means but keeps most of
+    # the base translation's wording (which isn't shipped); or {line id: another line's id}: it says that vanilla line
+    # (found by itself where the vanilla text is there to compare, snes_line_map.moved)
+    line_texts = {}
 
     def _texts(self):
         if not hasattr(self, "_dlg"):
@@ -1425,16 +1429,21 @@ class Port(SnesPort):
             vanilla = LM.texts(self.van.data)
             for line in self.cleared_lines:
                 vanilla.pop(line, None)
-            self._dlg = (LM.texts(self.mod.data), vanilla, LM.load(),
+            given = {int(i): t for i, t in self.line_texts.items()}
+            mod = {**LM.mod_texts(self.mod.data, vanilla), **{i: t for i, t in given.items() if isinstance(t, str)}}
+            self._moved = {**SL.moved(mod, vanilla), **{i: j for i, j in given.items() if not isinstance(j, str)}}
+            self._dlg = (mod, vanilla, LM.load(),
                          LM.load(min_score=SL.MIN_EVENT_PAIR, max_keys=SL.PLACE_MAX_KEYS))
         return self._dlg
 
     def dialog_rows(self):
         """The event VM's dialogue rows: a line the mod left as it was shows the PR's own keys for it (sure pairs,
-        then weaker ones: the base's English isn't shipped); a line the mod wrote or changed, its own text."""
+        then weaker ones: the base's English isn't shipped), or our own words where the PR has none; a line the mod
+        wrote or changed, its own text."""
+        import ff5_line_map as LM
         import snes_line_map as SL
         mt, vt, sure, weak = self._texts()
-        return SL.rows(mt, vt, {**weak, **sure})
+        return SL.rows(mt, vt, {**weak, **sure}, own=LM.load_own(), moved=self._moved)
 
     def audio(self):
         """{"songs", "sounds"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
@@ -1453,6 +1462,7 @@ class Port(SnesPort):
                 ids.update(seq)
             ids.update(src.npc_lines(m))
         rows = pkg["dialog"]
+        ids &= set(self._texts()[0])          # a person's list may hold more than its lines
         c = Counter("text" if "text" in rows.get(str(i), {}) else "pr_key" if "key" in rows.get(str(i), {})
                     else "none" for i in ids)
         self.report.setdefault("text", {})["vm_lines"] = dict(c)
@@ -1485,7 +1495,10 @@ class Port(SnesPort):
             for seq in src.event_sequences(m):
                 owned_ids.update(seq)
             owned_ids.update(src.npc_lines(m))
-        placed = SL.place(mt, vt, sure, owned_ids)
+        if self._moved:     # a vanilla scene's line that now says another line: the PR's own words for that one
+            story, own = self.gd_text("story_mes_en"), LM.load_own()
+            mt = {**mt, **{i: SL.told(j, sure, story, own) or vt.get(i) for i, j in self._moved.items()}}
+        placed = SL.place(mt, vt, sure, owned_ids, also=LM.load_also())
         if placed:
             self.mm.text("story_mes_en").update(placed)
         changed = [i for i in mt if mt[i] != vt.get(i)]
