@@ -5,7 +5,7 @@ The PR's monster rows 1-384 are the SNES monsters 0-383 (row = SNES id + 1); row
 PR's copies for its own fights and keep their row's key. Some PR name keys are shared by monsters the
 mod names apart (for example MSG_MON_NAME_02 is both its Soldier and its Recruit; the four Mag
 Roaders; Siegfried and Ziegfried; Lakshmi and Chadarnook): the first SNES row keeps the shared key,
-each other one gets a key of its own (MSG_BNW_MON_NAME_<row>), and so does its Rage's content row.
+each other one gets a key of its own (MSG_<KEY_TAG>_MON_NAME_<row>, profiles.KEY_TAG), and so does its Rage's content row.
 
 With profile.rename_all every named monster gets the mod's name, else only those the mod renamed.
 SNES names the mod left empty or marked as event placeholders ("(Event)") keep the PR's; a leading
@@ -15,6 +15,7 @@ import collections
 
 import ff6snes as S
 import prdata as P
+import profiles
 
 RAGE_ABILITY_BASE = 800   # the PR's Rage abilities: 800 + SNES monster id
 
@@ -80,7 +81,7 @@ def port_monster_names(van, mod, tables, messages, rename_all=False, log=print):
         for r in snes_rows[1:]:
             if want[r] == want[first]:
                 continue
-            new = f"MSG_BNW_MON_NAME_{r}"
+            new = f"MSG_{profiles.KEY_TAG}_MON_NAME_{r}"
             messages[new] = want[r]
             mo[r]["mes_id_name"] = new
             changed["monster"].add(r)

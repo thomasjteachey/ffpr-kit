@@ -108,7 +108,7 @@ class MagiciteCheck(unittest.TestCase):
     def test_two_folders_own_files_and_keys_dont_clash(self):
         for name in ("A", "B"):
             write(self.folder(name), "map_20071/keys/k.json", {"keys": []})
-            write(self.folder(name), "bnw_data.json", {})
+            write(self.folder(name), "mod_data.json", {})
         self.assertEqual(self.run_check("A", "B"), [])
 
     def test_the_command_line(self):

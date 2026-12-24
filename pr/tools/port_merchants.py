@@ -22,6 +22,7 @@ import os
 
 import idmap as M
 import prdata as P
+import profiles
 
 SHOPS = 0x047AC0      # SNES shops: 9 bytes each (type, 8 items)
 TEMPLATE_MAP = ("map_20361", "Map_20361", "Map_20361_24")   # South Figaro WoR's item shop
@@ -66,7 +67,7 @@ def shop_script(name, group):
     sc = template_script()
     sc = copy.deepcopy(sc)
     sc["Name"] = name
-    sc["Mnemonics"] = [op("Nop", label="Main"), op("Msg", ["S9999_999_a_10"]), op("SysCall", [f"BNW:shop {group}"]),
+    sc["Mnemonics"] = [op("Nop", label="Main"), op("Msg", ["S9999_999_a_10"]), op("SysCall", [f"{profiles.KEY_TAG}:shop {group}"]),
                        op("Msg", ["S9999_999_a_11"]), op("Exit")]
     return sc
 
@@ -122,7 +123,7 @@ def port(van, mod, tables, out_dir, log, profile):
         layer = next(l for l in doc["layers"] if l.get("name") == "UpperObject")
         npc = copy.deepcopy(template_npc())
         npc["id"] = max(o["id"] for l in doc["layers"] for o in (l.get("objects") or [])) + 1
-        npc["name"] = m.get("label", "BNW merchant")
+        npc["name"] = m.get("label", f"{profiles.KEY_TAG} merchant")
         npc["x"], npc["y"] = 16 * m["x"], 16 * (m["y"] + 1)   # bottom-anchored like the PR's own
         set_prop(npc, "script_id", sid)
         set_prop(npc, "asset_id", m.get("asset_id", 29))

@@ -47,13 +47,13 @@ def spell_accuracy(tables, ability):
     return SURE_HIT if cant_miss(tables, ability) else ability["accuracy_rate"]
 
 
-def port(van, bnw, tables, sp, log, profile=None):
+def port(van, mod, tables, sp, log, profile=None):
     items, ab = tables["item"], sp.ab
     changed = {"item": set(), "ability": set()}
     spells = getattr(profile, "tool_spells", None) or {}
-    vt, bt = {i.id: i for i in S.items(van)}, {i.id: i for i in S.items(bnw)}
+    vt, bt = {i.id: i for i in S.items(van)}, {i.id: i for i in S.items(mod)}
     vsp = {s.id: s for s in S.spells(van)} if hasattr(S, "spells") else {}
-    bsp = {s.id: s for s in S.spells(bnw)} if hasattr(S, "spells") else {}
+    bsp = {s.id: s for s in S.spells(mod)} if hasattr(S, "spells") else {}
     notes = []
 
     def setv(row, col, val, pid):
@@ -99,8 +99,8 @@ def port(van, bnw, tables, sp, log, profile=None):
             setv(row, "standard_value", b.power, pid)
         if b.hit_or_mdef != v.hit_or_mdef:
             setv(row, "accuracy_rate", b.hit_or_mdef, pid)
-        if snes == DRILL and getattr(profile, "tool_rules", None) == "bnw":
-            # a mod: Drill adds Sap (c2.asm Drill: attack status-2 bit 6)
+        if snes == DRILL and getattr(profile, "drill_saps", False):
+            # Drill adds Sap (c2.asm Drill: attack status-2 bit 6)
             funcs = [list(f) for f in fsig(sp, int(row["battle_function_group_id"])) if f[0] != 9]
             funcs.append([9, SAP, 0, 0])
             setv(row, "battle_function_group_id", sp.function_group(funcs[:3]), pid)

@@ -215,7 +215,7 @@ def _scan_chests_now():
     # a map's chests: its default entities, and an event's entity layer (ev_*.json, set by its
     # scripts): the PR keeps some rooms' WoB and WoR chests there, each version its own file
     # sharing the flags (the Narshe mines' ev_e_0001 / ev_e_0001_1, South Figaro's cave, the
-    # Imperial Camp's Star Pendant: 13 chests no port reached before, test_wc_xref)
+    # Imperial Camp's Star Pendant: 13 chests no port reached before, a seed mod's cross-check)
     out = []
     files = glob.glob(os.path.join(P.VANILLA, "map_*", "**", "entity_default.json"), recursive=True) \
         + glob.glob(os.path.join(P.VANILLA, "map_*", "**", "ev_*.json"), recursive=True)
@@ -516,7 +516,7 @@ def match_flags(vanilla, tol=8, changed=None):
     # Where a chest may land: a mod names each SNES chest's area (its area table), the PR each map's
     # (area.csv), the porter joins the two. Without it single-chest SNES maps from all over took
     # Narshe's and South Figaro's one-chest houses (common items: Elixir, Potion...) and
-    # Narshe's own chests went unrandomized (test_wc_xref).
+    # Narshe's own chests went unrandomized (a seed mod's cross-check).
     areas = snes_areas()
 
     def allowed(bit):
@@ -790,8 +790,8 @@ def moved_chests(vc, bc, flags):
 def deleted_chests(vc, bc, flags, moved):
     """Vanilla chests the mod deleted, sorted: no chest at their spot in the mod, not moved (moved_chests,
     MOVED_MAPS), not one of a MERGED pair, and with a PR chest (flags). The PR's chest would keep vanilla's
-    contents there: BNW's Fanatics' Tower rooms gave the Air Anchor (BNW's Mana Battery, item slot 36) and
-    the Gem Box where BNW has no chest and Terra's Pendant (an event)."""
+    contents there: a mod's Fanatics' Tower rooms gave the Air Anchor (its Mana Battery, item slot 36) and
+    the Gem Box where the mod has no chest and Terra's Pendant (an event)."""
     kept = set(moved.values()) | set(MERGED) | set(MERGED.values())
     kept |= {(MOVED_MAPS[m], x, y) for m, x, y in bc if m in MOVED_MAPS}
     return sorted(k for k in vc if k not in bc and k not in kept and k in flags)
@@ -888,13 +888,13 @@ def new_box(e, party, out_dir):
     return name, after, folder, sub
 
 
-def port(van, bnw, out_dir, log, tables=None, deleted_gifts=None):
+def port(van, mod, out_dir, log, tables=None, deleted_gifts=None):
     """a mod's (a seed's) chests onto the PR's; with the porter's tables, a box with other monsters
     fights them on the box's background (box_look). With deleted_gifts (a dict, opt-in per mod: profile
     deleted_chest_gifts; None leaves them as the PR has them), a chest the mod deleted (deleted_chests) goes
     from the PR's map, or gives deleted_gifts' {(map, x, y): (content id, num)} (the mod's own pick-up
-    there, an event: BNW's Pendant), or, when its PR chest runs a script, is left empty. Returns {table: changed ids}."""
-    vc, bc = snes_chests(van), snes_chests(bnw)
+    there, an event: a mod's Pendant), or, when its PR chest runs a script, is left empty. Returns {table: changed ids}."""
+    vc, bc = snes_chests(van), snes_chests(mod)
     changed_bits = {bit for bit, b in bc.items() if not vc.get(bit) or (vc[bit]["type"], vc[bit]["contents"]) != (b["type"], b["contents"])}
     flags = match_flags(vc, changed=changed_bits)
     split = split_flags(flags, vc, bc)
@@ -905,10 +905,10 @@ def port(van, bnw, out_dir, log, tables=None, deleted_gifts=None):
         """The encounter porter (its party_for), made once when a box needs a new party."""
         if not porter_:
             import port_encounters as E
-            porter_.append(E.EncounterPorter(van, bnw, tables, log))
+            porter_.append(E.EncounterPorter(van, mod, tables, log))
             porter_[0].stats = Counter()
         return porter_[0]
-    log(f"chests: vanilla {len(vc)}, BNW {len(bc)}; {len(flags)} matched to PR chests by layout"
+    log(f"chests: vanilla {len(vc)}, the mod {len(bc)}; {len(flags)} matched to PR chests by layout"
         f" ({match_flags.fallback} by contents, {match_flags.taken} shared chests given to the changed SNES chest),"
         f" {sum(len(v) > 1 for v in flags.values())} with copies")
     edits = defaultdict(dict)  # file -> {obj_id: (content_id, num, clear script)}
@@ -960,8 +960,8 @@ def port(van, bnw, out_dir, log, tables=None, deleted_gifts=None):
             new = (1, 0)   # an empty chest (the seed flag -cce, its random empties; no type = nothing): 0 gil, as the PR's own
         elif b["type"] == MONSTER and v and v["type"] == MONSTER:
             # a monster-in-a-box with another monster (the seed flag -cms): its script's battle changes
-            party = own.get(b["contents"]) if miab_party(bnw, b["contents"]) == miab_party(van, b["contents"]) else None
-            party = party or miab_party(bnw, b["contents"])
+            party = own.get(b["contents"]) if miab_party(mod, b["contents"]) == miab_party(van, b["contents"]) else None
+            party = party or miab_party(mod, b["contents"])
             party = pr_party.get(party, party)
             for e in flags[bit]:
                 name = script_name(e["script"]) if e["script"] else None
@@ -1047,7 +1047,7 @@ def port(van, bnw, out_dir, log, tables=None, deleted_gifts=None):
         for name in sorted(scripts):
             sc = S.load(name)
             if tables is not None:
-                scripts[name] = seed_party(van, bnw, forms[name], scripts[name], tables, porter, miab[name][0])
+                scripts[name] = seed_party(van, mod, forms[name], scripts[name], tables, porter, miab[name][0])
                 scripts[name] = box_look(tables, forms[name], scripts[name], miab[name][0], made)
             if all(m["operands"]["iValues"][0] == scripts[name] for m in sc.get("Mnemonics", []) if m.get("mnemonic") in BATTLES):
                 kept.append(name)                  # the PR's own battle is the seed's already
@@ -1073,8 +1073,8 @@ def port(van, bnw, out_dir, log, tables=None, deleted_gifts=None):
                     skipped["an item chest made a box: the PR chest is scripted"] += 1
                     continue
                 look = map_party(os.path.basename(os.path.dirname(e["file"])))
-                party = miab_party(bnw, b["contents"])
-                party = seed_party(van, bnw, b["formation"], party, tables, porter, look or party)
+                party = miab_party(mod, b["contents"])
+                party = seed_party(van, mod, b["formation"], party, tables, porter, look or party)
                 if look:
                     party = box_look(tables, b["formation"], party, look, made)
                 sid = BOX_SCRIPT_IDS + 1 + len(new_ids)

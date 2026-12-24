@@ -10,6 +10,10 @@ import prdata as P
 
 PROJECT = os.path.normpath(os.path.join(P.ROOT, ".."))
 
+# The tag in the porter's own text keys and shop calls (MSG_<tag>_MAGIC_NAME_n, MSG_<tag>_MON_NAME_n, SysCall
+# "<tag>:shop n"): the first mod's, in every mod ported so far, and their plugins look for it.
+KEY_TAG = "BNW"
+
 
 class Profile:
     name = "generic"
@@ -23,13 +27,16 @@ class Profile:
     # the porter takes the ROM's battle bits the templates used to decide: spells' MP, effect programs, fractions,
     # Reflect and menu (port_spells); monsters' human, can't-run and can't-sketch bits, sketch pairs, the specials the PR
     # lacks and their unblockable bit (port, port_encounters, port_skills, port_specials). On for a mod whose bytes mean
-    # vanilla's (BNW, checked cell by cell); off keeps the templates' (T-Edition's didn't: its Level ? Death lost LEVEL5,
-    # Siren took Mind Blast's program, ability 218 filled its sketches; WC and BC seeds weren't checked)
+    # vanilla's (check them cell by cell first); off keeps the templates' (where they don't: a Level ? Death lost LEVEL5,
+    # Siren took Mind Blast's program, ability 218 filled its sketches)
     rom_battle_bits = False
-    # a mod's "Scan Status" patch (BNW): Scan ignores can't-scan and hides HP for byte 18 bit 6 (port.scan_status)
+    # a mod's "Scan Status" patch: Scan ignores can't-scan and hides HP for byte 18 bit 6 (port.scan_status)
     scan_status = False
     esper_learning = "snes"  # "snes": an esper's 5 (rate, spell) pairs, the PR's learn rate = the SNES
-                             # rate (Ramuh Bolt x10 = 10); "bnw": a mod's 3 (SP cost, spell) pairs
+                             # rate (Ramuh Bolt x10 = 10); "sp": a mod's 3 (SP cost, spell) pairs
+    drill_saps = False       # True: the Drill also sets Sap
+    marked_boss_death = None  # with snes_ai_rules other than vanilla's, say which: True when HP loss doesn't kill the
+                              # monsters marked by byte $12 bit 6 (their own script ends the fight), else False
     monster_names = False  # True: the mod's monster names onto the PR's (tools/port_names.py; with
                            # rename_all every monster's, else only those the mod renamed)
     character_names = False  # True: the mod's names for the 14 characters onto MSG_CHAR_NAME_01..14, for those
@@ -51,7 +58,7 @@ class Profile:
     seed = None           # a randomized seed's own rules (seed_rules.SeedRules), set by its seed tool
     file_tag = None       # the tag in the mod's own generated file names (sc_ai_<tag>_NNN, <tag>_chests.json ...;
                           # prdata.file_tag): set it to what the mod's released folders use. None: PRKIT_FILE_TAG,
-                          # else "bnw"
+                          # else the first mod's
 
     @property
     def out(self):
@@ -75,7 +82,7 @@ class Profile:
         return None
 
     def extra_data(self, rom):
-        """Mod-specific data exported for a plugin (bnw_data.json etc.), or None."""
+        """Mod-specific data exported for a plugin (<mod>_data.json), or None."""
         return None
 
     def extra_messages(self, rom):
@@ -89,6 +96,21 @@ class Profile:
     def story_lines(self, messages):
         """{PR story key: text} of lines the mod's own scenes show (messages: the port's own keys so far)."""
         return {}
+
+
+RENAMED = {"tool_rules": "drill_saps"}   # a setting of an older kit -> its name now
+
+
+def check(profile):
+    """Stop a port whose profile was written for an older kit: a setting nothing reads any more would be lost in silence."""
+    for old, new in RENAMED.items():
+        if hasattr(profile, old):
+            raise ValueError(f"the profile sets {old}, which is {new} in this kit (tools/profiles.py)")
+    learning = getattr(profile, "esper_learning", "snes")
+    if learning not in ("snes", "sp"):
+        raise ValueError(f'the profile\'s esper_learning is "{learning}": "snes" or "sp" (tools/profiles.py)')
+    if getattr(profile, "snes_ai_rules", "vanilla") != "vanilla" and getattr(profile, "marked_boss_death", None) is None:
+        raise ValueError("the profile sets snes_ai_rules: it must set marked_boss_death too (tools/profiles.py)")
 
 
 class _Profiles(dict):
