@@ -73,14 +73,23 @@ namespace PrKit.Events
             public readonly Dictionary<(int X, int Y), int> Steps = new Dictionary<(int, int), int>();
         }
         // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties).
-        // Pass (an eighth column, 1): an object of the remaster's that shares the cell with a step trigger (a door): its
-        // own action goes on when the trigger's case list runs no event, as the SNES checks a cell's event before its exit
-        // Gated (the eighth column 2): an object of the remaster's that takes an SNES NPC's talk only while that NPC's own
-        // switch is set (a scene actor's stand-in: the object has no switch of its own, and the mod's event hides its NPC
-        // once it has given its reward)
-        // StandIn (3): a scripted object of the remaster's that stands for an SNES NPC: the mod's event while that NPC's
-        // switch is set, nothing once it is off (the object's own script never runs)
-        public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; public bool Pass, Gated, StandIn; }
+        // A trigger row's eighth column: what the remaster's object is to the SNES trigger it is tied to.
+        //   Plain    the object is the trigger: its action starts the entry
+        //   Pass     a door on a step trigger's cell: it gives way to the entry's event and opens when the case list
+        //            runs none (the SNES checks a cell's event before its exit)
+        //   Gated    a scene actor's stand-in for an SNES NPC: the entry while that NPC's own switch is set, the
+        //            remaster's own action otherwise
+        //   StandIn  a scripted object in an SNES NPC's place: the entry while that NPC's switch is set, nothing once
+        //            it is off (the object's own script never runs)
+        public enum TriggerRole { Plain = 0, Pass = 1, Gated = 2, StandIn = 3 }
+        public sealed class Trigger
+        {
+            public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1;
+            public TriggerRole Role;
+            public bool Pass => Role == TriggerRole.Pass;
+            public bool Gated => Role == TriggerRole.Gated;
+            public bool StandIn => Role == TriggerRole.StandIn;
+        }
         public sealed class Npc { public int Index, X, Y, Event, ShowBit; }
         // an SNES map: its first PR room (PrMap, PrName, Entities: phase 1's form), all its PR rooms, and its own
         // triggers from the ROM's tables (entrance event, tile events, NPC talk events)
@@ -300,9 +309,8 @@ namespace PrKit.Events
                                     {
                                         Kind = t[0].GetString(), X = t[1].GetInt32(), Y = t[2].GetInt32(), Event = t[3].GetInt32(),
                                         ObjectId = t[4].GetInt32(), PropObjectId = t[5].GetInt32(), EntityId = t[6].GetInt32(),
-                                        Pass = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && t[7].GetInt32() == 1,
-                                        Gated = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && t[7].GetInt32() == 2,
-                                        StandIn = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && t[7].GetInt32() == 3,
+                                        Role = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && Enum.IsDefined(typeof(TriggerRole), t[7].GetInt32())
+                                            ? (TriggerRole)t[7].GetInt32() : TriggerRole.Plain,
                                     });
                             if (r.TryGetProperty("cut", out var cu))
                                 foreach (var v in cu.EnumerateArray()) pr2.Cut.Add(v.GetInt32());

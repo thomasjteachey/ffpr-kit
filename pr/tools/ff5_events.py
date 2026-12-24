@@ -1001,46 +1001,15 @@ def scene_cells(rom, m):
     return out
 
 
-DOOR_TYPE = C.DOOR_TYPE
 NO_SPRITE = 0     # the SNES sprite of an NPC with no picture (a spot that is talked to): its PR look draws nothing
 
 
-def _stand_ins(objs, x, y):
-    """[entity id] of the PR objects at cell (x, y) that run a script when the player acts on them and are neither NPCs
-    nor doors (the remaster's event objects: a pedestal, a sealed weapon, a piano, a boss's spot), the room's own layout
-    first: those on the cell, else those one cell from it (the remaster puts a piano's object on the piano, the SNES
-    its NPC on the stool)."""
-    out = []
-    for fn, t, ox, oy, p in objs:
-        dist = abs(ox - x) + abs(oy - y)
-        if dist <= 1 and t not in (C.NPC_TYPE, DOOR_TYPE) and (p.get("script_id") or 0) > 0 and "entity_id" in p:
-            out.append((dist, fn != "entity_default.json", p["entity_id"]))
-    near = min((r[0] for r in out), default=0)
-    seen = []
-    for _dist, _late, eid in sorted(r for r in out if r[0] == near):
-        if eid not in seen:
-            seen.append(eid)
-    return seen
-
-
 def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, landed={}):
-    """The mod's triggers and NPCs that no PR object stands for (FrontEnd.unanswered), answered by the port itself, room
-    by room; -> a tally.
-      - a step trigger: the room's "steps" row [x, y, entry]: the kit's router starts it when the party steps on the
-        cell (PrKit SnesEventRouter). A door of the remaster's on the cell is tied to it as a "pass" trigger (an
-        eighth column, 1): the door gives way to the trigger's event and opens when the case list runs none, as the
-        SNES checks a cell's event before its exit.
-      - an NPC a scene actor match already gave a PR object: that object takes the talk while the NPC's own switch
-        is set (a "gated" trigger, the eighth column 2: the mod's event hides its NPC when it has given its reward,
-        and the remaster's object has no such switch).
-      - an NPC with a scripted object of the remaster's on its cell or beside it (_stand_ins: a crystal shard, a
-        sealed weapon, a piano): the object stands in for it (a "stand-in" trigger, the eighth column 3): the mod's
-        event while the NPC's own switch is set, and nothing once it is off, as the SNES has nothing there then (the
-        object's own script, which the port may have edited to give the mod's reward, never runs).
-      - any other NPC: an NPC object of the port's own (add_npc; the package's "added"), on its record's cell.
-    landed: {map: {(x, y)}}, step triggers answered whether the mod changed them or not (NativeScripts.landed_on).
-    A cell outside every room of the map stays unanswered (the audit's finding), a step cell or an NPC's: no room
-    draws that part of the map, and an object put there would count as one the player can reach."""
+    """The mod's triggers and NPCs that no PR object stands for, answered by the port itself (FrontEnd.unanswered and
+    FrontEnd.answer: step cells, pass doors, stand-ins, gated actors, NPC objects of the port's own); -> a tally. FF V's
+    part: the original game's own triggers (vanilla_triggers), the flags an entry's events write, a room's size, the
+    party members' sprites (no object: the party's own characters stand for those) and the look of an added NPC.
+    landed: {map: {(x, y)}}, step triggers answered whether the mod changed them or not (NativeScripts.landed_on)."""
     from types import SimpleNamespace
     from audit.events import Events
     ev = Events(SimpleNamespace(dl=rom.dl, pkg={"entries": entries}, code=code, events=events, owned=owned))
@@ -1048,52 +1017,23 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, lande
     for m, cells in landed.items():
         same[m] = {row for row in same.get(m, ()) if row[0] != "tile" or row[1:3] not in cells}
     left = FE.unanswered(maps, owned, entries, same, lambda entry: {b for b, _v in ev.entry_effects(entry).bits})
-    sprites, tally = rom.npc_sprites(), Counter()
-    for m, by_room in left.items():
-        d = maps[str(m)]
-        inside = {}
-        for k, r in enumerate(d["rooms"]):
-            w, h = HOST_SIZE.get(m) or room_size(r["name"])
-            def fits(x, y, r=r, w=w, h=h):
-                at = C.row_cell(r, x, y)
-                return at is not None and 0 <= at[0] < w and 0 <= at[1] < h
-            inside[k] = fits
-        for k, rows in sorted(by_room.items()):
-            r = d["rooms"][k]
-            objs = None
-            for kind, x, y, entry, slot in rows:
-                if kind == "tile":
-                    if not inside[k](x, y):
-                        tally["unanswered"] += not any(f(x, y) for f in inside.values())
-                        continue
-                    r.setdefault("steps", []).append([x, y, entry])
-                    tally["step_cells"] += 1
-                    objs = room_objects(r["name"]) if objs is None else objs
-                    for eid in sorted({p["entity_id"] for _fn, t, ox, oy, p in objs if t == DOOR_TYPE
-                                       and (ox, oy) == C.row_cell(r, x, y) and "entity_id" in p}):
-                        r["triggers"].append(["tile", x, y, entry, -1, -1, eid, 1])
-                        tally["door_triggers"] += 1
-                    continue
-                key = f"{slot:02X}"
-                if sprites.get(m, {}).get(slot) in CHARACTER_SPRITES:
-                    tally["unanswered"] += 1
-                elif r["entities"].get(key, 0) > 0:
-                    r["triggers"].append(["npc", x, y, entry, -1, -1, r["entities"][key], 2])
-                    tally["actor_talks"] += 1
-                elif not inside[k](x, y):
-                    tally["unanswered"] += not any(f(x, y) for f in inside.values())
-                elif eids := _stand_ins(objs := room_objects(r["name"]) if objs is None else objs,
-                                        *C.row_cell(r, x, y, anyway=True)):
-                    for eid in eids:
-                        r["triggers"].append(["npc", x, y, entry, -1, -1, eid, 3])
-                    tally["stand_ins"] += 1
-                else:
-                    # (a sprite with no PR look: the look of the SNES's own unseen NPCs, so the spot is talked to)
-                    px, py = C.row_cell(r, x, y, anyway=True)
-                    if not add_npc(m, slot, entry - NPC_BASE, x, y, r["id"], r["name"], px - x, py - y, r["entities"],
-                                   r["triggers"], look=npc_looks().get(NO_SPRITE)):
-                        tally["unanswered"] += 1
-    return tally
+    sprites = rom.npc_sprites()
+
+    def holds(m, r):
+        w, h = HOST_SIZE.get(m) or room_size(r["name"])
+
+        def fits(x, y):
+            at = C.row_cell(r, x, y)
+            return at is not None and 0 <= at[0] < w and 0 <= at[1] < h
+        return fits
+
+    def add(m, slot, entry, x, y, r):
+        # (a sprite with no PR look: the look of the SNES's own unseen NPCs, so the spot is talked to)
+        px, py = C.row_cell(r, x, y, anyway=True)
+        return add_npc(m, slot, entry - NPC_BASE, x, y, r["id"], r["name"], px - x, py - y, r["entities"],
+                       r["triggers"], look=npc_looks().get(NO_SPRITE))
+    return FE.answer(maps, left, holds, room_objects, add,
+                     no_object=lambda m, slot: sprites.get(m, {}).get(slot) in CHARACTER_SPRITES)
 
 
 def _cond(c):
@@ -1285,7 +1225,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                "bad_condition_lists": notes.get("bad", 0),
                "scene_actors": tally["actors"], "added_npcs": tally["added_npcs"],
                "step_cells": tally["step_cells"], "door_triggers": tally["door_triggers"],
-               "actor_talks": tally["actor_talks"], "unanswered": tally["unanswered"],
+               "actor_talks": tally["actor_talks"], "stand_ins": tally["stand_ins"], "unanswered": tally["unanswered"],
                "character_slots": tally["chars"],
                "moved_tables": {k: (f"{v:06X}" if isinstance(v, int) else [f"{x:06X}" for x in v[:2]])
                                 for k, v in rom.moved.items()},
