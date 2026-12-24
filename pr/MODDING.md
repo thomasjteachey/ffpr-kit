@@ -965,6 +965,13 @@ harness `bo snes screen` counts them. Field characters re-set frames from their 
 the old look until the map reloads. One per thing
 switched on its own: T-Edition's costumes (`"costume:<Name>"`), battle-only looks set at a battle's start
 and cleared at its end. Both return a line for the log.
+**Whose art shows** (`PrKit/ArtClaims.cs`): a mod's own art for what the mod changed, an add-on's (another look for the
+game's art, e.g. SNES sprites) for everything else, whichever plugin loaded first. A mod whose art is its own calls
+`ArtClaims.Own()` before its first `ArtSwap.Load`; what its layers serve is then claimed, layer by layer, and every
+other plugin's ArtSwap leaves it out until the claim goes back (a costume taken off): `Tick` watches for that, so an
+add-on calls it every frame. A character is claimed whole (all of a battle or portrait group, all of a field atlas),
+so two artists' frames never mix on one; any other address (a monster's picture, an icon) alone. The rule needs a kit
+with it in both plugins; an older copy neither claims nor stands aside.
 Static monster art loaded once at startup can instead go through `PrKit/MonsterImages.cs` (Magicite files,
 "Monster images" above). Keep the folder with the mod's data (`BepInEx/<Mod>/...`), never under plugins.
 
@@ -1040,6 +1047,20 @@ by (tile camera - field camera), and the PR's tile/water meshes get `forceRender
 No ROM: `snes_art/maps.bin` (SnesArt.Tests writes it beside the sprites; gzip of the decoded inputs, each shared
 graphics block once: ~1 MB) gives the same maps, checked against the same fingerprint. Not done: tile and palette
 animation, the SNES's event tile edits (doors, entrance changes), BG3, the world maps (Mode 7).
+
+### A mod's battle backgrounds: the game's in other colors (`PrKit/BackdropLooks.cs`, `tools/port_backdrops.py`)
+
+- **In the plugin** (FF IV, V, VI): `BackdropLooks.Install(harmony, file)` once. A mod's `battle_background_asset` row
+  names one of the game's assets; `file` gives that row a table of colors (`PrKit/ColorGrade.cs`, made by
+  `tools/color_grade.py` from the old and the new palette), and the game's own picture is repainted by it when a battle
+  loads the row (`BattleBackdropTextures`, on the GPU texture, put back for the next). No picture ships. An add-on that
+  draws its own picture there passes it through `BackdropLooks.Repainted`, so the mod's colors hold over it too.
+- **In the porter** (FF VI): a profile that registers its ROM's tables (`battle_backgrounds=port_backdrops.Tables(...)`,
+  `battle_backgrounds_file=...`) gets those rows, the file, sets of their own for the maps whose background the mod
+  changed (map.csv's with `place_sets_in_maps`, for a plugin without the encounter hook), the event parties fought
+  there, and the world grounds' backgrounds (foot_information). An entry with one of the game's drawings and colors
+  is the game's row; a drawing no vanilla entry has is named in the log (`PrKit/BattleBackdrop.cs` can show one).
+- Harness: `backdrop` (the row the last battle loaded, what was repainted).
 
 ### A battle effect's look, a battle entry, a Rage's weapon (`PrKit/EffectLooks.cs`, `PrKit/Ff6`)
 

@@ -41,6 +41,7 @@ namespace PrKit
     //   address is in completeAssetDic from Load on, so the game never asks its bundles for it.
     // - new_groups: {group: {"like": an existing NPC group, "atlas": name}}: a field NPC group the game never shipped,
     //   its atlas a renamed copy of `like`'s (ArtNewGroups.cs); the mod's frames come from `atlases` under its name.
+    // Two plugins serving the same thing: ArtClaims decides (a mod's own art over an add-on's), checked again in Tick.
     public static class ArtSwap
     {
         public static string Tag = "[art]";
@@ -79,6 +80,9 @@ namespace PrKit
         static readonly Dictionary<IntPtr, (SpriteAtlas Atlas, string Frame, Entry Art, Sprite Original)> atlasFrames =
             new Dictionary<IntPtr, (SpriteAtlas, string, Entry, Sprite)>();
         static Predicate<string> liveAtlas;
+        static int claimsSeen;             // ArtClaims.Version at the last merge
+        static int leftOut;                // entries left to another plugin's claim
+        static readonly HashSet<string> leftTo = new HashSet<string>();
         static readonly HashSet<string> reloading = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<IntPtr, (UnityEngine.UI.Image Image, string Address)> watched = new Dictionary<IntPtr, (UnityEngine.UI.Image, string)>();
         static float swapUntil = -1f;
@@ -225,7 +229,17 @@ namespace PrKit
                 int index = layers.FindIndex(l => l.Name == layer.Name);
                 if (index >= 0) layers.RemoveAt(index);
                 if (on) layers.Insert(index >= 0 ? index : layers.Count, layer);
-                // what all layers serve now, later layers over earlier ones
+            }
+            return Merge(layer.Name, on ? folder : "off", clock);
+        }
+
+        // Serves what the layers hold now, less what another plugin's art claims (`changed`: the layer that changed,
+        // null: only the claims did).
+        static string Merge(string changed, string what, System.Diagnostics.Stopwatch clock)
+        {
+            lock (gate)
+            {
+                // later layers over earlier ones
                 var old = sprites;
                 var mergedSprites = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
                 var mergedAtlases = new Dictionary<string, Dictionary<string, Entry>>(StringComparer.OrdinalIgnoreCase);
@@ -239,6 +253,7 @@ namespace PrKit
                         foreach (var f in kv.Value) m[f.Key] = f.Value;
                     }
                 }
+                ShareOut(mergedSprites, mergedAtlases);
                 sprites = mergedSprites;
                 atlases = mergedAtlases;
                 groupAddresses.Clear();
@@ -253,7 +268,7 @@ namespace PrKit
                 // showing them); a named layer switched mid-scene (a costume) keeps them, since what's on screen may
                 // still draw the old sprite, and they're reused if that layer comes back.
                 // ours: the sprites made so far that are still served
-                if (layer.Name == "")
+                if (changed == "")
                 {
                     var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var e in AllEntries()) { var file = Path.Combine(e.Folder ?? "", e.Png); used.Add(file); used.Add(CutKey(file, e.Rect)); }
@@ -282,6 +297,9 @@ namespace PrKit
                     foreach (var addr in old.Keys)
                     {
                         if (sprites.ContainsKey(addr) || !dic.ContainsKey(addr)) continue;
+                        // not a sprite made here any more: the game loaded its own again, or another plugin's art is in
+                        var cur = dic[addr];
+                        if (cur != null && !made.Contains(cur.Pointer)) { originals.Remove(addr); continue; }
                         if (originals.TryGetValue(addr, out var orig) && orig != null) dic[addr] = orig;
                         else { dic.Remove(addr); reloading.Add(addr); }
                         originals.Remove(addr);
@@ -304,14 +322,35 @@ namespace PrKit
                     }
                 }
                 var names = string.Join(", ", layers.ConvertAll(l => l.Name == "" ? "base" : l.Name));
-                Last = $"{(layer.Name == "" ? "base" : layer.Name)}: {(on ? folder : "off")}; layers [{names}]: {sprites.Count} sprites, " +
-                       $"{atlases.Count} atlases; {replaced} loaded assets replaced, {restored} restored ({asked} asked of the game again); {clock.ElapsedMilliseconds} ms";
+                Last = $"{(changed == null ? "claims" : changed == "" ? "base" : changed)}: {what}; layers [{names}]: {sprites.Count} sprites, " +
+                       $"{atlases.Count} atlases; {replaced} loaded assets replaced, {restored} restored ({asked} asked of the game again)" +
+                       (leftOut == 0 ? "" : $"; {leftOut} left to {string.Join(", ", leftTo)}") + $"; {clock.ElapsedMilliseconds} ms";
                 swapUntil = Time.realtimeSinceStartup + 20f;
             }
             SwapOnScreen(includeInactive: liveAtlas != null);
             RefreshUiImages();
             Kit.Info($"{Tag} {Last}");
             return Last;
+        }
+
+        // ArtClaims: this mod's art claims what it serves; an add-on's leaves out what a mod's claims
+        static void ShareOut(Dictionary<string, Entry> addresses, Dictionary<string, Dictionary<string, Entry>> fieldAtlases)
+        {
+            leftOut = 0;
+            leftTo.Clear();
+            if (ArtClaims.Owner)
+            {
+                var claims = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var a in addresses.Keys) claims.Add(ArtClaims.Of(a));
+                foreach (var a in fieldAtlases.Keys) claims.Add(ArtClaims.OfAtlas(a));
+                ArtClaims.Serve(claims);
+            }
+            claimsSeen = ArtClaims.Version;
+            if (ArtClaims.Owner) return;
+            foreach (var a in new List<string>(addresses.Keys))
+                if (ArtClaims.By(ArtClaims.Of(a)) is string by) { addresses.Remove(a); leftOut++; leftTo.Add(by); }
+            foreach (var a in new List<string>(fieldAtlases.Keys))
+                if (ArtClaims.By(ArtClaims.OfAtlas(a)) is string by) { leftOut += fieldAtlases[a].Count; fieldAtlases.Remove(a); leftTo.Add(by); }
         }
 
         // an address the game holds: ours in its place (false: it was already, or it can't be made)
@@ -442,6 +481,9 @@ namespace PrKit
         // Call every frame (a layer's owner): for 20 s after a layer change, what's on screen is put right (SwapOnScreen)
         public static void Tick()
         {
+            // a mod's art claimed or gave back something since: an add-on's art makes way, or takes it up again
+            if (!ArtClaims.Owner && layers.Count > 0 && ArtClaims.Version != claimsSeen)
+                Merge(null, "a mod's own art changed", System.Diagnostics.Stopwatch.StartNew());
             if (swapUntil < 0f) return;
             if (Time.realtimeSinceStartup > swapUntil) { swapUntil = -1f; lock (gate) watched.Clear(); return; }
             if (Time.frameCount % 15 == 0) SwapOnScreen();

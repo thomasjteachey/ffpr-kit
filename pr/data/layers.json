@@ -51,7 +51,7 @@
  },
  "third_party": ["PIL", "UnityPy", "fontTools", "numpy", "scipy", "texture2ddecoder"],
  "shared": [
-  "engine_routines", "extract", "game_harness", "gen_bundle", "groups", "hook_audit", "kit", "kit_cs_check", "kit_data",
+  "color_grade", "engine_routines", "extract", "game_harness", "gen_bundle", "groups", "hook_audit", "kit", "kit_cs_check", "kit_data",
   "layer_check", "learn", "magicite_check", "magicite_merge", "nes_common", "package_mod", "patch_catalog", "port_diff",
   "pr_atlas", "pr_bundle", "pr_chests", "pr_flags", "pr_images", "pr_rewards", "pr_scene_cut", "pr_script", "prdata",
   "prkit", "quick_mirror", "script_machine", "snes_asm", "snes_basedata", "snes_disasm", "snes_event_common", "snes_field_alignment",

@@ -22,6 +22,8 @@ static class Program
         Test("feature switches and isolation", FeatureSwitches);
         Test("snake_case table to master type name", Pascal);
         Test("art new groups: art.json parsing, keys and the atlas address", ArtNewGroupsPlan);
+        Test("whose art shows: a mod's own over an add-on's, a character whole", ArtChecks.Claims);
+        Test("color tables: a picture repainted in another palette", ArtChecks.Grades);
         Test("SNES encounter rules: vanilla", EncountersVanilla);
         Test("SNES encounter rules: BNW's roll and tables", EncountersBnw);
         Test("SNES battle openings: weighted layouts, relics and forced layouts", BattleOpenings);

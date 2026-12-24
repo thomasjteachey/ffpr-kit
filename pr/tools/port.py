@@ -1507,6 +1507,9 @@ def _main(profile):
         vdata = S.rom_bytes(VANILLA_ROM)
         snes_music.port(os.path.join(OUT, "music"), mod.data, vdata, log)
         snes_mod_art.port(os.path.join(OUT, "art"), mod.data, vdata, log)
+    import port_backdrops   # the battle backgrounds of a profile that registers the mod's table; else nothing
+    for name, ids in port_backdrops.port(van, mod, tables, OUT, log).items():
+        changed.setdefault(name, set()).update(ids)
     import port_encounters
     encounters = port_encounters.EncounterPorter(van, mod, tables, log)
     for name, ids in encounters.port().items():
