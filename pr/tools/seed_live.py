@@ -30,7 +30,7 @@ MANAGED_TABLES = sorted({
     "ability", "ability_random_group", "armor", "attribute_group", "character_asset", "character_status", "condition",
     "condition_group", "content", "content_flag_group", "exp_table", "function_group", "game_constant_int",
     "growth_curve", "item",
-    "job_group", "learning", "monster", "monster_ai_script", "monster_party", "monster_set", "product",
+    "job_group", "learning", "map", "monster", "monster_ai_script", "monster_party", "monster_set", "product",
     "weapon",
 })
 MESSAGE_FILES = ["system_en"]
