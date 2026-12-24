@@ -6,6 +6,7 @@ from collections import Counter
 import ff6snes as S
 import groups as G
 import idmap as M
+import port_misses
 import prdata as P
 
 ELEM_ATTR = [1, 2, 3, 6, 8, 7, 4, 5]  # SNES element bit -> PR attribute id (fire ice bolt poison wind holy earth water)
@@ -252,4 +253,5 @@ class ResistPorter:
         self.log(f"  new group rows: attribute {len(self.ag.new_rows)}, condition {len(self.cg.new_rows)}")
         if self.unknown:
             self.log(f"  not portable as data (need plugin): {dict(self.unknown.most_common())}")
+            port_misses.REC.add_unknown("resist", self.unknown)
         return out

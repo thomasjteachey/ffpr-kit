@@ -14,6 +14,7 @@ import ff6snes as S
 import groups as G
 import idmap as M
 import learn
+import port_misses
 import prdata as P
 
 # SNES status bit -> PR condition id (learned from vanilla single-status spells)
@@ -668,6 +669,7 @@ class SpellPorter:
             added = k not in self.ab.rows
             if added:
                 self.add_missing(k)  # the PR dropped this slot (e.g. 164/170); a mod reuses it
+            port_misses.REC.at("ability", k)   # a learned lookup with no entry is listed under this row
             v = self.vsp[b.id]
             name = b.name or v.name
             tslot, matched = self.template(b.id, name)

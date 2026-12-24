@@ -13,13 +13,18 @@
   port <rom> --game <g> --name <Name>
                               a SNES mod (patched ROM, or .ips/.bps on the vanilla ROM) -> a
                               Magicite folder of its data and text (pr/mods/<Name>)
+  port-diff <A> <B>           two ports (folders or player zips) compared cell by cell (tools/port_diff.py)
+  port-misses show|check|accept <port> [--accepted FILE]
+                              what a port kept from its templates or left behind, and its gate (tools/port_misses.py)
+  manifest <zip> [--stamp --mod <mod>]
+                              a player zip's release manifest: its files and what it was built from
 """
 import argparse
 import os
 import subprocess
 import sys
 
-from . import PR, TOOLS, bepinex, data, deploy, games, headless, magicite, mods, package, scaffold, stripped
+from . import PR, TOOLS, bepinex, data, deploy, games, headless, magicite, manifest, mods, package, scaffold, stripped
 
 
 def cmd_games(a):
@@ -147,7 +152,39 @@ def cmd_port(a):
     return importlib.import_module(PORTERS[a.game]).main(argv)
 
 
+def _tool(name, argv):
+    """a tools/ script's own command line"""
+    import importlib
+    if TOOLS not in sys.path:
+        sys.path.insert(0, TOOLS)
+    return importlib.import_module(name).main(argv)
+
+
+def cmd_manifest(a):
+    if a.stamp:
+        if not a.mod:
+            raise ValueError("--stamp needs --mod (the mod's key in modkit.json)")
+        doc = manifest.stamp(a.zip, mods.get(a.mod), kit=a.kit, source=a.source,
+                             complete=None if a.complete is None else ([] if a.complete == "none" else a.complete.split(",")))
+        print(f"{a.zip}: stamped ({len(doc['files'])} files; kit {doc['kit']}, source {doc['source']}; "
+              f"complete {doc['complete'] or 'nothing'})")
+        return 0
+    doc = manifest.read(a.zip)
+    if not doc:
+        print(f"{a.zip}: no release manifest (made before 2026-12-23, or by hand: kit.py manifest <zip> --stamp --mod <mod>)")
+        return 1
+    print(f"{doc['mod']} {doc.get('version') or '(no version)'} ({doc['game']}): {len(doc['files'])} files; "
+          f"kit {doc.get('kit')}, source {doc.get('source')}; complete {doc.get('complete') or 'nothing'}"
+          + (f"; port misses {doc['misses']}" if doc.get("misses") else ""))
+    return 0
+
+
 def main(argv=None):
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["port-diff"]:          # these two keep their own command lines (tools/port_diff.py, port_misses.py)
+        return _tool("port_diff", raw[1:])
+    if raw[:1] == ["port-misses"]:
+        return _tool("port_misses", raw[1:])
     ap = argparse.ArgumentParser(prog="kit.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("games")
@@ -216,6 +253,15 @@ def main(argv=None):
                                   "(a randomizer seed's .asm on its base)")
     p.add_argument("--define", action="append", default=[], metavar="NAME=VALUE", help="an .asm patch's !flag (repeat)")
     p.set_defaults(fn=cmd_port)
+    p = sub.add_parser("manifest")
+    p.add_argument("zip")
+    p.add_argument("--stamp", action="store_true", help="write the manifest into the zip (replacing one it has)")
+    p.add_argument("--mod", help="with --stamp: the mod's key in modkit.json")
+    p.add_argument("--kit", help="with --stamp: the ffpr-kit commit the zip was built with (default: git's answer)")
+    p.add_argument("--source", help="with --stamp: the mod repository's commit (default: git's answer)")
+    p.add_argument("--complete", help="with --stamp: the folders the zip holds whole, comma-separated, or 'none' "
+                                      "(default: the Magicite folder when modkit.json says package_complete)")
+    p.set_defaults(fn=cmd_manifest)
     a = ap.parse_args(argv)
     try:
         return a.fn(a) or 0

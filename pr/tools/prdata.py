@@ -29,13 +29,18 @@ VANILLA_ROM = os.environ.get("FF6_VANILLA_ROM") or next(
      if os.path.exists(p)), os.path.join(ROOT, "..", "rom", "vanilla", ROM_NAME))
 
 
+FILE_TAG = None   # a port's profile.file_tag (tools/port.py sets it for the port it runs)
+
+
 def file_tag():
     """The tag in the names of the files a port and a seed mod's baseline write for the mod's own slots and
     key lists: sc_ai_<tag>_NNN (the live AI slots), <tag>_ai.json, <tag>_chests.json, sc_<tag>_box_*,
-    <tag>_npcs.json. PRKIT_FILE_TAG sets it (read on each use): a mod repository sets it once, in the
-    module every one of its tools imports first, so a new kit keeps the file names its released mod folders
-    and its players' seeds already use."""
-    return os.environ.get("PRKIT_FILE_TAG") or "bnw"
+    <tag>_npcs.json. A mod says it once: its profile's file_tag (profiles.Profile, FILE_TAG here while its port
+    runs), or PRKIT_FILE_TAG in the module every one of its tools imports first (read on each use; a tool that
+    writes those files outside a port has no profile). So a new kit keeps the file names the mod's released
+    folders and its players' seeds already use. Before 2026-12-23 only the variable did: a release port run
+    without it renamed ~330 of BNW's files, and an overwrite-only install left the old ones beside them."""
+    return FILE_TAG or os.environ.get("PRKIT_FILE_TAG") or "bnw"
 
 
 # Rows a port made for the game's tables this run ({table: {id: row}}; tools/item_identity.py's new
