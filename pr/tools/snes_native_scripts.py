@@ -72,11 +72,12 @@ class NativeScripts:
 
     def claim(self, rom, maps, owned, entries, grow=True):
         """Settles which maps the port answers for, once the rooms are tied (FrontEnd.maps, FrontEnd.owned): grow: the
-        maps the mod left alone that it must own all the same join `owned` (flag_driven, landed_on); then a room of a
+        maps the mod left alone that it must own all the same join `owned` (flag_driven, landed_on),
+        if it changed any (the game ported as itself plays the remaster's own story); then a room of a
         map that is still not owned loses its "cut" (the remaster's own events are that map's port).
         -> {SNES map: {(x, y)}}, the step triggers to answer whether the mod changed them or not (landed_on)."""
         landed = {}
-        if grow:
+        if grow and owned:
             owned |= self.flag_driven(maps, owned)
             landed = self.landed_on(rom, maps, owned, entries)
             owned |= set(landed)
