@@ -241,11 +241,13 @@ def differences(seed, e, rec, vm, slots):
     return out
 
 
-def run(seed, image, work=None, workers=None, say=print):
-    """image: the path of the port's SNES ROM (a randomizer's: its base with this seed written in)."""
+def run(seed, image, work=None, workers=None, say=print, cache=None):
+    """image: the path of the port's SNES ROM (a randomizer's: its base with this seed written in). cache: where the
+    SNES records are kept (default <work>/snes); a record's name is a digest of everything it depends on, so one
+    folder can serve every checkout of the mod (a record costs seconds of emulator time, a seed's worth minutes)."""
     work = work or os.path.join(os.path.dirname(os.path.dirname(seed.dir)))
     todo = jobs(seed)
-    records, marker = snes_records(seed, image, todo, os.path.join(work, "snes"), workers, say)
+    records, marker = snes_records(seed, image, todo, cache or os.path.join(work, "snes"), workers, say)
     vms = vm_records(seed, todo, records, marker, work)
     slots = {s["n"]: s for s in seed.report.get("slots", [])}
     ev = Events(seed)

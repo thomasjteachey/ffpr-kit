@@ -49,3 +49,21 @@ about the SNES game (it found that FF V's `gil_add` gives ten times its operand)
 log); `open_port(folder)` returns a `model.Port`, with `under=[...]` for a randomizer's static part. `ff6.make_port`
 ports a fixed FF VI mod and writes what `columns` reads. The profiles in the mod repositories are the examples:
 `cd_audit.py` (Career Day), `wc_audit.py`, `bc_audit.py`, `bnw_audit.py`, `ted_port_audit.py`.
+
+## In the train
+
+`data/regress.json` (the workshop) runs a mod's audit as the last step of its seed check, in a checkout of the mod
+with the kit under test as `kit/`: exit 1 fails that mod. A checkout without the tool, or with a kit from before this
+package, skips the step. Career Day keeps its SNES records in `build/career-day/audit-snes` (`compare.run(cache=)`),
+which every checkout shares: a record is named by a digest of all it depends on.
+
+## Known gaps
+
+- T-Edition's port only runs in the workshop: the kit's `rom_dialog.py` imports the workshop's `bnw_dialog.py`, which
+  neither the kit nor T-Edition's repository holds. Its audit reads a port made there (`TED_PORT_DIR`), without
+  `columns`, and has no train step.
+- Beyond Chaos's `tests/test_bc_events.py` runs its scripts in Worlds Collide's `tests/test_wc.py` script machine, so
+  it only runs in the workshop; its audit leaves it out.
+- `compare` is FF V only. An FF IV or FF VI event-VM port needs its own recorder (`snes_ff5.py` is the pattern: a
+  scratch start that runs one event, and the RAM it changed).
+- Nothing here plays the game: `native` and `columns` list candidates, and a choice is answered one way.
