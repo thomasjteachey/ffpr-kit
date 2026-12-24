@@ -40,7 +40,6 @@ import base64
 import json
 import os
 import re
-import struct
 import sys
 from collections import Counter
 from functools import lru_cache
@@ -1293,8 +1292,8 @@ def battle_groups(data):
     """{event battle: (formation, the rarer second formation)} (the event battle table, $D07800: 128 groups of two
     words). The command at C0/BD5E reads word 2 * (battle & 7F), or the one after it for a random byte of C0 and up
     (RARE_ODDS)."""
-    off = hirom(0xD07800)
-    return {k: struct.unpack_from("<HH", data, off + 4 * k) for k in range(128)}
+    word = lambda at: data[at] | data[at + 1] << 8     # noqa: E731  (by index: a ROM-free base keeps the bytes it sees read)
+    return {k: (word(at), word(at + 2)) for k in range(128) for at in (hirom(0xD07800) + 4 * k,)}
 
 
 def coverage(data, vanilla=None):

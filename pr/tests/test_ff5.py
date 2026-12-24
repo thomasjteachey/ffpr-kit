@@ -708,6 +708,15 @@ class EventBattlesTest(unittest.TestCase):
         struct.pack_into("<6H", data, EV.hirom(0xD07800), 438, 438, 439, 439, 449, 450)
         groups = EV.battle_groups(data)
         self.assertEqual((len(groups), groups[0], groups[1], groups[2]), (128, (438, 438), (439, 439), (449, 450)))
+        # read byte by byte, so that a ROM-free base keeps the table (snes_basedata.Traced sees index reads only)
+        class Seen(bytearray):
+            read = set()
+
+            def __getitem__(self, i):
+                self.read.add(i)
+                return super().__getitem__(i)
+        EV.battle_groups(Seen(data))
+        self.assertEqual(len(Seen.read), 512)
         packs = EV.FE.packs({k: groups[k] for k in (0, 1, 2)}, {439, 440, 450, 451}, EV.RARE_ODDS)
         self.assertEqual(packs, {"0": {"formation": 438, "party": 439}, "1": {"formation": 439, "party": 440},
                                  "2": {"formation": 449, "party": 450, "rare": {"formation": 450, "party": 451, "odds": 64}}})
