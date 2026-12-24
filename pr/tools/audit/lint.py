@@ -9,8 +9,10 @@ missing only when neither has it.
             gives a PR line that has none
   wording   a text the port ships that is the base translation's wording (snes_wording.py's index of it), which no
             port ships: the package's lines and the port's own message lines
+  audio     an event-VM port: a song or a sound the mod's reachable events play that the package has no PR id for, a
+            command to the SNES sound driver the port has nothing for, an owned map whose own song has no PR id
 
-Each is something a player meets as a hang, a blank window or a scene that stops.
+Each is something a player meets as a hang, a blank window, a scene that stops or a silence.
 """
 import json
 import os
@@ -131,6 +133,7 @@ def run(port):
     if port.pkg:
         out += dialog(port, texts)
         out += wording(port)
+        out += audio(port)
     return out
 
 
@@ -171,6 +174,35 @@ def dialog(port, texts=()):
         out.append(finding(AUDIT, "dialog", f"line:{d}", "medium", f"the mod's line {d} ({where}) {why}", line=d,
                            where=where))
     return out
+
+
+def audio(port):
+    """An event-VM port: what the mod's reachable events and owned maps play that the port has nothing for (the event
+    host skips it: the song before plays on, the sound isn't heard)."""
+    from .events import Events
+    ev, pkg = Events(port), port.pkg
+    ids = {"song": pkg.get("songs") or {}, "sound": pkg.get("sounds") or {}}
+    missing = {}
+    for e in sorted(ev.reachable()):
+        for c in ev.cmds(e):
+            row = ev.ops.get(c.op) or {}
+            prim = row.get("prim")
+            if prim in ids:
+                i = ev.arg(c, prim)
+                if i is not None and row["name"] == "song":
+                    i &= 0x7F               # (as the event host reads it: bit 7 is how it starts)
+                # song 0 is silence where the package names none
+                if i is not None and str(i) not in ids[prim] and (prim, i) != ("song", 0):
+                    missing.setdefault((prim, f"{i:02X}"), f"event {e}")
+            elif prim == "sound_driver" and str(c.pos) not in pkg.get("pr_ops", {}):
+                missing.setdefault(("driver", c.args.hex().upper()), f"event {e}")
+    for m in sorted(port.owned):
+        song = (pkg["maps"].get(str(m)) or {}).get("song")
+        if song and str(song) not in ids["song"]:
+            missing.setdefault(("song", f"{song:02X}"), f"SNES map {m}'s own")
+    said = {"song": "the SNES song", "sound": "the SNES sound", "driver": "the sound driver's command"}
+    return [finding(AUDIT, "audio", f"{kind}:{i}", "medium", f"{said[kind]} {i} ({where}) has nothing in the port: the "
+                    f"game leaves it out", **{kind: i, "where": where}) for (kind, i), where in sorted(missing.items())]
 
 
 def _own_lines(port):

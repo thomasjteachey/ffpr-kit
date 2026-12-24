@@ -90,6 +90,9 @@ namespace PrKit.Events
 
         public bool IsQueue(int op) => op >= QueueFirst && op <= QueueLast;
 
+        // A map that loads plays its own song (the package's Room.Song) unless this bit is set: the one that plays goes on.
+        public int KeepSongBit = -1;
+
         static int Int(JsonElement o, string key, int fallback)
         {
             return o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : fallback;
@@ -109,6 +112,7 @@ namespace PrKit.Events
                 CaseFirstBit = Int(e, "case_first_bit", -1),
                 WordCount = Int(e, "word_count", 0),
                 BattleLostBit = Int(e, "battle_lost_bit", -1),
+                KeepSongBit = Int(e, "keep_song_bit", -1),
             };
             if (e.TryGetProperty("frame_rate", out var fr) && fr.ValueKind == JsonValueKind.Number) d.FrameRate = fr.GetDouble();
             if (e.TryGetProperty("queue", out var q))
