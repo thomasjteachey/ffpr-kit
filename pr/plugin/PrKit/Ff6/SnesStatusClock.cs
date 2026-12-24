@@ -203,7 +203,6 @@ namespace PrKit.Ff6
         public bool CondemnedAddsLevel = true;
 
         public static SnesClockRules Vanilla => new SnesClockRules();
-        public static SnesClockRules TEdition => new SnesClockRules { AddHaste = 96, StopSteps = 9 };
         public static SnesClockRules BraveNewWorld => new SnesClockRules
         {
             AddNormal = 75, AddHaste = 90, AddSlow = 60, StepTable = "RPR-RPR-",

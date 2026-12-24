@@ -16,7 +16,7 @@ namespace PrKit
     // What happened in the last battles, kept in memory for a bug report (BugReport.cs puts it in the zip): a ring of
     // the newest rows (Capacity), one per action started and one per resolved hit, with the ability's power and
     // accuracy as the master data has them, the number the game showed, and the target's HP and statuses around it.
-    // BNW's damage log found a multi-hit skill whose extra hits had 19 times the power; this is the same record for
+    // a mod's damage log found a multi-hit skill whose extra hits had 19 times the power; this is the same record for
     // every mod on the kit, in any Pixel Remaster (Last.* types only).
     //
     // No new game hooks: it listens to the kit's own events.
@@ -39,8 +39,8 @@ namespace PrKit
     // Harness: `ledger [rows] | clear | note <key> <value> | record <kind> <text>`.
     //
     // A mod's own data:
-    //   BattleLedger.Column("bnw_factor");                    // once: its own CSV column instead of the notes cell
-    //   BattleLedger.NoteNext(target, "bnw_factor", "1.5");   // at calculation time: onto the next hit row on target
+    //   BattleLedger.Column("mod_factor");                    // once: its own CSV column instead of the notes cell
+    //   BattleLedger.NoteNext(target, "mod_factor", "1.5");   // at calculation time: onto the next hit row on target
     //   BattleLedger.Note("proc", "Wind Slash");              // onto the newest row
     //   BattleLedger.Record("morph", "Terra reverted");       // a row of the mod's own
     public static class BattleLedger
