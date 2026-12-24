@@ -115,8 +115,11 @@ def group_textures(group):
     return _textures[group]
 
 
+atlas_of = P.atlas_of
+
+
 def _tsets(tm):
-    return sorted(((ts["firstgid"], ts["name"]) for ts in tm["tilesets"]), reverse=True)
+    return sorted(((ts["firstgid"], atlas_of(ts)) for ts in tm["tilesets"]), reverse=True)
 
 
 def _ref(gid, tsets):
@@ -252,7 +255,7 @@ def pr_cells(pr_map):
     with open(path, encoding="utf-8") as f:
         tm = json.load(f)
     for ts in tm["tilesets"]:
-        _tileset_entries.setdefault(ts["name"], ts)
+        _tileset_entries.setdefault(atlas_of(ts), ts)
     _tilesets_of.setdefault(pr_map, tm["tilesets"])
     H, W = tm["height"], tm["width"]
     ts = _tsets(tm)
@@ -301,7 +304,7 @@ _best_cache = {}
 
 
 def _best_for(tiles, key, counter, group, ok):
-    """_most(counter, ok) for a picture, kept per (Tiles, picture, group)."""
+    """_most(counter, ok) for a picture, kept per (Tiles, picture, group and its atlases)."""
     k = (id(tiles), key, group)
     if k not in _best_cache:
         _best_cache[k] = _most(counter, ok)
@@ -564,7 +567,7 @@ class Vanilla:
         for pr, tss in pickle.loads(reg_bytes) if reg_bytes else []:
             _tilesets_of.setdefault(pr, tss)
             for ts in tss:
-                _tileset_entries.setdefault(ts["name"], ts)
+                _tileset_entries.setdefault(atlas_of(ts), ts)
 
     def tiles(self, key):
         if key not in self._tiles:
@@ -638,10 +641,30 @@ class Model:
         self.cells = sum(t.cells for _, t in tier_tiles)
         self.formation = formation
         self.look = look               # the room's own Look: cells matched by their SNES picture
-        self._alike, self._near = {}, {}
+        self._alike, self._near, self._within = {}, {}, {}
 
     def ok(self, stack):
         return self.textures is None or all(not r or r[0] in self.textures for r in stack)
+
+    def within(self, atlases):
+        """This model drawing with `atlases` only (those a map loads already)."""
+        atlases = frozenset(atlases)
+        if atlases not in self._within:
+            m = copy.copy(self)
+            m.textures, m._alike, m._near, m._within = atlases, {}, {}, {}
+            m.__dict__.pop("_pics", None)
+            self._within[atlases] = m
+        return self._within[atlases]
+
+    def redraw(self, a, b, around, shape, atlases):
+        """stack() for a cell of a map that loads `atlases`: one of theirs (a room keeps one painting's style), unless
+        only another atlas of the group has more than the nearest picture for it."""
+        s, how = self.within(atlases).stack(a, b, around, shape)
+        if s is None or how >= 40:
+            s2, how2 = self.stack(a, b, around, shape)
+            if s2 is not None and (s is None or how2 < 40):
+                return s2, how2
+        return s, how
 
     def _stack(self, a, b, around, shape=None):
         """Each rule over every tier before the next, looser rule: an exact (BG1, BG2) pair from a
@@ -699,7 +722,8 @@ class Model:
                     c = c - exv[k]
                     if not c:
                         continue
-                st = _best_for(self.every, k, c, self.group, self.ok) if k not in exv else _most(c, self.ok)
+                st = _best_for(self.every, k, c, (self.group, self.textures and frozenset(self.textures)),
+                               self.ok) if k not in exv else _most(c, self.ok)
                 if st is not None:
                     self._pics.append((self.every.signatures[k], st))
         return self._pics
@@ -732,7 +756,10 @@ class Model:
                 return s, how
         s, how = self._stack(a, b, None, shape)
         if s is None and vis is not None:
-            s = self.nearest(vis, self.look.signature(a, b))
+            sig = self.look.signature(a, b)
+            if not any(sig):                # black: nothing is drawn there
+                return (0,) * len(LAYERS), 34
+            s = self.nearest(vis, sig)
             if s is not None:
                 return s, 40
         if s is None:
@@ -763,6 +790,7 @@ class Model:
             walk = [(x, y) for y in range(h) for x in range(w) if coll[y][x] == 0]
             shown = {(x + a, y + b) for x, y in walk for a in range(-trim, trim + 1) for b in range(-trim, trim + 1)}
         unknown = guessed = 0
+        holes = []
         for y in range(h):
             for x in range(w):
                 if shown is not None and (x, y) not in shown:
@@ -771,14 +799,41 @@ class Model:
                 b = bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None
                 s, how = self.stack(bg1[y][x], b, _around(bg1, x, y), _shape(bg1, props, x, y))
                 if s is None:
-                    unknown += 1
+                    holes.append((x, y))
                     continue
                 guessed += how in (2, 5, 8, 11, 32, 33, 40) or how >= 50
                 for n, v in zip(LAYERS, s):
                     layers[n][y][x] = v
+        for (x, y), s in self.filled(holes, layers, coll, shown).items():
+            if s is None:
+                unknown += 1
+                continue
+            guessed += 1
+            for n, v in zip(LAYERS, s):
+                layers[n][y][x] = v
         room = Room(w, h, layers, coll, unknown, guessed)
         room.shown = len(shown & {(x, y) for y in range(h) for x in range(w)}) if shown is not None else w * h
         return room
+
+    FILL = 3        # how far a cell without a tile looks for one
+
+    def filled(self, holes, layers, coll, shown):
+        """{a cell no rule has a tile for: the stack of the nearest cell that is as walkable, its own row's first, or
+        None}: a gap in a wall is that wall, not black."""
+        h, w = len(coll), len(coll[0])
+        out, holes = {}, set(holes)
+        for x, y in holes:
+            out[x, y] = None
+            for ax, ay in [(d * s, 0) for d in range(1, self.FILL + 1) for s in (-1, 1)] + \
+                          [(0, d * s) for d in range(1, self.FILL + 1) for s in (-1, 1)]:
+                qx, qy = x + ax, y + ay
+                if not (0 <= qx < w and 0 <= qy < h) or (qx, qy) in holes or (shown is not None and (qx, qy) not in shown):
+                    continue
+                s = tuple(layers[n][qy][qx] for n in LAYERS)
+                if any(s) and (coll[qy][qx] == 0) == (coll[y][x] == 0):
+                    out[x, y] = s
+                    break
+        return out
 
     def coverage(self, rows, group):
         """How many of the cells in `rows` (BG1) some tier can draw with `group`'s atlases."""
@@ -921,6 +976,21 @@ def evaluate(maps=None, border=1):
 
 
 # --- writing ---------------------------------------------------------------------------------------
+def _group_entry(name, group):
+    """_tileset_entry(name) as a map of `group` has it ("tileset" is another image in each of 12 groups), or None."""
+    if group not in _group_entries:
+        _group_entries[group] = found = {}
+        for pr, path in SM.pr_tilemaps().items():
+            if group_of(pr) == group:
+                with open(path, encoding="utf-8") as f:
+                    for ts in json.load(f).get("tilesets", []):
+                        found.setdefault(atlas_of(ts), ts)
+    return _group_entries[group].get(name)
+
+
+_group_entries = {}
+
+
 def _tileset_entry(name):
     """The PR's tilemap "tilesets" entry of atlas `name`. pr_cells fills the table as it reads PR maps, but
     with the learned Tiles read from disk (Vanilla._load) no PR map may have been read: then the PR's tilemaps
@@ -929,7 +999,7 @@ def _tileset_entry(name):
         for path in SM.pr_tilemaps().values():
             with open(path, encoding="utf-8") as f:
                 for ts in json.load(f).get("tilesets", []):
-                    _tileset_entries.setdefault(ts["name"], ts)
+                    _tileset_entries.setdefault(atlas_of(ts), ts)
             if name in _tileset_entries:
                 break
     return _tileset_entries[name]
@@ -1206,7 +1276,7 @@ def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch
     with open(os.path.join(src, "collision.json"), encoding="utf-8") as f:
         coll = json.load(f)
     if patch:
-        _put_patch(tm, coll, patch)
+        _put_patch(tm, coll, patch, group)
     with open(os.path.join(src, "entity_default.json"), encoding="utf-8") as f:
         ent = json.load(f)
     ids = []
@@ -1242,10 +1312,17 @@ def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch
     return _register(out, group, name, map_id, script_id, src_pr, _map_script(src, src_pr, name), map_row)
 
 
-def _put_patch(tm, coll, patch):
-    """Cells of a PR tilemap and its collision redrawn: {(x, y): (refs stack, collision)}. A ref on an
-    atlas the map doesn't load keeps the map's tile on that layer."""
-    first = {ts["name"]: ts["firstgid"] for ts in tm["tilesets"]}
+def _put_patch(tm, coll, patch, group=None):
+    """Cells of a PR tilemap and its collision redrawn: {(x, y): (refs stack, collision)}. An atlas of the map's
+    group the map didn't use joins its "tilesets"; a ref on any other keeps the map's tile on that layer."""
+    first = {atlas_of(ts): ts["firstgid"] for ts in tm["tilesets"]}
+    for name in sorted({r[0] for refs, _ in patch.values() for r in refs if r} - set(first)):
+        entry = _group_entry(name, group) if group else None
+        if entry is None:
+            continue
+        entry = dict(copy.deepcopy(entry), firstgid=max(t["firstgid"] + t["tilecount"] for t in tm["tilesets"]))
+        tm["tilesets"].append(entry)
+        first[name] = entry["firstgid"]
     W = tm["width"]
 
     def put(ls):
@@ -1273,7 +1350,7 @@ def patch_map(out, pr, patch, keys_name="mod_maps"):
     """Vanilla PR map `pr` kept under its own name and id, with cells redrawn in place
     ({(x, y): (refs stack, collision)}, as clone_map's patch): its tilemap and collision written
     under out/<group>/ at the vanilla path and named in keys/<keys_name>.json. A cell on a layer
-    whose atlas the map doesn't load keeps the map's tile there. Returns the assets written."""
+    whose atlas the map's group doesn't have keeps the map's tile there. Returns the assets written."""
     group = group_of(pr)
     src = os.path.dirname(SM.pr_tilemaps()[pr])
     rel = os.path.relpath(src, os.path.join(P.VANILLA, group)).replace("\\", "/")
@@ -1283,7 +1360,7 @@ def patch_map(out, pr, patch, keys_name="mod_maps"):
         here = os.path.join(dest, fname)    # a step's earlier edit of the same file is the one to change
         with open(here if os.path.exists(here) else os.path.join(src, fname), encoding="utf-8") as f:
             docs[fname] = json.load(f)
-    _put_patch(docs["tilemap.json"], docs["collision.json"], patch)
+    _put_patch(docs["tilemap.json"], docs["collision.json"], patch, group)
     os.makedirs(dest, exist_ok=True)
     for fname, doc in docs.items():
         with open(os.path.join(dest, fname), "w", encoding="utf-8") as f:
@@ -1336,6 +1413,20 @@ GAME = os.environ.get("FF6_PR_DIR") or r"D:/SteamLibrary/steamapps/common/FINAL 
 _atlas = {}
 
 
+def group_atlas(group, name, game=GAME):
+    """An atlas texture (w, h, rgba) as a map group has it: "tileset" is another image in each of 12 groups."""
+    import pr_images
+    if group not in _group_atlases:
+        try:
+            _group_atlases[group] = pr_images.textures(pr_images.bundle_for(game, group))
+        except FileNotFoundError:
+            _group_atlases[group] = {}
+    return _group_atlases[group].get(name) or atlas(name, game)
+
+
+_group_atlases = {}
+
+
 def atlas(name, game=GAME):
     """An atlas texture (w, h, rgba) from the game's map bundles (read only)."""
     if name not in _atlas:
@@ -1356,13 +1447,15 @@ def atlas(name, game=GAME):
     return _atlas.get(name)
 
 
-def render(cells, path, coll=None, scale=1, tint=False, box=None):
+def render(cells, path, coll=None, scale=1, tint=False, box=None, group=None):
     """A PNG of map cells: `cells` rows of ref stacks (or a Room, or a PR map name), drawn Bottom to
     Ceil; with `tint`, blocked cells (`coll` rows) tinted red; `box` (x0, y0, x1, y1): only those
-    cells. Needs numpy (any Python that has it)."""
+    cells; `group`: the map group whose atlases they are (a PR map name knows its own). Needs numpy
+    (any Python that has it)."""
     import numpy as np
     import pr_images
     if isinstance(cells, str):
+        group = group or group_of(cells)
         rows, _ = pr_cells(cells)
         cells, coll = [[r[0] for r in row] for row in rows], [[r[1] for r in row] for row in rows]
     elif isinstance(cells, Room):
@@ -1379,7 +1472,7 @@ def render(cells, path, coll=None, scale=1, tint=False, box=None):
 
     def tile(ref):
         if ref not in tiles:
-            a = atlas(ref[0])
+            a = group_atlas(group, ref[0]) if group else atlas(ref[0])
             if a is None:
                 tiles[ref] = None
             else:
@@ -1420,7 +1513,7 @@ def render(cells, path, coll=None, scale=1, tint=False, box=None):
 def stack_gids(tilesets, stack):
     """A stack (atlas refs per layer) -> gids (Bottom, Ground, Upper, Ceil; 0 = none) in a tilemap whose "tilesets"
     are `tilesets`, or None when one of the atlases isn't among them."""
-    first = {ts["name"]: ts["firstgid"] for ts in tilesets or ()}
+    first = {atlas_of(ts): ts["firstgid"] for ts in tilesets or ()}
     out = []
     for r in stack:
         if not r:
@@ -1503,6 +1596,8 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
             if src is None and model is not None:
                 mdl = mdl or model()
                 st, _ = mdl.stack(new[0], new[1], around, _shape(a1, props, cx, cy))
+                if tilesets and st and stack_gids(tilesets, st) is None:     # in another atlas than the map loads
+                    st, _ = mdl.within(map(atlas_of, tilesets)).stack(new[0], new[1], around, _shape(a1, props, cx, cy))
                 st = tuple(st) if st else None
                 hits = [(qx, qy) for qy in range(H) for qx in range(W) if st and cells[qy][qx][0] == st]
                 if hits:
@@ -1541,28 +1636,47 @@ if __name__ == "__main__":
 
 
 # --- the SNES side's picture ------------------------------------------------------------------------
+def map_palette(rom, number, t=None):
+    """Map palette `number`: 128 rows of (red, green, blue), 0-248 (256 bytes at `palettes`)."""
+    import numpy as np
+    at = (t or SM.US).palettes + 256 * number
+    c = np.frombuffer(bytes(rom[at:at + 256]), dtype="<u2").astype(int)
+    return np.stack([(c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3], 1).astype(np.uint8)
+
+
 def snes_picture(rom, m, path, bg1=None, bg2=None, t=None, box=None, scale=1):
-    """A PNG of SNES map m as the SNES draws it (BG2 under BG1, no sprites, no animation) straight
-    from the ROM: its four graphics sets in VRAM as the field code loads them (C0/2690: set 0 at
-    chars 0-255, 1 at 256-383, 2 at 384-511, 3 at 512-767; data DF/DB00 + the 3-byte pointers at
-    `gfx_ptrs`), the tilesets' 16x16 formations (DF/BA00), the map palette (props byte 25, 256 bytes
-    at `palettes`). `bg1`/`bg2`: rows to draw instead of the map's layouts (an entrance event's
+    """A PNG of SNES map m as the SNES draws it (BG2 under BG1, no sprites, no animation), in the map
+    palette (props byte 25). `bg1`/`bg2`: rows to draw instead of the map's layouts (an entrance event's
     tiles applied). Needs numpy. For checking a conversion against the original."""
     import numpy as np
     import pr_images
     t = t or SM.US
-    p = SM.properties(rom, m, t.props)
+    idx = snes_colors(rom, m, bg1, bg2, t, box)
+    if idx is None:
+        return None
+    img = np.full(idx.shape + (4,), 255, dtype=np.uint8)
+    img[..., :3] = map_palette(rom, SM.properties(rom, m, t.props)["palette"], t)[idx]
+    img[idx == 0] = (0, 0, 0, 255)
+    if scale != 1:
+        img = img.repeat(scale, 0).repeat(scale, 1)
+    with open(path, "wb") as fh:
+        fh.write(pr_images.png(img.shape[1], img.shape[0], img.tobytes()))
+    return path
+
+
+def snes_colors(rom, m, bg1=None, bg2=None, t=None, box=None):
+    """SNES map m's picture as palette colors: an array of 0-127 (0: neither layer draws there), straight
+    from the ROM: its four graphics sets in VRAM as the field code loads them (C0/2690: set 0 at
+    chars 0-255, 1 at 256-383, 2 at 384-511, 3 at 512-767; data DF/DB00 + the 3-byte pointers at
+    `gfx_ptrs`), the tilesets' 16x16 formations (DF/BA00). `bg1`/`bg2` as snes_picture."""
+    import numpy as np
+    t = t or SM.US
     lk = look(graphics(rom, m, t.props))
     vram = bytearray(0x6000)
     for k, (at, size) in enumerate(((0, 0x2000), (0x2000, 0x1000), (0x3000, 0x1000), (0x4000, 0x2000))):
         ptr = int.from_bytes(rom[t.gfx_ptrs + 3 * lk["sets"][k]:t.gfx_ptrs + 3 * lk["sets"][k] + 3], "little")
         src = SM._file_offset(((0xDFDB00 + ptr) >> 16 & 0xFF) << 16 | (0xDFDB00 + ptr) & 0xFFFF)
         vram[at:at + size] = rom[src:src + size].ljust(size, b"\0")
-    pal_raw = rom[t.palettes + 256 * p["palette"]:t.palettes + 256 * p["palette"] + 256]
-    pal = np.zeros((128, 4), dtype=np.uint8)
-    for i in range(128):
-        c = pal_raw[2 * i] | pal_raw[2 * i + 1] << 8
-        pal[i] = ((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3, 0 if i % 16 == 0 else 255)
     chars = {}
 
     def char(n):
@@ -1588,8 +1702,7 @@ def snes_picture(rom, m, path, bg1=None, bg2=None, t=None, box=None, scale=1):
         x0, y0, x1, y1 = box
     else:
         x0, y0, x1, y1 = 0, 0, len(rows0[0]), len(rows0)
-    img = np.zeros(((y1 - y0) * 16, (x1 - x0) * 16, 4), dtype=np.uint8)
-    img[..., 3] = 255
+    img = np.zeros(((y1 - y0) * 16, (x1 - x0) * 16), dtype=np.uint8)
     for rows, form in layers:
         for y in range(y0, min(y1, len(rows))):
             for x in range(x0, min(x1, len(rows[0]))):
@@ -1601,13 +1714,7 @@ def snes_picture(rom, m, path, bg1=None, bg2=None, t=None, box=None, scale=1):
                         px = px[:, ::-1]
                     if w & 0x8000:
                         px = px[::-1]
-                    rgba = pal[(w >> 10 & 7) * 16 + px]
                     oy, ox = (y - y0) * 16 + 8 * (q // 2), (x - x0) * 16 + 8 * (q % 2)
                     dst = img[oy:oy + 8, ox:ox + 8]
-                    mask = rgba[..., 3] > 0
-                    dst[mask] = rgba[mask]
-    if scale != 1:
-        img = img.repeat(scale, 0).repeat(scale, 1)
-    with open(path, "wb") as fh:
-        fh.write(pr_images.png(img.shape[1], img.shape[0], img.tobytes()))
-    return path
+                    dst[px > 0] = (w >> 10 & 7) * 16 + px[px > 0]
+    return img

@@ -26,6 +26,7 @@ static class Program
         Test("color tables: a picture repainted in another palette", ArtChecks.Grades);
         Test("effect layers in a ramp's colors, by name", ArtChecks.Ramps);
         Test("weapon sprites: the mod's colors and pixels over the game's", ArtChecks.Weapons);
+        Test("rooms in a mod's colors: the file", ArtChecks.Rooms);
         Test("SNES encounter rules: vanilla", EncountersVanilla);
         Test("SNES encounter rules: BNW's roll and tables", EncountersBnw);
         Test("SNES battle openings: weighted layouts, relics and forced layouts", BattleOpenings);

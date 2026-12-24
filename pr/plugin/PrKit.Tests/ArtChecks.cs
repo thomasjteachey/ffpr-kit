@@ -48,7 +48,24 @@ static class ArtChecks
         ArtClaims.Reset();
         Is(ArtClaims.Version != claimed && ArtClaims.By(ArtClaims.Of(Battle + "Idle_00")) == null, "given back");
         Is(ArtClaims.By(ArtClaims.OfAtlas("MO_FF6_P001")) == "the mod", "the rest still claimed");
+
+        // its rooms' colors are another part of its art: neither takes back the other's claims
+        ArtClaims.Reset("the mod");
+        ArtClaims.Serve(new[] { ArtClaims.OfAtlas("MO_FF6_P001") });
+        ArtClaims.Serve(new[] { ArtClaims.OfRoom(471) }, "rooms");
+        ArtClaims.Serve(new[] { ArtClaims.OfAtlas("MO_FF6_P003") });
+        ArtClaims.Reset();
+        Is(ArtClaims.By(ArtClaims.OfRoom(471)) == "the mod" && ArtClaims.By(ArtClaims.OfRoom(472)) == null, "the mod's room, and the game's");
+        Is(ArtClaims.By(ArtClaims.OfAtlas("MO_FF6_P003")) == "the mod" && ArtClaims.By(ArtClaims.OfAtlas("MO_FF6_P001")) == null,
+            "a part's new claims take the place of its old ones");
         ArtClaims.Reset(table: true);
+    }
+
+    public static void Rooms()
+    {
+        var rooms = RoomGrades.Read(@"{ ""grades"": { ""176"": ""AAA"" }, ""rooms"": {
+            ""471"": { ""map"": ""Map_30670"", ""grade"": ""176"" }, ""473"": { ""map"": ""Map_30680"", ""grade"": ""176"" } } }");
+        Is(rooms.Count == 2 && rooms[0] == (471, "Map_30670", "AAA") && rooms[1] == (473, "Map_30680", "AAA"), "rooms share a grade by name");
     }
 
     public static void Weapons()

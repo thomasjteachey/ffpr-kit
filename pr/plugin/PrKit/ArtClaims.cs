@@ -47,17 +47,24 @@ namespace PrKit
 
         public static string OfAtlas(string atlas) => "atlas:" + atlas;
 
+        // a map's tiles, where the mod gives them colors of its own (RoomColors)
+        public static string OfRoom(int map) => "room:" + map;
+
         // Changes with every claim made or given back.
         public static int Version
         {
             get { var t = Table(); lock (t) return int.Parse(t[""]); }
         }
 
-        // What this mod's art serves now, in place of what it claimed before (nothing for an add-on).
-        public static void Serve(IEnumerable<string> claims)
+        static readonly Dictionary<string, List<string>> parts = new Dictionary<string, List<string>>();
+
+        // What this mod's art serves now, in place of what the same `part` of it claimed before (nothing for an add-on).
+        public static void Serve(IEnumerable<string> claims, string part = "art")
         {
             if (mod == null) return;
-            var now = new HashSet<string>(claims, StringComparer.OrdinalIgnoreCase);
+            parts[part] = new List<string>(claims);
+            var now = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in parts.Values) now.UnionWith(p);
             var t = Table();
             lock (t)
             {
@@ -82,6 +89,7 @@ namespace PrKit
         internal static void Reset(string asMod = null, bool table = false)
         {
             mod = asMod;
+            parts.Clear();
             if (table) AppDomain.CurrentDomain.SetData(Key, null);
         }
     }

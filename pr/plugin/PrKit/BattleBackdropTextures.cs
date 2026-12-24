@@ -32,9 +32,7 @@ namespace PrKit
         static bool installed;
         static string gradeName;
         static ColorGrade grade;
-        // the game's texture -> its own pixels (a GPU copy) and what it shows now, for the textures overwritten
-        static readonly Dictionary<IntPtr, (Texture2D Game, Texture2D Kept, string Shows)> kept =
-            new Dictionary<IntPtr, (Texture2D, Texture2D, string)>();
+        static readonly PaintedTextures painted = new PaintedTextures();
         static readonly HashSet<string> warned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static bool Install(Harmony h)
@@ -63,14 +61,14 @@ namespace PrKit
 
         public static void Started()
         {
-            if (folder == null && grade == null && kept.Count == 0) return;
+            if (folder == null && grade == null && painted.Count == 0) return;
             try { Apply("background started"); }
             catch (Exception e) { Hooks.WarnOnce("backdroptextures.start", e); }
         }
 
         static void Apply(string when)
         {
-            Prune();
+            painted.Prune();
             var bg = Object.FindObjectOfType<BattleBackgroundController>();
             var main = bg?.GetSpriteObj()?.GetComponentInChildren<SpriteRenderer>(true);
             if (main == null) return;
@@ -87,10 +85,10 @@ namespace PrKit
                 if (!tex.name.StartsWith("BG_", StringComparison.OrdinalIgnoreCase)) continue;   // another plugin's picture on the renderer: its own business
                 var file = folder == null ? null : Path.Combine(folder, tex.name + ".png");
                 if (file != null && !File.Exists(file)) file = null;
-                if (file == null && grade == null) { PutBack(tex.Pointer); own++; continue; }
+                if (file == null && grade == null) { painted.PutBack(tex.Pointer); own++; continue; }
                 if (Overwrite(tex, file)) done++;
             }
-            Applied = kept.Count;
+            Applied = painted.Count;
             Status = $"{(folder == null ? "no pack" : Path.GetFileName(folder))}{(grade == null ? "" : $", colors of background {gradeName}")}: " +
                      $"{done} textures of {main.sprite?.name} overwritten, {own} the game's ({when})";
             Kit.Info($"[backdrop textures] {Status}");
@@ -100,38 +98,15 @@ namespace PrKit
         static bool Overwrite(Texture2D game, string file)
         {
             string shows = file + "|" + gradeName;
-            bool had = kept.TryGetValue(game.Pointer, out var was);
-            if (had && was.Shows == shows) return true;
-            Texture2D load = null, made = null, copy = null;
             string what = file == null ? game.name : Path.GetFileName(file);
             try
             {
-                Color32[] px;
-                if (file != null)
+                painted.Paint(game, shows, own =>
                 {
-                    load = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                    if (!ImageConversion.LoadImage(load, File.ReadAllBytes(file))) throw new InvalidDataException("bad PNG");
-                    if (load.width != game.width || load.height != game.height)
-                    {
-                        if (warned.Add(file)) Kit.Warn($"[backdrop textures] {what} is {load.width}x{load.height}, the game's {game.width}x{game.height}: skipped");
-                        return false;
-                    }
-                    px = load.GetPixels32();
-                }
-                else px = Pixels(had ? was.Kept : game);
-                if (grade != null) Repaint(px, grade);
-                // the same format as the game's (CopyTexture copies raw texels) and one level, as the game's are
-                made = new Texture2D(game.width, game.height, game.format, false) { name = game.name };
-                made.SetPixels32(px);
-                made.Apply(false, false);
-                if (!had)
-                {
-                    copy = new Texture2D(game.width, game.height, game.format, false) { name = game.name + " (game)", hideFlags = HideFlags.HideAndDontSave };
-                    Graphics.CopyTexture(game, 0, 0, copy, 0, 0);
-                }
-                Graphics.CopyTexture(made, 0, 0, game, 0, 0);
-                kept[game.Pointer] = (game, had ? was.Kept : copy, shows);
-                copy = null;
+                    var px = file == null ? own() : Load(file, game);
+                    if (grade != null) PaintedTextures.Repaint(px, grade);
+                    return px;
+                });
                 return true;
             }
             catch (Exception e)
@@ -139,85 +114,25 @@ namespace PrKit
                 if (warned.Add(shows)) Kit.Warn($"[backdrop textures] {what}: {e.Message}");
                 return false;
             }
-            finally
-            {
-                if (load != null) Object.Destroy(load);
-                if (made != null) Object.Destroy(made);
-                if (copy != null) Object.Destroy(copy);
-            }
         }
 
-        // a texture's pixels, whether the game left them readable or not (drawn to a target and read back)
-        internal static Color32[] Pixels(Texture2D t)
+        static Color32[] Load(string file, Texture2D game)
         {
-            var rt = RenderTexture.GetTemporary(t.width, t.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-            var was = RenderTexture.active;
-            var read = new Texture2D(t.width, t.height, TextureFormat.RGBA32, false);
+            var load = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
-                Graphics.Blit(t, rt);
-                RenderTexture.active = rt;
-                read.ReadPixels(new Rect(0, 0, t.width, t.height), 0, 0);
-                return read.GetPixels32();
+                if (!ImageConversion.LoadImage(load, File.ReadAllBytes(file))) throw new InvalidDataException("bad PNG");
+                if (load.width != game.width || load.height != game.height)
+                    throw new InvalidDataException($"{load.width}x{load.height}, the game's is {game.width}x{game.height}: skipped");
+                return load.GetPixels32();
             }
-            finally
-            {
-                RenderTexture.active = was;
-                RenderTexture.ReleaseTemporary(rt);
-                Object.Destroy(read);
-            }
+            finally { Object.Destroy(load); }
         }
 
-        static void Repaint(Color32[] px, ColorGrade colors)
-        {
-            Color32 from = default, to = default;
-            bool any = false;
-            for (int i = 0; i < px.Length; i++)
-            {
-                var p = px[i];
-                if (p.a == 0) continue;
-                if (!any || p.r != from.r || p.g != from.g || p.b != from.b)
-                {
-                    var c = colors.Map(p.r, p.g, p.b);
-                    from = p;
-                    to = new Color32(c.R, c.G, c.B, 255);
-                    any = true;
-                }
-                px[i] = new Color32(to.r, to.g, to.b, p.a);
-            }
-        }
-
-        // one texture as the game has it again
-        static void PutBack(IntPtr texture)
-        {
-            if (!kept.TryGetValue(texture, out var k)) return;
-            if (k.Game != null && k.Kept != null) Graphics.CopyTexture(k.Kept, 0, 0, k.Game, 0, 0);
-            if (k.Kept != null) Object.Destroy(k.Kept);
-            kept.Remove(texture);
-        }
-
-        // the game's pixels back on every texture still loaded
         static void Restore()
         {
-            foreach (var texture in new List<IntPtr>(kept.Keys))
-                try { PutBack(texture); }
-                catch (Exception e) { Hooks.WarnOnce("backdroptextures.restore", e); }
-            kept.Clear();
+            painted.Restore();
             Applied = 0;
-        }
-
-        // textures the game has unloaded since (their bundle let go after a battle): it loads its own pixels again
-        static void Prune()
-        {
-            List<IntPtr> gone = null;
-            foreach (var pair in kept)
-                if (pair.Value.Game == null) (gone ??= new List<IntPtr>()).Add(pair.Key);
-            if (gone == null) return;
-            foreach (var key in gone)
-            {
-                if (kept[key].Kept != null) Object.Destroy(kept[key].Kept);
-                kept.Remove(key);
-            }
         }
 
         public static string Describe() => $"backdrop textures: {Status}; {Applied} overwritten";

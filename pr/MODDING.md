@@ -330,10 +330,27 @@ it out), and `python tools/mod_maps.py MOD.sfc [--json report.json] [--build OUT
   Ids stay put from port to port (the last `mod_maps.json`).
 - A mod's own rooms and rules go in a subclass: `tools/ted_maps.py`'s Builder is T-Edition's (its location
   names, its rooms that replace vanilla rooms, Falcon and Ultima fixes, its events).
-- Not yet: a recolour (a palette-only change) can't be shown with the PR's own art. A new room's random battles
-  and song wait for the encounter and music steps to name a monster set and BGM (`map_extra`). A whole new room on
-  a vanilla slot is drawn over the PR map's area, and that map's own doors and arrivals stay where the PR had
-  them.
+- A redrawn cell takes a tile of the map's own atlases first, then of its group's others, which join the map's
+  tilesets. A cell no rule has a tile for takes the nearest one of its wall or floor.
+- Not yet: a new room's random battles and song wait for the encounter and music steps to name a monster set and BGM
+  (`map_extra`). A whole new room on a vanilla slot is drawn over the PR map's area, and that map's own doors and
+  arrivals stay where the PR had them.
+
+### A mod's rooms in other colors (FF6: `tools/snes_room_colors.py`; `PrKit/RoomColors.cs`)
+
+An SNES map names one of the ROM's palettes, so a mod makes a snowfield of a green field, or a blue palace of a brown
+castle, without drawing a tile. The remaster's tiles are painted, one atlas for all rooms of a group.
+- **In the map step**: `Builder.room_colors` finds every room whose tiles were painted for other colors, and writes
+  `room_colors.json` beside the maps: a table of colors per SNES map (`tools/color_grade.py`) and the PR maps that use
+  it. A copy of a vanilla room, or a vanilla map the mod recolored: from vanilla's palette to the mod's, by the colors
+  the room draws (`change`; the graphics sets must be the same). A converted room: from the SNES pictures its tiles were
+  drawn for to the pictures its cells show (`fitted`), when that brings it clearly nearer. `room_pairs` {map: pairs}
+  sets a room's colors by hand. `python tools/snes_room_colors.py MOD.sfc` lists the vanilla maps a mod recolored.
+- **In the plugin** (FF IV, V, VI): `RoomColors.Install(harmony, file)` once and `RoomColors.Tick()` every frame. The
+  atlases are repainted in place on the GPU (`PrKit/PaintedTextures.cs`) while the party is in such a room, and put back
+  in the next. No picture ships. An add-on with room art of its own leaves a room to the mod while
+  `ArtClaims.By(ArtClaims.OfRoom(map))` names one.
+- Harness: `roomcolors` (the room's state, how many atlases are repainted).
 
 ### A mod's new BG3 layers (FF6: `tools/snes_bg3_overlay.py`, PrKit `Events/RoomOverlays`)
 

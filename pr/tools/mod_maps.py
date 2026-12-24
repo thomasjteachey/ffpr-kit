@@ -53,6 +53,7 @@ PARENT, WORLD_MAPS = 0x1FF, (0, 1, 2)
 SHOW_NAME = 0x04                # an exit's flag (map word bit 11): the SNES shows the map name on arrival
 FIRST_MAP_ID, FIRST_SCRIPT_ID = 644, 629      # PR map ids past the game's 1-643 (800-805: its system maps)
 CHEST_FLAGS = (300, 369)        # treasure flags for new maps' chests (vanilla's chests use 0-272; the PR has 1024)
+SURE_MATCH = 0.6                # a PR room drawing less than this share of the SNES layout may be another map's
 VANILLA_OBJECT_IDS = 3000       # first Tiled object id for objects added to vanilla entity files
 
 # --- 1. where the tables are ----------------------------------------------------------------------
@@ -311,7 +312,7 @@ def diff_map(mod, t, vanilla, m, vt=None):
     elif cells:
         out["kind"] = "cells"
     elif recs or fields:
-        # a recolour (palette) can't be shown with the PR's own art: reported, nothing to redraw
+        # a recolour (palette) redraws no cell: the room's colours are room_colors' work
         out["kind"] = "records"
     else:
         out["kind"] = "same"
@@ -643,7 +644,8 @@ class Builder:
         """The PR rooms of the vanilla map that hold map m's things (one version of each room)."""
         spots = self.spots(m)
         chosen, covered = [], set()
-        for t in pairs:
+        # a match by its chests alone can be another map's room that happens to hold the spots: after the sure ones
+        for t in sorted(pairs, key=lambda t: t.how == "chests" and t.share < SURE_MATCH):
             wk = SM.pr_walkable(t.pr)
             snes_cells = {(x - t.dx, y - t.dy) for x, y in wk}
             if len(snes_cells & covered) > 0.5 * max(1, len(snes_cells)):
@@ -668,12 +670,13 @@ class Builder:
         R = self.R
         patch = {}
         _, tm = R._cells(pr)
+        atlases = {R.atlas_of(ts) for ts in tm["tilesets"]}
         for x, y in cells:
             px, py = x + dx, y + dy
             if not (0 <= py < tm["height"] and 0 <= px < tm["width"]):
                 continue
             b = bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None
-            s, _ = mdl.stack(bg1[y][x], b, R._around(bg1, x, y), R._shape(bg1, props, x, y))
+            s, _ = mdl.redraw(bg1[y][x], b, R._around(bg1, x, y), R._shape(bg1, props, x, y), atlases)
             if s is not None:
                 patch[(px, py)] = (s, mdl.collision(bg1[y][x], b, props[bg1[y][x]]))
         return patch
@@ -1110,6 +1113,44 @@ class Builder:
     def write_extra(self, out):
         """A mod's own files beside the maps (events, location names)."""
 
+    # --- the rooms' colors (snes_room_colors, PrKit/RoomColors.cs)
+    colors_name = "room_colors.json"
+    room_pairs = {}         # {map: [(old color, new color)]} a mod sets itself (a room it draws with its own choice of tiles)
+
+    def room_colors(self):
+        """Every room that shows the game's tiles in other colors: [(PR map id, PR map, grade name, pairs, softness)]."""
+        import color_grade
+        import snes_room_colors as C
+        ids = {r["map_name"]: int(r["id"]) for r in self.R.P.Table("map")}
+        found = C.recolored(self.data, self.t, self.us)
+        rows = [row + (color_grade.SOFT,) for row in C.vanilla_rooms(found, ids, self.us, log=self.log)]
+        alike = collections.defaultdict(list)       # converted rooms no vanilla map draws in its own colors, by their look
+        for m in self.new:
+            source = self.info.get(m, {}).get("source")
+            for r in self.rooms[m]:
+                painted = [source["snes_map"]] if source else C.painted_for(r.src)
+                same = next((v for v in painted if C.sets(self.us, v, C.SM.US) == C.sets(self.data, m, self.t)), None)
+                if m in self.room_pairs:
+                    pairs = self.room_pairs[m]
+                elif same is not None:
+                    pairs, _ = C.change(self.data, self.t, m, self.us, same)
+                elif source:
+                    pairs = []
+                else:
+                    look = SM.properties(self.data, m, self.t.props)["palette"], C.sets(self.data, m, self.t)
+                    alike[look].append((m, r))
+                    continue
+                if pairs:
+                    rows.append((r.pr_id, r.name, str(m), pairs, color_grade.SOFT))
+        known = C.pictures(self.R.vanilla().every()) if alike else None
+        for look, found_rooms in alike.items():     # the rooms of one place take one change
+            pairs, _, _ = C.fitted([(r.room, r.dx, r.dy, *self.shown(m)[:2]) for m, r in found_rooms],
+                                   self.R.look_of(self.data, found_rooms[0][0], self.t), known)
+            if pairs:
+                rows += [(r.pr_id, r.name, str(found_rooms[0][0]), pairs, C.NEAR) for _, r in found_rooms]
+        self.log(f"rooms in the mod's own colors: {len(rows)} ({len(found)} vanilla maps recolored)")
+        return rows
+
     def report_about(self):
         return (f"tools/mod_maps.py: {self.mod_name}'s new maps as PR maps. Per map: how (clone: a copy of the "
                 "PR room(s) of the vanilla map with its layout, changed cells patched in; convert: drawn by "
@@ -1149,6 +1190,8 @@ class Builder:
             for r in self.rooms[m]:
                 self.write_room(m, r, out)
         self.write_extra(out)
+        import snes_room_colors
+        snes_room_colors.write(os.path.join(out, self.colors_name), self.room_colors())
         for pr, patch in sorted(self.patches.items()):     # vanilla PR maps with cells redrawn in place
             self.R.patch_map(out, pr, patch, self.keys_name)
         for pr in sorted(self.additions.keys() | self.native_chest_edits.keys()):

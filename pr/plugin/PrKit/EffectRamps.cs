@@ -116,7 +116,7 @@ namespace PrKit
             if (colored.TryGetValue(t.Pointer, out bool known)) return known;
             double sum = 0;
             int n = 0;
-            foreach (var p in BattleBackdropTextures.Pixels(t))
+            foreach (var p in PaintedTextures.Pixels(t))
             {
                 if (p.a < 26) continue;
                 sum += Math.Max(p.r, Math.Max(p.g, p.b)) - Math.Min(p.r, Math.Min(p.g, p.b));
@@ -128,7 +128,7 @@ namespace PrKit
 
         static Texture2D Repainted(Texture2D t, ColorRamp ramp)
         {
-            var px = BattleBackdropTextures.Pixels(t);
+            var px = PaintedTextures.Pixels(t);
             var moved = new Dictionary<int, Color32>();
             for (int i = 0; i < px.Length; i++)
             {

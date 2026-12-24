@@ -95,6 +95,13 @@ class Table:
         return out.getvalue()
 
 
+def atlas_of(ts):
+    """The atlas a tilemap's "tilesets" entry draws from: its image's name, which is the texture's. Its "name" is what
+    the map's author called it: the same for different images ("tileset", "Map_40000"), or another map's ("map157" for
+    map158.png), in 31 of the game's groups."""
+    return os.path.splitext(os.path.basename(ts.get("image") or ts["name"]))[0]
+
+
 def messages(name="system", lang="en"):
     out = {}
     with open(os.path.join(MESSAGE, f"{name}_{lang}.txt"), encoding="utf-8") as f:
