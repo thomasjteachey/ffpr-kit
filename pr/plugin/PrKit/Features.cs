@@ -65,7 +65,7 @@ namespace PrKit
 
     // The plugin's features: binds their switches, applies the enabled ones (one failing doesn't
     // stop the others), ticks them from the plugin's runner, runs their checks, times them.
-    public sealed class FeatureHost
+    public sealed partial class FeatureHost
     {
         public ConfigFile Config { get; }
         public Harmony Harmony { get; }
@@ -243,16 +243,15 @@ namespace PrKit
             StartPortRules();
         }
 
+        // the game's own reward hooks (PortRewards.Install): its folder fills this in
+        partial void RegisterGameRewards();
+
         // the battle rules a port may ask for in its combat.json, each only when it does (PortRule)
         void StartPortRules()
         {
             try
             {
-#if FF5_BUILD
-                PortRewards.Install = Ff5.BattleRewards.Apply;
-#elif FF6_BUILD
-                PortRewards.Install = (harmony, mod) => Ff6.SnesBattleRewards.Apply(harmony, mod);
-#endif
+                RegisterGameRewards();
                 PortRewards.Start(Harmony);
                 PortEncounters.Start(Harmony);
             }
