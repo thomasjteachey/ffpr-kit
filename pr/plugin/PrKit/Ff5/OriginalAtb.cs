@@ -50,7 +50,7 @@ namespace PrKit.Ff5
         public const string PortKey = "atb";                 // combat.json: "snes" on, "pr" off
         const string ForcedKey = "prkit.ff5.atb.forced";      // "snes" / "pr" / null (AppDomain: any plugin's Set)
         const string ForcedByKey = "prkit.ff5.atb.forced_by";
-        static readonly PortRule rule = new PortRule("atb", PortKey, "prkit.ff5.atb.host");
+        static readonly PortRule rule = new PortRule("atb", PortKey, "prkit.ff5.atb.host") { Hooked = () => "[atb] " + Status() };
         static string missed = "";
 
         public static string State => rule.State + missed;

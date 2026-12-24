@@ -21,6 +21,9 @@ namespace PrKit
 
         public string State { get; private set; } = "not started";
 
+        // the log's line once it is hooked, where the rule has more to say than its state
+        public Func<string> Hooked;
+
         // install: hooks the rule, returns what went wrong or null
         public void Start(Func<string> install)
         {
@@ -43,7 +46,7 @@ namespace PrKit
             }
             string error = install();
             State = error == null ? $"hooked in {Kit.ModName}" : $"off: {error}";
-            if (error == null) Kit.Info($"[port] {name}: {State}");
+            if (error == null) Kit.Info(Hooked?.Invoke() ?? $"[port] {name}: {State}");
             else Kit.Warn($"[port] {name}: {State}");
         }
     }
