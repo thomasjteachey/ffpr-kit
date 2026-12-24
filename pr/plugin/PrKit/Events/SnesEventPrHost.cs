@@ -515,6 +515,8 @@ namespace PrKit.Events
         //   vehicle_x:<id>      a transportation's cell on its map (OwnedTransportationList), x or y; null while the
         //   vehicle_y:<id>      player has none of it
         //   facing              the way the player faces, in the SNES games' order (0 up, 1 right, 2 down, 3 left)
+        internal static int WalkFacing = -1;    // a test walker's case (SnesEventWalker): the way the party is taken to face
+
         public int? Quantity(SnesEventVm vm, string name)
         {
             try
@@ -522,6 +524,7 @@ namespace PrKit.Events
                 if (name == "gil") return UserDataManager.Instance()?.OwendGil;
                 if (name == "facing")
                 {
+                    if (WalkFacing >= 0) return WalkFacing;     // a walker case says which way the party faces
                     var pl = Object.FindObjectOfType<FieldMap>()?.fieldController?.player;
                     if (pl == null) return null;
                     var v = pl.GetNormalizedDirectionVector();

@@ -144,5 +144,6 @@ def dialog(port):
                 if d is not None and str(d & ev.mask) not in table:
                     missing.setdefault(d & ev.mask, e)
     return [finding(AUDIT, "dialog", f"line:{d}", "medium",
-                    f"the mod's line {d} (event {e}) has no text in the port: the window is blank or skipped", line=d, event=e)
+                    f"the mod's line {d} (event {e}) has no text in the port: the game shows \"(SNES dialogue {d})\" "
+                    f"(the VM's placeholder)", line=d, event=e)
             for d, e in sorted(missing.items())]
