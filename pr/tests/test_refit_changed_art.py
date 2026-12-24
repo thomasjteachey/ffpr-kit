@@ -95,8 +95,8 @@ class BoxOfASharedPicture(unittest.TestCase):
         mod[SS.INFO + 50:SS.INFO + 55] = entry(10, 16, 2, palette=9)    # 10 drawn as 11, recoloured
         mod[SS.INFO + 60:SS.INFO + 65] = entry(12, 0x1000, 1)           # 12: a picture of the mod's own
         mod[SS.GFX + 8 * 0x1000] = 0x80                                 # (one pixel, top left)
-        self.porter = E.EncounterPorter.__new__(E.EncounterPorter)
-        self.porter.van, self.porter.bnw = (self.rom(ff6snes, d) for d in (van, mod))
+        with mock.patch.object(E.P, "Table", lambda name: []):
+            self.porter = E.EncounterPorter(self.rom(ff6snes, van), self.rom(ff6snes, mod), {}, lambda *a: None)
         boxes = {10: (0, 0, 16, 14), 11: (1, 2, 31, 32), 12: (1, 2, 31, 32)}
         self.patch = mock.patch.object(E, "vanilla_box", boxes.get)
         self.patch.start()
