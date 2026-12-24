@@ -14,7 +14,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), "tools")
 sys.path.insert(0, TOOLS)
-from audit import checks, columns, gate, lint, model, prscript  # noqa: E402
+from audit import checks, columns, gate, lint, model, prscript, walker  # noqa: E402
 from audit import snes_ff5  # noqa: E402
 
 SERIAL = ("Assets", "GameAssets", "Serial")
@@ -304,6 +304,130 @@ class Gate(Tmp):
         os.utime(mark, (first - 100, first - 100))
         self.run_gate()
         self.assertGreater(os.path.getmtime(mark), first - 50)
+
+
+class Walker(Gate):
+    """What the walker saw in the game, applied by the gate: harmless leaves the report, confirmed is high with what
+    was seen, and evidence for a finding the audit words differently counts for nothing."""
+
+    def evidence(self, verdict, text=None):
+        self.findings([["k1", "medium"]])
+        self.profile.after = None
+        self.run_gate()
+        with open(os.path.join(self.profile.work, "report.json"), encoding="utf-8") as f:
+            f1 = json.load(f)["findings"][0]
+        if text:
+            f1 = dict(f1, text=text)
+        path = os.path.join(self.tmp, "walker.json")
+        walker.save(path, walker.record({}, [({"key": f1["key"], "content": walker.content(f1), "kind": "live"},
+                                              ["own no action", "seconds 2.0"], verdict, "seen in the game")], "one", "t"))
+        self.profile.after = walker.after(path)
+
+    def test_harmless_leaves_the_report(self):
+        self.evidence("harmless")
+        code, out = self.run_gate()
+        self.assertEqual(code, 0)
+        self.assertIn("walker    harmless", out)
+        self.assertNotIn("a/r/k1", out)
+
+    def test_confirmed_is_high_with_what_was_seen(self):
+        self.evidence("confirmed")
+        code, out = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("NEW high   a/r/k1", out)
+        self.assertIn("WALKED (one, ", out)
+
+    def test_evidence_for_other_words_counts_for_nothing(self):
+        self.evidence("harmless", text="what the audit said before the port changed")
+        code, out = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("NEW medium a/r/k1", out)
+
+    def test_a_record_read_from_a_run_log(self):
+        log = write(self.tmp, "run.log", "[Info   :Extra Options] [walk] walk done c0007 | own action started; item 251 1; "
+                                         "bit +1A2; prflag +2:17; battle; map 131 4 9; script sc_e_0070; seconds 6.5\n"
+                                         "[Info   :Extra Options] [walk] walk error c0008 | NullReferenceException: x in Act\n")
+        got = walker.read_log(log)
+        self.assertEqual(got["c0008"], ["error NullReferenceException: x in Act"])
+        g = walker.game_shape(got["c0007"])
+        self.assertEqual((g["items"], g["bits"], g["fights"], g["map"], g["scripts"]),
+                         ({251: 1}, {0x1A2: 1}, 1, 131, ["sc_e_0070"]))
+        self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, got["c0007"], {}, set())[0], "confirmed")
+        self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, ["absent", "seconds 1.0"], {}, set())[0], "harmless")
+
+
+class VanillaTriggers(unittest.TestCase):
+    """A trigger the mod left as the original game has it: the same cell, case list and events."""
+
+    class Rom:
+        def __init__(self, triggers, npcs, events):
+            self.t, self.n, self.events = triggers, npcs, events
+
+        def map_triggers(self):
+            return self.t
+
+        def npcs(self):
+            return self.n
+
+    def test_same_cell_same_cases_same_events(self):
+        import snes_event_common as C
+        cases = lambda rom: [([(None, 1)], []), ([(None, 2)], [])]          # noqa: E731  (list 0 runs event 1, list 1 event 2)
+        van = self.Rom({5: [(3, 4, "event", 0, 0, 0), (6, 6, "event", 1, 0, 0)]}, {5: [(0, 0, 9, 9)]}, [b"", b"a", b"b"])
+        mod = self.Rom({5: [(3, 4, "event", 0, 0, 0), (7, 6, "event", 1, 0, 0)]}, {5: [(0, 0, 9, 9)]}, [b"", b"a", b"B"])
+        got = C.FrontEnd.same_triggers(mod, van, cases, cases, lambda rom, e: {e}, lambda rom, e: rom.events[e])
+        self.assertEqual(got, {5: [("tile", 3, 4, 0), ("npc", 9, 9, 0)]})       # the moved trigger (and event 2) is the mod's
+
+
+class LoadsAs(unittest.TestCase):
+    """An FF V map that loads under another map's id reads that map's event triggers and NPCs, and its own exits."""
+
+    def rom(self):
+        import ff5_events as EV
+        data = bytearray(0x100000)
+        maps = 8
+
+        def table(name, rows):                   # a pointer table and its records: {map: bytes}
+            ptr, base, _count = EV.TABLES[name]
+            p, off = EV.hirom(ptr), 2 * (maps + 1)
+            for m in range(maps + 1):
+                data[p + 2 * m:p + 2 * m + 2] = off.to_bytes(2, "little")
+                raw = rows.get(m, b"")
+                data[EV.hirom(base) + off:EV.hirom(base) + off + len(raw)] = raw
+                off += len(raw)
+        table("eventTrigger", {6: bytes((3, 4, 9, 0)), 7: bytes((1, 1, 8, 0))})
+        table("entranceTrigger", {7: bytes((2, 2, 5, 0, 7, 7))})
+        table("npcProp", {6: bytes((0x21, 0, 0x30, 10, 11, 0, 0))})
+        for m in range(maps):
+            j = EV.hirom(EV.MAP_PROPS) + EV.MAP_PROPS_SIZE * m
+            data[j:j + 2] = (6 if m == 7 else m).to_bytes(2, "little")
+        rom = object.__new__(EV.Rom)
+        rom.data = bytes(data)
+        rom.at = {k: (v[0], v[1], maps) for k, v in EV.TABLES.items() if isinstance(v, tuple)}
+        rom.cond_overrides = lambda: ({}, [])
+        return rom
+
+    def test_triggers_and_npcs_are_the_ids_and_exits_its_own(self):
+        rom = self.rom()
+        self.assertEqual(rom.loads_as(), {7: 6})
+        self.assertEqual(rom.map_triggers()[7], [(3, 4, "event", 9, 0, 0), (2, 2, "exit", 5, 7, 7)])
+        self.assertEqual(rom.map_triggers()[6], [(3, 4, "event", 9, 0, 0)])
+        self.assertEqual(rom.npcs()[7], rom.npcs()[6])
+        self.assertEqual(rom.npcs()[7], [(0, 0x21, 10, 11)])
+        self.assertEqual(rom.npc_sprites()[7], {0: 0x30})
+
+    def test_the_snes_names_a_map_by_the_id_it_loads_under(self):
+        class Seed:
+            pkg = {"loads_as": {"385": 384}, "owned": [384, 385], "items": {}}
+
+            def rooms(self):
+                return {418: "room"}
+
+            def snes_maps_of(self):
+                return {"room": [(384, {}), (385, {})]}
+        g = walker.game_shape(["routed e67", "map 418 3 4", "here 385 owned"])
+        self.assertEqual(walker.against_snes(Seed(), g, {"trace": ["map 384 14 53"]}, 386, set()), [])
+        g = walker.game_shape(["routed e67", "map 418 3 4", "here 386 unowned"])
+        self.assertEqual(len(walker.against_snes(Seed(), g, {"trace": ["map 384 14 53"]}, 386, set())), 1)
 
 
 def contextlib_null():

@@ -23,6 +23,7 @@ from .prscript import Scripts
 
 AUDIT = "native"
 NPC = 6
+GOTO_MAP = 3      # a door: its map_id and point_id say where to
 CHEST_ACTION = 6
 NEAR = 2          # cells: how far the package looks for an NPC's PR object
 
@@ -203,19 +204,66 @@ def live(seed, rooms=None, depth=0):
     return out, sets
 
 
+def _mod_reads(seed, same):
+    """The flags the mod's own case lists go by: every condition of a trigger or NPC of an owned map that isn't the
+    original game's own (`same`)."""
+    out = set()
+    for m in seed.owned:
+        d = seed.pkg["maps"].get(str(m)) or {}
+        rows = [("tile", t[0], t[1], t[2]) for t in d.get("tiles", [])] + \
+               [("npc", n[1], n[2], n[3]) for n in d.get("npcs", [])]
+        for row in rows:
+            if row in same.get(m, ()):
+                continue
+            for conds, _ev in (seed.pkg["entries"].get(str(row[3])) or {}).get("cases", []):
+                for c in conds or []:
+                    if isinstance(c, list) and len(c) == 2 and isinstance(c[0], int):
+                        out.add(c[0])
+    return out
+
+
+def _objects_on(seed, d, kind, x, y):
+    """The PR objects on an SNES trigger's cell in the map's rooms (within the NPC reach for an NPC) that the player
+    can set off: one with a script or a line, or a door (a map change). What the player meets there in the game
+    although the package tied none of them to the trigger. [{room, entity, type, layer, script, to, cell}]: the
+    walker's cases for the trigger (audit/walker.py)."""
+    out = []
+    reach = NEAR if kind == "npc" else 0
+    names = seed.script_names()
+    for r in d.get("rooms", []):
+        for o in seed.room_objects(r["name"]):
+            p = o["props"]
+            a = acts(o)
+            door = p.get("map_id") if o["type"] == GOTO_MAP and (p.get("map_id") or 0) > 0 else None
+            if not (a or door) or "entity_id" not in p or o["x"] < 0 or \
+                    abs(o["x"] - r["dx"] - x) + abs(o["y"] - r["dy"] - y) > reach:
+                continue
+            out.append({"room": r["name"], "entity": p["entity_id"], "type": o["type"], "layer": o["layer"],
+                        "script": names.get(a[1]) if a and a[0] == "script" else None, "to": door,
+                        "cell": [o["x"], o["y"]]})
+    return out[:6]
+
+
 def unfired(seed, rooms=None):
     """SNES triggers and NPCs of owned maps that no PR object stands for."""
     ev = (rooms.events if rooms else None) or Events(seed)
     reach = ev.reachable()
     out = []
+    same = {int(m): {tuple(r) for r in rows} for m, rows in (seed.vanilla_triggers or {}).items()}
+    mod_reads = _mod_reads(seed, same)
+    ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
+    spots = lambda row: [(r["name"], r["dx"], r["dy"]) for r in (row or {}).get("rooms", [])]      # noqa: E731
     for m in sorted(seed.owned):
         d = seed.pkg["maps"].get(str(m))
         if not d:
             continue
+        if ids.get(m) in seed.owned and spots(d) == spots(seed.pkg["maps"].get(str(ids[m]))):
+            continue        # it loads under another map's id, in the same rooms: that map's triggers, that map's findings
         tied = {(t[0], t[1], t[2], t[3]) for r in d.get("rooms", []) for t in r.get("triggers", [])}
         rows = [("tile", t[0], t[1], t[2]) for t in d.get("tiles", [])] + \
                [("npc", n[1], n[2], n[3]) for n in d.get("npcs", [])]
         lines_only = 0
+        left = []
         for kind, x, y, entry in rows:
             if (kind, x, y, entry) in tied:
                 continue
@@ -223,15 +271,31 @@ def unfired(seed, rooms=None):
             if not fx.progress():
                 lines_only += bool(fx.lines)
                 continue
+            waits = []
+            if (kind, x, y, entry) in same.get(m, ()):
+                # the original game's own trigger, untouched by the mod: the port has nothing of the mod's to carry
+                # here, as in a map the mod didn't change (the remaster plays its own version of the place). It still
+                # counts when it sets a flag one of the mod's own case lists goes by: then the mod's event waits on it.
+                waits = sorted({b for b, _v in fx.bits} & mod_reads)
+                if not waits:
+                    left.append((kind, x, y))
+                    continue
             elsewhere = bool(fx.events) and fx.events <= reach
             heavy = fx.rewards or fx.battles or fx.warps or fx.shops or fx.party or fx.items or fx.vehicles
             sev = "low" if elsewhere else "high" if heavy else "medium"
             why = "no PR room stands for this map" if not d.get("rooms") else "no PR object stands on its cell"
             out.append(finding(AUDIT, "unfired", f"m{m}:{kind}:{x},{y}", sev,
                                f"{seed.place(m)}: the mod's {kind} at ({x},{y}) can never fire ({why}): {fx.summary()}"
-                               + ("; another trigger can still start the same events" if elsewhere else ""),
+                               + ("; another trigger can still start the same events" if elsewhere else "")
+                               + (f"; the original game's own trigger, but it sets flag(s) "
+                                  f"{', '.join(f'{b:X}' for b in waits[:4])} the mod's own triggers go by" if waits else ""),
                                snes_map=m, cell=[x, y], entry=entry, rewards=sorted(set(fx.rewards)),
-                               events=sorted(fx.events)[:8]))
+                               events=sorted(fx.events)[:8], objects=_objects_on(seed, d, kind, x, y)))
+        if left:
+            out.append(finding(AUDIT, "unfired-vanilla", f"m{m}", "info",
+                               f"{seed.place(m)}: {len(left)} trigger(s) or NPC(s) nothing in the room stands for are "
+                               f"the original game's own, untouched by the mod: left to the remaster",
+                               snes_map=m, count=len(left), cells=[[k, x, y] for k, x, y in left][:40]))
         if lines_only:
             out.append(finding(AUDIT, "unfired-lines", f"m{m}", "info",
                                f"{seed.place(m)}: {lines_only} NPC or trigger line(s) of the mod can't be heard",

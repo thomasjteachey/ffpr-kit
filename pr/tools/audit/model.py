@@ -59,6 +59,9 @@ class Port:
         self.name = os.path.basename(os.path.normpath(folder))
         self.shared = {}      # what one audit found that a later one reads (the order is the caller's)
         self.extra_keys = set()   # line keys the mod's plugin gives text itself (its own dialogue file): the profile's
+        # {SNES map: [[kind, x, y, entry]]}: the triggers and NPCs the mod left as the original game has them (the
+        # profile's, from the two ROMs: ff5_events.vanilla_triggers); None when the profile couldn't tell
+        self.vanilla_triggers = None
 
     def __hash__(self):
         return id(self)

@@ -1,0 +1,562 @@
+"""The walker: the audit's candidates played in the game, many to a launch, and what the game did set against the
+finding (docs/port-audit.md, "The walker").
+
+The offline audits say what could go wrong; some of it only the game can settle: whether a script of the remaster's
+that still stands in an owned room really gives its reward from a ported game's story state, whether the object on
+an unfired trigger's cell does the mod's event anyway, where a warp the SNES and the offline VM disagree on really
+lands. A case is one such question:
+
+  live      a finding of the native audit's `live-*` rules: the object's action is asked in its room. Harmless when
+            the game then gives nothing, fights nothing and goes nowhere (the object isn't on the field from a ported
+            game's story state, its script ends at once, or the router gives it to the mod's event after all).
+  enter     `entry-scene`: the room is entered. Harmless likewise.
+  unfired   an unfired trigger with a PR object on its cell (the finding's `objects`): that object's action, against
+            the SNES record of the trigger's events. Harmless when the game leaves what the SNES leaves.
+  look      an unfired trigger with nothing on its cell: the room is loaded and the objects near the cell listed.
+            Never harmless; the record is the evidence that nothing there answers the player.
+  routed    a difference the SNES comparison found on a routed trigger: its PR object's action, from the SNES run's
+            flags, against the SNES record. Harmless when the game agrees with the SNES.
+
+The game's side is PrKit's `snesev walk` (plugin/PrKit/Events/SnesEventWalker.cs): one case from the base story state
+(a New Game of the port, past its opening), the record in the SNES recorder's lines. A launch installs one port on
+the mod's host build, starts a New Game, and plays every case of that port; the cases go in a tools/test_batch.py
+batch, the records come back in its run log.
+
+Evidence (the mod's data/audit/walker.json): one entry per finding key, with the verdict, what was seen, and a digest
+of the finding as the audit words it. The gate (gate.py, a profile's `after`) drops a finding the walker showed
+harmless and raises one it confirmed to high with what was seen; evidence whose digest no longer matches the finding
+(the port, the script or the event changed) counts for nothing until the case is walked again.
+"""
+import datetime
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+from . import compare
+from . import snes_ff5 as snes
+from .events import Events
+from .model import finding
+
+VERSION = 1
+RULES = {"live-reward": "live", "live-scene": "live", "entry-scene": "enter", "unfired": "unfired"}
+SNES_RULES = ("map", "flags", "fights", "gil", "reward", "asked")
+DONE = re.compile(r"walk (done|error) (\S+) \| (.*)$")
+
+
+def content(f):
+    """A digest of a finding as the audit words it: evidence holds while this does."""
+    d = {k: v for k, v in sorted((f.get("detail") or {}).items()) if k not in ("depth", "snes", "port")}
+    raw = json.dumps([VERSION, f["key"], f["text"], d], sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]
+
+
+# --- cases -----------------------------------------------------------------------------------------------------------
+
+def _point(seed, room):
+    """An arrival point of a PR room (its first), or 1."""
+    try:
+        from .events import _kit
+        pts = _kit().points(room)
+        return pts[0][0] if pts else 1
+    except Exception:  # noqa: BLE001  (a room with no point list: the game's default)
+        return 1
+
+
+def _tied(seed, m, x, y, entry=None):
+    """(room row, entity, entry) of the PR object the package ties to SNES map m's trigger at (x, y), or None."""
+    for r in seed.pkg["maps"].get(str(m), {}).get("rooms", []):
+        for t in r.get("triggers", []):
+            if (t[1], t[2]) == (x, y) and (entry is None or t[3] == entry) and t[6] and t[6] > 0:
+                return r, t[6], t[3]
+    return None
+
+
+def target_event(seed, ev, entry):
+    """[the event of a trigger's case list worth playing]: the one that does the most (rewards, fights, warps, flags).
+    A case list's first case is often only a line (a sealed weapon before its tablet): the finding is about the other."""
+    rows = [e for _c, e in (seed.pkg["entries"].get(str(entry)) or {}).get("cases", []) if e]
+
+    def weight(e):
+        fx = ev.effects(e)
+        return (len(fx.rewards), len(fx.battles), len(fx.warps), len(fx.bits))
+    return [max(rows, key=weight)] if rows else []
+
+
+def conditions(seed, entry, events):
+    """(["+N" | "-N"], facing or None): what a trigger's case list asks before it runs one of `events` (the SNES
+    recorder calls the event itself; the game goes through the list). The flags of that case as it wants them, and
+    for each case before it one flag the other way, so the list falls through to it."""
+    def flags(conds):
+        return [(c[0], bool(c[1])) for c in conds or [] if isinstance(c, list) and len(c) == 2 and isinstance(c[0], int)]
+    cases = (seed.pkg["entries"].get(str(entry)) or {}).get("cases", [])
+    for k, (conds, ev) in enumerate(cases):
+        if ev not in events:
+            continue
+        want = dict(flags(conds))
+        face = next((c[2][0] for c in conds or [] if isinstance(c, list) and c[:2] == ["facing", "=="] and c[2]), None)
+        for before, _ev in cases[:k]:
+            fl = flags(before)
+            if len(fl) != len(before or []) or any(want.get(n, v) != v for n, v in fl):
+                continue                    # it asks for more than flags, or one of its flags is already the other way
+            free = [(n, v) for n, v in fl if n not in want]
+            if free:
+                want[free[0][0]] = not free[0][1]
+        return [f"{'+' if v else '-'}{n}" for n, v in sorted(want.items())], face
+    return [], None
+
+
+def cases(seed, findings, evidence, jobs=None):
+    """[case] for a port's findings that have no valid evidence yet. A case: {"key", "content", "kind", "room",
+    "map", "point", "snes_map", "target", "events", "near", "why"}; a finding can have two (two objects on a cell)."""
+    ev = Events(seed)
+    ids = seed.room_ids()
+    jobs = jobs if jobs is not None else compare.jobs(seed)
+    out = []
+
+    def add(f, kind, room, snes_map, target, events=(), near=None, cell=None, entry=None):
+        if room not in ids:
+            return
+        out.append({"key": f["key"], "content": content(f), "kind": kind, "room": room, "map": ids[room],
+                    "point": _point(seed, room), "snes_map": -1 if snes_map is None else snes_map, "target": target,
+                    "events": list(events), "near": near, "cell": cell, "text": f["text"]})
+        if entry is not None and events:
+            out[-1]["set"], out[-1]["face"] = conditions(seed, entry, list(events))
+    for f in findings:
+        if f["severity"] not in ("high", "medium") or valid(evidence, f):
+            continue
+        d = f.get("detail") or {}
+        kind = RULES.get(f["rule"]) if f["audit"] == "native" else "routed" if f["audit"] == "snes" and f["rule"] in SNES_RULES else None
+        if kind == "live":
+            add(f, "live", d["room"], d.get("snes_map") if d.get("owned") else None, f"e{d['entity']}", near=d.get("cell"))
+        elif kind == "enter":
+            add(f, "enter", d["room"], (d.get("snes_maps") or [None])[0], "enter")
+        elif kind == "unfired":
+            m, (x, y) = d["snes_map"], d["cell"]
+            events = target_event(seed, ev, d["entry"]) or sorted(ev.entry_events(d["entry"]))[:1]
+            objs = d.get("objects") or []
+            for o in objs[:2]:
+                add(f, "unfired", o["room"], m, f"e{o['entity']}", events, near=o["cell"], cell=[x, y], entry=d["entry"])
+            rooms = seed.pkg["maps"].get(str(m), {}).get("rooms", [])
+            if not objs and rooms:
+                r = rooms[0]
+                add(f, "look", r["name"], m, "enter", near=[x + r["dx"], y + r["dy"]])
+        elif kind == "routed":
+            e = d.get("event")
+            if e in jobs:
+                m, x, y, _why = jobs[e]
+                hit = _tied(seed, m, x, y)
+                if hit:
+                    add(f, "routed", hit[0]["name"], m, f"e{hit[1]}", [e], entry=hit[2])
+    for i, c in enumerate(out):
+        c["id"] = f"c{i:04d}"
+    return out
+
+
+def start_bits(records, marker, events):
+    """The flags the SNES run of a case's first recorded event started from (the marker's own bit cleared)."""
+    for e in events:
+        bits = (records.get(e) or {}).get("start_bits")
+        if bits:
+            b = bytearray.fromhex(bits)
+            b[marker >> 3] &= ~(1 << (marker & 7)) & 0xFF
+            return b.hex()
+    return None
+
+
+# --- the batch -------------------------------------------------------------------------------------------------------
+
+START = ["titlesettle",
+         "until host: hosting 90 check snesev host every 2",
+         "newgame",
+         r"until \[snesev\] start: New Game on map \d+ 120 check logfile",
+         "until done: 150 check snesev status every 2 repeat press action",
+         r"until scene field; map \d+;(?!.*title window) 90 every 2 repeat press action",
+         "sleep 3", "skipmsg on", "keepalive on", "snesev walk base"]
+FAIL = r"walk error|error: snesev|error: walk"
+
+
+def batch(name, port_dir, dll, todo, bits, per_launch=150, saves=None, seconds=45):
+    """A tools/test_batch.py batch: the port installed on the host build (the workshop's tools/ff5_port_check.py
+    setup, which a remote machine's runner turns into its own install), a New Game, the cases. bits: {case id: hex}."""
+    runs = []
+    for k in range(0, len(todo), per_launch):
+        part = todo[k:k + per_launch]
+        reqs = [{"id": "walk-start", "from": "the port's New Game, past its opening: the base every case starts from",
+                 "steps": START, "pass": ["walk base: map"], "fail": r"Exception|\[Error", "keep_going": False}]
+        for c in part:
+            cmd = f"snesev walk start {c['id']} {c['map']} {c['point']} {c['snes_map']} {c['target']} secs={seconds}"
+            if bits.get(c["id"]):
+                cmd += f" bits={bits[c['id']]}"
+            if c.get("set"):
+                cmd += " set=" + ",".join(c["set"])
+            if c.get("face") is not None:
+                cmd += f" face={c['face']}"
+            if c.get("near"):
+                cmd += f" near={c['near'][0]},{c['near'][1]}"
+            reqs.append({"id": c["id"], "from": f"{c['kind']}: {c['key']}",
+                         "steps": [cmd, f"until walk (done|error) {c['id']} {seconds * 3 + 60} check snesev walk status every 0.5"],
+                         "pass": [f"walk done {c['id']} "], "fail": FAIL})
+        run = {"name": f"{name}-{k // per_launch + 1}", "kind": "kit", "game": "ff5", "graphics": True, "reuse": False,
+               "minutes": int(6 + len(part) * 0.35), "reqfile": "battleoptions_test.request",
+               "setup": [["python", "tools/ff5_port_check.py", "setup", port_dir.replace("\\", "/"), dll.replace("\\", "/")]],
+               "undo": [["python", "tools/ff5_port_check.py", "undo", port_dir.replace("\\", "/")]],
+               "requests": reqs}
+        if saves:
+            run["set"] = {"savesandbox": saves.replace("\\", "/")}
+        runs.append(run)
+    return {"name": name, "mod": "none",
+            "about": "generated by the port audit's walker (kit tools/audit/walker.py): edit the generator, not this file",
+            "runs": runs}
+
+
+def read_log(path):
+    """{case id: [record lines]} from a run's log (the game's lines "[walk] walk done ID | line; line")."""
+    out = {}
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if "[walk] walk " not in line:
+                continue
+            m = DONE.search(line.rstrip())
+            if m:
+                out[m.group(2)] = (["error " + m.group(3)] if m.group(1) == "error" else
+                                   [x.strip() for x in m.group(3).split("; ") if x.strip()])
+    return out
+
+
+# --- verdicts --------------------------------------------------------------------------------------------------------
+
+def game_shape(lines):
+    """A game record as what it leaves, in compare.shape's terms, plus the remaster's own flags and how it started."""
+    out = {"bits": {}, "map": None, "fights": 0, "items": {}, "got": [], "gil": 0, "party": [], "prflags": [],
+           "stuck": None, "how": "", "scripts": [], "near": "", "seconds": 0.0, "here": None}
+    for line in lines:
+        p = line.split()
+        if not p:
+            continue
+        if p[0] == "bit":
+            out["bits"][int(p[1][1:], 16)] = 1 if p[1][0] == "+" else -1
+        elif p[0] == "map":
+            out["map"] = int(p[1])
+        elif p[0] == "battle":
+            out["fights"] += 1
+        elif p[0] == "item":
+            out["items"][int(p[1])] = int(p[2])
+        elif p[0] in ("job", "spell", "ability") and p[1][0] == "+":
+            out["got"].append((p[0], int(p[1][1:])))
+        elif p[0] == "gil":
+            out["gil"] = int(p[1])
+        elif p[0] == "party":
+            out["party"].append(p[1])
+        elif p[0] in ("prflag", "chest"):
+            out["prflags"].append(" ".join(p))
+        elif p[0] in ("stuck", "error", "unsettled"):
+            out["stuck"] = line
+        elif p[0] in ("routed", "own", "absent", "hidden", "entered"):
+            out["how"] = (out["how"] + ", " if out["how"] else "") + line
+        elif p[0] == "script":
+            out["scripts"].append(p[1])
+        elif p[0] == "near":
+            out["near"] = line
+        elif p[0] == "here" and len(p) > 2:
+            out["here"] = (int(p[1]), p[2] == "owned")
+        elif p[0] == "seconds":
+            out["seconds"] = float(p[1])
+    return out
+
+
+def _gave(g):
+    """What a game record gave or took that a player would notice, as text ('' = nothing)."""
+    out = []
+    if g["items"]:
+        out.append("items " + ", ".join(f"{c}x{n:+d}" for c, n in sorted(g["items"].items())))
+    if g["gil"]:
+        out.append(f"gil {g['gil']:+d}")
+    if g["got"]:
+        out.append(", ".join(f"{k} {n}" for k, n in g["got"]))
+    if g["party"]:
+        out.append("party " + " ".join(g["party"]))
+    if g["fights"]:
+        out.append(f"{g['fights']} fight(s)")
+    if g["map"] is not None:
+        out.append(f"ends on PR map {g['map']}")
+    if g["stuck"]:
+        out.append(g["stuck"])
+    return "; ".join(out)
+
+
+def _snes_maps(seed, pr_map):
+    room = seed.rooms().get(pr_map)
+    return {m for m, _row in seed.snes_maps_of().get(room, [])}
+
+
+def read_bits(seed):
+    """The flags any of the port's case lists goes by."""
+    out = set()
+    for row in seed.pkg["entries"].values():
+        for conds, _ev in row.get("cases", []):
+            for c in conds or []:
+                if isinstance(c, list) and len(c) == 2 and isinstance(c[0], int):
+                    out.add(c[0])
+    return out
+
+
+def against_snes(seed, g, rec, home, reads):
+    """[difference] between a game record and an SNES record of one event (home: the SNES map it started on)."""
+    s = compare.shape(rec["trace"], False)
+    if s["stuck"]:
+        return None
+    out = []
+    if g["stuck"]:
+        out.append(g["stuck"])
+    if s["fights"] != g["fights"]:
+        out.append(f"the SNES fights {s['fights']} time(s), the game {g['fights']}")
+    items = seed.pkg.get("items") or {}
+    want = {int(items[str(i)]) for kind, i in s["got"] if kind == "item" and str(i) in items}
+    have = {c for c, n in g["items"].items() if n > 0}
+    if want != have:
+        out.append(f"the SNES gives content {sorted(want) or 'nothing'}, the game {sorted(have) or 'nothing'}")
+    for kind in ("job", "spell", "ability"):
+        a, b = sum(1 for k, _ in s["got"] if k == kind), sum(1 for k, _ in g["got"] if k == kind)
+        if a != b:
+            out.append(f"the SNES gives {a} {kind}(s), the game {b}")
+    if not s["fights"] and not g["fights"] and s.get("gil", 0) != g["gil"]:
+        out.append(f"the SNES party's gil changes by {s.get('gil', 0)}, the game's by {g['gil']}")
+    # the SNES names a map by the id it loads under (the package's loads_as)
+    ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
+    home = ids.get(home, home)
+    smap = None if s["map"] == home else s["map"]
+    if smap is None and g["map"] is not None and home not in _snes_maps(seed, g["map"]):
+        out.append(f"the SNES stays on map {home}, the game ends on PR map {g['map']}")
+    elif smap is not None and g["map"] is None:
+        out.append(f"the SNES ends on map {smap}, the game stays in its room")
+    elif smap is not None and smap not in _snes_maps(seed, g["map"]):
+        out.append(f"the SNES ends on map {smap}, the game on PR map {g['map']} "
+                   f"({seed.rooms().get(g['map'])}: SNES map(s) {sorted(_snes_maps(seed, g['map'])) or 'none'})")
+    # the room is the right one, but it stands for several SNES maps: the game must be on the SNES's one, or the
+    # triggers the player meets next are another map's (or nobody's)
+    if smap is not None and g["here"] and g["map"] is not None and ids.get(g["here"][0], g["here"][0]) != smap \
+            and smap in _snes_maps(seed, g["map"]):
+        owned = set(seed.pkg.get("owned") or [])
+        if (smap in owned) != g["here"][1] or smap in owned:
+            out.append(f"the SNES ends on map {smap} ({'the mod runs its triggers' if smap in owned else 'not the mod’s'}), "
+                       f"the game's room stands for map {g['here'][0]} "
+                       f"({'the mod runs its triggers' if g['here'][1] else 'the remaster’s own objects'})")
+    lost = sorted(n for n, d in s["bits"].items() if n in reads and g["bits"].get(n) != d)
+    if lost:
+        out.append("flag(s) the port's triggers go by, changed on the SNES and not in the game: "
+                   + ", ".join(f"{'+' if s['bits'][n] > 0 else '-'}{n:03X}" for n in lost[:10]))
+    return out
+
+
+def judge(seed, case, lines, records, reads):
+    """("harmless" | "confirmed", why) for one case's record."""
+    g = game_shape(lines)
+    gave = _gave(g)
+    how = g["how"] or "nothing said"
+    if lines and lines[0].startswith("error"):
+        return "confirmed", f"the walker failed: {lines[0]}"
+    if case["kind"] in ("live", "enter"):
+        if "routed" in how and not g["stuck"]:
+            return "harmless", f"in the game the router gives it to the mod's event ({how})"
+        if gave:
+            return "confirmed", f"in the game ({how}{'; ' + ', '.join(g['scripts']) if g['scripts'] else ''}): {gave}"
+        flags = f"; the remaster's flags {', '.join(g['prflags'][:4])}" if g["prflags"] else ""
+        return "harmless", f"in the game ({how}) nothing is given, fought or left{flags}"
+    if case["kind"] == "look":
+        return "confirmed", f"in the game nothing answers on the cell ({g['near'] or 'no object list'})"
+    best = None
+    for e in case["events"]:
+        rec = records.get(e)
+        if not rec:
+            continue
+        home = case["snes_map"]
+        diffs = against_snes(seed, g, rec, home, reads)
+        if diffs is None:
+            continue
+        if best is None or len(diffs) < len(best[1]):
+            best = (e, diffs)
+    if best is None:
+        return "confirmed", f"no SNES record to set it against; in the game ({how}): {gave or 'nothing'}"
+    e, diffs = best
+    if not diffs:
+        return "harmless", f"in the game ({how}) it leaves what the SNES event {e} leaves ({gave or 'nothing given'})"
+    return "confirmed", f"in the game ({how}) against SNES event {e}: " + "; ".join(diffs)
+
+
+# --- evidence --------------------------------------------------------------------------------------------------------
+
+def load(path):
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f).get("walked", {})
+
+
+def save(path, walked):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"about": "What the port audit's walker saw in the game, per finding (kit tools/audit/walker.py; "
+                            "docs/port-audit.md). `content` is the finding's digest when it was walked: an entry "
+                            "counts while the audit still words the finding the same.",
+                   "walked": dict(sorted(walked.items()))}, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+
+
+def valid(evidence, f):
+    e = evidence.get(f["key"])
+    return e if e and e.get("content") == content(f) else None
+
+
+def record(evidence, done, port_name, tools):
+    """Evidence from judged cases: [(case, lines, verdict, why)]. A finding with several cases is harmless when one of
+    them is (one of the objects on the cell does the mod's event)."""
+    by = {}
+    for case, lines, verdict, why in done:
+        by.setdefault(case["key"], []).append((case, lines, verdict, why))
+    for key, rows in by.items():
+        rows.sort(key=lambda r: r[2] != "harmless")
+        case, lines, verdict, why = rows[0]
+        evidence[key] = {"verdict": verdict, "why": why, "kind": case["kind"], "content": case["content"],
+                         "seen": [x for x in lines if not x.startswith("seconds")][:14], "port": port_name,
+                         "tools": tools, "date": datetime.date.today().isoformat()}
+    return evidence
+
+
+def after(path):
+    """The gate's hook (Profile.after): a port's findings with the evidence applied."""
+    def apply(port, findings):
+        evidence = load(path)
+        out, harmless = [], []
+        for f in findings:
+            e = valid(evidence, f) if f["severity"] in ("high", "medium") else None
+            if not e:
+                out.append(f)
+            elif e["verdict"] == "harmless":
+                harmless.append(f["key"])
+            else:
+                out.append(dict(f, severity="high", text=f"{f['text']} WALKED ({e['port']}, {e['date']}): {e['why']}",
+                                detail=dict(f.get("detail") or {}, walked=e["seen"])))
+        if harmless:
+            out.append(finding("walker", "harmless", "all", "info",
+                               f"{len(harmless)} candidate(s) the game showed harmless (data/audit/walker.json)",
+                               keys=sorted(harmless)))
+        return out
+    return apply
+
+
+# --- one command -----------------------------------------------------------------------------------------------------
+
+def host_dll(workshop, kit_plugin, out, target="battleoptions-ff5@main"):
+    """The host build with this kit's sources (the workshop's kit.py build-all) -> the DLL's path."""
+    r = subprocess.run([sys.executable, os.path.join(workshop, "tools", "kit.py"), "build-all", "--only", target,
+                        "--kit-src", kit_plugin, "--out", out], cwd=workshop, capture_output=True, text=True)
+    dll = os.path.join(out, target, "bin", "BattleOptions.PR.dll")
+    if r.returncode or not os.path.exists(dll):
+        raise SystemExit("walker: the host build failed:\n" + (r.stdout + r.stderr)[-1500:])
+    return dll
+
+
+def run_batch(workshop, path, machine, wait=180):
+    """Run a batch on a test machine through the workshop's runner -> [run log paths] (from its report)."""
+    logs = os.path.join(workshop, "build", "test_logs")
+    before = set(os.listdir(logs)) if os.path.isdir(logs) else set()
+    cmd = [sys.executable, os.path.join(workshop, "tools", "remote_batch.py"), "--machine", machine, "--no-reuse",
+           "--wait", str(wait), path]
+    r = subprocess.run(cmd, cwd=workshop, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    tail = (r.stdout + r.stderr)[-1200:]
+    out = []
+    for f in sorted(set(os.listdir(logs)) - before):
+        if f.endswith(".log"):
+            out.append(os.path.join(logs, f))
+    return out, tail
+
+
+def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, limit=None, per_launch=150, dry=False,
+         say=print, events=()):
+    """Every port's unwalked candidates played, port by port (a later port only plays what the earlier ones didn't
+    settle: most findings are the base's, the same in every seed). image_of(port) -> the port's SNES ROM or None.
+    events: SNES events to play as well, finding or not (each from the trigger the SNES comparison starts it at), set
+    against the SNES's record; what the game did is printed and kept under "snes/asked/event:N"."""
+    from . import gate
+    import shutil
+    import time
+    work = os.path.join(profile.work, "walker")
+    os.makedirs(work, exist_ok=True)
+    kit_plugin = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "plugin", "PrKit")
+    tools = gate.digest(profile.depends)
+    dll = None
+    stats = []
+    for folder in gate.seeds(profile, only):
+        port = profile.open(folder)
+        evidence = load(evidence_path)
+        found = []
+        for a, fn in profile.audits.items():
+            found += list(fn(port))
+        jobs = compare.jobs(port)
+        asked = [finding("snes", "asked", f"event:{e}", "high", f"event {e}: played because it was asked for", event=e)
+                 for e in events]
+        todo = cases(port, found, evidence, jobs)
+        if limit and len(todo) > limit:        # a sample across the kinds (a first try of a new setup)
+            todo = todo[::len(todo) // limit][:limit]
+        extra = cases(port, asked, {}, jobs)
+        for e in set(events) - {c["events"][0] for c in extra}:
+            say(f"walker: {port.name}: event {e} can't be played: no PR object is tied to a trigger that starts it")
+        todo += extra
+        for i, c in enumerate(todo):
+            c["id"] = f"c{i:04d}"
+        if not todo:
+            say(f"walker: {port.name}: nothing to walk")
+            continue
+        # the SNES records the cases are set against (the comparison's own, and any an unfired trigger adds)
+        need = {e: jobs.get(e) or (c["snes_map"], *(c.get("cell") or [0, 0]), c["key"]) for c in todo for e in c["events"]}
+        records, marker = {}, 0
+        image = image_of(port) if need else None
+        if need and image:
+            records, marker = compare.snes_records(port, image, need, cache, say=say)
+        bits = {c["id"]: start_bits(records, marker, c["events"]) for c in todo if c["events"]}
+        # the port under the name its files carry (a Magicite folder's name is the port's)
+        name = f"walk-{port.name}"
+        dest = os.path.join(work, "ports", port.name, "CdAudit")
+        shutil.rmtree(os.path.dirname(dest), ignore_errors=True)
+        shutil.copytree(port.port, dest)
+        doc = batch(name, dest, dll or "DLL", todo, bits, per_launch,
+                    saves=os.path.join(workshop, "build", "ff5_check", "saves"))
+        path = os.path.join(work, name + ".json")
+        with open(os.path.join(work, name + ".cases.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(todo, f, indent=1)
+        kinds = ", ".join(f"{k} {sum(1 for c in todo if c['kind'] == k)}" for k in sorted({c["kind"] for c in todo}))
+        say(f"walker: {port.name}: {len(todo)} case(s) ({kinds}) in {len(doc['runs'])} launch(es)")
+        if dry:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(doc, f, indent=1)
+            continue
+        if dll is None:
+            dll = host_dll(workshop, kit_plugin, os.path.join(work, "dll"))
+            doc = batch(name, dest, dll, todo, bits, per_launch, saves=os.path.join(workshop, "build", "ff5_check", "saves"))
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(doc, f, indent=1)
+        t = time.time()
+        logs, tail = run_batch(workshop, path, machine)
+        took = time.time() - t
+        seen = {}
+        for log in logs:
+            seen.update(read_log(log))
+        reads = read_bits(port)
+        done = [(c, seen[c["id"]], *judge(port, c, seen[c["id"]], records, reads)) for c in todo if c["id"] in seen]
+        save(evidence_path, record(evidence, done, port.name, tools))
+        n = {v: sum(1 for d in done if d[2] == v) for v in ("harmless", "confirmed")}
+        play = sum(game_shape(d[1])["seconds"] for d in done)
+        say(f"walker: {port.name}: {len(done)}/{len(todo)} case(s) answered in {took:.0f} s ({play:.0f} s of cases, "
+            f"{len(doc['runs'])} launch(es)): {n['harmless']} harmless, {n['confirmed']} confirmed"
+            + ("" if len(done) == len(todo) else f"\n{tail}"))
+        for c, lines, verdict, why in done:
+            if c["key"].startswith("snes/asked/"):
+                say(f"walker: {port.name}: {c['key']}: {verdict}: {why}\n    seen: " + "; ".join(lines))
+        stats.append({"port": port.name, "cases": len(todo), "answered": len(done), "seconds": round(took),
+                      "launches": len(doc["runs"]), **n})
+    with open(os.path.join(work, "last.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(stats, f, indent=1)
+    return stats

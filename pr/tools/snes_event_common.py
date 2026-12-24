@@ -166,6 +166,22 @@ def match_object(objs, kind, x, y):
     return best[1] if best else None
 
 
+def scripted_on(objs, x, y):
+    """The PR objects on cell (x, y) that run a script when the player acts on them and are neither NPCs nor doors
+    (the remaster's event objects: a pedestal, a sealed weapon, a boss's spot), the room's own layout first. Where an
+    SNES NPC has no PR NPC, these are what the player talks to in its place."""
+    out = []
+    for fn, t, ox, oy, p in objs:
+        if (ox, oy) == (x, y) and t not in (NPC_TYPE, 3) and (p.get("script_id") or 0) > 0 and "entity_id" in p:
+            out.append((fn != "entity_default.json", p["entity_id"], p))
+    seen, rows = set(), []
+    for _late, eid, p in sorted(out, key=lambda r: r[:2]):
+        if eid not in seen:
+            seen.add(eid)
+            rows.append(p)
+    return rows
+
+
 def script_names(master_dir):
     """Map a PR object's script ID to the script name in the master table."""
     out = {}
@@ -357,6 +373,44 @@ class FrontEnd:
         return out
 
     @staticmethod
+    def same_triggers(mod, van, cases, npc_scripts, calls, body, case_key=None, npc_key=None):
+        """{SNES map: [("tile" | "npc", x, y, list index)]}: the event triggers and NPCs the mod left exactly as the
+        original has them: the same cell (an NPC: the same slot too), the same case list, and every event the list can
+        run (calls(rom, e): with the events it calls) byte for byte the original's. changed_maps says which maps hold
+        anything else; this says which of a changed map's triggers are still the original's."""
+        ck = case_key or (lambda c: c)
+        nk = npc_key or (lambda c: c)
+        mt, vt = mod.map_triggers(), van.map_triggers()
+        mn, vn = mod.npcs(), van.npcs()
+        mc, vc = cases(mod), cases(van)
+        ms, vs = npc_scripts(mod), npc_scripts(van)
+        same_event = {}
+
+        def events_same(case_list):
+            for _c, e in case_list:
+                if not e:
+                    continue
+                if e not in same_event:
+                    same_event[e] = all(x < len(van.events) and body(mod, x) == body(van, x) for x in calls(mod, e))
+                if not same_event[e]:
+                    return False
+            return True
+        out = {}
+        for m in set(mt) | set(mn):
+            theirs = set(vt.get(m, []))
+            for row in mt.get(m, []):
+                x, y, k, a = row[:4]
+                if k == "event" and row in theirs and a < len(mc) and a < len(vc) and ck(mc[a]) == ck(vc[a]) \
+                        and events_same(mc[a][0]):
+                    out.setdefault(m, []).append(("tile", x, y, a))
+            theirs = set(vn.get(m, []))
+            for row in mn.get(m, []):
+                _slot, s, x, y = row
+                if row in theirs and s < len(ms) and s < len(vs) and nk(ms[s]) == nk(vs[s]) and events_same(ms[s][0]):
+                    out.setdefault(m, []).append(("npc", x, y, s))
+        return out
+
+    @staticmethod
     def map_events(rom, cases, npc_scripts):
         """{SNES map: {event ids its triggers and NPCs can run}}."""
         trig, npcs = cases(rom), npc_scripts(rom)
@@ -430,6 +484,11 @@ class FrontEnd:
                     if p:
                         ents[f"{slot:02X}"] = p["entity_id"]
                         trig.append(["npc", x, y, g.NPC_BASE + sc, -1, -1, p["entity_id"]])
+                    else:
+                        # no NPC of the remaster's stands for it: the scripted object(s) on its cell take the talk
+                        # (the trigger only: the scene's actor commands have no NPC to move)
+                        for q in scripted_on(objs, x + dx, y + dy):
+                            trig.append(["npc", x, y, g.NPC_BASE + sc, -1, -1, q["entity_id"]])
                 if room is not None:
                     room(m, objs, dx, dy, ents)
                 for x, y, a in [(t[0], t[1], t[2]) for t in tiles]:
