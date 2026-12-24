@@ -206,7 +206,32 @@ FF6 keys some equipment and item effects on IDs in code. `ItemTables.Remap(harmo
 | `PassiveContentProvider.ContentIdAlarmPiercing` (324) and `ContentIdGaleHairpin` (325) | `GetPreeMptiveWeight` collects the targets' equipped content IDs. Unless told to skip it, 324 returns 0 for back and pincer attacks (states 2 and 4). Then 325 with `preeMptiveFlags[1] == 1` gives `Max(base - 13, 0)` for state 0 and `Min(base + 13, 100)` for state 1. | Every argument is by value, so one prefix runs the same steps with either constant's replacement items. An unclaimed constant keeps its own ID. |
 | `UniqueUpdateParameterProvider.ItemIdSuperBall` (item 19) | `UseItemSuperBall` decides whether `HitCalc` runs `HitCalcSuperBall`. The battle overload of `UpdateParameter` checks the item inline and lowers the target's temporary parameter 2 by the damage. It reads the item for nothing else. | A `Priority.First` postfix answers `UseItemSuperBall`. Around `UpdateParameter`, a prefix sets the provider's item to null for a native Super Ball that is no longer one, or lends a replacement item the Super Ball's `Item` master. A finalizer restores both. |
 
-Do not patch a method that takes a struct such as `KeyValuePair<EquipSlotType, OwnedItemData>` by value. Il2CppInterop's native-to-managed trampoline throws a `NullReferenceException` on every call, including the game's own calls.
+Some effects have no field at all: the ID is a literal inside a method. `ItemTables.Relics.cs` lists each one under the type and member a claim names it by, with the game's own IDs.
+
+| Claim | Game IDs | What the hook does |
+| --- | --- | --- |
+| `PassiveContentProvider.GetExp`, `GetGil` | content 327; content 239 | A postfix gives the doubled or the plain amount. |
+| `PassiveContentProvider.GetMPDiameter.One`, `.Half` | content 305; content 304 | A postfix works the cost out again: 1, half rounded up, or whole. |
+| `SerialBattleUtility.IsSecondlyAttack`, `IsDisorderlyShootAttack`; `EquipmentAbilityData.ProofOfEveryoneBiographyContentId` | armor 112; armor 114; content 310 | A postfix answers for the replacement items in any slot. |
+| `EquipmentAbilityData.SettingStrongestEquipContentId` | content 307, 308, 317 | A postfix says which items make the equipment menu optimize the hands again. |
+| `JobInfomationData.MedalContentId` | content 317 | The ID is lent around `CanEquipped`. The game's lists of what the medal opens stay its own. |
+| `CalcControllerProvider.GetStealStatus` | armor 102 | The ring's `Armor` master is lent to an accessory slot for the call. `StealExecution`, which holds the roll, returns a value tuple and must not be patched. |
+| `UniqueUpdateParameterProvider.HitCalc` (Sketch), `UserAddConditionFunctionSerial.CheckHittable` (Control) | armor 23; armor 27 | The doubled chance is made on the roll that follows (`CommonUtility.GetRandPlus(100)`), because `HitCalc` can't be patched. |
+| `ActSelectUmalo.Init.Orb`, `.Ring` | content 296; content 297 | A postfix sets `umaloType` again. |
+
+A few static fields can't name every replacement: an accessory list holds armor IDs and is matched with the accessory slots only, and an `Id` field holds one ID. When a claim asks for more, a reader hook sits beside the field (`Engine.Beyond`).
+
+`ItemTables.Claim(harmony, owner, tables)` makes a list of tables the whole of an owner's claims, for a mod whose items change with the seed, and `ItemTables.Read` parses the list `tools/item_tables.py` writes. That tool names the effects, knows which SNES item bit gives each, and compares the mod's ROM with the vanilla one: a mod passes data and needs no table of its own. `ItemTables.SetInnate` names items that count as worn although no slot holds them.
+
+Two effects of the SNES item record exist nowhere in the remaster: "evade at random" (byte 12 bit 2, only the Beads have it) and Reflect at low HP (byte 13 bit 2, on no item of the original game). `SnesRelics.Apply` plays both for the content ids a mod sets in `SnesRelics.RandomEvade` and `LowHpReflect`, which `item_tables.wearers` lists. Call `SnesRelics.Update()` every battle frame.
+
+### Spells cast from the battle Item list
+
+The SNES lets any item but a consumable cast a spell from the Item list. The remaster's `weapon` and `armor` rows can say that (`trigger_ability_id`, `destroy_rate`), its `item` rows can't, and a Tool or scroll must keep its `item` row for Tools and Throw. `item_identity.usable_twin` adds an armor row with the item's own name, and `BattleItemCasts.Apply(harmony, twins)` offers it in the Item list while the party owns the item. The game casts it and rolls whether it breaks as for any armor. `FixedStatusInfo.UseItem`, the battle's record of what was used up, then gets the item instead of its twin.
+
+`EquipmentSpellLearning.Apply` takes a third argument, the items that teach a character their spells though no slot holds them.
+
+Do not patch a method that takes a struct such as `KeyValuePair<EquipSlotType, OwnedItemData>` by value. Il2CppInterop's native-to-managed trampoline throws a `NullReferenceException` on every call, including the game's own calls. The same goes for a method that returns a `ValueTuple`.
 
 The highest-priority claim on a table owns it, and equal priorities keep registration order. Other claims report `Yielded`. Every write is checked against the native contents read before the first write, so a new owner never has to match an earlier owner's values. `Release` hands the table to the next claim or restores the native contents, and a released constant's hook abstains. `State` returns one claim's state and `Report` lists every claim. Source-built copies share one engine through an AppDomain command delegate that passes only BCL and Harmony types. A reader hook that fails to install reports `Failed` and leaves the game's own check in place.
 

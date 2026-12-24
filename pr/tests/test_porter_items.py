@@ -350,5 +350,147 @@ class VeldtFlags(unittest.TestCase):
         self.assertEqual(dropped, [0, 1, 2, 3, 4, 7])
 
 
+@unittest.skipUnless(HAVE_TABLES and os.path.exists(P.VANILLA_ROM), "needs the PR's tables and the US ROM")
+class ItemTables(unittest.TestCase):
+    """item_tables: the effects the PR decides by an item's id, from the SNES item bits."""
+
+    # what the PR's code holds (decompiled: the constants, the static lists and the ids inlined in its methods)
+    GAME = {"half_encounters": {322}, "no_encounters": {321}, "dash": {329}, "step_heal": {328}, "initiative": {325},
+            "no_back_attack": {324}, "jump_again": {316}, "better_steal": {298}, "better_sketch": {219},
+            "better_control": {223}, "half_mp": {304}, "one_mp": {305}, "more_damage": {295, 300}, "more_magic": {294, 300},
+            "four_shots": {310}, "two_hands": {307}, "two_weapons": {308}, "heavy_gear": {317}, "optimize": {307, 308, 317},
+            "double_exp": {327}, "double_gil": {239}, "undead": {320}, "umaro_ring": {297}, "umaro_orb": {296},
+            "mp_critical": {106, 117, 120, 121, 153}, "healing_hit": {145}, "breaks": {117}}
+
+    @classmethod
+    def setUpClass(cls):
+        import item_tables
+        cls.T, cls.van = item_tables, S.Rom(P.VANILLA_ROM)
+
+    def rom(self, **changes):
+        """The vanilla ROM with item bytes changed: slot_byte="b": value (i198_5=0x80)."""
+        rom = S.Rom(P.VANILLA_ROM)
+        rom.data = bytearray(rom.data)
+        for key, value in changes.items():
+            slot, byte = map(int, key[1:].split("_"))
+            rom.data[self.at(slot) + byte] = value
+        return rom
+
+    def at(self, slot):
+        raw = bytes(S.items(self.van)[slot].raw)
+        base = 0x185000 + slot * 30
+        self.assertEqual(bytes(self.van.data[base:base + 30]), raw)
+        return base
+
+    def test_the_bits_pick_the_games_own_ids(self):
+        got = {}
+        for t in self.T.tables(self.van, self.van, every=True):
+            got.setdefault(t["effect"], set()).update(e["content_id"] for e in t["game"])
+        self.assertEqual(got, self.GAME)
+
+    def test_an_unchanged_mod_has_no_tables(self):
+        self.assertEqual(self.T.tables(self.van, self.van), [])
+
+    def test_a_moved_effect(self):
+        # the Moogle Charm (222) loses its bit, the Dirk (0) and the Earrings (198) get it
+        dirk, charm, orb = (S.items(self.van)[i].raw for i in (0, 222, 197))
+        rom = self.rom(i0_5=dirk[5] | 2, i222_5=charm[5] & ~2, i197_5=orb[5] | 2)
+        (t,) = self.T.tables(self.van, rom)
+        self.assertEqual((t["effect"], t["member"], t["kind"]), ("no_encounters", "NonEncountItemId", "id"))
+        self.assertEqual([(e["item_id"], e["content_id"]) for e in t["mod"]], [(0, 94), (100, 296)])   # the list can't name a weapon
+
+    def test_two_tables_for_one_effect_and_a_key(self):
+        glove = S.items(self.van)[209].raw
+        rom = self.rom(i209_12=glove[12] & ~0x10)
+        ts = self.T.tables(self.van, rom)
+        self.assertEqual(sorted((t["member"], t.get("key")) for t in ts),
+                         [("IsSecondlyAttack", None), ("PhysicalCorrectionAccessoryIds", 1), ("SettingStrongestEquipContentId", None)])
+        self.assertEqual([len(t["mod"]) for t in ts if t["effect"] == "two_weapons"], [0, 0])
+
+    def test_effects_the_remaster_has_nowhere(self):
+        beads, dirk = M.content_id(*M.item(212)), S.items(self.van)[0].raw
+        self.assertEqual((self.T.wearers(self.van, "random_evade"), self.T.wearers(self.van, "low_hp_reflect")), ([beads], []))
+        rom = self.rom(i0_12=dirk[12] | 4, i0_13=dirk[13] | 4, i212_12=0)
+        self.assertEqual((self.T.wearers(rom, "random_evade"), self.T.wearers(rom, "low_hp_reflect")), ([94], [94]))
+
+    def test_a_rule_of_the_mods_own(self):
+        # step healing read from another bit: 12.7 in place of 5.7
+        ring = S.items(self.van)[185].raw
+        ts = self.T.tables(self.van, self.rom(i185_12=ring[12] | 0x80), rules={"step_heal": ("bit", 12, 7)})
+        self.assertEqual([(t["type"].split(".")[-1], [e["content_id"] for e in t["mod"]]) for t in ts],
+                         [("SpcialFlagData", [M.content_id(*M.item(185))]), ("Tamanosuzu", [M.content_id(*M.item(185))])])
+        with self.assertRaises(ValueError):
+            self.T.tables(self.van, self.van, rules={"no such effect": ("bit", 1, 1)})
+
+
+@unittest.skipUnless(os.path.exists(P.VANILLA_ROM) and HAVE_TABLES, "no US ROM / PR tables")
+class ChangedSlots(unittest.TestCase):
+    """item_identity's "changed" mode: a slot whose item its own row can't hold gets a new row, the rest stay."""
+
+    CARD, DIRK = 231, 0
+
+    @classmethod
+    def setUpClass(cls):
+        import item_identity
+        cls.I, cls.van = item_identity, S.Rom(P.VANILLA_ROM)
+
+    def tearDown(self):
+        M.ITEM_OVERRIDES.clear()
+        for t in ("weapon", "armor", "item", "content"):
+            P.ADDED_ROWS.pop(t, None)
+
+    def rom(self, *changes):
+        rom = S.Rom(P.VANILLA_ROM)
+        rom.data = bytearray(rom.data)
+        for table, slot, byte, value in changes:
+            rom.data[table[0] + table[1] * slot + byte] = value
+        return rom
+
+    def prepare(self, rom, **settings):
+        import types
+        tables, messages = {}, {}
+        prof = types.SimpleNamespace(item_identity="changed", **settings)
+        base, changed, slots = self.I.prepare(prof, self.van, rom, tables, messages, lambda *a: None)
+        return base, changed, slots, tables, messages
+
+    def test_an_unchanged_list_keeps_every_row(self):
+        base, changed, slots, tables, messages = self.prepare(self.rom())
+        self.assertIs(base, self.van)
+        self.assertEqual((changed, slots, tables, messages, M.ITEM_OVERRIDES), ({}, [], {}, {}, {}))
+
+    def test_other_changes_keep_every_row(self):
+        # a weapon's power, a Tool usable in battle
+        rom = self.rom((S.ITEMS, self.DIRK, 20, 99), (S.ITEMS, 163, 0, 0x20))
+        self.assertEqual(self.prepare(rom)[2], [])
+
+    def test_a_consumable_made_a_weapon(self):
+        rom = self.rom((S.ITEMS, self.CARD, 0, 0x11), (S.ITEMS, self.CARD, 20, 150))
+        first_new, last_content = max(P.Table("weapon").rows) + 1, max(P.Table("content").rows)
+        base, changed, slots, tables, messages = self.prepare(rom, weapon_animation=lambda r, slot: r.data[0x2CE408:0x2CE410])
+        (own,) = [s for s in slots if s.how != "pr"]
+        self.assertEqual((own.slot, own.table, own.pr_id, own.how), (self.CARD, "weapon", first_new, "new row"))
+        self.assertEqual(self.van.data[0x2CE408 + 8 * own.template], self.van.data[0x2CE408])   # a weapon drawn as the Dirk
+        self.assertEqual(M.item(self.CARD), ("weapon", first_new))
+        cid = M.item_content(self.CARD)
+        self.assertGreater(cid, last_content)
+        self.assertEqual(tables["content"][cid]["type_value"], str(first_new))
+        self.assertIn(cid, changed["content"])
+        self.assertIn(tables["content"][cid]["mes_id_name"], messages)
+        # every vanilla shop, chest and drop of a Rename Card reads as another item, so the porters write them all
+        self.assertNotIn(self.CARD, bytes(base.data[self.I.SHOPS:self.I.SHOPS + 9 * self.I.SHOP_COUNT])[1::9])
+        self.assertEqual(M.item(self.DIRK), M.default_item(self.DIRK))
+
+    def test_a_usable_twin(self):
+        armor, content = P.Table("armor"), P.Table("content")
+        rows, crossbow = len(armor.rows), M.item_content(170)
+        cid = self.I.usable_twin(armor, content, crossbow, 77, 100)
+        row = armor[int(content[cid]["type_value"])]
+        self.assertEqual((row["trigger_ability_id"], row["destroy_rate"], row["equip_job_group_id"], row["defense"]),
+                         ("77", "100", "0", "0"))
+        self.assertEqual([content[cid][k] for k in ("mes_id_name", "mes_id_description", "type_id")],
+                         [content[crossbow]["mes_id_name"], content[crossbow]["mes_id_description"], "3"])
+        self.assertEqual((len(armor.rows), M.item_content(170)), (rows + 1, crossbow))   # the item keeps its own row
+
+
 if __name__ == "__main__":
     unittest.main()
