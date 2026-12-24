@@ -9,8 +9,9 @@ namespace PrKit.Events
 {
     // The trigger router (docs/one-button-porting.md, phase 2): in a room the VM owns (the package's "owned" SNES maps:
     // rooms the mod changed), the ROM's own trigger tables decide what runs, not the PR's scenes.
-    //  - Talking to an NPC or stepping on a trigger object: the game asks EventProcedure.RequestEntityAction(entity) for
-    //    both. The router matches the entity to the package's triggers for this PR room (the PR object that stands for an
+    //  - Talking to an NPC or stepping on a trigger object: the game asks EventProcedure for the object's action, in
+    //    RequestEntityAction when the player presses the button before it and in ReuqestAction when the party steps on it
+    //    (FootEvent.RequestTriggerAction). The router answers both: it matches the entity to the package's triggers for this PR room (the PR object that stands for an
     //    SNES tile or NPC trigger), runs that SNES event on the VM, and the PR's own scene doesn't start.
     //  - Stepping on a cell no PR object stands on: the SNES map's step trigger there, when the package says the room has
     //    none of the remaster's for it (the room's Steps: a mod's own trigger on a cell the remaster left empty). The game
@@ -48,9 +49,9 @@ namespace PrKit.Events
             On = true;
             if (patched) return;
             patched = true;
-            var m = AccessTools.Method(typeof(EventProcedure), "RequestEntityAction");
-            if (m == null) { Kit.Warn("[snesev] EventProcedure.RequestEntityAction not found: no trigger routing"); return; }
-            h.Patch(m, prefix: new HarmonyMethod(typeof(SnesEventRouter), nameof(RequestEntityAction_Prefix)));
+            foreach (var (name, what) in new[] { ("RequestEntityAction", "talk"), ("ReuqestAction", "step") })
+                if (!Hooks.Patch(h, typeof(EventProcedure), name, typeof(SnesEventRouter), prefix: nameof(Action_Prefix)))
+                    Kit.Warn($"[snesev] EventProcedure.{name} not hooked: no {what} routing");
             // step triggers by cell: the game's own report of a step, or (a game it isn't hooked in) the party's cell
             // read each frame
             try { stepPoll = !FieldCellEntry.Observe(h, _ => Stepped("step")); }
@@ -101,7 +102,8 @@ namespace PrKit.Events
         // The party stands on a cell it just stepped onto, and the game's own checks of the cell are done: the SNES
         // map's step trigger there that no PR object stands for, if its case list runs an event. Not while anything
         // else runs (an event, a script or a map change the game's own checks started: those took the step), and not
-        // where the trigger's own object, one only some story layouts have, is on the field: that one answers the step.
+        // where the trigger's own object, one only some story layouts have, is on the field: that one answers the step
+        // (one the remaster made for the button doesn't: the cell answers the step, as on the SNES).
         // -> whether an event started. how: "step" (the game's report), "poll", or a test's own word.
         public static bool Stepped(string how)
         {
@@ -117,9 +119,10 @@ namespace PrKit.Events
                 var (x, y) = here.Value.Pr.SnesCell(cell.Value.X, cell.Value.Y);
                 if (!here.Value.Pr.Steps.TryGetValue((x, y), out int entry)) return false;
                 var own = here.Value.Pr.Triggers.FindAll(t => t.Role == SnesEventPackage.TriggerRole.Plain && t.Kind == "tile" && (t.X, t.Y) == (x, y) && t.Event == entry);
-                if (own.Count > 0 && OnField(true) is { } there && own.Exists(t => there.Contains(t.EntityId)))
+                if (own.Count > 0 && OnField(true, true) is { } there && own.Exists(t => there.Contains(t.EntityId)))
                 {
-                    LastRoute = $"map {MapScripts.MapId}: {how} on ({x},{y}): the trigger's own object is on the field";
+                    if (leftFrame != UnityEngine.Time.frameCount)       // (it answered this very step: its reason stays)
+                        LastRoute = $"map {MapScripts.MapId}: {how} on ({x},{y}): the trigger's own object is on the field";
                     return false;
                 }
                 int ev = EventOf(entry, here.Value.SnesMap);
@@ -335,7 +338,7 @@ namespace PrKit.Events
         }
 
         // the PR entity ids of the objects on the field now (shown: without the hidden ones), or null off the field
-        public static HashSet<int> OnField(bool shown = false)
+        public static HashSet<int> OnField(bool shown = false, bool steppedOn = false)
         {
             var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
             if (fc?.entityList == null) return null;
@@ -343,7 +346,8 @@ namespace PrKit.Events
             foreach (var e in fc.entityList)
             {
                 var prop = e?.Property;
-                if (prop != null && (!shown || e.gameObject != null && e.gameObject.activeInHierarchy)) ids.Add(prop.EntityId);
+                if (prop != null && (!shown || e.gameObject != null && e.gameObject.activeInHierarchy) &&
+                    (!steppedOn || e.TryCast<Last.Entity.Field.EventTriggerEntity>() != null)) ids.Add(prop.EntityId);
             }
             return ids;
         }
@@ -355,7 +359,8 @@ namespace PrKit.Events
             choiceRevision = -1;    // chosen again: the warp's map wins
         }
 
-        public static bool RequestEntityAction_Prefix(Last.Entity.Field.FieldEntity __0)
+        // before the game starts an object's own action, talked to or stepped on. -> whether it may
+        public static bool Action_Prefix(Last.Entity.Field.FieldEntity __0)
         {
             if (!On || __0 == null) return true;
             try
@@ -378,15 +383,13 @@ namespace PrKit.Events
                         LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} while the VM's event runs: held";
                         return false;
                     }
-                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} while the VM's event {SnesEventRunner.StatusLine()}: the PR's own";
-                    return true;
+                    return Left($"object {oid} entity {eid} while the VM's event {SnesEventRunner.StatusLine()}: the PR's own");
                 }
                 Walked();
                 var here = Here();
                 if (here == null)
                 {
-                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid}: no SNES map of the port's stands here";
-                    return true;
+                    return Left($"object {oid} entity {eid}: no SNES map of the port's stands here ({LastChoice})");
                 }
                 // the PR entity's EntityId (the room's own numbering, the same at runtime); a runtime ObjectId is a layer index,
                 // not the tiled object id, so only an explicit object_id property matches it
@@ -432,9 +435,19 @@ namespace PrKit.Events
         static bool PrOwn(SnesEventPackage.PrRoom room, int entity, string why)
         {
             bool cut = room.Cut.Contains(entity);
-            LastRoute = $"map {MapScripts.MapId}: {why}: the PR's own{(cut ? " is cut" : "")}";
+            Left($"{why}: the PR's own{(cut ? " is cut" : "")}");
             return !cut;
         }
+
+        // the router starts no event for an action: said in the log, or a script of the remaster's that runs has no reason
+        static bool Left(string why)
+        {
+            LastRoute = $"map {MapScripts.MapId}: {why}";
+            leftFrame = UnityEngine.Time.frameCount;
+            Kit.Info("[snesev] left " + LastRoute);
+            return true;
+        }
+        static int leftFrame = -1;
 
         // the room change the running event waits to show (the room visit it belongs to, the PR's script)
         static (int Revision, string Script)? roomChange;
