@@ -300,7 +300,9 @@ namespace PrKit.Seeds
                 var k = key.Replace('\\', '/');
                 var last = k.Split('/').Last();
                 var parent = k.Split('/').Reverse().Skip(1).FirstOrDefault() ?? "";
-                if (last.StartsWith("sc_ai_", StringComparison.Ordinal) && stems.Contains(last)) drop.Add(key);   // a seed mod's AI slots, any tag
+                // a seed mod's AI slots (any tag) and the battle scripts
+                if ((last.StartsWith("sc_ai_", StringComparison.Ordinal) || last.StartsWith("sc_b_", StringComparison.Ordinal))
+                    && stems.Contains(last)) drop.Add(key);
                 else if (last == "entity_default" && maps.Contains(parent)) drop.Add(key);
                 else if (stems.Contains(last) && EvictAlso(last)) drop.Add(key);
             }

@@ -50,6 +50,14 @@ def ai_files():
     return [f"monster_ai/{port_ai.AI_PATH}/sc_ai_{P.file_tag()}_{e:03d}.json" for e in range(AI_SLOTS)]
 
 
+def battle_files():
+    """The game's battle scripts, relative to pr/vanilla: a seed whose monsters run their SNES AI takes the vanilla AI out
+    of the fights' own scripts (port_ai.drop_vanilla_ai_remnants), and an event rule may go (port_native_bits)."""
+    import port_ai
+    rel = os.path.relpath(port_ai.BATTLE_SCRIPTS, P.VANILLA).replace("\\", "/")
+    return [f"{rel}/{f}" for f in sorted(os.listdir(port_ai.BATTLE_SCRIPTS)) if f.endswith(".json")]
+
+
 def miab_files():
     """Monster-in-a-box chest scripts (a seed may change their battles), relative to pr/vanilla."""
     import port_chests
@@ -78,11 +86,11 @@ def map_files():
 
 
 def managed_files(more_maps=()):
-    """Every file a seed may change: maps (+ a mod's own, e.g. a mod's re-skinned NPC maps), AI
-    slots, whole data files."""
+    """Every file a seed may change: maps (+ a mod's own, e.g. a mod's re-skinned NPC maps), battle
+    scripts, AI slots, whole data files."""
     maps = map_files()
     have = set(maps)
-    return maps + [f for f in more_maps if f not in have] + ai_files() + extra_files()
+    return maps + [f for f in more_maps if f not in have] + battle_files() + ai_files() + extra_files()
 
 
 def full_table(name, port_csv=None):
@@ -163,7 +171,7 @@ def write_baseline(out, more_maps=(), extra=None, baseline_name="baseline.json",
         stem = os.path.splitext(path)[0]
         groups.setdefault(group, []).append((keys.get((group, stem), stem.split("/")[-2] + "/" + stem.split("/")[-1]), stem))
 
-    for rel in sorted(set(chest_files() + miab_files() + empty_chest_files() + list(more_maps))):
+    for rel in sorted(set(chest_files() + miab_files() + empty_chest_files() + battle_files() + list(more_maps))):
         dest = os.path.join(out, *rel.split("/"))
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copyfile(os.path.join(P.VANILLA, *rel.split("/")), dest)
