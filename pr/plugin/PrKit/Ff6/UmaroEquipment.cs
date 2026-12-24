@@ -4,6 +4,7 @@ using Last.Data.User;
 using Last.Defaine;
 using Last.Interpreter;
 using Last.Management;
+using External = Last.Interpreter.Instructions.External;
 using SysCall = Last.Interpreter.Instructions.SystemCall.Current;
 
 namespace PrKit.Ff6
