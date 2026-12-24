@@ -35,7 +35,7 @@ static class Program
         Test("SNES ATB: which acts wait", AtbChants);
         Test("SNES ATB: a mod's Speed Balance, Quickfill, time held for actions", AtbOwn);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
-        Test("SNES status clock: a mod's add filter and step kind (junctions)", StatusClockHooks);
+        Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
