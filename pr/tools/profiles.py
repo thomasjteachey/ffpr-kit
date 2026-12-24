@@ -48,6 +48,9 @@ class Profile:
                           # (its own scripts or dialog tool) or keeps the PR's
     dialog_reviewed = {}  # tools/dialog_lint.py findings on the mod's dialogue looked at and kept ({PR key: why});
                           # an open error (a page count that can soft-lock a scene) stops the port
+    file_tag = None       # the tag in the mod's own generated file names (sc_ai_<tag>_NNN, <tag>_chests.json ...;
+                          # prdata.file_tag): set it to what the mod's released folders use. None: PRKIT_FILE_TAG,
+                          # else "bnw"
 
     @property
     def out(self):

@@ -7,6 +7,8 @@ the table to a mod then converts its values the same way the PR's developers did
 """
 from collections import Counter, defaultdict
 
+on_miss = None   # set by tools/port_misses.py for a port: called (field map, value) when convert has no entry
+
 
 class FieldMap:
     def __init__(self, snes_field, pr_col, table, purity, coverage):
@@ -17,7 +19,10 @@ class FieldMap:
         self.coverage = coverage    # records seen
 
     def convert(self, value):
-        return self.table.get(value)
+        out = self.table.get(value)
+        if out is None and on_miss is not None:
+            on_miss(self, value)
+        return out
 
 
 def learn(pairs, snes_fields, pr_cols, min_purity=0.95, identity_only=False):

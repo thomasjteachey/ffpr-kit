@@ -1,6 +1,7 @@
 """A player zip for any mod in the manifest: extract it into the game folder (next to the .exe).
 
     BepInEx/plugins/<Mod>/...                                   the plugin (DLL + its data)
+    BepInEx/plugins/<Mod>/release_manifest.json                 what the zip holds and was built from (prkit/manifest.py)
     <Game>_Data/StreamingAssets/Magicite/<Mod>/...              the mod's game data (Magicite)
     <Mod>-README.txt
 
@@ -16,7 +17,7 @@ import hashlib
 import os
 import zipfile
 
-from . import PR, mods
+from . import PR, manifest, mods
 
 README = """{title}
 {line}
@@ -151,8 +152,12 @@ def package(mod_id, out=None, root=PR):
     out = out or os.path.join(root, "build", "dist")
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, zip_name(m))
+    # what the zip holds and what it was built from (prkit/manifest.py): an installer removes what an older release
+    # left behind, and a bug report names the build
+    doc = manifest.build(m, {name: manifest.sha256_file(src) for src, name in entries})
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for src, name in entries:
             z.write(src, name)
+        z.writestr(manifest.manifest_path(m), manifest.dumps(doc))
         z.writestr(f"{m.name}-README.txt", readme(m))
     return path, len(entries)
