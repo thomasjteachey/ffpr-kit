@@ -137,12 +137,26 @@ SHOWS = {"Nop", "Wait", "PlaySE", "StopSE", "Shake", "CueAnim", "PlayAnim", "Exe
          "SetPos", "SetFlag", "ResetFlag", "ColorFade", "Flash", "FadeIn", "FadeOut", "ChangeScript", "Encount"}
 
 
+def _moves_party(ms):
+    """Whether a script's commands walk the player's own figure (or one the script doesn't name), not only the room's
+    objects: a puppet block (SetPuppet [slot, entity, first command]) of a party entity (below 0), or no block."""
+    blocks = {i[2]: i[1] for m in ms if m.get("mnemonic") == "SetPuppet" and len(i := (m["operands"].get("iValues") or [])) > 2}
+    for at, m in enumerate(ms):
+        if m.get("mnemonic") in ("Move", "MoveTo"):
+            first = max((b for b in blocks if b <= at), default=None)
+            if first is None or blocks[first] <= 0:
+                return True
+    return False
+
+
 def shows(scripts, name):
     """The remaster's side of an SNES event that changes a room's tiles (a wall opens, a switch turns): whether the
     script does nothing but show the room change, its fight apart. -> None (it does more, or changes nothing), else the
     script its fight goes on to ("" without a fight). The party must not move in it: the SNES event moves it."""
     r = scripts.run(name)
-    if r.syscalls() or r.names() - SHOWS or not r.names() & {"CueAnim", "Hide"} or r.missing:
+    if any(_moves_party(scripts.doc(n) or []) for n in r.scripts):
+        return None
+    if r.syscalls() or r.names() - SHOWS - {"Move", "MoveTo"} or not r.names() & {"CueAnim", "Hide"} or r.missing:
         return None
     after = {(m["operands"].get("sValues") or [""])[0] for m in scripts.doc(name) or [] if m.get("mnemonic") == "Encount"}
     return None if len(after) > 1 or after == {""} or (r.of("Encount") and not after) else next(iter(after), "")

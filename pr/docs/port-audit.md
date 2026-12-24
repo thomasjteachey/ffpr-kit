@@ -176,8 +176,8 @@ reward or start a fight or scene the mod took out. The porter settles each such 
 6. **Walls and switches.** An event that changes the map's tiles can't show it in a PR room, whose walls are objects
    with scripts of their own. Where the tied object's script only shows such a change, its fight apart (`"shows"` in
    the weights file), the room row's `shows` names it for those events and the router starts it once the event is
-   over. A script whose fight the mod took out runs from after the fight. Scripts that also move the party (the
-   Pyramid's sliding floors) are left out: the event moves the party already.
+   over. A script whose fight the mod took out runs from after the fight. Scripts that also move the party
+   are left out: the event moves the party already.
 
 `native` judges each SNES map of a room by its own ties and cuts, so a finding means the package leaves a script
 running. After a remaster update, or when `prscript.weight` changes, write the weights again.

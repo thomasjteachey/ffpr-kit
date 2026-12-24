@@ -484,6 +484,8 @@ class Weight(Tmp):
         self.assertEqual(shows(op("Encount", i=[491], s=["sc_w_after"])), "sc_w_after")     # the wall opens after the fight
         self.assertIsNone(shows(op("Hide"), op("Msg", s=["L1"])))
         self.assertIsNone(shows(op("Hide"), op("Move", i=[1])))                              # the SNES event moves the party
+        self.assertIsNone(shows(op("Hide"), op("SetPuppet", i=[0, -1, 3]), op("Exit"), op("Move", i=[1])))
+        self.assertEqual(shows(op("Hide"), op("SetPuppet", i=[0, 117, 3]), op("Exit"), op("Move", i=[1])), "")    # a statue
         self.assertIsNone(shows(op("Hide"), op("GetItem", i=[2, 1])))
         self.assertIsNone(shows(op("PlaySE", i=[3]), flag))                                  # nothing changes in the room
 
