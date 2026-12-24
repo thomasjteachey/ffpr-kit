@@ -445,7 +445,7 @@ port gets it):
   inns.
 - The case word (1A0-1AF, later on 2026-12-09, was T-Edition's dialect): a call to the ROM's facing
   routine (found by its bytes, `facing_routines`) and tests of 1B0-1B3 → `BranchByPlayerDirection`;
-  the party loads (DE-E4) → `BranchByCharacter` / `BranchByLeader`; word set/add/sub/compare on the
+  the party loads (DE-E4) and the roster bits (2E0 + c recruited, 2F0 + c available) → `BranchByCharacter` / `BranchByLeader`; word set/add/sub/compare on the
   shared counters (`WORD_VARIABLES`) → `Calc` / `Branch` on their ScenarioVariable; BE switches after
   either. 1B5 (cleared by the map load; scenes guard a once-a-visit run with it) reads as clear, like
   the other walk-in bits (`STATIC_ENGINE_BITS`, a review note: the PR entity may run again in the
@@ -1024,6 +1024,19 @@ by (tile camera - field camera), and the PR's tile/water meshes get `forceRender
 No ROM: `snes_art/maps.bin` (SnesArt.Tests writes it beside the sprites; gzip of the decoded inputs, each shared
 graphics block once: ~1 MB) gives the same maps, checked against the same fingerprint. Not done: tile and palette
 animation, the SNES's event tile edits (doors, entrance changes), BG3, the world maps (Mode 7).
+
+### A battle effect's look, a battle entry, a Rage's weapon (`PrKit/EffectLooks.cs`, `PrKit/Ff6`)
+
+- **Effect looks** (FF IV, V, VI: `EffectLooks.Install(harmony, looks, pngFolder)`): a battle_effect_asset row drawn
+  another way. The mod's data names the effect's particle layers and gives each a colour, a size, a PNG or `hide`, and
+  can add layers of another effect. Timing, place and sound stay the game's, and rows that share the prefab keep
+  their look. Harness: `effectlooks` lists the layers of the last effect built.
+- **SNES battle animations** (FF VI: `tools/ff6_battle_anim.py`): `BattleAnims(rom).sprites(animation, palette)` cuts an
+  animation's sprites out of a ROM (for those PNGs), `.entries(slots)` reads the table of battle-start motions.
+- **Battle entries** (FF VI: `BattleEntryMotions.Apply(harmony, whose, active)`): a character comes into battle with
+  another's motion; `whose(character status id)` says with which.
+- **Rage with the weapon in hand** (FF VI: `RageOwnWeapon.Apply(harmony, active)`): the game gives a raging fighter the
+  raged monster's weapon and motion; with this they keep the look, sound, motion and hit of the one they hold.
 
 ### SNES music player: a mod's SNES songs in place of the game's tracks (`PrKit/Snes`, `tools/snes_songs.py`)
 
