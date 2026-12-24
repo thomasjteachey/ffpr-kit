@@ -1311,9 +1311,9 @@ def _main(profile):
     M.SPELL_OVERRIDES.update(getattr(profile, "spell_relocations", None) or {})
     import port_specials
     port_specials.SNES_AI = bool(getattr(profile, "snes_ai", False))   # before anything plans the specials
-    port_specials.ROM_BITS = bool(getattr(profile, "rom_battle_bits", False))   # profiles.rom_battle_bits
-    special_bytes = getattr(profile, "special_bytes", None)
-    port_specials.SNES_BYTES = port_specials.ROM_BITS if special_bytes is None else bool(special_bytes)
+    bits = getattr(profile, "rom_battle_bits", False)   # profiles.rom_battle_bits: all of them, or the parts it names
+    port_specials.ROM_BITS = bits is True
+    port_specials.SNES_BYTES = bits is True or "specials" in (bits or ())
     port_specials._PLANS.clear()
     if M.SPELL_OVERRIDES:
         log(f"spells relocated to abilities of their own: {M.SPELL_OVERRIDES}")

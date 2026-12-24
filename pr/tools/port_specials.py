@@ -44,8 +44,9 @@ LAST = {}  # {"multipliers": {ability id: the mod multiplier / vanilla's}} for t
 # kept the byte of a monster the PR gives no special
 SNES_AI = False
 ROM_BITS = False   # profiles.rom_battle_bits (port.py sets it): read by port, port_encounters and port_skills
-# profiles.special_bytes (port.py sets it): the mod's bytes mean vanilla's. The specials the PR lacks, a copy's
-# unblockable bit from its byte, and the bytes no vanilla monster has (the two tables below, Reflect taken off)
+# the "specials" of profiles.rom_battle_bits (port.py sets it): the mod's bytes mean vanilla's. The specials the PR
+# lacks, a copy's unblockable bit from its byte, and the bytes no vanilla monster has (the two tables below, Reflect
+# taken off)
 SNES_BYTES = False
 # SNES statuses a special can set that status_condition's tables give as something else (what a monster's immunity
 # to Image or its initial statuses became) or not at all, as the PR's own attacks set them: Image (Fenrir), Frozen

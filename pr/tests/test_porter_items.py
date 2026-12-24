@@ -500,7 +500,7 @@ class ChangedSlots(unittest.TestCase):
 
 
 class SpecialBytes(unittest.TestCase):
-    """port_specials with profiles.special_bytes: a mod that re-rolls the monsters' special attacks (record byte 31)."""
+    """port_specials with "specials" in profiles.rom_battle_bits: the mod re-rolls the special attacks (record byte 31)."""
 
     def setUp(self):
         import port_specials
