@@ -299,6 +299,7 @@ namespace PrKit.Events
                 foreach (var npc in m.Npcs)
                 {
                     if (npc.ShowBit != bit || !Room.Entities.TryGetValue(vm.Dialect.NpcFirst + npc.Index, out var e) || !OnField(e)) continue;
+                    if (!SnesEventRouter.Stage(e, on)) continue;        // (not there: nothing to hide)
                     script.Puppet(e, new List<PrScriptBuilder.Op> { PrScriptBuilder.Make(on ? "Show" : "Hide") }, true, $"SNES NPC {npc.Index} show bit {bit:X3}");
                     done = true;
                 }
@@ -424,6 +425,8 @@ namespace PrKit.Events
         {
             int e = Entity(vm, ins.Object);
             if (e == NoEntity || ins.Actions == null || !OnField(e)) return;
+            var (dx, dy) = Steps(vm, ins.Actions);
+            if (!SnesEventRouter.Stage(e, ins.Actions.Any(a => a.Name == "show"), dx, dy)) return;
             var body = new List<PrScriptBuilder.Op>();
             foreach (var a in ins.Actions)
             {
@@ -447,6 +450,20 @@ namespace PrKit.Events
                 // poses, speeds, jumps: later
             }
             script.Puppet(e, body, ins.Wait, $"SNES object {ins.Object:X2}");
+        }
+
+        // how far an object's actions move it
+        static (int Dx, int Dy) Steps(SnesEventVm vm, SnesEventAction[] actions)
+        {
+            int x = 0, y = 0;
+            foreach (var a in actions)
+                if (a.Name == "move" && a.Args.Length > 1)
+                {
+                    x += a.Args[0] == 1 ? a.Args[1] : a.Args[0] == 3 ? -a.Args[1] : 0;
+                    y += a.Args[0] == 2 ? a.Args[1] : a.Args[0] == 0 ? -a.Args[1] : 0;
+                }
+                else if (a.Name == "diag" && a.Args.Length > 0 && vm.Dialect.Diagonals.TryGetValue(a.Args[0], out var dg)) { x += dg.Dx; y += dg.Dy; }
+            return (x, y);
         }
 
         // a diagonal as straight steps that keep close to it (the PR walks the four directions: 0 up, 1 right, 2 down,

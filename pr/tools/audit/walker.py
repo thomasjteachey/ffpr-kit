@@ -73,7 +73,8 @@ def _tied(seed, m, x, y, entry=None, event=None):
     PR object the package ties to it, else "c<x>,<y>", the PR cell of a step trigger the router answers by cell (a
     room's "steps").
     A step cell of the router's comes before an object that can be missing: the router leaves the cell to the object
-    only while it is there.
+    only while it is there. Of several objects, the one that stands for the fewest other cells: the others may be a
+    neighbour the game would take the action for.
     event: of several triggers on the cell (two NPCs, one shown at a time), the one whose case list holds it."""
     rooms = seed.pkg["maps"].get(str(m), {}).get("rooms", [])
     hits = [(r, f"e{t[6]}", t[3]) for r in rooms for t in r.get("triggers", [])
@@ -81,6 +82,11 @@ def _tied(seed, m, x, y, entry=None, event=None):
             and True in seed.met(r["name"], t[6])]
     steps = [(r, "c%d,%d" % C.row_cell(r, x, y, anyway=True), t[2]) for r in rooms for t in r.get("steps", [])
              if (t[0], t[1]) == (x, y) and (entry is None or t[2] == entry)]
+    cells = {}
+    for r in rooms:
+        for t in r.get("triggers", []):
+            cells.setdefault((r["name"], t[6]), set()).add((t[1], t[2]))
+    hits.sort(key=lambda h: len(cells[h[0]["name"], int(h[1][1:])]))
     always = [h for h in hits if False not in seed.met(h[0]["name"], int(h[1][1:]))]
     hits = always + steps + [h for h in hits if h not in always]
     holds = [h for h in hits if any(e == event for _c, e in (seed.pkg["entries"].get(str(h[2])) or {}).get("cases", []))]
