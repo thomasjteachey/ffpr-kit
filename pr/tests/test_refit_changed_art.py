@@ -41,7 +41,7 @@ class RefitChangedArt(unittest.TestCase):
         vboxes = {331: (0, 0, 64, 48), 49: (0, 0, 32, 32), 59: (0, 0, 32, 32)}
         forms = {367: [], 389: [(331, 6, 4)]}
         self.porter = E.EncounterPorter.__new__(E.EncounterPorter)
-        self.porter.mp, self.porter.bnw, self.porter.log = self.mp, None, lambda *a: None
+        self.porter.mp, self.porter.mod, self.porter.log = self.mp, None, lambda *a: None
         self.porter.changed = {"monster_party": set()}
         self.porter._boxes = dict(boxes)
         self.porter._sprites = None

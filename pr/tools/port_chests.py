@@ -50,11 +50,14 @@ def snes_chests(rom):
     "chest_item_bank": (type bit, first item): a mod's bit 0x10 = item 256 + the content byte)."""
     d = rom.data
     bank = S.extended(rom, "chest_item_bank")
+    own = S.reused_maps(rom)   # a mod's own rooms on map numbers it reused: their chests are room_clones.py's
     # a mod that moved its chests: ff6snes.LAYOUT, from tools/snes_tables.py
     ptrs, data = S.layout(rom, "chest_ptrs", (PTRS,))[0], S.layout(rom, "chest_data", (DATA,))[0]
     ptr = [int.from_bytes(d[ptrs + 2 * m:ptrs + 2 * m + 2], "little") for m in range(MAPS + 1)]
     out = {}
     for m in range(MAPS - 1):  # the last pointer is the table end
+        if m in own:
+            continue
         for c in range((ptr[m + 1] - ptr[m]) // 5):
             r = d[data + ptr[m] + 5 * c:data + ptr[m] + 5 * c + 5]
             # keyed by place: chests can share an event bit (vanilla) or get new ones (a mod re-bits them)

@@ -135,7 +135,6 @@ def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=Fal
     dummies; its pool holds its "Empty" packs) fights another pack of the same tier (reroll_box), picked by the
     seed's bytes and the chest's flag, logged (the coordinator's rule, 2026-11-21: match the SNES where the fight
     is real, reroll where it isn't)."""
-    import hashlib
     import port_chests as PC
     van_rom, seed_rom = S.Rom(van_path), S.Rom(rom_path)
     vc, sc = PC.snes_chests(van_rom), PC.snes_chests(seed_rom)
@@ -147,28 +146,40 @@ def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=Fal
     out = {"boxes": PC.box_scripts(flags, vc)}
     log = log or (lambda m: None)
     if new_boxes:
-        boxes, forms, maps, rerolled, good = {}, {}, {}, [], {}
-        key = hashlib.sha1(bytes(seed_rom.data)).hexdigest() if pools else ""
+        packs, maps = {}, {}
         for k, c in new_boxes.items():
             for e in flags.get(k, []):
                 if not e["script"]:
-                    flag, pack = str(split.get((e["file"], e["obj"]), e["flag"])), c["contents"]
-                    if pools and blank_formation(seed_rom, pack_formation(seed_rom, pack), seed_dir):
-                        new = reroll_box(seed_rom, pack, pools, f"{key}:{flag}", good, seed_dir)
-                        if new is not None:
-                            rerolled.append(f"chest {flag}: pack {pack} ({pack_formation(seed_rom, pack):#x}) -> "
-                                            f"{new} ({pack_formation(seed_rom, new):#x})")
-                            pack = new
-                    boxes[flag] = PC.miab_party(seed_rom, pack)
-                    forms[flag] = pack_formation(seed_rom, pack)
-                    maps[flag] = os.path.basename(os.path.dirname(e["file"]))
-        if rerolled:
-            log(f"monster chests: blank packs rerolled from their tier's pool: {', '.join(rerolled)}")
-        if seed_dir:
-            make = party_maker(van_rom, seed_rom, forms, maps, seed_dir) if make_missing else None
-            boxes = chest_parties(boxes, forms, seed_dir, log or (lambda m: None), make)
-        out["monster_chests"] = boxes
+                    flag = str(split.get((e["file"], e["obj"]), e["flag"]))
+                    packs[flag], maps[flag] = c["contents"], os.path.basename(os.path.dirname(e["file"]))
+        out["monster_chests"] = box_parties(van_rom, seed_rom, packs, maps, seed_dir, log, make_missing, pools)
     return out
+
+
+def box_parties(van_rom, seed_rom, packs, maps, seed_dir=None, log=None, make_missing=False, pools=None):
+    """{chest: the PR party it fights} for {chest: the event pack in the box} (a chest is any string: the PR flag, or
+    a room's own chest, room_clones' `boxes`), maps {chest: the PR map it stands in, for its battle look}. seed_dir,
+    make_missing, pools: monster_chests'."""
+    import hashlib
+    import port_chests as PC
+    log = log or (lambda m: None)
+    boxes, forms, rerolled, good = {}, {}, [], {}
+    key = hashlib.sha1(bytes(seed_rom.data)).hexdigest() if pools else ""
+    for flag, pack in packs.items():
+        if pools and blank_formation(seed_rom, pack_formation(seed_rom, pack), seed_dir):
+            new = reroll_box(seed_rom, pack, pools, f"{key}:{flag}", good, seed_dir)
+            if new is not None:
+                rerolled.append(f"chest {flag}: pack {pack} ({pack_formation(seed_rom, pack):#x}) -> "
+                                f"{new} ({pack_formation(seed_rom, new):#x})")
+                pack = new
+        boxes[flag] = PC.miab_party(seed_rom, pack)
+        forms[flag] = pack_formation(seed_rom, pack)
+    if rerolled:
+        log(f"monster chests: blank packs rerolled from their tier's pool: {', '.join(rerolled)}")
+    if seed_dir:
+        make = party_maker(van_rom, seed_rom, forms, maps, seed_dir) if make_missing else None
+        boxes = chest_parties(boxes, forms, seed_dir, log, make)
+    return boxes
 
 
 # Every PR battle script a SNES formation's party runs (idmap.party; port_ai's pr/vanilla/battle_script read
