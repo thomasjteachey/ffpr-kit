@@ -372,7 +372,8 @@ class Cloner:
                 to = self.arrive(*leads(e), facing=e["flags"] >> 3 & 3)
                 if to:
                     doors.update({oid: to for oid in c.entry["long"][str(i)]})
-        chests = self._chests(c)
+        chests, more = self._chests(c)
+        new += more
         points = {rec["in"] for i in c.exits for rec in [c.entry["doors"][str(i)]] if "in" in rec}
 
         def keep(o):
@@ -404,23 +405,27 @@ class Cloner:
             self.problems.append(f"copy {c.snes} of {c.source}: chest object {oid} not found in {c.pr}")
 
     def _chests(self, c):
-        """{the source room's chest object: its new properties}: the mod's chests for the new map in this PR room."""
+        """The mod's chests for the new map in this PR room: {the source room's chest object: its new properties}, and
+        the objects of those the PR's room has no chest for (it moved a few to other rooms), where one can walk up to
+        them."""
         import idmap as M
         import port_chests as C
         room = self._room(c.pr)
         boxes = [(o, p) for _, o, p in room.of_type(CHEST)]
         kept = {(k["x"], k["y"]): k["bit"] for k in SM.chests(self.vanilla, c.source)}
-        out = {}
+        out, more, area = {}, [], room.reach(self.landing_cells(c.entry, c.exits))
         for k in SM.chests(self.mod, c.snes):
             at = (k["x"] + c.entry["dx"], k["y"] + c.entry["dy"])
             near = min(((D._far(cell, at), o["id"], p) for o, p in boxes for cell in W.cells(o) if o["id"] not in out),
                        default=(99, None, None), key=lambda t: t[:2])
-            if near[0] > 1:
+            _, oid, p = near if near[0] <= 1 else (None, None, None)
+            layer = next((n for n in sorted({a[0] for a in area}) for a, b in ((0, 0), (0, 1), (0, -1), (1, 0), (-1, 0))
+                          if (n, at[0] + a, at[1] + b) in area), None)
+            if p is None and layer is None:
                 continue             # in another part of the SNES map, which this copy doesn't reach
-            _, oid, p = near
             flag = None
             if k["bit"] == kept.get((k["x"], k["y"])):
-                flag = p.get("flag_id") if self._is_own(c) else self._vanilla_flag(k["bit"])
+                flag = p.get("flag_id") if p and self._is_own(c) else self._vanilla_flag(k["bit"])
             if not flag:
                 if k["bit"] not in self.flags:
                     self.flags[k["bit"]] = self.next_flag
@@ -432,9 +437,15 @@ class Cloner:
                 self.boxes.setdefault(c.map_id, {})[flag] = k["contents"]
             num = k["contents"] * 100 if k["type"] == "gil" else 1 if k["type"] == "item" else 0
             cid = M.item_content(k["contents"]) if k["type"] == "item" else 1
-            out[oid] = {"flag_id": flag, "content_id": cid, "content_num": num, "script_id": 0,
-                        "message_key": C.chest_message(cid, num)}
-        return out
+            values = {"flag_id": flag, "content_id": cid, "content_num": num, "script_id": 0,
+                      "message_key": C.chest_message(cid, num)}
+            if p is not None:
+                out[oid] = values
+            else:
+                more.append({"name": MM.Builder.chest_object_name, "x": at[0], "y": at[1], "gid": MM.CHEST_GID,
+                             "object_layer": W.LAYERS[layer],
+                             "properties": dict(MM.CHEST_PROPS, **values)})
+        return out, more
 
     def _vanilla_flag(self, bit):
         """The PR treasure flag of one of the game's event bits, or None."""
