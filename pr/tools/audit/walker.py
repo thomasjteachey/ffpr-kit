@@ -369,19 +369,19 @@ def through_door(seed, case, g):
     """Whether the game's party left through an SNES exit on the trigger's own cell: with a door there too (a PASS
     row), the exit takes the party once the event is over, and the SNES record ends with the event."""
     from snes_event_common import PASS
-    m, at, here = str(case["snes_map"]), case.get("at"), g["here"]
+    m, at, here = str(case.get("snes_map")), case.get("at"), g["here"]
     return bool(at and here and here[0] in ((seed.pkg.get("exits") or {}).get(m) or ())
                 and any(t[1:3] == list(at) and t[7:8] == [PASS]
                         for r in seed.pkg["maps"].get(m, {}).get("rooms", []) for t in r["triggers"]))
 
 
-def against_snes(seed, g, rec, home, reads, rewards=(), door=False, given=0):
+def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     """[difference] between a game record and an SNES record of one event. home: the SNES map the game played it on (the
     record can be of the same event on another map: its "map"). rewards: what the event's own commands give
     (rewards_of): with a fight, the two records also hold what each game's fight dropped and taught, so there the
-    event's rewards are looked for in the game's record instead of the two compared whole. door: the game's party left
-    by the exit on the trigger's cell (through_door). given: the gil the case gave the party (purse): the SNES run may
-    have had less than the price to pay."""
+    event's rewards are looked for in the game's record instead of the two compared whole. case: what the walker
+    was asked (its flags and gil the SNES run may not have had, the trigger's cell)."""
+    case = case or {}
     s = compare.shape(rec["trace"], False)
     if s["stuck"]:
         return None
@@ -411,14 +411,14 @@ def against_snes(seed, g, rec, home, reads, rewards=(), door=False, given=0):
             b = min(a, b)
         if a != b:
             out.append(f"the SNES gives {a} {kind}(s), the game {b}")
-    paid = given and g["gil"] < s.get("gil", 0) < 0
+    paid = case.get("gil") and g["gil"] < s.get("gil", 0) < 0
     if not s["fights"] and not g["fights"] and s.get("gil", 0) != g["gil"] and not paid:
         out.append(f"the SNES party's gil changes by {s.get('gil', 0)}, the game's by {g['gil']}")
     # the SNES names a map by the id it loads under (the package's loads_as)
     ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
     home, began = ids.get(home, home), rec.get("map", home)
     smap = None if s["map"] == ids.get(began, began) else s["map"]
-    if smap is None and g["map"] is not None and not door and home not in _snes_maps(seed, g["map"]):
+    if smap is None and g["map"] is not None and not through_door(seed, case, g) and home not in _snes_maps(seed, g["map"]):
         out.append(f"the SNES stays on map {home}, the game ends on PR map {g['map']}")
     elif smap is not None and g["map"] is None:
         out.append(f"the SNES ends on map {smap}, the game stays in its room")
@@ -436,9 +436,11 @@ def against_snes(seed, g, rec, home, reads, rewards=(), door=False, given=0):
                        f"({'the mod runs its triggers' if g['here'][1] else 'the remaster’s own objects'})")
     # (not the flags the game clears by itself with the party's next step or map: one record ends before it, one after)
     brief = {b for k in ("step_clears", "load_clears") for b in seed.dl.get(k) or ()}
-    # (nor a flag the SNES event leaves as it was when it began: set and cleared again)
+    # (nor a flag the event leaves as it was when the game's began: set and cleared again, or set for the case)
     start = bytes.fromhex(rec.get("start_bits") or "")
-    same = {n for n, d in s["bits"].items() if n >> 3 < len(start) and bool(start[n >> 3] >> (n & 7) & 1) == (d > 0)}
+    first = {n: bool(start[n >> 3] >> (n & 7) & 1) for n in s["bits"] if n >> 3 < len(start)}
+    first.update((int(b[1:]), b[0] == "+") for b in case.get("set") or ())
+    same = {n for n, d in s["bits"].items() if first.get(n) == (d > 0)}
     lost = sorted(n for n, d in s["bits"].items() if n in reads - brief - same and g["bits"].get(n) != d)
     if lost:
         out.append("flag(s) the port's triggers go by, changed on the SNES and not in the game: "
@@ -473,8 +475,7 @@ def judge(seed, case, lines, records, reads):
         if not rec:
             continue
         home = case["snes_map"]
-        diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e), through_door(seed, case, g),
-                             case.get("gil") or 0)
+        diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e), case)
         if diffs is None:
             continue
         if best is None or len(diffs) < len(best[1]):

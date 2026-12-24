@@ -956,7 +956,7 @@ class LoadsAs(unittest.TestCase):
         self.assertEqual(walker.purse(Seed(), 9, [598]), 0)
         rec = {"trace": ["gil -500"], "map": 281}
         g = walker.game_shape(["routed npc", "gil -10000"])
-        self.assertEqual(walker.against_snes(Seed(), g, rec, 281, set(), given=10000), [])
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 281, set(), (), {"gil": 10000}), [])
         self.assertEqual(len(walker.against_snes(Seed(), g, rec, 281, set())), 1)
 
     def test_a_flag_set_and_cleared_again_is_no_change(self):
@@ -966,6 +966,10 @@ class LoadsAs(unittest.TestCase):
         rec = {"trace": ["bit +3", "bit -3"], "map": 5, "start_bits": "00"}
         self.assertEqual(walker.against_snes(Seed(), g, rec, 5, {3}), [])
         self.assertEqual(len(walker.against_snes(Seed(), g, dict(rec, start_bits="08"), 5, {3})), 1)
+        # nor one the walker set for the case, to get the case list to the event
+        rec = {"trace": ["bit +3"], "map": 5, "start_bits": "00"}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 5, {3}, (), {"set": ["+3"]}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 5, {3}, (), {"set": ["-3"]})), 1)
 
     def test_a_door_on_the_triggers_cell_takes_the_party_after_the_event(self):
         class Seed:
@@ -982,7 +986,7 @@ class LoadsAs(unittest.TestCase):
         rec, case = {"trace": ["bit +10D"], "map": 207}, {"snes_map": 207, "at": (37, 8)}
         door = lambda c, shape: walker.through_door(Seed(), c, shape)      # noqa: E731
         self.assertTrue(door(case, g))
-        self.assertEqual(walker.against_snes(Seed(), g, rec, 207, {0x10D}, (), True), [])
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 207, {0x10D}, (), case), [])
         self.assertEqual(len(walker.against_snes(Seed(), g, rec, 207, {0x10D})), 1)
         self.assertFalse(door({"snes_map": 207, "at": (45, 8)}, g))      # no door on the cell
         self.assertFalse(door(case, walker.game_shape(["here 12 owned"])))  # not where its exits lead
