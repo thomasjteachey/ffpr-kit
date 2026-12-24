@@ -182,7 +182,9 @@ namespace PrKit.Events
                         if (n == "song") song &= 0x7F;
                         // the package's PR id of the song; 0, or a song 0 the package doesn't have, is silence
                         if (!p.Songs.TryGetValue(song, out var bgm) && song != 0) { Note($"song {song} (no PR song)"); return null; }
-                        SnesRoomSong.Asked(bgm);
+                        int before = SnesRoomSong.Asked(bgm, p.Ambience.TryGetValue(song, out var place) ? place : 0);
+                        if (place > 0) script.Add("PlayEnvSe", new object[] { place, 1 }, comment: $"SNES song {song}");
+                        else if (before > 0) script.Add("StopEnvSe");
                         if (bgm <= 0) script.Add("StopBGM", r: new[] { 0.0 }, comment: $"SNES song {song}");
                         else script.Add("PlayBGM", new object[] { bgm, 1 }, r: new[] { ins.Arg("fade_frames") / vm.Dialect.FrameRate }, comment: $"SNES song {song}");
                         return null;

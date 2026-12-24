@@ -114,7 +114,7 @@ namespace PrKit.Events
         public byte[] Code = Array.Empty<byte>();
         public readonly Dictionary<int, Line> Dialog = new Dictionary<int, Line>();
         public readonly Dictionary<int, int> Items = new Dictionary<int, int>(), Songs = new Dictionary<int, int>(),
-            Sounds = new Dictionary<int, int>(), Characters = new Dictionary<int, int>();
+            Sounds = new Dictionary<int, int>(), Ambience = new Dictionary<int, int>(), Characters = new Dictionary<int, int>();
         public readonly Dictionary<int, (int Formation, int Party)> Packs = new Dictionary<int, (int, int)>();
         public readonly Dictionary<int, Room> Maps = new Dictionary<int, Room>();
         public readonly HashSet<int> Owned = new HashSet<int>();                 // SNES maps whose triggers the VM runs
@@ -225,6 +225,7 @@ namespace PrKit.Events
                 }
             Ints(e, "items", p.Items);
             Ints(e, "songs", p.Songs);
+            Ints(e, "ambience", p.Ambience);      // a song that is a place's sound: the PR SE its ambient channel plays
             Ints(e, "sounds", p.Sounds);
             Ints(e, "characters", p.Characters);
             if (e.TryGetProperty("packs", out var pk))

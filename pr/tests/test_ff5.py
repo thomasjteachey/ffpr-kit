@@ -583,6 +583,7 @@ class SongMapTest(unittest.TestCase):
         self.assertEqual(songs[0x0D], 4)            # Lenna's Theme: the PR's "Reina's Theme" (scene votes)
         self.assertEqual((songs[0x10], songs[0x30]), (24, 28))      # what the scenes play, whatever fans call them
         self.assertEqual(songs[0x11], SM.SILENCE)
+        self.assertTrue(all(songs[k] == SM.SILENCE for k in SM.AMBIENCE))       # no music under a place's own sound
         for picked, got in ((SM.SONGS, songs), (SM.SOUNDS, sounds)):
             self.assertEqual({k: got.get(k) for k in picked}, picked)   # the data file is the tool's current output
 

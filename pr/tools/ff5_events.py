@@ -919,13 +919,14 @@ def _cond(c):
 
 
 def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None, parties=None, battle_groups=None,
-            pr_ops=None, dialog=None, songs=None, sounds=None, hosts=None):
+            pr_ops=None, dialog=None, songs=None, sounds=None, ambience=None, hosts=None):
     """The VM package (a dict) for FF V ROM bytes `data`.
     vanilla: RPGe's bytes (owned maps = those the mod changed; own="all" owns every map, a list owns those);
     items: {SNES item id: PR content id}; parties: the PR monster_party ids that exist; battle_groups: {event battle
     index: SNES formation} (the event battle table); pr_ops: fn(rom, op, operand bytes) -> [PR ops] or None, for the
     commands the port gives the PR's own commands (jobs, spells, rewards); dialog: {line id: row} (the text step's);
-    songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff5_song_map.py); hosts: {SNES map: {"room", "dx", "dy"}}, a
+    songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff5_song_map.py), ambience: {SNES song: the PR SE its
+    ambient channel plays for it}; hosts: {SNES map: {"room", "dx", "dy"}}, a
     PR room the mod's data gives a map no PR room stands for: the map's talking NPCs that fall inside it and have no PR
     object get new ones (added_npcs), shown only while the room stands for that map (the package's "added")."""
     global HOSTS, HOST_SIZE
@@ -1063,6 +1064,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             if start:
                 start["gil"] = NEW_GAME_GIL   # (snes_port.set_start: the event's own grant is the whole of it)
     extra = {"start": start} if start else {}
+    if ambience:
+        extra["ambience"] = {str(k): v for k, v in ambience.items()}
     if rom.loads_as():
         # the maps that load under another's id (their triggers and NPCs above are that map's): the SNES names them
         # by that id (the port audit's records)

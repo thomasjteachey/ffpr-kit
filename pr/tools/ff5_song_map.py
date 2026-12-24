@@ -66,9 +66,14 @@ SONGS = {               # SNES song: PR bgm id
     0x3D: 27,           # Musica Machina
     0x3F: 45,           # A New World (the third world's: C0/45E4)
     0x40: 50, 0x41: 52, 0x42: 53, 0x43: 54, 0x44: 55,   # Decisive Battle, Silent Beyond, Dear Friends, FF, Ending Theme
+    0x45: SILENCE,      # AMBIENCE
 }
-# no PR bgm: 3E (the falling meteorite's roar) and 45 (birdsong) are sound effects played as songs, 46 is the second
-# world's before flag 7F, where the PR has a song of its own; the remaster's scenes play no song in their place
+# no PR bgm: 3E (the falling meteorite's roar; the remaster's scenes play no song in its place), 46 (the second world's
+# before flag 7F, where the PR has a song of its own)
+
+# A song that is the sound of a place: silence for the music, and the PR's sound for its ambient channel. 45 is a night's
+# birds and insects: the PR stops the music in the same room (Map_30211) and its scene there plays this one.
+AMBIENCE = {0x45: 916}
 
 SOUNDS = {              # SNES sound: PR SE id. "scene": the PR's script at the same place; "ear": the recordings alone
     1: 475,             # scene

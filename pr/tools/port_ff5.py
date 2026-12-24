@@ -1446,11 +1446,11 @@ class Port(SnesPort):
         return SL.rows(mt, vt, {**weak, **sure}, own=LM.load_own(), moved=self._moved)
 
     def audio(self):
-        """{"songs", "sounds"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
+        """{"songs", "sounds", "ambience"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
         import ff5_song_map as SM
         from kit_data import kit_data
         songs, sounds = SM.load(kit_data(SM.PATH, "the SNES songs and sounds the event VM plays as the PR's"))
-        return {"songs": songs, "sounds": sounds}
+        return {"songs": songs, "sounds": sounds, "ambience": SM.AMBIENCE}
 
     def report_dialog(self, rom, pkg):
         """How the lines the VM-owned maps show are told: the PR's keys, the mod's text, or no text yet."""
