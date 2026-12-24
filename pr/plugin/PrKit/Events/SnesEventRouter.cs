@@ -309,7 +309,7 @@ namespace PrKit.Events
         // the room change the running event waits to show (the room visit it belongs to, the PR's script)
         static (int Revision, string Script)? roomChange;
         // that script has the change's shaking and sounds: the event's own are left out (SnesEventPrHost)
-        public static bool ShowsRoomChange => roomChange != null;
+        public static bool ShowsRoomChange => roomChange is { } c && c.Revision == lastRevision;
 
         static void WaitToShow(SnesEventPackage.PrRoom room, int entity, int ev) =>
             roomChange = room.Shows.TryGetValue(entity, out var show) && show.Events.Contains(ev) ? (lastRevision, show.Script) : null;
