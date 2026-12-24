@@ -48,6 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import ff5snes as F5  # noqa: E402
 import snes_event_common as C  # noqa: E402
+import snes_native_scripts  # noqa: E402
 from snes_event_common import pack, pr_op, relocated, write_json  # noqa: E402
 from snes_basedata import fact  # noqa: E402
 
@@ -708,10 +709,10 @@ def _alignment(twins=True):
     if twins:
         out = dict(_alignment(twins=False))
         out.update(twin_rooms()[0])
-        return _repaired(out, room_pairs().get("after") or {})
+        return C.repaired_alignment(out, room_pairs().get("after") or {}, _room_ids())
     path = os.path.join(DATA, "snes_tile_alignment_ff5.json")
     out = C.read_alignment(path, skip=("empty", "unmatched"))
-    return _repaired(out, room_pairs())
+    return C.repaired_alignment(out, room_pairs(), _room_ids())
 
 
 @lru_cache(maxsize=None)
@@ -721,202 +722,46 @@ def _room_ids():
         return {name: int(pid) for name, _, pid in (k.partition("#") for k in json.load(f))}
 
 
-def _repaired(al, fix):
-    """An alignment with the checked pairs put in: fix {"drop": {map: [rooms]}, "pairs": {map: [[room, dx, dy ...]]}}."""
-    out = {m: list(rows) for m, rows in al.items()}
-    for m, rooms in fix.get("drop", {}).items():
-        out[int(m)] = [r for r in out.get(int(m), []) if r[1] not in rooms]
-    for m, rows in fix.get("pairs", {}).items():
-        out.setdefault(int(m), []).extend((_room_ids()[r[0]], *r[:3], True) for r in rows)
-    return {m: rows for m, rows in out.items() if rows}
+def is_world(m):
+    """Whether an SNES map id is one of the world maps."""
+    return m < WORLDS
 
 
-def reached(rom):
-    """{SNES map: {(x, y)}}: the cells that show where in a map the game has anything: its event triggers, exits and
-    NPCs, and where the exits and events of the whole game land on it."""
-    out = {}
-    for m, rows in rom.map_triggers().items():
-        for x, y, kind, a, b, c in rows:
-            out.setdefault(m, set()).add((x, y))
-            if kind == "exit":
-                out.setdefault(a, set()).add((b, c))
-    for m, rows in rom.npcs().items():
-        out.setdefault(m, set()).update((x, y) for _slot, _sc, x, y in rows if (x, y) != (0, 0))
+WARP_OPS = (0xE0, 0xE1, 0xE3)
+
+
+def warp_at(code, pos, op, n):
+    """(SNES map, x, y) the warp command at pos lands on, or None (no warp)."""
+    if op not in WARP_OPS or n != 6:
+        return None
+    dest = (code[pos + 1] | code[pos + 2] << 8) & 0x3FF
+    return dest, code[pos + 3] if dest < WORLDS else code[pos + 3] & 0x3F, code[pos + 4]
+
+
+def warp_commands(rom):
+    """[(event, SNES map, x, y)]: every warp command of every event."""
+    out = []
     for e in range(1, len(rom.events)):
-        body = _body_bytes(rom, rom.events[e])
-        for pos, op, n in walk(body, 0, rom.dl):
-            if op in (0xE0, 0xE1, 0xE3) and n == 6:
-                out.setdefault((body[pos + 1] | body[pos + 2] << 8) & 0x3FF, set()).add((body[pos + 3] & 0x3F, body[pos + 4]))
+        body = event_bytes(rom, e)
+        out += [(e, *w) for pos, op, n in walk(body, 0, rom.dl) if (w := warp_at(body, pos, op, n))]
     return out
 
 
-def in_room(rname, dx, dy, x, y):
-    """Whether SNES cell (x, y) falls inside a PR room at that offset."""
-    w, h = room_size(rname)
-    return 0 <= x + dx < w and 0 <= y + dy < h
+def quiet_on_arrival(conds):
+    """Whether a trigger's conditions keep it from running under a party a warp put on it: it goes by the way the party
+    faces, or by the flags the SNES keeps a trigger quiet with right after a warp (508-511)."""
+    return any(c[0] == "facing" or isinstance(c[0], int) and 508 <= c[0] <= 511 for c in conds)
 
 
 def rooms_in_use(rom, al=None):
-    """The alignment without the rooms a map only shares its layout with. The SNES keeps several places in one layout,
-    each map using a part of it, so a map's twins (twin_rooms) and the tile alignment name rooms the party never sees on
-    that map: a room goes from a map that has nothing in it (reached) while another map has. Left in, such a map made
-    the port own the room, and the remaster's own script there answered for a place the mod has elsewhere."""
-    al = alignment() if al is None else al
-    cells, use = reached(rom), {}
-    for m, rows in al.items():
-        for r in rows:
-            if m >= WORLDS:
-                x0, y0, x1, y1 = part_area(m, r[1], r[2], r[3]) or (0, 0, 63, 63)
-                use[m, r[0], r[2], r[3]] = any(x0 <= x <= x1 and y0 <= y <= y1 and in_room(r[1], r[2], r[3], x, y)
-                                               for x, y in cells.get(m, ()))
-    live = {k[1] for k, v in use.items() if v}
-    return {m: [r for r in rows if m < WORLDS or m in HOSTS or use[m, r[0], r[2], r[3]] or r[0] not in live]
-            for m, rows in al.items()}
+    """The alignment without the rooms a map only shares its layout with (FrontEnd.rooms_in_use); a port's host rooms
+    (HOSTS) stay."""
+    return FE.rooms_in_use(rom, al, keep=HOSTS)
 
 
-@lru_cache(maxsize=None)
-def _script_weights():
-    from kit_data import kit_data
-    with open(kit_data(os.path.join(DATA, "ff5_script_weights.json"), "what the remaster's own field scripts do"),
-              encoding="utf-8") as f:
-        return json.load(f)
-
-
-def script_weights():
-    """{the remaster's field script: "reward" | "scene"} (data/ff5_script_weights.json: tools/audit/prscript.py)."""
-    return _script_weights()["scripts"]
-
-
-def object_scripts():
-    """{script id: name} of the remaster's field scripts."""
-    return C.script_names(os.path.join(GAME_DIR, "master", "Assets", "GameAssets", "Serial", "Data", "Master"))
-
-
-TILE_PRIMS = ("tiles",)
-
-
-def room_changes(rom, maps, owned, entries):
-    """The rooms' "shows" rows, {entity id: [script, [events]]}: a trigger's event changes the map's tiles (a wall opens,
-    a switch turns), which the VM can't do to a PR room, whose walls are objects with scripts of their own. The script
-    of the PR object tied to the trigger shows the same change; the router starts it once the event is over. Only a
-    script that does nothing else, its fight apart (tools/audit/prscript.shows): then the one its fight goes on to runs,
-    so a fight the mod took out stays out and one it kept is the event's."""
-    names, shows = object_scripts(), _script_weights()["shows"]
-    changing, n = {}, 0
-
-    def changes(e):
-        if e not in changing:
-            changing[e] = any(rom.dl["ops"].get(f"{op:02X}", {}).get("prim") in TILE_PRIMS for c in calls(rom, e)
-                              for _pos, op, _n in walk(_body_bytes(rom, rom.events[c]), 0, rom.dl))
-        return changing[e]
-    for m in owned:
-        for r in (maps.get(str(m)) or {}).get("rooms", []):
-            objs = room_objects(r["name"])
-            script = {p.get("entity_id"): names.get(p.get("script_id") or 0) for _fn, _t, _x, _y, p in objs}
-            rows, tied = {}, {t[6] for t in r["triggers"]}
-            # a step trigger no object stands on, next to objects that show its change: the mod moved the trigger (its
-            # Phoenix Tower has one spot between the two walls): they are its objects
-            for x, y, entry in r.get("steps", []):
-                at = C.row_cell(r, x, y)
-                if at is None or not any(e and changes(e) for _c, e in entries[str(entry)]["cases"]):
-                    continue
-                for e in sorted({p["entity_id"] for _fn, t, ox, oy, p in objs if "entity_id" in p and p["entity_id"] not in tied
-                                 and shows.get(script[p["entity_id"]]) is not None
-                                 and max(abs(ox - at[0]), abs(oy - at[1])) <= 1}):
-                    r["triggers"].append(["tile", x, y, entry, -1, -1, e])
-                    tied.add(e)
-                    if e in r.get("cut", ()):
-                        r["cut"].remove(e)
-            for t in r["triggers"]:
-                if t[6] in rows or shows.get(script.get(t[6])) is None:
-                    continue
-                evs = sorted({e for _c, e in entries[str(t[3])]["cases"] if e and changes(e)})
-                if evs:
-                    rows[t[6]] = [shows[script[t[6]]] or script[t[6]], evs]
-            if rows:
-                r["shows"] = {str(k): v for k, v in sorted(rows.items())}
-                n += len(rows)
-    return n
-
-
-def flag_driven(maps, owned):
-    """The maps the mod left alone that the port must own all the same: an object that stands for one of the map's
-    triggers has a script that gives something, fights, changes the party or plays a scene, and goes by the remaster's
-    own story flags. A port sets those only where the mod's bits say so (native_flags), so the script goes by a story
-    that never happened (the Fork Tower's: who is in which team); the SNES map's own event goes by the bits the mod's
-    events do set, on the VM."""
-    names, by_flags = object_scripts(), set(_script_weights()["by_flags"])
-    out = set()
-    for m, d in maps.items():
-        if int(m) < WORLDS or int(m) in owned:
-            continue
-        for r in d["rooms"]:
-            tied = {t[6] for t in r["triggers"]}
-            if any(p.get("entity_id") in tied and names.get(p.get("script_id") or 0) in by_flags
-                   for _fn, _t, _x, _y, p in room_objects(r["name"])):
-                out.add(int(m))
-    return out
-
-
-def landings(rom):
-    """{SNES map: {(event, x, y)}} of the events that warp the party onto one of its step triggers: on the SNES the
-    trigger under an arriving party runs."""
-    steps = {(m, x, y) for m, rows in rom.map_triggers().items() for x, y, kind, _a, _b, _c in rows if kind == "event"}
-    out = {}
-    for e in range(1, len(rom.events)):
-        body = _body_bytes(rom, rom.events[e])
-        for pos, op, n in walk(body, 0, rom.dl):
-            if op in (0xE0, 0xE1, 0xE3) and n == 6:
-                m = (body[pos + 1] | body[pos + 2] << 8) & 0x3FF
-                if m >= WORLDS and (m, body[pos + 3] & 0x3F, body[pos + 4]) in steps:
-                    out.setdefault(m, set()).add((e, body[pos + 3] & 0x3F, body[pos + 4]))
-    return out
-
-
-def landed_on(rom, maps, owned, entries):
-    """{SNES map: {(x, y)}}: the step triggers an event of an owned map warps the party onto. The remaster has no trigger
-    there: the script it left the first map by does that part too, and the port plays the mod's event in its place (the
-    Fork Tower: who climbs which side is settled on arrival). The kit runs the trigger under an arriving party
-    (SnesEventRouter.EventDone), so the port owns those maps and answers those cells, changed or not. Left alone: a
-    trigger that goes by the way the party faces or by the flags the SNES keeps a trigger quiet with right after a warp
-    (508-511): none of those runs on arrival."""
-    played = {e for m in owned for r in [maps.get(str(m)) or {}]
-              for entry in [t[2] for t in r.get("tiles", [])] + [n[3] for n in r.get("npcs", [])]
-              for _c, first in entries.get(str(entry), {}).get("cases", []) for e in calls(rom, first)}
-    steps = {(m, x, y): a for m, rows in rom.map_triggers().items() for x, y, kind, a, _b, _c in rows if kind == "event"}
-    out = {}
-    for m, spots in landings(rom).items():
-        if not (maps.get(str(m)) or {}).get("rooms"):
-            continue
-        for e, x, y in spots:
-            cases = entries[str(TRIGGER_BASE + steps[m, x, y])]["cases"]
-            quiet = any(c[0] == "facing" or isinstance(c[0], int) and 508 <= c[0] <= 511 for cs, _ev in cases for c in cs)
-            if e in played and not quiet and any(ev for _c, ev in cases):
-                out.setdefault(m, set()).add((x, y))
-    return out
-
-
-CHEST_TYPE = 7      # a PR object that is a treasure chest
-
-
-def cut_objects(rom):
-    """FrontEnd.maps' cut: the objects of a PR room whose own script gives a reward, starts a fight, changes the party
-    or plays a scene, where the SNES map the room stands for has nothing on their cell. The map's own tables say
-    everything a player can meet there, so on the SNES nothing happens on that cell: the mod took the event out, or
-    has it somewhere else. Left alone: an object on one of the map's exits (the remaster's scripted doors), a chest
-    (the port's chest tables decide it) and one parked off the room's cells (scenes start those, no player does)."""
-    names, weights, triggers = object_scripts(), script_weights(), rom.map_triggers()
-
-    def cut(m, _rname, objs, trig, cell):
-        if m < WORLDS:
-            return []           # the world maps: the PR's own vehicles and doors
-        doors = {cell(x, y) for x, y, kind, _a, _b, _c in triggers.get(m, []) if kind == "exit"}
-        tied = {r[6] for r in trig}
-        return sorted({p["entity_id"] for _fn, t, x, y, p in objs
-                       if "entity_id" in p and p["entity_id"] not in tied and (x, y) not in doors
-                       and t != CHEST_TYPE and x >= 0 and y >= 0
-                       and names.get(p.get("script_id") or 0) in weights})
-    return cut
+# the remaster's own scripted objects in the rooms a port owns: what is cut, what shows a room change, what the port
+# owns because of them (the rules: tools/snes_native_scripts.py; the scripts: data/ff5_script_weights.json)
+NS = snes_native_scripts.NativeScripts(FE)
 
 
 room_dir, room_objects, points, warp = FE.room_dir, FE.room_objects, FE.points, FE.warp
@@ -1045,6 +890,11 @@ def _body_bytes(rom, a):
     return FE.body(rom.data[off:off + 0x4000], 0, rom.dl)
 
 
+def event_bytes(rom, e):
+    """Event e's commands, to walk from 0."""
+    return _body_bytes(rom, rom.events[e])
+
+
 def map_events(rom):
     """{SNES map: {event ids its triggers and NPCs can run}} (the whole ROM's, worked out once per Rom: a port asks for
     it per map)."""
@@ -1142,7 +992,7 @@ def scene_cells(rom, m):
     return out
 
 
-DOOR_TYPE = 3     # PR map object type: a door (GotoMap)
+DOOR_TYPE = C.DOOR_TYPE
 NO_SPRITE = 0     # the SNES sprite of an NPC with no picture (a spot that is talked to): its PR look draws nothing
 
 
@@ -1179,7 +1029,7 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, lande
         event while the NPC's own switch is set, and nothing once it is off, as the SNES has nothing there then (the
         object's own script, which the port may have edited to give the mod's reward, never runs).
       - any other NPC: an NPC object of the port's own (add_npc; the package's "added"), on its record's cell.
-    landed: {map: {(x, y)}}, step triggers answered whether the mod changed them or not (landed_on).
+    landed: {map: {(x, y)}}, step triggers answered whether the mod changed them or not (NativeScripts.landed_on).
     A cell outside every room of the map stays unanswered (the audit's finding), a step cell or an NPC's: no room
     draws that part of the map, and an object put there would count as one the player can reach."""
     from types import SimpleNamespace
@@ -1224,13 +1074,13 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, lande
                 elif not inside[k](x, y):
                     tally["unanswered"] += not any(f(x, y) for f in inside.values())
                 elif eids := _stand_ins(objs := room_objects(r["name"]) if objs is None else objs,
-                                        *(C.row_cell(r, x, y) or (x + r["dx"], y + r["dy"]))):
+                                        *C.row_cell(r, x, y, anyway=True)):
                     for eid in eids:
                         r["triggers"].append(["npc", x, y, entry, -1, -1, eid, 3])
                     tally["stand_ins"] += 1
                 else:
                     # (a sprite with no PR look: the look of the SNES's own unseen NPCs, so the spot is talked to)
-                    px, py = C.row_cell(r, x, y) or (x + r["dx"], y + r["dy"])
+                    px, py = C.row_cell(r, x, y, anyway=True)
                     if not add_npc(m, slot, entry - NPC_BASE, x, y, r["id"], r["name"], px - x, py - y, r["entities"],
                                    r["triggers"], look=npc_looks().get(NO_SPRITE)):
                         tally["unanswered"] += 1
@@ -1333,21 +1183,13 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             for slot, e in got.items():
                 ents[f"{slot:02X}"] = e
             tally["actors"] += len(got)
-    maps = FE.maps(rom, npc, room, al=rooms_in_use(rom), cut=cut_objects(rom))
+    maps = FE.maps(rom, npc, room, al=rooms_in_use(rom), cut=NS.cut_objects(rom))
     owned = FE.owned(own, maps, rom, vanilla)
-    landed = {}
-    if own == "changed" and vanilla is not None:
-        owned |= flag_driven(maps, owned)
-        landed = landed_on(rom, maps, owned, entries)
-        owned |= set(landed)
-    for m, d in maps.items():
-        if int(m) not in owned:
-            for r in d["rooms"]:
-                r.pop("cut", None)      # the remaster's own events are that map's port
+    landed = NS.claim(rom, maps, owned, entries, grow=own == "changed" and vanilla is not None)
     vrom = Rom(vanilla) if vanilla is not None else None
     if vrom is not None:
         tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, landed))
-    tally["room_changes"] = room_changes(rom, maps, owned, entries)
+    tally["room_changes"] = NS.room_changes(rom, maps, owned, entries)
     # warps and PR ops, per command
     warps, ops = {}, {}
     added_points = {}   # (PR map id, room name) -> [(point id, PR cell x, y)]: arrival points a host room lacks
@@ -1366,9 +1208,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         return [pid, hit[0], dest]
 
     for pos, op, n in FE.each_command(code, events, dl):
-        if op in (0xE0, 0xE1, 0xE3) and n == 6:
-            dest = (code[pos + 1] | code[pos + 2] << 8) & 0x3FF
-            wx, wy = code[pos + 3] & 0x3F if dest >= WORLDS else code[pos + 3], code[pos + 4]
+        if at := warp_at(code, pos, op, n):
+            dest, wx, wy = at
             rows = alignment().get(dest, ()) if dest < WORLDS else ()
             if rows:
                 w = exact_point(dest, wx, wy, *rows[0][:4])
@@ -1386,7 +1227,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                 next_pos = pos + n
                 # The opening puts its vehicle at the destination just before loading the world map. The PR
                 # initializes world-map transportation during that load, so apply the placement on arrival.
-                if (op == 0xD2 and next_pos + 5 < len(code) and code[next_pos] in (0xE0, 0xE1, 0xE3)
+                if (op == 0xD2 and next_pos + 5 < len(code) and code[next_pos] in WARP_OPS
                         and ((code[next_pos + 2] << 8 | code[next_pos + 1]) & 0x3FF) == code[pos + 1] < WORLDS):
                     row["after_warp"] = next_pos
                 ops[str(pos)] = row

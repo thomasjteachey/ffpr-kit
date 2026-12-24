@@ -17,6 +17,8 @@ runs can set.
 """
 from collections import Counter
 
+import snes_event_common as C
+
 from .events import Events, answered
 from .model import finding
 from .prscript import Scripts, weight
@@ -98,26 +100,10 @@ class Rooms:
         return self.scripts.run(name, self.state, room=room) if name else None
 
 
-def pr_cell(row, x, y):
-    """The PR cell of an SNES cell in a room row of the package (one with "parts": by the part that takes the cell)."""
-    for dx, dy, x0, y0, x1, y1 in row.get("parts", ()):
-        if x0 <= x <= x1 and y0 <= y <= y1:
-            return x + dx, y + dy
-    return x + row["dx"], y + row["dy"]
-
-
-def snes_cell(row, x, y):
-    """The SNES cell of a PR cell (pr_cell backwards)."""
-    for dx, dy, x0, y0, x1, y1 in row.get("parts", ()):
-        if x0 <= x - dx <= x1 and y0 <= y - dy <= y1 and pr_cell(row, x - dx, y - dy) == (x, y):
-            return x - dx, y - dy
-    return x - row["dx"], y - row["dy"]
-
-
 def _near(seed, m, row, o):
     """The SNES triggers and NPCs of map m near a PR object's cell, as text."""
     d = seed.pkg["maps"][str(m)]
-    x, y = snes_cell(row, o["x"], o["y"])
+    x, y = C.row_snes_cell(row, o["x"], o["y"])
     out = []
     for kind, rows in (("trigger", [(t[0], t[1]) for t in d.get("tiles", [])]),
                        ("NPC", [(n[1], n[2]) for n in d.get("npcs", [])])):
@@ -242,7 +228,7 @@ def _objects_on(seed, d, kind, x, y):
     reach = NEAR if kind == "npc" else 0
     names = seed.script_names()
     for r in d.get("rooms", []):
-        cx, cy = pr_cell(r, x, y)
+        cx, cy = C.row_cell(r, x, y, anyway=True)
         for o in seed.room_objects(r["name"]):
             p = o["props"]
             a = acts(o)

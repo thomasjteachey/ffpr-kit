@@ -35,6 +35,8 @@ import re
 import subprocess
 import sys
 
+import snes_event_common as C
+
 from . import compare, native
 from . import snes_ff5 as snes
 from .events import Events, answered
@@ -73,7 +75,7 @@ def _tied(seed, m, x, y, entry=None, event=None):
     rooms = seed.pkg["maps"].get(str(m), {}).get("rooms", [])
     hits = [(r, f"e{t[6]}", t[3]) for r in rooms for t in r.get("triggers", [])
             if (t[1], t[2]) == (x, y) and (entry is None or t[3] == entry) and t[6] and t[6] > 0]
-    hits += [(r, "c%d,%d" % native.pr_cell(r, x, y), t[2]) for r in rooms for t in r.get("steps", [])
+    hits += [(r, "c%d,%d" % C.row_cell(r, x, y, anyway=True), t[2]) for r in rooms for t in r.get("steps", [])
              if (t[0], t[1]) == (x, y) and (entry is None or t[2] == entry)]
     holds = [h for h in hits if any(e == event for _c, e in (seed.pkg["entries"].get(str(h[2])) or {}).get("cases", []))]
     return (holds or hits or [None])[0]
@@ -159,7 +161,7 @@ def cases(seed, findings, evidence, jobs=None):
             rooms = seed.pkg["maps"].get(str(m), {}).get("rooms", [])
             if not objs and rooms:
                 r = rooms[0]
-                add(f, "look", r["name"], m, "enter", near=list(native.pr_cell(r, x, y)))
+                add(f, "look", r["name"], m, "enter", near=list(C.row_cell(r, x, y, anyway=True)))
         elif kind == "routed":
             e = d.get("event")
             at = d.get("at") or (jobs[e][:3] if e in jobs else None)     # (at: a trigger that was asked for by its cell)

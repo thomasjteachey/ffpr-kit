@@ -157,28 +157,31 @@ not the original game: there the remaster plays its own version of the place, as
 
 The event router runs the mod's event for a PR object the package ties to an SNES trigger, and the remaster's own
 script for every other object. In a room that stands for a map the mod changed, that script can give a vanilla
-reward or start a fight or scene the mod took out. The porter settles each such object (FF V, `ff5_events`):
+reward or start a fight or scene the mod took out. The porter settles each such object by rule, from the mod's ROM
+tables and the remaster's scripts. The rules are game-free (`tools/snes_native_scripts.py` and the front end,
+`snes_event_common.FrontEnd`); a game gives them its ROM reader and its data (FF V: `ff5_events`, `data/ff5_*`), and a
+mod gives nothing but its ROM:
 
 1. **The right pair.** `data/ff5_room_pairs.json` corrects the tile alignment where the objects say otherwise: the
    NPCs, triggers and exits of the map against what stands on those cells in the room. A map whose parts the remaster
    moved apart gets one offset per part, with the SNES cells each takes (`parts` in the package's room row).
-2. **Only rooms the map uses.** Maps that share a layout share its alignment; `rooms_in_use` leaves a room to the maps
+2. **Only rooms the map uses.** Maps that share a layout share its alignment; `FrontEnd.rooms_in_use` leaves a room to the maps
    that have something in it, or the port owns the room for a map that never shows it.
 3. **Every copy of an object.** The remaster has one object per story layout, and lays some scripts over more cells
    than the SNES does: all of them are tied to the trigger (`snes_event_common.story_copies`).
 4. **What is left is cut.** An object with no trigger whose script is a "reward" or a "scene"
-   (`data/ff5_script_weights.json`, written by `python -m audit.prscript weights ff5` from `tools/`) goes in the room row's
-   `cut`, and the router starts nothing for it. Left alone: chests (the chest tables decide those), an object on one
+   (`data/<game>_script_weights.json`, written by `python -m audit.prscript weights <game>` from `tools/`) goes in the
+   room row's `cut` (`NativeScripts.cut_objects`), and the router starts nothing for it. Left alone: chests (the chest tables decide those), an object on one
    of the map's exits, one parked off the room, and the world maps.
 
 5. **Maps the mod left alone can still be the port's.** One whose own objects give, fight or play a scene by the
-   remaster's story flags (`flag_driven`: a port sets those only where the mod's bits say so), and one an event of an
-   owned map warps the party onto a step trigger of (`landed_on`: the Fork Tower sets each half of the party up
+   remaster's story flags (`NativeScripts.flag_driven`: a port sets those only where the mod's bits say so), and one an event of an
+   owned map warps the party onto a step trigger of (`NativeScripts.landed_on`: FF V's Fork Tower sets each half of the party up
    there). On the SNES the trigger under an arriving party runs; `SnesEventRouter.EventDone` runs it when the event
    that warped is over and the party still stands on the cell.
 6. **Walls and switches.** An event that changes the map's tiles can't show it in a PR room, whose walls are objects
    with scripts of their own. Where the tied object's script only shows such a change, its fight apart (`"shows"` in
-   the weights file), the room row's `shows` names it for those events and the router starts it once the event is
+   the weights file), the room row's `shows` names it (`NativeScripts.room_changes`) for those events and the router starts it once the event is
    over. A script whose fight the mod took out runs from after the fight. Scripts that also move the party
    are left out: the event moves the party already.
 

@@ -87,6 +87,8 @@ def pack(spans):
 # --- the shared front end ----------------------------------------------------------------------------------------------
 
 NPC_TYPE = 6                      # PR map object types: an NPC
+DOOR_TYPE = 3                     # a door (GotoMap)
+CHEST_TYPE = 7                    # a treasure chest
 STEP_TYPES = {2, 4, 8, 9, 21}     # event and save points, layer changes, open triggers, story triggers
 PARTY_ENTITY = -1001              # the package's entity for the party (the field's player)
 # a PR field NPC object's properties (Tiled), with the defaults the game's own NPCs have (FF IV-VI share the format)
@@ -154,7 +156,7 @@ def npc_object(px, py, eid, look, direction, script_id, name):
 
 def match_object(objs, kind, x, y):
     """The PR object that stands for an SNES NPC or tile trigger at PR cell (x, y): the nearest of its kind."""
-    want = (lambda t, p: t == NPC_TYPE) if kind == "npc" else (lambda t, p: t in STEP_TYPES or (p.get("script_id") or 0) > 0 and t not in (NPC_TYPE, 3))
+    want = (lambda t, p: t == NPC_TYPE) if kind == "npc" else (lambda t, p: t in STEP_TYPES or (p.get("script_id") or 0) > 0 and t not in (NPC_TYPE, DOOR_TYPE))
     best = None
     for fn, t, ox, oy, p in objs:
         if not want(t, p) or "entity_id" not in p:
@@ -183,9 +185,31 @@ def part_cell(parts):
     return lambda x, y: next(((x + p[0], y + p[1]) for p in parts if in_area(p[2:], x, y)), None)
 
 
-def row_cell(row, x, y):
-    """The PR cell of an SNES cell in a room row of the package ("parts": None where no part of the room takes it)."""
-    return part_cell(row.get("parts") or [[row["dx"], row["dy"]]])(x, y)
+def row_cell(row, x, y, anyway=False):
+    """The PR cell of an SNES cell in a room row of the package ("parts": None where no part of the room takes it;
+    anyway: then the cell by the room's first offset, where the room would have it)."""
+    at = part_cell(row.get("parts") or [[row["dx"], row["dy"]]])(x, y)
+    return (x + row["dx"], y + row["dy"]) if at is None and anyway else at
+
+
+def row_snes_cell(row, x, y):
+    """The SNES cell of a PR cell in a room row of the package (row_cell backwards; a cell no part of the room has: by
+    the room's first offset)."""
+    for dx, dy, *area in row.get("parts", ()):
+        if in_area(area, x - dx, y - dy) and row_cell(row, x - dx, y - dy) == (x, y):
+            return x - dx, y - dy
+    return x - row["dx"], y - row["dy"]
+
+
+def repaired_alignment(al, fix, room_ids):
+    """An alignment ({SNES map: [(PR id, room, dx, dy, aligned)]}) with a game's checked pairs put in: fix {"drop":
+    {map: [rooms]}, "pairs": {map: [[room, dx, dy ...]]}}; room_ids: {PR room name: its PR map id}."""
+    out = {m: list(rows) for m, rows in al.items()}
+    for m, rooms in fix.get("drop", {}).items():
+        out[int(m)] = [r for r in out.get(int(m), []) if r[1] not in rooms]
+    for m, rows in fix.get("pairs", {}).items():
+        out.setdefault(int(m), []).extend((room_ids[r[0]], *r[:3], True) for r in rows)
+    return {m: rows for m, rows in out.items() if rows}
 
 
 SAME_SCRIPT_NEAR = 2      # cells
@@ -200,7 +224,7 @@ def story_copies(objs, trig, cell):
     cell -> PR cell."""
     at = {}
     for _fn, t, x, y, p in objs:
-        if "entity_id" in p and t != 3 and x >= 0 and y >= 0:
+        if "entity_id" in p and t != DOOR_TYPE and x >= 0 and y >= 0:
             at.setdefault((x, y), []).append((t, p))
     where = {}
     for spot, rows in at.items():
@@ -284,6 +308,8 @@ class FrontEnd:
       alignment()                               {SNES map: [(PR id, room, dx, dy, aligned)]}
       is_actor(op)                              a one-command actor action (coverage counts them as "actor")
       dialect(), check_dialect(d), _load(...)   the dialect, its check, ROM bytes for the CLI
+      room_size(name), part_area(m, room, dx, dy)   (optional) a PR room's cells; the SNES cells one of a map's rooms takes
+      is_world(m), warp_commands(rom)           (for rooms_in_use) a world map; [(event, SNES map, x, y)] of every warp
     The package's game parts (entries, dialogue, warps and PR ops) are passed to the methods that use them."""
 
     def __init__(self, spec, patch_args=False, own_default="changed", dialect_source="the dialect's source"):
@@ -614,6 +640,45 @@ class FrontEnd:
                            "pr": {"name": rooms[0]["name"], "id": rooms[0]["id"]} if rooms else None,
                            "entities": rooms[0]["entities"] if rooms else {}}
         return out
+
+    def in_room(self, rname, dx, dy, x, y):
+        """Whether SNES cell (x, y) falls inside a PR room at that offset."""
+        w, h = self.g.room_size(rname)
+        return 0 <= x + dx < w and 0 <= y + dy < h
+
+    def reached(self, rom):
+        """{SNES map: {(x, y)}}: the cells that show where in a map the game has anything: its event triggers, exits
+        and NPCs, and where the exits and events of the whole game land on it."""
+        out = {}
+        for m, rows in rom.map_triggers().items():
+            for x, y, kind, a, b, c in rows:
+                out.setdefault(m, set()).add((x, y))
+                if kind == "exit":
+                    out.setdefault(a, set()).add((b, c))
+        for m, rows in rom.npcs().items():
+            out.setdefault(m, set()).update((x, y) for _slot, _sc, x, y in rows if (x, y) != (0, 0))
+        for _e, m, x, y in self.g.warp_commands(rom):
+            out.setdefault(m, set()).add((x, y))
+        return out
+
+    def rooms_in_use(self, rom, al=None, keep=()):
+        """The alignment without the rooms a map only shares its layout with. The SNES keeps several places in one
+        layout, each map using a part of it, so a map's twins and the tile alignment name rooms the party never sees on
+        that map: a room goes from a map that has nothing in it (reached) while another map has. Left in, such a map
+        made the port own the room, and the remaster's own script there answered for a place the mod has elsewhere.
+        keep: maps whose rooms all stay (a port's own choice of room)."""
+        g = self.g
+        al = g.alignment() if al is None else al
+        cells, use = self.reached(rom), {}
+        for m, rows in al.items():
+            for r in rows:
+                if not g.is_world(m):
+                    area = self.part_area(m, r[1], r[2], r[3]) or WHOLE_MAP
+                    use[m, r[0], r[2], r[3]] = any(in_area(area, x, y) and self.in_room(r[1], r[2], r[3], x, y)
+                                                   for x, y in cells.get(m, ()))
+        live = {k[1] for k, v in use.items() if v}
+        return {m: [r for r in rows if g.is_world(m) or m in keep or use[m, r[0], r[2], r[3]] or r[0] not in live]
+                for m, rows in al.items()}
 
     def part_area(self, m, rname, dx, dy):
         """The SNES cells one of a map's PR rooms takes (the game's part_area), or None: all of them."""

@@ -322,8 +322,8 @@ def main(argv):
                      "own events: \"reward\" (gives or takes something, changes the party, starts a fight) or \"scene\" "
                      "(lines and story flags). Written by tools/audit/prscript.py; read by the porter (the package's "
                      "\"cut\"). \"by_flags\": the ones that go by a story flag, which no port sets as the remaster "
-                     "does (ff5_events.flag_driven). \"shows\": the ones that only show a change of the room (a "
-                     "wall opens), with the script their fight goes on to (ff5_events.room_changes).",
+                     "does (NativeScripts.flag_driven). \"shows\": the ones that only show a change of the room (a "
+                     "wall opens), with the script their fight goes on to (NativeScripts.room_changes).",
            "scripts": scripts, "by_flags": by_flags, "shows": walls}
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(doc, f, indent=0, ensure_ascii=False)

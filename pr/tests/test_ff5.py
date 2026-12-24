@@ -484,7 +484,7 @@ class RoomPairsTest(unittest.TestCase):
 
 
 class ScriptWeightsTest(unittest.TestCase):
-    """data/ff5_script_weights.json, and which of a room's objects the package cuts (ff5_events.cut_objects)."""
+    """Which of a room's objects the package cuts (snes_native_scripts.NativeScripts.cut_objects)."""
 
     def test_cut_objects(self):
         import ff5_events as EV
@@ -496,11 +496,11 @@ class ScriptWeightsTest(unittest.TestCase):
             def map_triggers():
                 return {30: [(7, 7, "exit", 5, 1, 1)]}
         obj = lambda eid, x, y, s, t=2: ("f", t, x, y, {"entity_id": eid, "script_id": s})     # noqa: E731
-        objs = [obj(1, 3, 3, 1), obj(2, 4, 4, 1), obj(3, 8, 8, 2), obj(4, 5, 5, 3), obj(5, 6, 6, 4, EV.CHEST_TYPE),
+        objs = [obj(1, 3, 3, 1), obj(2, 4, 4, 1), obj(3, 8, 8, 2), obj(4, 5, 5, 3), obj(5, 6, 6, 4, EV.C.CHEST_TYPE),
                 obj(6, -1, 3, 1)]
-        with unittest.mock.patch.object(EV, "script_weights", lambda: weights), \
-                unittest.mock.patch.object(EV.C, "script_names", lambda d: names):
-            cut = EV.cut_objects(Rom)
+        with unittest.mock.patch.object(EV.NS, "weights", lambda: weights), \
+                unittest.mock.patch.object(EV.NS, "names", lambda: names):
+            cut = EV.NS.cut_objects(Rom)
         trig = [["tile", 2, 2, 9, -1, -1, 1]]
         cell = lambda x, y: (x + 1, y + 1)                                                     # noqa: E731
         # tied, no tie, on an exit, a remark, a chest, off the room
@@ -510,12 +510,11 @@ class ScriptWeightsTest(unittest.TestCase):
 
 class RepairedPairsTest(unittest.TestCase):
     def test_a_drop_and_a_pair(self):
-        import ff5_events as EV
-        with unittest.mock.patch.object(EV, "_room_ids", lambda: {"B": 8}):
-            al = {10: [(7, "A", 0, 0, True), (8, "B", 1, 1, True)], 11: [(9, "C", 0, 0, True)]}
-            got = EV._repaired(al, {"drop": {"10": ["B"], "11": ["C"]}, "pairs": {"12": [["B", 2, -1]]}})
-            self.assertEqual(got, {10: [(7, "A", 0, 0, True)], 12: [(8, "B", 2, -1, True)]})
-            self.assertEqual(len(al[10]), 2)        # (the cached alignment stays as it was)
+        import snes_event_common as C
+        al = {10: [(7, "A", 0, 0, True), (8, "B", 1, 1, True)], 11: [(9, "C", 0, 0, True)]}
+        got = C.repaired_alignment(al, {"drop": {"10": ["B"], "11": ["C"]}, "pairs": {"12": [["B", 2, -1]]}}, {"B": 8})
+        self.assertEqual(got, {10: [(7, "A", 0, 0, True)], 12: [(8, "B", 2, -1, True)]})
+        self.assertEqual(len(al[10]), 2)        # (the cached alignment stays as it was)
 
 
 class OwnedMapsTest(unittest.TestCase):
@@ -529,9 +528,10 @@ class OwnedMapsTest(unittest.TestCase):
 
     def patched(self, **more):
         import ff5_events as EV
-        stack = [unittest.mock.patch.object(EV, "_script_weights", lambda: self.WEIGHTS),
-                 unittest.mock.patch.object(EV, "object_scripts", lambda: self.NAMES)]
-        stack += [unittest.mock.patch.object(EV, k, v) for k, v in more.items()]
+        stack = [unittest.mock.patch.object(EV.NS, "doc", lambda: self.WEIGHTS),
+                 unittest.mock.patch.object(EV.NS, "names", lambda: self.NAMES)]
+        # (the game's own part, and the front end's where the shared rules read it there)
+        stack += [unittest.mock.patch.object(o, k, v) for k, v in more.items() for o in (EV, EV.FE) if hasattr(o, k)]
         for p in stack:
             p.start()
             self.addCleanup(p.stop)
@@ -541,7 +541,7 @@ class OwnedMapsTest(unittest.TestCase):
         EV = self.patched(room_objects=self.objs((1, 5, 5, 1), (2, 6, 6, 4)))
         room = lambda e: {"rooms": [{"name": "R", "triggers": [["tile", 5, 5, 9, -1, -1, e]]}]}      # noqa: E731
         maps = {"30": room(1), "31": room(2), "32": room(1), "2": room(1)}
-        self.assertEqual(EV.flag_driven(maps, {32}), {30})      # a harmless script, an owned map, a world map: no
+        self.assertEqual(EV.NS.flag_driven(maps, {32}), {30})      # a harmless script, an owned map, a world map: no
 
     def test_a_trigger_under_a_landing(self):
         def rom_class(events, triggers):
@@ -561,7 +561,7 @@ class OwnedMapsTest(unittest.TestCase):
                    "9": {"cases": [[[], 1], [[], 2]]}}
         maps = {"30": {"tiles": [[1, 1, 9]], "npcs": [], "rooms": [{}]}, **{str(m): {"rooms": [{}]} for m in (40, 41, 42)}}
         # 41's trigger is kept quiet after a warp (flag 509)
-        self.assertEqual(EV.landed_on(rom, maps, {30}, entries), {40: {(7, 8)}})
+        self.assertEqual(EV.NS.landed_on(rom, maps, {30}, entries), {40: {(7, 8)}})
 
     def test_room_changes(self):
         tiles = {5}
@@ -575,7 +575,7 @@ class OwnedMapsTest(unittest.TestCase):
         room = {"name": "R", "dx": 0, "dy": 0, "steps": [[10, 10, 101]], "cut": [2, 3],
                 "triggers": [["tile", 5, 5, 100, -1, -1, 1], ["npc", 5, 6, 100, -1, -1, 4]]}
         entries = {"100": {"cases": [[[], 5], [[], 6]]}, "101": {"cases": [[[], 5]]}}
-        self.assertEqual(EV.room_changes(Rom, {"30": {"rooms": [room]}}, {30}, entries), 2)
+        self.assertEqual(EV.NS.room_changes(Rom, {"30": {"rooms": [room]}}, {30}, entries), 2)
         # the wall's own script; the stairs beside the moved trigger, without their fight; not the ones two cells off
         self.assertEqual(room["shows"], {"1": ["sc_wall", [5]], "2": ["sc_stairs_1", [5]]})
         self.assertEqual(room["triggers"][-1], ["tile", 10, 10, 101, -1, -1, 2])

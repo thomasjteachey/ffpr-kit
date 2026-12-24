@@ -1,5 +1,5 @@
 {
-"_about": "What each of the remaster's own field scripts does to a player who meets it where a mod has its own events: \"reward\" (gives or takes something, changes the party, starts a fight) or \"scene\" (lines and story flags). Written by tools/audit/prscript.py; read by the porter (the package's \"cut\"). \"by_flags\": the ones that go by a story flag, which no port sets as the remaster does (ff5_events.flag_driven). \"shows\": the ones that only show a change of the room (a wall opens), with the script their fight goes on to (ff5_events.room_changes).",
+"_about": "What each of the remaster's own field scripts does to a player who meets it where a mod has its own events: \"reward\" (gives or takes something, changes the party, starts a fight) or \"scene\" (lines and story flags). Written by tools/audit/prscript.py; read by the porter (the package's \"cut\"). \"by_flags\": the ones that go by a story flag, which no port sets as the remaster does (NativeScripts.flag_driven). \"shows\": the ones that only show a change of the room (a wall opens), with the script their fight goes on to (NativeScripts.room_changes).",
 "scripts": {
 "sc_10040_to_30521_9_1": "reward",
 "sc_20050_to_20051_1": "reward",

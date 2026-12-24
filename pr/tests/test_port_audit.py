@@ -462,13 +462,18 @@ class RoomRows(unittest.TestCase):
         self.assertNotIn("cut", self.maps(objs, [(3, 6, "event", 0, 0, 0)], [(7, "R", 2, -1, True)], cut=lambda *a: [])[0])
 
     def test_the_audit_reads_a_row_as_the_kit_does(self):
+        import snes_event_common as C
         from audit import native
         row = {"dx": -32, "dy": 52, "parts": [[-32, 52, 32, 0, 63, 63], [0, 0, 0, 0, 31, 63]],
                "triggers": [["tile", 1, 1, 1000, -1, -1, 4]], "cut": [6]}
         for snes, pr in (((46, 42), (14, 94)), ((15, 46), (15, 46))):
-            self.assertEqual(native.pr_cell(row, *snes), pr)
-            self.assertEqual(native.snes_cell(row, *pr), snes)
-        self.assertEqual(native.pr_cell({"dx": 2, "dy": -3}, 5, 5), (7, 2))
+            self.assertEqual(C.row_cell(row, *snes), pr)
+            self.assertEqual(C.row_snes_cell(row, *pr), snes)
+        self.assertEqual(C.row_cell({"dx": 2, "dy": -3}, 5, 5), (7, 2))
+        # a cell no part of the room takes: none, or where the room's first offset would have it
+        apart = dict(row, parts=[[-32, 52, 32, 0, 63, 63], [0, 0, 0, 0, 31, 20]])
+        self.assertIsNone(C.row_cell(apart, 15, 46))
+        self.assertEqual(C.row_cell(apart, 15, 46, anyway=True), (-17, 98))
         self.assertEqual(native.Rooms.ours(None, row), {4, 6})
 
 
