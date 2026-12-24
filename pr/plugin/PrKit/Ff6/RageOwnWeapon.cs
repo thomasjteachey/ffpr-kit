@@ -1,6 +1,7 @@
 using System;
 using HarmonyLib;
 using Last.Battle;
+using Last.Management;
 
 namespace PrKit.Ff6
 {
@@ -23,8 +24,9 @@ namespace PrKit.Ff6
             active = isActive ?? (() => true);
             // the weapon of the hit's numbers (ParameterProvider.GetWeapon: 0 = the equipped one)
             Hooks.Patch(h, typeof(Serial.FF6.Management.ParameterProvider), "GetRampageNormalAttackWeaponId", typeof(RageOwnWeapon), prefix: nameof(HitWeapon));
-            // the weapon in the character's hands, whose effect and sound the hit shows (UpdateWeapon: 0 = the equipped ones)
-            Hooks.Patch(h, typeof(BattleStatusControl), "GetUniqueFightAttackWeaponId", typeof(RageOwnWeapon), postfix: nameof(HeldWeapon));
+            // the weapon in the character's hands, whose effect and sound the hit shows. BattleStatusControl sets it at every
+            // act and every status update, from three copies of the same code, so it is caught where they all arrive.
+            Hooks.Patch(h, typeof(BattleWeapon), nameof(BattleWeapon.Init), typeof(RageOwnWeapon), prefix: nameof(HeldWeapon));
             // the attack's motion
             Hooks.Patch(h, typeof(Serial.FF6.Battle.AnimStateControllerSerial), "GetMotionType", typeof(RageOwnWeapon), postfix: nameof(Motion));
         }
@@ -44,9 +46,25 @@ namespace PrKit.Ff6
             return false;
         }
 
-        public static void HeldWeapon(BattlePlayerData battlePlayerData, ref int __result)
+        public static void HeldWeapon(BattleWeapon __instance, ref int __0)
         {
-            try { if (__result != 0 && active() && Raging(battlePlayerData)) __result = 0; }
+            try
+            {
+                if (__instance == null || !active()) return;
+                var units = BattlePlugManager.Instance()?.GetPlayerUnits();
+                if (units == null) return;
+                foreach (var unit in units)
+                {
+                    var player = unit?.BattleUnitDataInfo?.BattleSpriteEntity?.TryCast<BattlePlayerEntity>();
+                    if (player == null) continue;
+                    bool right = player.BattleWeaponRight?.Pointer == __instance.Pointer;
+                    if (!right && player.BattleWeaponLeft?.Pointer != __instance.Pointer) continue;
+                    var owned = unit.TryCast<BattlePlayerData>()?.ownedCharacterData;
+                    if (owned == null || !Raging(unit)) return;
+                    __0 = BattleProviderManager.Instance.GetSerialBattleUtility().GetWeaponId(owned, right);
+                    return;
+                }
+            }
             catch (Exception e) { Hooks.WarnOnce("rageweapon.held", e); }
         }
 
