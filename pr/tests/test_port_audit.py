@@ -654,6 +654,9 @@ class Unanswered(unittest.TestCase):
         self.assertIsNone(walker._tied(Seed, 9, 7, 7))
         self.assertEqual(walker._tied(Seed, 9, 3, 4)[1:], ("c5,5", 100))            # the PR cell the party steps onto
         self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("e27", 200))
+        Seed.met = staticmethod(lambda room, entity: {True, False})
+        room["steps"].append([5, 6, 200])
+        self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("c7,7", 200))            # (e27 may be missing: the router's cell)
 
 
 class StoryLayouts(unittest.TestCase):
@@ -728,6 +731,22 @@ class StoryLayouts(unittest.TestCase):
         r = maps["5"]["rooms"][0]
         self.assertEqual(r["entities"]["03"], 8)
         self.assertEqual([t for t in r["triggers"] if t[6] == 8], [["npc", 10, 10, 201, -1, -1, 8]])    # (tied once)
+
+    def test_a_stand_in_is_one_npcs(self):
+        """Two shopkeepers side by side and one event object: it stands for the one on its cell, the other gets its own."""
+        import snes_event_common as C
+        objs = [("ev_a.json", 5, 5, 6, {"entity_id": 7, "script_id": 3})]
+
+        def tied(npcs):
+            maps = {"5": {"tiles": [], "npcs": npcs,
+                          "rooms": [{"id": 31, "name": "R", "dx": 0, "dy": 0, "entities": {}, "triggers": []}]}}
+            left = {5: {0: [("npc", x, y, e, slot) for slot, x, y, e, _b in npcs]}}
+            made = []
+            C.FrontEnd.answer(maps, left, lambda m, r: (64, 64), lambda name: objs, lambda m, slot, *_a: made.append(slot) or True)
+            return [t[1:4] for t in maps["5"]["rooms"][0]["triggers"]], made
+        self.assertEqual(tied([[0, 5, 5, 201, 0x281], [1, 5, 6, 200, 0x280]]), ([[5, 6, 200]], [0]))
+        self.assertEqual(tied([[0, 5, 5, 200, 0x280], [1, 5, 6, 200, 0x280]]), ([[5, 5, 200], [5, 6, 200]], []))   # (one thing, two cells)
+        self.assertEqual(tied([[0, 5, 5, 201, 0x281]]), ([[5, 5, 201]], []))                                      # (nobody else's)
 
 
 class FightsCompared(unittest.TestCase):

@@ -415,8 +415,9 @@ namespace PrKit.Events
 
         // The trigger an action on a PR object means, of the several it can stand for: story variants of one NPC (the one
         // whose show bit is set), an NPC and the step trigger before it, neighbouring step triggers the remaster made one
-        // object. One whose case list runs an event now comes before one that has nothing to do, and among those the step
-        // trigger the party stands on.
+        // object. One whose case list runs an event now comes before one that has nothing to do; among those the step
+        // trigger the party stands on, then the NPC on the cell the party faces (two NPCs side by side the remaster made
+        // one object).
         static SnesEventPackage.Trigger Pick(List<SnesEventPackage.Trigger> hits, int snesMap, SnesEventPackage.Room room, SnesEventPackage.PrRoom pr)
         {
             var shown = hits.Where(t => t.Kind != "npc" || Shown(room, t)).ToList();
@@ -424,7 +425,21 @@ namespace PrKit.Events
             var runs = shown.Where(t => EventOf(t.Event, snesMap) != 0).ToList();
             if (runs.Count < 2) return runs.FirstOrDefault() ?? shown[0];
             (int X, int Y)? on = SnesEventRunner.PlayerCell() is { } cell ? pr.SnesCell(cell.X, cell.Y) : null;
-            return runs.Find(t => t.Kind == "tile" && (t.X, t.Y) == on) ?? runs[0];
+            var ahead = on is { } o ? Ahead(o) : null;
+            return runs.Find(t => t.Kind == "tile" && (t.X, t.Y) == on) ?? runs.Find(t => t.Kind == "npc" && (t.X, t.Y) == ahead) ?? runs[0];
+        }
+
+        // the cell the party faces from (x, y); null without a field
+        static (int X, int Y)? Ahead((int X, int Y) from)
+        {
+            switch (SnesEventRunner.Host.Quantity(null, "facing"))
+            {
+                case 0: return (from.X, from.Y - 1);
+                case 1: return (from.X + 1, from.Y);
+                case 2: return (from.X, from.Y + 1);
+                case 3: return (from.X - 1, from.Y);
+                default: return null;
+            }
         }
 
         static bool Shown(SnesEventPackage.Room room, SnesEventPackage.Trigger t)

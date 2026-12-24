@@ -603,7 +603,8 @@ class FrontEnd:
             remaster's on the cell is tied to it as a PASS trigger.
           - an NPC a scene actor match already gave a PR object (the room's "entities"): that object, GATED.
           - an NPC with a scripted object of the remaster's on its cell or beside it (stand_ins): that object, STAND_IN
-            (its own script, which a port may have edited to give the mod's reward, never runs).
+            (its own script, which a port may have edited to give the mod's reward, never runs). Not one that is already
+            another NPC's, or stands on another's cell: with both there, only one of the two could ever be talked to.
           - any other NPC: an NPC object of the port's own, add_npc(m, slot, entry, x, y, room, (PR x, PR y),
             look) -> whether it made one. look: the asset of the remaster's object tied to the NPC, which can be missing,
             or None. (The router hides the port's while that one is there.)
@@ -619,6 +620,13 @@ class FrontEnd:
             def held(k, x, y):
                 at = row_cell(d["rooms"][k], x, y)
                 return at if at is not None and 0 <= at[0] < sizes[k][0] and 0 <= at[1] < sizes[k][1] else None
+
+            def taken(r, at, entry, o):
+                """Whether PR object o is, or stands where, an NPC with another entry on another cell than PR cell at."""
+                eid = o[4].get("entity_id")
+                mine = {(t[1], t[2], t[3]) for t in r["triggers"] if t[0] == "npc" and t[6] == eid}
+                mine |= {(n[1], n[2], n[3]) for n in d["npcs"] if row_cell(r, n[1], n[2]) == (o[2], o[3])}
+                return any(e != entry and row_cell(r, x, y, anyway=True) != at for x, y, e in mine)
             for k, rows in sorted(by_room.items()):
                 r, objs = d["rooms"][k], None
                 for kind, x, y, entry, slot in rows:
@@ -647,7 +655,7 @@ class FrontEnd:
                                            if t == DOOR_TYPE and (ox, oy) == at and "entity_id" in p}):
                             r["triggers"].append(["tile", x, y, entry, -1, -1, eid, PASS])
                             tally["door_triggers"] += 1
-                    elif eids := stand_ins(objs, *at):
+                    elif eids := stand_ins([o for o in objs if not taken(r, at, entry, o)], *at):
                         for eid in eids:
                             r["triggers"].append(["npc", x, y, entry, -1, -1, eid, STAND_IN])
                         tally["stand_ins"] += 1
