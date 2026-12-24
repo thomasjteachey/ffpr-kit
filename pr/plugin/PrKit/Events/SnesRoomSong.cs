@@ -69,8 +69,9 @@ namespace PrKit.Events
         public static bool PlayBgm_Prefix(ref int __0, ref bool __result)
         {
             if (coming < 0 || !SnesEventRunner.Busy) return true;
-            if (coming > 0) { __0 = coming; return true; }
-            __result = true;        // silence: nothing to start
+            __0 = coming;
+            if (coming > 0 && !(AudioManager.Instance is { } audio && Plays(audio) == coming)) return true;
+            __result = true;        // silence, or it plays already: nothing to start
             return false;
         }
 
