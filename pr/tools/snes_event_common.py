@@ -87,7 +87,10 @@ def pack(spans):
 # --- the shared front end ----------------------------------------------------------------------------------------------
 
 NPC_TYPE = 6                      # PR map object types: an NPC
+POINT_TYPE = 0                    # ... an arrival point (PointIn)
 DOOR_TYPE = 3                     # ... a door (GotoMap)
+WALL = 1                          # a collision layer's closed cell
+DOORSTEP = 2                      # cells: how far the PR moved a doorstep the SNES lands on
 CHEST_TYPE = 7                    # ... a treasure chest
 # A trigger row's eighth column (PrKit SnesEventPackage.TriggerRole): what the PR object is to the SNES trigger it is
 # tied to. None: the object is the trigger. PASS: a door on a step trigger's cell, which gives way to the trigger's
@@ -336,6 +339,8 @@ class FrontEnd:
       dialect(), check_dialect(d), _load(...)   the dialect, its check, ROM bytes for the CLI
       room_size(name), part_area(m, room, dx, dy)   (optional) a PR room's cells; the SNES cells one of a map's rooms takes
       is_world(m), warp_commands(rom)           (for rooms_in_use) a world map; [(event, SNES map, x, y)] of every warp
+      calls(rom, e), event_bytes(rom, e), warp_at(code, pos, op, n), _room_ids()    (for ways and doors) event e and the
+        events it calls; its commands; (SNES map, x, y) a warp lands on, or None; {PR room name: its PR map id}
     The package's game parts (entries, dialogue, warps and PR ops) are passed to the methods that use them."""
 
     def __init__(self, spec, patch_args=False, own_default="changed", dialect_source="the dialect's source"):
@@ -345,6 +350,8 @@ class FrontEnd:
         self.dialect_source = dialect_source
         self.room_objects = lru_cache(maxsize=None)(self._room_objects)
         self.points = lru_cache(maxsize=None)(self._points)
+        self.doors = lru_cache(maxsize=None)(self._doors)
+        self.walls = lru_cache(maxsize=None)(self._walls)
 
     # --- events ---
 
@@ -454,7 +461,7 @@ class FrontEnd:
     def _points(self, name):
         """[(point id, x, y)] of a PR room's arrival points (PointIn objects)."""
         return [(p.get("object_id", 0), x, y) for fn, t, x, y, p in self.room_objects(name)
-                if t == 0 and fn == "entity_default.json"]
+                if t == POINT_TYPE and fn == "entity_default.json"]
 
     def warp(self, dest, x, y):
         """[PR map id, arrival point, SNES map] for an SNES map and cell: the arrival point nearest the cell in the
@@ -474,6 +481,79 @@ class FrontEnd:
             px, py = x + dx, y + dy
             best = min(pts, key=lambda q: (abs(q[1] - px) + abs(q[2] - py), q[0]))
             return [pid, best[0], dest]
+        return None
+
+    def landings(self, rom, event):
+        """[(SNES map, x, y)]: where an event's warps land, in order (the events it calls included)."""
+        g = self.g
+        return [at for e in g.calls(rom, event) for body in [g.event_bytes(rom, e)]
+                for pos, op, n in self.walk(body, 0, rom.dl) if (at := g.warp_at(body, pos, op, n))]
+
+    def ways(self, rom, cases):
+        """[(SNES map, x, y, SNES map, x, y)]: every way from a cell to a cell: the maps' exits, and the warps of the
+        events their step triggers can run."""
+        out, lands, lists = [], lru_cache(maxsize=None)(lambda e: self.landings(rom, e)), cases(rom)
+        for m, rows in rom.map_triggers().items():
+            for x, y, kind, a, b, c in rows:
+                if kind == "exit":
+                    out.append((m, x, y, a, b, c))
+                elif a < len(lists):
+                    out += [(m, x, y, *at) for _conds, e in lists[a][0] for at in lands(e)]
+        return out
+
+    def _doors(self, name):
+        """{(x, y): {(PR room, its cell or None)}}: where the doors of a PR room lead, in any of its layouts."""
+        names = {i: n for n, i in self.g._room_ids().items()}
+        out = {}
+        for _fn, t, x, y, p in self.room_objects(name):
+            to = names.get(p.get("map_id")) if t == DOOR_TYPE else None
+            if to:
+                at = next(((q[1], q[2]) for q in self.points(to) if q[0] == p.get("point_id")), None)
+                out.setdefault((x, y), set()).add((to, at))
+        return out
+
+    def _walls(self, name):
+        """{(x, y)}: the cells of a PR room nobody walks on (every collision layer closed)."""
+        path = os.path.join(self.room_dir(name), "collision.json")
+        if not os.path.exists(path):
+            return frozenset()
+        with open(path, encoding="utf-8") as f:
+            layers = [lay for lay in json.load(f)["layers"] if lay.get("width")]
+        w = layers[0]["width"] if layers else 1
+        return frozenset((i % w, i // w) for i, v in enumerate(zip(*(lay["data"] for lay in layers))) if set(v) == {WALL})
+
+    def landing(self, rows, dest, x, y, added, facing=None, size=None):
+        """[PR map id, arrival point, SNES map] of a warp to SNES map `dest`'s cell (x, y), on that very cell: a scene
+        goes on from where the party stands, so the game's nearest arrival point won't do. rows: the map's PR rooms (the
+        package's room rows), the first that draws the cell taken; None where none does. A point of the room on the
+        cell that faces the way the party arrives is used as it is, else one is added: added {(PR map id, room): [(point
+        id, x, y, SNES map, direction or None)]} is the port's list for all its warps. A cell the PR closed beside an
+        open one is a doorstep it moved: the open one is taken (the player may go on from there). size: a room's
+        (width, height), where it isn't the game's."""
+        for r in rows:
+            at = row_cell(r, x, y)
+            w, h = size or self.g.room_size(r["name"])
+            if at and size:
+                at = at[0] % w, at[1] % h         # (a map of its own is the SNES map whole, wrapped at its edges)
+            if at is None or not (0 <= at[0] < w and 0 <= at[1] < h):
+                continue
+            pts, walls = self.points(r["name"]), () if size else self.walls(r["name"])
+            if at in walls:
+                spots = {(q[1], q[2]) for q in pts}
+                near = [(abs(ax) + abs(ay), c not in spots, c) for ax in range(-DOORSTEP, DOORSTEP + 1)
+                        for ay in range(-DOORSTEP, DOORSTEP + 1) if abs(ax) + abs(ay) <= DOORSTEP
+                        for c in [(at[0] + ax, at[1] + ay)] if 0 <= c[0] < w and 0 <= c[1] < h and c not in walls]
+                at = min(near)[2] if near else at
+            way = None if facing is None else 1 << facing
+            faces = {p.get("object_id", 0): p.get("direction") for fn, t, _x, _y, p in self.room_objects(r["name"])
+                     if t == POINT_TYPE and fn == "entity_default.json"}
+            mine = added.setdefault((r["id"], r["name"]), [])
+            have = [q[0] for q in pts if (q[1], q[2]) == at and way in (None, faces.get(q[0]))] + \
+                   [q[0] for q in mine if (q[1], q[2]) == at and way in (None, q[4])]
+            if not have:
+                have = [max([q[0] for q in pts] + [q[0] for q in mine] + [0]) + 1]
+                mine.append((have[0], *at, dest, way))
+            return [r["id"], have[0], dest]
         return None
 
     # --- owned maps ---
@@ -703,12 +783,13 @@ class FrontEnd:
         row["choice_keys"] = []
         return row
 
-    def maps(self, rom, npc=None, room=None, al=None, cut=None):
+    def maps(self, rom, npc=None, room=None, al=None, cut=None, empty=()):
         """{SNES map: its tiles, NPCs and PR rooms (entities and trigger objects)}. npc(m, slot, script, x, y, PR object,
         entities, triggers) -> True when the game placed that NPC itself; room(m, objs, dx, dy, entities): more
         entities for a room after its NPCs; al: the alignment to use (alignment()); cut(m, room name, objs, triggers,
         cell) -> the entity ids of the room's objects whose own script must not start while the room stands for m (the
-        room row's "cut": SnesEventRouter).
+        room row's "cut": SnesEventRouter). empty: maps to list although they have no trigger and no NPC (a way leads
+        there: a warp needs the room to arrive in, and the router an answer other than their twin).
         A room the alignment names more than once for one map holds parts of it the remaster moved apart (FF V's Big
         Bridge): one row with its first part's dx and dy, and all of them in "parts" ([[dx, dy, x0, y0, x1, y1]]: the
         SNES cells each takes; the first that holds a cell wins)."""
@@ -717,7 +798,7 @@ class FrontEnd:
         out = {}
         mt, mn = rom.map_triggers(), rom.npcs()
         switch = getattr(rom, "npc_switch", lambda sc: sc)
-        for m in sorted(set(mt) | set(mn)):
+        for m in sorted(set(mt) | set(mn) | set(empty) & set(al)):
             tiles = [[x, y, g.TRIGGER_BASE + a] for x, y, kind, a, _b, _c in mt.get(m, []) if kind == "event"]
             npcs = [[slot, x, y, g.NPC_BASE + sc, g.NPC_BIT + switch(sc)] for slot, sc, x, y in mn.get(m, [])]
             rooms, places = [], {}
@@ -808,15 +889,27 @@ class FrontEnd:
         area = getattr(self.g, "part_area", None)
         return area(m, rname, dx, dy) if area else None
 
-    @staticmethod
-    def exits(rom, maps):
-        """{SNES map: [the other maps its exits lead to]}."""
-        out = {}
+    def exits(self, rom, maps, cases=None):
+        """The package's ways out of its maps, for the router's choice among the SNES maps a PR room stands for: "exits"
+        {SNES map: [[x, y, the map the exit there leads to]]}, and with cases (fn(rom) -> the triggers' case lists)
+        [x, y, -1, entry] for a step trigger whose events can warp, and "lands" {event: [the maps its warps lead to]}."""
+        out, lands, lists = {}, {}, cases(rom) if cases else []
         for m, rows in rom.map_triggers().items():
-            to = sorted({a for _x, _y, kind, a, _b, _c in rows if kind == "exit" and a != m})
-            if to and str(m) in maps:
-                out[str(m)] = to
-        return out
+            if str(m) not in maps:
+                continue
+            mine = []
+            for x, y, kind, a, _b, _c in rows:
+                if kind == "exit":
+                    mine.append([x, y, a])
+                elif a < len(lists):
+                    evs = {e for _conds, e in lists[a][0] if e}
+                    for e in evs - set(lands):
+                        lands[e] = list(dict.fromkeys(at[0] for at in self.landings(rom, e)))
+                    if any(lands[e] for e in evs):
+                        mine.append([x, y, -1, self.g.TRIGGER_BASE + a])
+            if mine:
+                out[str(m)] = mine
+        return {"exits": out, "lands": {str(e): to for e, to in sorted(lands.items()) if to}} if cases else {"exits": out}
 
     @staticmethod
     def packs(groups, parties, rare_odds=0):
@@ -833,9 +926,9 @@ class FrontEnd:
                 row["rare"] = {"formation": second, "party": second + 1, "odds": rare_odds}
         return out
 
-    def document(self, name, code, events, entries, dialog, items, packs, maps, owned, ops, warps, exits,
+    def document(self, name, code, events, entries, dialog, items, packs, maps, owned, ops, warps, ways,
                  songs=None, sounds=None, **extra):
-        """The package dict, in the order the VM's tools write it."""
+        """The package dict, in the order the VM's tools write it. ways: exits()."""
         out = {
             "version": self.g.VERSION, "name": name, "game": self.g.GAME,
             "code_base": 0, "code": base64.b64encode(code).decode("ascii"),
@@ -851,7 +944,7 @@ class FrontEnd:
             "pr_ops": ops, "pr_ops_room": {},
             "warps": warps,
             "parents": {"warps": [], "maps": {}},
-            "exits": exits,
+            **ways,
         }
         out.update(extra)
         return out

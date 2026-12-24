@@ -94,7 +94,6 @@ def script_op(name, i=(), s=(), comment="", r=()):
             "type": 1, "comment": comment}
 
 
-ADDED_POINT_ENTITY_FIRST = 9500   # entity ids of the arrival points a port adds to a host room (point id added)
 
 class Port(SnesPort):
     # FF V ports default to the PR's combat (user, 2026-12-11): no FF V AI or engine dialect yet
@@ -976,8 +975,8 @@ class Port(SnesPort):
         return pkg.get("songs", {}).get(str(pkg["maps"].get(str(m), {}).get("song")))
 
     def added_points(self, added):
-        """The arrival points the event package adds to host rooms (a warp into a hosted SNES map lands on its own
-        cell): a copy of the room's first arrival point (PointIn) at each cell, written into entity_default."""
+        """The arrival points the event package adds to the rooms (a warp lands on its own cell, facing its way): a copy
+        of the room's first arrival point (PointIn) at each cell, written into entity_default."""
         for rows in added.values():
             rname = rows[0]["room"]
             f = os.path.join(self.gd.root, *self._room_rel(rname), "entity_default.json")
@@ -1006,10 +1005,12 @@ class Port(SnesPort):
                     if prop["name"] == "object_id":
                         prop["value"] = r["point"]
                     elif prop["name"] == "entity_id":
-                        prop["value"] = ADDED_POINT_ENTITY_FIRST + r["point"]
+                        prop["value"] = self.ADDED_POINT_ENTITY_FIRST + r["point"]
+                    elif prop["name"] == "direction" and "direction" in r:
+                        prop["value"] = r["direction"]
                 layer["objects"].append(o)
             self.mm.asset(group, rel, doc)
-            self.log(f"host room {rname}: {len(rows)} arrival points added")
+            self.log(f"room {rname}: {len(rows)} arrival points added")
 
     def _room_rel(self, rname):
         """(group, path parts...) of a PR room's folder in the extracted data."""
@@ -1383,14 +1384,15 @@ class Port(SnesPort):
                     missing[kind or "unknown"] += 1
             return [new] if new else None
 
-        # host rooms a known patch names for SNES maps no PR room stands for (data "room_hosts")
-        hosts = {int(m): h for p in self.patches for m, h in p.get("data", {}).get("room_hosts", {}).items()}
+        # host rooms for the SNES maps no PR room stands for: a known patch's own (data "room_hosts"), the game's
+        rom = EV.Rom(mod, van)
+        mine = {int(m): h for p in self.patches for m, h in p.get("data", {}).get("room_hosts", {}).items()}
+        hosts = EV.room_hosts(rom, mine)
         pkg = EV.package(mod, self.name, vanilla=van, own="changed", items=items, parties=parties,
                          battle_groups=EV.battle_groups(mod), pr_ops=pr_ops, hosts=hosts,
                          dialog={**{str(i): r for i, r in self.dialog_rows().items()},
                                  **{str(i): {"text": t} for i, t in self.inn_lines.items()}},
                          monsters=self.idm.monsters, **audio)
-        rom = EV.Rom(mod, van)
         if not pkg["owned"]:
             self.report["events"] = {"owned_maps": 0}
             self.log("events: the mod changes no event (nothing for the VM)")
@@ -1404,9 +1406,10 @@ class Port(SnesPort):
             self.added_npcs(pkg["added"])
         if pkg.get("added_points"):
             self.added_points(pkg["added_points"])
-        # Keep the published IDs of gameplay rooms when adding a hosted opening scene.
+        # A new PR map takes the next free id, and a save keeps the id of the map it was made on: the mod's gameplay
+        # rooms first, then its hosted opening scene, then the game's own (each group's ids stay when a later one grows).
         opening_map = (pkg.get("start") or {}).get("snes_map")
-        for m, h in sorted(hosts.items(), key=lambda pair: (pair[0] == opening_map, pair[0])):
+        for m, h in sorted(hosts.items(), key=lambda pair: (pair[0] not in mine, pair[0] == opening_map, pair[0])):
             if h.get("own_map"):
                 self.own_map(pkg, m, h)
         # items whose field use runs a trigger list (port_item_events): by PR content, the kit's KIT:item_event

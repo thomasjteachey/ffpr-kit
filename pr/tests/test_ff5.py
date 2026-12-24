@@ -468,11 +468,105 @@ class MapTwinsTest(unittest.TestCase):
         self.assertEqual(got[5], [(30, "Map_3_1", 0, 0, False)])
         self.assertEqual(left, {6: "twins in 2 places", 7: "no twin"})
 
+    def test_settle(self):
+        # maps 5 and 6 share one layout, which the PR drew twice (A and B); the world's exits (10,10) and (20,20) lead to
+        # them, and the PR's doors there to A and to B
+        import snes_map_twins as T
+        rows = [(50, "A", 0, 0, True), (51, "B", 0, 0, True)]
+        al = {0: [(1, "World", 0, 0, True)], 5: rows, 6: rows}
+        ways = [(0, 10, 10, 5, 3, 3), (0, 20, 20, 6, 3, 3), (5, 3, 4, 0, 10, 11), (6, 3, 4, 0, 20, 21)]
+        doors = {"World": {(10, 10): {("A", (3, 3))}, (20, 20): {("B", (3, 3))}},
+                 "A": {(3, 4): {("World", (10, 11))}}, "B": {(3, 4): {("World", (20, 21))}}}
+        keys = {0: ["world"], 5: ["town"], 6: ["town"]}
+
+        def rooms(al, **more):
+            got = T.settle(al, keys, ways, lambda room: doors.get(room, {}), lambda room, x, y: 0 <= x < 64 and 0 <= y < 64,
+                           [0], **more)
+            return {m: sorted(r[1] for r in got.get(m, ())) for m in (5, 6)}
+        self.assertEqual(rooms(al), {5: ["A"], 6: ["B"]})
+        # a map no tile was matched for takes the room its door leads to
+        self.assertEqual(rooms({0: al[0], 5: rows}), {5: ["A"], 6: ["B"]})
+        # a map whose rooms are written by hand keeps them
+        self.assertEqual(rooms(al, fixed={6}), {5: ["A"], 6: ["A", "B"]})
+
     @unittest.skipUnless(HAVE_ROM, "needs the RPGe ROM")
     def test_ff5(self):
         import ff5_events as EV
         self.assertGreater(len(EV.alignment()), len(EV.alignment(twins=False)) + 200)
         self.assertEqual([r[1] for r in EV.alignment()[265]], ["Map_20190"])    # a mod's map 265, a twin
+
+
+class WaysTest(unittest.TestCase):
+    """Where the SNES ways and the PR's doors lead, and where a warp arrives (snes_event_common.FrontEnd)."""
+
+    def front(self, objs, walls=()):
+        import snes_event_common as C
+
+        class Game:
+            TRIGGER_BASE = 1000
+            calls = staticmethod(lambda rom, e: {1: [1, 2], 2: [2], 3: [3]}.get(e, []))
+            event_bytes = staticmethod(lambda rom, e: {1: b"\x01", 2: b"\x02\x03", 3: b"\x01"}[e])
+            warp_at = staticmethod(lambda code, pos, op, n: {2: (7, 1, 2), 3: (8, 3, 4)}.get(op))
+            room_size = staticmethod(lambda name: (20, 20))
+            _room_ids = staticmethod(lambda: {"A": 50, "B": 51})
+        fe = C.FrontEnd.__new__(C.FrontEnd)
+        fe.g = Game
+        fe.walk = lambda code, start, dl: [(i, op, 1) for i, op in enumerate(code)]
+        fe.room_objects = lambda name: objs.get(name, [])
+        fe.points = lambda name: [(p["object_id"], x, y) for _fn, t, x, y, p in objs.get(name, []) if t == 0]
+        fe.walls = lambda name: frozenset(walls)
+        return fe
+
+    class Rom:
+        dl = None
+        map_triggers = staticmethod(lambda: {5: [(1, 1, "exit", 6, 9, 9), (2, 2, "event", 0, 0, 0), (3, 3, "event", 1, 0, 0),
+                                                 (4, 4, "exit", 5, 0, 0)]})
+
+    def test_ways_and_the_packages_exits(self):
+        fe = self.front({})
+        self.assertEqual(fe.landings(self.Rom, 1), [(7, 1, 2), (8, 3, 4)])         # the event it calls included
+        ways = fe.ways(self.Rom, lambda rom: [([(None, 1)], []), ([(None, 3)], [])])
+        self.assertEqual(ways, [(5, 1, 1, 6, 9, 9), (5, 2, 2, 7, 1, 2), (5, 2, 2, 8, 3, 4), (5, 4, 4, 5, 0, 0)])
+        got = fe.exits(self.Rom, {"5": {}}, lambda rom: [([(None, 1), (None, 0)], []), ([(None, 3)], [])])
+        self.assertEqual(got, {"exits": {"5": [[1, 1, 6], [2, 2, -1, 1000], [4, 4, 5]]}, "lands": {"1": [7, 8]}})
+        self.assertEqual(fe.exits(self.Rom, {"5": {}}), {"exits": {"5": [[1, 1, 6], [4, 4, 5]]}})
+
+    def test_doors(self):
+        objs = {"A": [("entity_default.json", 3, 4, 5, {"map_id": 51, "point_id": 2}),
+                      ("ev_1.json", 3, 6, 6, {"map_id": 99, "point_id": 1})],
+                "B": [("entity_default.json", 0, 8, 9, {"object_id": 2})]}
+        self.assertEqual(self.front(objs)._doors("A"), {(4, 5): {("B", (8, 9))}})
+
+    def test_landing(self):
+        point = lambda i, x, y, way: ("entity_default.json", 0, x, y, {"object_id": i, "direction": way})     # noqa: E731
+        fe = self.front({"A": [point(1, 5, 5, 4), point(3, 9, 9, 1)]}, walls={(12, 12), (12, 13)})
+        rows, added = [{"id": 50, "name": "A", "dx": 1, "dy": 0}], {}
+        land = lambda x, y, way=None, **k: fe.landing(rows, 7, x, y, added, way, **k)                         # noqa: E731
+        self.assertEqual(land(4, 5, 2), [50, 1, 7])            # the room's own point on the cell, facing down
+        self.assertEqual(added, {(50, "A"): []})
+        self.assertEqual(land(4, 5, 0), [50, 4, 7])            # facing up: a point of the port's
+        self.assertEqual(land(4, 5, 0), [50, 4, 7])            # the same landing again
+        self.assertEqual(land(2, 2), [50, 5, 7])
+        self.assertEqual(land(11, 12), [50, 6, 7])             # a closed cell: the open one beside it
+        self.assertEqual(added[50, "A"][:2], [(4, 5, 5, 7, 1), (5, 3, 2, 7, None)])
+        self.assertNotIn(added[50, "A"][2][1:3], {(12, 12), (12, 13)})
+        self.assertIsNone(land(40, 4))                         # no room draws it
+        self.assertEqual(land(67, 5, size=(64, 64)), [50, 7, 7])        # a map of its own wraps
+        self.assertEqual(added[50, "A"][3][1:3], (4, 5))
+
+
+class RoomHostsTest(unittest.TestCase):
+    """The rooms given to SNES maps the PR has none for: the game's (data/ff5_room_hosts.json) and the mod's own."""
+
+    @unittest.skipUnless(HAVE_ROM, "needs the RPGe ROM")
+    def test_ff5(self):
+        import ff5_events as EV
+        with open(F5.vanilla_rom_path(), "rb") as f:
+            rom = EV.Rom(f.read())
+        mine = {118: {"room": "Map_20011", "dx": 1, "dy": 1}}
+        got = EV.room_hosts(rom, mine)
+        self.assertEqual(got[118], mine[118])                                       # the mod's comes first
+        self.assertEqual(got[511]["room"], "Map_30061_6")
 
 
 class RoomPairsTest(unittest.TestCase):
