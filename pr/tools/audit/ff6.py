@@ -5,7 +5,8 @@ import contextlib
 
 def records(rom_path, vanilla=False):
     """{PR table: {PR row id: the SNES record}} of a ROM: spells, monsters (with their steal and drop bytes), items,
-    weapons and armor. vanilla=True: by the vanilla game's own slots (no mod's id overrides)."""
+    weapons and armor. vanilla=True: by the vanilla game's own slots (no mod's id overrides). With a mod's item identity
+    a monster's item bytes name the vanilla slots of the same items, so that they compare with vanilla's."""
     import ff6snes as S
     import idmap as M
     rom = S.Rom(rom_path)
@@ -14,10 +15,12 @@ def records(rom_path, vanilla=False):
         k = M.spell(i)
         if k is not None and i != 255:
             out["ability"].setdefault(int(k), bytes(d))
+    van_slot = {} if vanilla or not M.ITEM_OVERRIDES else {M.default_item(i): i for i in range(255)}
+    item_byte = lambda b: van_slot.get(M.item(b), b) if b != 0xFF else b  # noqa: E731
     for e in S.enemies(rom):
         k = M.monster(e.id)
         if k is not None and not S.blank_enemy(rom, e.id):
-            out["monster"].setdefault(int(k), bytes(e.raw) + bytes(e.items))
+            out["monster"].setdefault(int(k), bytes(e.raw) + bytes(map(item_byte, e.items)))
     for it in S.items(rom):
         m = (M.default_item if vanilla else M.item)(it.id)
         if m and m[0] in out:
