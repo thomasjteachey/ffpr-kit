@@ -21,15 +21,17 @@ namespace PrKit.Events
     // Rooms the VM doesn't own keep the PR's own events. Last.* only: every PR's field asks the same way.
     //
     // Several SNES maps can share one PR room (story copies of a place, lookalikes, the other world's twin). Which one
-    // the room is now (Choose), in order: the SNES map the VM's own warp named; else the maps the room before's SNES
-    // exits lead to (the package's exits), when any of them is drawn here; then, among those, the map with the most
-    // trigger objects on the field that no other candidate has (the PR's load script shows the story layer that fits
+    // the room is now (Choose), in order: the SNES map the VM's own warp named; else the map the SNES door the party left
+    // the room before through leads to, by the story state where the SNES asks it (SnesEventPackage.LeadsTo; without a
+    // door there, the maps any way out of that room leads to); then, among those, the map with the most trigger
+    // objects on the field that no other candidate has (the PR's load script shows the story layer that fits
     // the story state), then the most on the field; then the package's Rank (own over copy).
     public static class SnesEventRouter
     {
         public static bool On;
         static bool patched;
         static int lastRevision = -1, arrivedPr = -1, arrivedSnes = -1, choiceRevision = -1, prevSnes = -1;
+        static (int X, int Y)? prevCell;      // the SNES cell of prevSnes the party was last seen on
         static bool entranceDue;
         static int changedFrame;
         static (int SnesMap, SnesEventPackage.Room Room, SnesEventPackage.PrRoom Pr)? choice;
@@ -108,8 +110,8 @@ namespace PrKit.Events
             if (!On || SnesEventRunner.Package == null) return false;
             try
             {
+                Walked(true);
                 if (SnesEventRunner.Busy || MapScripts.Busy || FieldMaps.MainGameState != SubSceneManagerMainGame.State.Player) return false;
-                Walked();
                 var here = Here();
                 if (here == null || here.Value.Pr.Steps.Count == 0) return false;
                 var cell = SnesEventRunner.PlayerCell();
@@ -147,11 +149,12 @@ namespace PrKit.Events
         // another room. Called before the router reads any trigger's case list, and each frame. An event's own steps and
         // warps are the VM's (it clears as the SNES does, and a bit an event sets before it warps stays set on arrival:
         // that is how it keeps the trigger it lands on quiet).
-        static void Walked()
+        // stepped: at the game's own report of a step (a game whose dialect clears nothing is only looked at then).
+        static void Walked(bool stepped = false)
         {
             var d = SnesEventRunner.Dialect;
             var s = SnesEventRunner.State;
-            if (d == null || s == null || (d.StepClears.Length == 0 && d.LoadClears.Length == 0)) return;
+            if (d == null || s == null || (!stepped && d.StepClears.Length == 0 && d.LoadClears.Length == 0)) return;
             var f = FieldMaps.Active;
             var cell = f == null ? null : SnesEventRunner.PlayerCell();
             if (cell == null) return;
@@ -207,10 +210,15 @@ namespace PrKit.Events
             if (all.Count == 1) { LastChoice = $"map {pr}: SNES map {all[0].SnesMap} (the only one)"; return all[0]; }
             var set = all;
             string why = "";
-            if (prevSnes >= 0 && p.Exits.TryGetValue(prevSnes, out var to))
+            if (prevSnes >= 0)
             {
-                var near = all.Where(c => to.Contains(c.SnesMap)).ToList();
-                if (near.Count > 0) { set = near; why = $"exits of SNES map {prevSnes}; "; }
+                var to = p.LeadsTo(prevSnes, prevCell, all.Select(c => c.SnesMap).ToHashSet(), e => EventOf(e, prevSnes));
+                if (to.Count > 0)
+                {
+                    set = all.Where(c => to.Contains(c.SnesMap)).ToList();
+                    why = $"ways out of SNES map {prevSnes}{(prevCell is { } a ? $" at ({a.X},{a.Y})" : "")}; ";
+                }
+                if (set.Count == 1) { LastChoice = $"map {pr}: SNES map {set[0].SnesMap} ({why}the only one)"; return set[0]; }
             }
             // the field's evidence: each candidate's trigger objects that are on the field, first those no other candidate
             // has (an object several share says nothing). An object that isn't there counts for nothing: an NPC can be
@@ -502,15 +510,13 @@ namespace PrKit.Events
             if (!On || SnesEventRunner.Package == null) return;
             var f = FieldMaps.Active;
             if (f == null) return;
-            ShowAdded(f.Value.MapId);
-            ShowRoomChange(f.Value.Revision);
-            Walked();
-            if (stepPoll) PollStep(f.Value.Revision);
-            SnesRoomSong.Update();
+            // (before anything asks which SNES map the new room stands for)
             if (f.Value.Revision != lastRevision)
             {
-                // the room left: its SNES map is where the next room's exits are read from
-                prevSnes = choiceRevision == lastRevision && choice != null ? choice.Value.SnesMap : -1;
+                // the room left: its SNES map, and the cell the party left it from, say where its door led
+                bool known = choiceRevision == lastRevision && choice != null;
+                prevSnes = known ? choice.Value.SnesMap : -1;
+                prevCell = known && stood is { } s && s.Revision == lastRevision ? choice.Value.Pr.SnesCell(s.X, s.Y) : null;
                 if (f.Value.MapId != arrivedPr) arrivedPr = arrivedSnes = -1;
                 lastRevision = f.Value.Revision;
                 events.Clear();     // a room load reads the NPCs' events from the map again
@@ -520,6 +526,11 @@ namespace PrKit.Events
                 entranceDue = !SnesEventRunner.Busy;
                 changedFrame = UnityEngine.Time.frameCount;
             }
+            ShowAdded(f.Value.MapId);
+            ShowRoomChange(f.Value.Revision);
+            Walked();
+            if (stepPoll) PollStep(f.Value.Revision);
+            SnesRoomSong.Update();
             // the choice reads the field's objects: only once the room's own load script has placed them
             if (!entranceDue || UnityEngine.Time.frameCount - changedFrame < 3 || MapScripts.Busy || SnesEventRunner.Busy) return;
             entranceDue = false;

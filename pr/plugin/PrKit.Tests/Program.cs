@@ -39,6 +39,7 @@ static class Program
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
         Test("event package: a battle group's second formation", EventPackageRareBattle);
+        Test("event package: the SNES map a door leads to, by its cell and the story", EventPackageLeadsTo);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
@@ -317,6 +318,29 @@ static class Program
         }
         Eq("True", (rare > 850 && rare < 1150).ToString(), "one time in four: " + rare);
         Eq("8 -1", $"{packs[13].Choose(rng)} {packs[14].Choose(rng)}", "one formation; no PR party");
+    }
+
+    static void EventPackageLeadsTo()
+    {
+        // map 73: a door to 72, one to 76, a trigger over a door (the event of entry 9 warps to 76 or 80), one to itself
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "events": [], "entries": {"9": {"cases": [[[[43, 1]], 5], [[], 6]]}}, "maps": {},
+             "exits": {"73": [[33, 57, 72], [20, 20, 76], [40, 10, -1, 9], [40, 10, 72], [50, 50, 73]], "5": [156, 190]},
+             "lands": {"5": [79, 76], "6": [80]}}
+            """);
+        var p = PrKit.Events.SnesEventPackage.Parse(doc.RootElement);
+        string To(int from, (int, int)? at, int ev, params int[] among) =>
+            string.Join(",", p.LeadsTo(from, at, among, _ => ev).OrderBy(m => m));
+        Eq("72", To(73, (33, 56), 0, 72, 76, 80), "the door beside the cell");
+        Eq("76", To(73, (20, 20), 0, 72, 76, 80), "the other door");
+        Eq("76", To(73, (40, 10), 5, 72, 76, 80), "the trigger comes before the exit: the event's room among these");
+        Eq("80", To(73, (40, 10), 6, 72, 76, 80), "the same door at another point of the story");
+        Eq("72", To(73, (40, 10), 0, 72, 76, 80), "no event: the exit");
+        Eq("73", To(73, (50, 50), 0, 72, 73), "a door back into the map itself");
+        Eq("72,73,76,80", To(73, (1, 1), 0, 72, 73, 76, 80, 90), "no door there: every way out, and the map itself");
+        Eq("72,76", To(73, null, 0, 72, 76), "the cell unknown");
+        Eq("156", To(5, (0, 0), 0, 156, 210), "a package with maps only");
+        Eq("", To(1, null, 0, 72), "no way known");
     }
 
     static void EventVmOwnClears()

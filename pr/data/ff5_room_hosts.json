@@ -1,0 +1,5 @@
+{
+"_about": "SNES maps the remaster has no room for, and the PR room each one stands in: a PR map of its own copied from that room (snes_port.SnesPort.own_map: \"own_map\" says its size), PR cell = SNES cell + (dx, dy), wrapped at the map's edges. A port gets the ones a way of its game leads to (ff5_events.room_hosts), after the hosts its mod names itself (a mod's own patch data, \"room_hosts\"). What such a room shows is the mod's picture of the SNES map (tools/snes_room_backdrop.py draws it, PrKit RoomBackdrops shows it). dx and dy keep the cells the scenes use away from the new map's edges.",
+"118": {"room": "Map_30450", "dx": 20, "dy": 20, "own_map": {"size": [64, 64]}, "what": "the desert of the ending's tour (event 1743)"},
+"511": {"room": "Map_30061_6", "dx": 30, "dy": 13, "own_map": {"size": [64, 64]}, "what": "the starfield the ending starts on (event 323)"}
+}

@@ -699,9 +699,10 @@ def layout_keys(data):
 @lru_cache(maxsize=None)
 @fact
 def twin_rooms():
-    """({SNES map: rows}, {SNES map: why left out}): the rooms of maps the tile alignment left without one, from their
-    twins (tools/snes_map_twins.py), read from the vanilla ROM; ({}, {}) without it (a ROM-free port replays it: a
-    snes_basedata fact)."""
+    """({SNES map: rows}, {SNES map: why left out}): the tile alignment with the rooms of the maps it left without one
+    (their twins') and the rooms it gave to the wrong twin put right, by where the doors go (tools/snes_map_twins.py:
+    extend, settle; data/ff5_room_pairs.json "after": what the doors can't tell). Read from the vanilla ROM; ({}, {})
+    without it (a ROM-free port replays it: a snes_basedata fact)."""
     import snes_map_twins as T
     path = F5.vanilla_rom_path()
     if not os.path.exists(path):
@@ -710,7 +711,15 @@ def twin_rooms():
         data = f.read()
     rom = Rom(data)
     exits = [(m, a) for m, rows in rom.map_triggers().items() for _x, _y, kind, a, _b, _c in rows if kind == "exit"]
-    return T.extend(alignment(twins=False), layout_keys(data), exits)
+    al, keys, fix = _alignment(twins=False), layout_keys(data), room_pairs()
+    twins, left = T.extend(al, keys, exits)
+    al = C.repaired_alignment({**al, **twins}, fix.get("after") or {}, _room_ids())
+    # (a map drawn as parts of a room is measured by hand: its rows say which cells each part takes)
+    parts = {int(m) for doc in (fix, fix.get("after") or {}) for m, rows in doc.get("pairs", {}).items()
+             if any(len(r) > 3 for r in rows)}
+    got = T.settle(al, keys, FE.ways(rom, Rom.cond_lists), FE.doors,
+                   lambda room, x, y: FE.in_room(room, 0, 0, x, y), range(WORLDS), parts)
+    return got, {m: why for m, why in left.items() if m not in got}
 
 
 HOSTS = {}       # {SNES map: (PR id, PR room name, dx, dy)}: a port's host rooms for maps with none (package hosts=)
@@ -720,14 +729,23 @@ HOST_SIZE = {}   # {SNES map: (width, height)}: a hosted map that becomes a PR m
 def alignment(twins=True):
     """{SNES map: [(PR id, PR room name, dx, dy, aligned)]}: PR cell = SNES cell + (dx, dy). twins: the maps the tile
     alignment left without a room get their twins' rooms as copies (twin_rooms), then the port's host rooms (HOSTS:
-    a room the mod's data names for a map that has none, as a copy)."""
+    a room named for a map that has none, as a copy)."""
     out = _alignment(twins)
     if twins and HOSTS:
-        out = dict(out)
-        for m, (pid, name, dx, dy) in HOSTS.items():
-            if not out.get(m):
-                out[m] = [(pid, name, dx, dy, False)]
+        out = {**out, **{m: [(*host, False)] for m, host in HOSTS.items()}}
     return out
+
+
+def room_hosts(rom, mine=()):
+    """{SNES map: {"room", "dx", "dy", ...}}: the host rooms of a port: its mod's own (mine), then those of the game's maps
+    the remaster has no room for (data/ff5_room_hosts.json) that a way of this ROM leads to."""
+    from kit_data import kit_data
+    with open(kit_data(os.path.join(DATA, "ff5_room_hosts.json"), "the rooms for maps the remaster doesn't have"),
+              encoding="utf-8") as f:
+        game = {int(m): h for m, h in json.load(f).items() if m.isdigit()}
+    led = {b for _a, _x, _y, b, _bx, _by in FE.ways(rom, Rom.cond_lists)}
+    out = {int(m): h for m, h in dict(mine).items()}
+    return {**out, **{m: h for m, h in sorted(game.items()) if m in led and m not in out}}
 
 
 @lru_cache(maxsize=None)
@@ -749,9 +767,8 @@ def part_area(m, rname, dx, dy):
 @lru_cache(maxsize=None)
 def _alignment(twins=True):
     if twins:
-        out = dict(_alignment(twins=False))
-        out.update(twin_rooms()[0])
-        return C.repaired_alignment(out, room_pairs().get("after") or {}, _room_ids())
+        return twin_rooms()[0] or C.repaired_alignment(_alignment(twins=False), room_pairs().get("after") or {},
+                                                       _room_ids())
     path = os.path.join(DATA, "snes_tile_alignment_ff5.json")
     out = C.read_alignment(path, skip=("empty", "unmatched"))
     return C.repaired_alignment(out, room_pairs(), _room_ids())
@@ -1177,31 +1194,15 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     tally["room_changes"] = NS.room_changes(rom, maps, owned, entries)
     # warps and PR ops, per command
     warps, ops = {}, {}
-    added_points = {}   # (PR map id, room name) -> [(point id, PR cell x, y)]: arrival points a host room lacks
-
-    def exact_point(dest, x, y, pid, rname, dx, dy):
-        # World maps and hosted rooms load directly on the SNES event's destination cell.
-        px, py = x + dx, y + dy
-        pts = points(rname)
-        if any(q[1] == px and q[2] == py for q in pts):
-            return [pid, next(q[0] for q in pts if q[1] == px and q[2] == py), dest]
-        rows = added_points.setdefault((pid, rname), [])
-        hit = next((r for r in rows if r[1] == px and r[2] == py), None)
-        if hit is None:
-            hit = (max([q[0] for q in pts] + [r[0] for r in rows] + [0]) + 1, px, py, dest)
-            rows.append(hit)
-        return [pid, hit[0], dest]
+    added_points = {}   # FrontEnd.landing's: the arrival points the rooms lack
 
     for pos, op, n in FE.each_command(code, events, dl):
         if at := warp_at(code, pos, op, n):
             dest, wx, wy = at
-            rows = alignment().get(dest, ()) if dest < WORLDS else ()
-            if rows:
-                w = exact_point(dest, wx, wy, *rows[0][:4])
-            elif dest in HOSTS:
-                w = exact_point(dest, wx, wy, *HOSTS[dest])
-            else:
-                w = warp(dest, wx, wy)
+            # (a world map: its first room, at the cell as it is; the command names no facing there)
+            rows = maps.get(str(dest), {}).get("rooms", [])[:1 if dest < WORLDS else None]
+            w = FE.landing(rows, dest, wx, wy, added_points, None if dest < WORLDS else code[pos + 3] >> 6,
+                           HOST_SIZE.get(dest)) or warp(dest, wx, wy)
             if w:
                 warps[str(pos)] = w
         elif pr_ops is not None and dl["ops"].get(f"{op:02X}", {}).get("prim") in PR_OP_PRIMS:
@@ -1249,8 +1250,9 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         extra["native_flags"] = flags
     if added_points:
         # the port writes these arrival points into the rooms (added_points)
-        extra["added_points"] = {str(pid): [{"room": r, "point": i, "x": x, "y": y, "snes_map": d} for i, x, y, d in rows]
-                                 for (pid, r), rows in sorted(added_points.items())}
+        extra["added_points"] = {str(pid): [{"room": r, "point": i, "x": x, "y": y, "snes_map": d,
+                                             **({} if way is None else {"direction": way})} for i, x, y, d, way in rows]
+                                 for (pid, r), rows in sorted(added_points.items()) if rows}
     if added:
         # the port writes these objects into the rooms (added_npcs); the host shows each only while its room stands
         # for its SNES map and the NPC's show bit is set
@@ -1260,7 +1262,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     HOSTS, HOST_SIZE = {}, {}
     return FE.document(
         name, code, events, entries, lines, items, FE.packs(battle_groups or {}, parties, RARE_ODDS), maps, owned, ops, warps,
-        FE.exits(rom, maps), songs, sounds, **extra,
+        FE.exits(rom, maps, Rom.cond_lists), songs, sounds, **extra,
         notes={"unread_conditions": notes.get("ram", 0), "state_compares": notes.get("compare", 0),
                "bad_condition_lists": notes.get("bad", 0),
                "scene_actors": tally["actors"], "added_npcs": tally["added_npcs"],

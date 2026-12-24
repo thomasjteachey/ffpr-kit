@@ -187,9 +187,41 @@ namespace PrKit.Events
             if (ParentWarps.Contains(addr)) return Parents.TryGetValue(snesMap, out w);
             return Warps.TryGetValue(addr, out w);
         }
-        // SNES map -> the SNES maps its own exits lead to (the ROM's exit tables): which story copy of a shared PR room
-        // the party walked into from the room before
-        public readonly Dictionary<int, HashSet<int>> Exits = new Dictionary<int, HashSet<int>>();
+        // SNES map -> its ways out: the ROM's exits (cell, the SNES map each leads to) and the step triggers whose events
+        // can warp (cell, To -1, the trigger's entry); Lands: event -> the SNES maps its warps lead to
+        public readonly Dictionary<int, List<(int X, int Y, int To, int Entry)>> Exits = new Dictionary<int, List<(int, int, int, int)>>();
+        public readonly Dictionary<int, int[]> Lands = new Dictionary<int, int[]>();
+        // cells: how far from an SNES door the remaster put its own
+        const int DoorReach = 1;
+
+        // Which of the SNES maps `among` the party can have walked into from SNES map `from`, last seen on its cell `at`:
+        // the one the SNES door there leads to. A cell's trigger comes before its exit, as on the SNES: its case list
+        // answers from the state as it is (eventOf: the event an entry would run, 0 for none), which is how the SNES
+        // picks a place's story copy. Without a door there (a scene's warp; the cell unknown), every map a way out of
+        // `from` leads to, and `from` itself (a room the remaster cut from the same map). Empty: none of them.
+        public HashSet<int> LeadsTo(int from, (int X, int Y)? at, ICollection<int> among, Func<int, int> eventOf)
+        {
+            var any = new HashSet<int>();
+            if (among.Contains(from)) any.Add(from);
+            if (!Exits.TryGetValue(from, out var ways)) return any;
+            int[] To((int X, int Y, int To, int Entry) w, bool now)
+            {
+                if (w.To >= 0) return new[] { w.To };
+                if (!Entries.TryGetValue(w.Entry, out var en)) return Array.Empty<int>();
+                var events = now ? new[] { eventOf(w.Entry) } : en.Cases.Select(c => c.Event);
+                return events.SelectMany(e => Lands.TryGetValue(e, out var to) ? to : Array.Empty<int>()).ToArray();
+            }
+            if (at is { } c)
+                foreach (var spot in ways.Where(w => Math.Abs(w.X - c.X) <= DoorReach && Math.Abs(w.Y - c.Y) <= DoorReach)
+                                         .GroupBy(w => (w.X, w.Y)).OrderBy(g => Math.Abs(g.Key.X - c.X) + Math.Abs(g.Key.Y - c.Y)))
+                    foreach (var w in spot.OrderBy(w => w.To >= 0))
+                    {
+                        var here = To(w, true).Where(among.Contains).ToHashSet();
+                        if (here.Count > 0) return here;
+                    }
+            foreach (var w in ways) any.UnionWith(To(w, false).Where(among.Contains));
+            return any;
+        }
 
         // every SNES map drawn as this PR room
         public IEnumerable<(int SnesMap, Room Room, PrRoom Pr)> Candidates(int prMap)
@@ -350,10 +382,15 @@ namespace PrKit.Events
             if (e.TryGetProperty("exits", out var ex))
                 foreach (var x in ex.EnumerateObject())
                 {
-                    var to = new HashSet<int>();
-                    foreach (var v in x.Value.EnumerateArray()) to.Add(v.GetInt32());
-                    p.Exits[int.Parse(x.Name)] = to;
+                    var ways = p.Exits[int.Parse(x.Name)] = new List<(int, int, int, int)>();
+                    foreach (var v in x.Value.EnumerateArray())
+                        // (a package written before the exits had cells: the maps alone)
+                        ways.Add(v.ValueKind == JsonValueKind.Number ? (int.MinValue / 2, int.MinValue / 2, v.GetInt32(), -1)
+                            : (v[0].GetInt32(), v[1].GetInt32(), v[2].GetInt32(), v.GetArrayLength() > 3 ? v[3].GetInt32() : -1));
                 }
+            if (e.TryGetProperty("lands", out var la))
+                foreach (var x in la.EnumerateObject())
+                    p.Lands[int.Parse(x.Name)] = x.Value.EnumerateArray().Select(v => v.GetInt32()).ToArray();
             if (e.TryGetProperty("warps", out var wp))
                 foreach (var x in wp.EnumerateObject())
                     p.Warps[int.Parse(x.Name)] = (x.Value[0].GetInt32(), x.Value[1].GetInt32(), x.Value[2].GetInt32());
