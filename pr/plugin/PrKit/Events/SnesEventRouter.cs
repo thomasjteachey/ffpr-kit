@@ -383,7 +383,11 @@ namespace PrKit.Events
                 }
                 Walked();
                 var here = Here();
-                if (here == null) return true;
+                if (here == null)
+                {
+                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid}: no SNES map of the port's stands here";
+                    return true;
+                }
                 // the PR entity's EntityId (the room's own numbering, the same at runtime); a runtime ObjectId is a layer index,
                 // not the tiled object id, so only an explicit object_id property matches it
                 var hits = here.Value.Pr.Triggers.Where(t => (t.PropObjectId > 0 && t.PropObjectId == oid) ||

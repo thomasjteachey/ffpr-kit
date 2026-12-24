@@ -69,6 +69,7 @@ namespace PrKit.Events
         static (int X, int Y)? cell;
         static string walkKey;
         static int walkRouted, walkTaps;
+        static string walkRoute;
         static float since, limit, started;
         static bool inFight, stuckSaid;
         static int dead, heldFights;
@@ -453,7 +454,7 @@ namespace PrKit.Events
                             // a step trigger by cell: the party beside the cell, then one step onto it with the key held,
                             // so the game's own step report starts the router (SnesEventRouter.Stepped)
                             if (fc?.player == null) { lines.Add("absent"); Finish(); return; }
-                            walkRouted = SnesEventRouter.Routed; walkTaps = 0;
+                            walkRouted = SnesEventRouter.Routed; walkRoute = SnesEventRouter.LastRoute; walkTaps = 0;
                             walkKey = null;
                             if (!SnesEventRunner.Walkable(fc, fc.player, to.X, to.Y))
                             {
@@ -514,7 +515,8 @@ namespace PrKit.Events
                         if (busy != null && waited > 0.5f)
                         {
                             // something of the game's own took the step (a door, a script)
-                            lines.Add("own action started");
+                            // (why the router left it: nothing said, the game never asked it)
+                            lines.Add($"own action started ({(SnesEventRouter.LastRoute == walkRoute ? "the router wasn't asked" : SnesEventRouter.LastRoute.Replace(';', ','))})");
                             Go(Phase.Run);
                             return;
                         }
