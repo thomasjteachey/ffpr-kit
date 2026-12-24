@@ -31,6 +31,7 @@ New map ids and script ids must not be the game's (map.csv, map_script.csv): the
 """
 import collections
 import copy
+import functools
 import json
 import os
 import shutil
@@ -1054,15 +1055,24 @@ def _objects(objects, first_id=1):
     return out
 
 
+@functools.lru_cache(maxsize=None)
+def _any_map_script(*under):
+    import glob
+    return min(glob.glob(os.path.join(*under, "*", "sc_map_*.json")), default=None)
+
+
+def map_script_file(src, like):
+    """The map script a copy of room `like` (its folder: src) takes its format from: the room's own, else any."""
+    path = os.path.join(src, f"sc_map_{like[4:].lower()}.json")
+    if os.path.exists(path):
+        return path
+    return _any_map_script(os.path.dirname(src)) or _any_map_script(P.VANILLA, "map_*", *RES.split("/"), "*")
+
+
 def _map_script(src, like, name):
     """An empty map script (`like`'s format): the map script runs when the map loads; `like`'s sets
     its story flags and entity layers, a new map's caller adds its own."""
-    import glob
-    path = os.path.join(src, f"sc_map_{like[4:].lower()}.json")
-    if not os.path.exists(path):    # a map without a map script: any map script is the format
-        path = (glob.glob(os.path.join(os.path.dirname(src), "*", "sc_map_*.json")) or
-                glob.glob(os.path.join(P.VANILLA, "map_*", *RES.split("/"), "*", "*", "sc_map_*.json")))[0]
-    with open(path, encoding="utf-8") as f:
+    with open(map_script_file(src, like), encoding="utf-8") as f:
         sc = json.load(f)
     keep = [x for x in sc["Mnemonics"] if x["mnemonic"] in ("Nop", "Exit")]
     sc["Mnemonics"] = [keep[0], keep[-1]] if len(keep) >= 2 else keep

@@ -581,6 +581,24 @@ class Cloner:
                 "chest_flags": {str(b): f for b, f in sorted(self.flags.items())}, "problems": self.problems}
 
 
+def game_files(rewired=()):
+    """The game's files a Cloner may read, relative to P.VANILLA, for a mod's generator that a player runs (it takes
+    them from the player's game): every room the index knows and, for the SNES maps in `rewired`, their story
+    layers."""
+    paths, out = SM.pr_tilemaps(), set()
+    names = ["entity_default.json", "tilemap.json", "collision.json"] + [x + ".json" for x in R.ROOM_EXTRAS]
+    for m, rooms in D.index().items():
+        for r in rooms:
+            folder = os.path.dirname(paths[r["pr"]])
+            here = os.listdir(folder)
+            wanted = [n for n in names if n in here]
+            if m in rewired:
+                wanted += [n for n in here if n.startswith("ev_") and n.endswith(".json")]
+            out |= {os.path.join(folder, n) for n in wanted} | {R.map_script_file(folder, r["pr"])}
+            out.add(os.path.join(os.path.dirname(folder), "package.json"))
+    return sorted(os.path.relpath(p, P.VANILLA).replace(os.sep, "/") for p in out if os.path.exists(p))
+
+
 def world(files=None, rooms=(), within=None):
     """A room_walk.World of the game's rooms, or of what write() put in `files` over them (rooms: report()["rooms"]).
     Scripts that carry the party to another room are doors too (a duct, a lift: pr_script.journeys), where `within`

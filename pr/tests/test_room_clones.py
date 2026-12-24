@@ -49,8 +49,16 @@ class Clones(unittest.TestCase):
 
         def snes_chests(rom, m, *a):
             return [cls.kept, cls.moved, cls.box] if rom is cls.mod and m == NEW else real_chests(rom, m, *a)
-        cls.tmp = tempfile.TemporaryDirectory()
-        with mock.patch.object(SM, "exits", exits), mock.patch.object(SM, "chests", snes_chests):
+        cls.tmp, cls.read = tempfile.TemporaryDirectory(), set()
+        real_open, base = open, os.path.normcase(os.path.abspath(P.VANILLA)) + os.sep
+
+        def opened(path, *a, **kw):
+            name = os.path.normcase(os.path.abspath(path)) if isinstance(path, str) else ""
+            if name.startswith(base):
+                cls.read.add(name[len(base):].replace(os.sep, "/"))
+            return real_open(path, *a, **kw)
+        with mock.patch.object(SM, "exits", exits), mock.patch.object(SM, "chests", snes_chests), \
+                mock.patch("builtins.open", opened):
             cls.c = RC.Cloner(van, cls.mod, {NEW: SOURCE}, rewired={HALL: None}, log=lambda *a: None,
                               map_row=lambda c: {"area_id": 42})
             cls.files = cls.c.write(cls.tmp.name, {cls.c.rooms[0].map_id: 4001})
@@ -114,6 +122,12 @@ class Clones(unittest.TestCase):
         kept, = set(chests) - {300, 301}
         with open(os.path.join(os.path.dirname(self.SM.pr_tilemaps()["Map_20070"]), "entity_default.json"), encoding="utf-8") as f:
             self.assertIn(f'"value":{kept}', f.read().replace(" ", ""))
+
+    def test_reads_only_the_files_a_players_generator_has(self):
+        have = {f.lower() for f in self.RC.game_files(rewired=[HALL])}
+        rooms = {f for f in self.read if "/res/map/" in f}
+        self.assertTrue(any(f.endswith("/collision.json") for f in rooms))
+        self.assertEqual(set(), rooms - have)
 
     def test_its_rows(self):
         row, = self.c.map_rows
