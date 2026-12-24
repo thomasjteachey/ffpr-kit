@@ -68,24 +68,10 @@ def make_port(profile, dest, pr):
                    "templates": tmpl}, f)
 
 
-def reuse_port(folder, dest):
-    """A port made elsewhere (a mod whose port only runs in the workshop), for the audits: dest/where.txt names it.
-    No records are written, so the column audit has nothing to read: which PR row a mod's record stands for is the
-    porter's state while it runs (a mod's own item numbering), and guessing it gives findings about the wrong rows."""
-    import os
-    if not os.path.exists(os.path.join(folder, "port_report.txt")):
-        raise SystemExit(f"no port in {folder} (no port_report.txt)")
-    with open(os.path.join(dest, "where.txt"), "w", encoding="utf-8") as f:
-        f.write(os.path.abspath(folder))
-
-
 def open_port(folder, vanilla):
-    """The audits' port object of a folder made by make_port or reuse_port."""
-    import os
+    """The audits' port object of a folder made by make_port."""
     from .model import Port
-    where = os.path.join(folder, "where.txt")
-    files = open(where, encoding="utf-8").read().strip() if os.path.exists(where) else None
-    return Port(folder, vanilla, files=files)
+    return Port(folder, vanilla)
 
 
 def rows(port):
@@ -93,10 +79,7 @@ def rows(port):
     import json
     import os
     from .columns import Rows
-    path = os.path.join(port.dir, "records.json")
-    if not os.path.exists(path):
-        return []                   # a port made elsewhere (reuse_port)
-    with open(path, encoding="utf-8") as f:
+    with open(os.path.join(port.dir, "records.json"), encoding="utf-8") as f:
         doc = json.load(f)
     read = lambda recs: {int(k): bytes.fromhex(v) for k, v in recs.items()}  # noqa: E731
     return [Rows(t, read(doc["vanilla"].get(t, {})), read(doc["mod"].get(t, {})), doc["templates"].get(t))
