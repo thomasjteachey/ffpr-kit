@@ -761,12 +761,55 @@ def rooms_in_use(rom, al=None):
 
 
 @lru_cache(maxsize=None)
-def script_weights():
-    """{the remaster's field script: "reward" | "scene"} (data/ff5_script_weights.json: tools/audit/prscript.py)."""
+def _script_weights():
     from kit_data import kit_data
     with open(kit_data(os.path.join(DATA, "ff5_script_weights.json"), "what the remaster's own field scripts do"),
               encoding="utf-8") as f:
-        return json.load(f)["scripts"]
+        return json.load(f)
+
+
+def script_weights():
+    """{the remaster's field script: "reward" | "scene"} (data/ff5_script_weights.json: tools/audit/prscript.py)."""
+    return _script_weights()["scripts"]
+
+
+def object_scripts():
+    """{script id: name} of the remaster's field scripts."""
+    return C.script_names(os.path.join(GAME_DIR, "master", "Assets", "GameAssets", "Serial", "Data", "Master"))
+
+
+def flag_driven(maps, owned):
+    """The maps the mod left alone that the port must own all the same: an object that stands for one of the map's
+    triggers has a script that gives something, fights, changes the party or plays a scene, and goes by the remaster's
+    own story flags. A port sets those only where the mod's bits say so (native_flags), so the script goes by a story
+    that never happened (the Fork Tower's: who is in which team); the SNES map's own event goes by the bits the mod's
+    events do set, on the VM."""
+    names, by_flags = object_scripts(), set(_script_weights()["by_flags"])
+    out = set()
+    for m, d in maps.items():
+        if int(m) < WORLDS or int(m) in owned:
+            continue
+        for r in d["rooms"]:
+            tied = {t[6] for t in r["triggers"]}
+            if any(p.get("entity_id") in tied and names.get(p.get("script_id") or 0) in by_flags
+                   for _fn, _t, _x, _y, p in room_objects(r["name"])):
+                out.add(int(m))
+    return out
+
+
+def landings(rom):
+    """{SNES map: the events that warp the party onto one of its step triggers}: on the SNES the trigger under an
+    arriving party runs."""
+    steps = {(m, x, y) for m, rows in rom.map_triggers().items() for x, y, kind, _a, _b, _c in rows if kind == "event"}
+    out = {}
+    for e in range(1, len(rom.events)):
+        body = _body_bytes(rom, rom.events[e])
+        for pos, op, n in walk(body, 0, rom.dl):
+            if op in (0xE0, 0xE1, 0xE3) and n == 6:
+                m = (body[pos + 1] | body[pos + 2] << 8) & 0x3FF
+                if m >= WORLDS and (m, body[pos + 3] & 0x3F, body[pos + 4]) in steps:
+                    out.setdefault(m, set()).add(e)
+    return out
 
 
 CHEST_TYPE = 7      # a PR object that is a treasure chest
@@ -778,8 +821,7 @@ def cut_objects(rom):
     everything a player can meet there, so on the SNES nothing happens on that cell: the mod took the event out, or
     has it somewhere else. Left alone: an object on one of the map's exits (the remaster's scripted doors), a chest
     (the port's chest tables decide it) and one parked off the room's cells (scenes start those, no player does)."""
-    names = C.script_names(os.path.join(GAME_DIR, "master", "Assets", "GameAssets", "Serial", "Data", "Master"))
-    weights, triggers = script_weights(), rom.map_triggers()
+    names, weights, triggers = object_scripts(), script_weights(), rom.map_triggers()
 
     def cut(m, _rname, objs, trig, cell):
         if m < WORLDS:
@@ -1104,6 +1146,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             tally["actors"] += len(got)
     maps = FE.maps(rom, npc, room, al=rooms_in_use(rom), cut=cut_objects(rom))
     owned = FE.owned(own, maps, rom, vanilla)
+    if own == "changed" and vanilla is not None:
+        owned |= flag_driven(maps, owned)
     for m, d in maps.items():
         if int(m) not in owned:
             for r in d["rooms"]:

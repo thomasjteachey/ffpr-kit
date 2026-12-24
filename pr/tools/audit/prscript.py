@@ -268,10 +268,12 @@ class Scripts:
 
 
 def weights(van):
-    """{script name: "reward" | "scene"} of the game's own scripts (weight, from any story state), by name."""
+    """({script name: "reward" | "scene"} of the game's own scripts (weight, from any story state), by name; the names
+    among them that go by a story flag)."""
     sc = Scripts(GameFiles(van))
-    out = {n: weight(sc.run(n)) for n in sorted(sc._all())}
-    return {n: w for n, w in out.items() if w in ("reward", "scene")}
+    runs = {n: sc.run(n) for n in sorted(sc._all())}
+    out = {n: w for n, w in ((n, weight(r)) for n, r in runs.items()) if w in ("reward", "scene")}
+    return out, [n for n in out if runs[n].reads]
 
 
 def main(argv):
@@ -280,10 +282,12 @@ def main(argv):
     if len(argv) != 2 or argv[0] != "weights":
         raise SystemExit(__doc__)
     path = os.path.join(os.path.dirname(__file__), "..", "..", "data", f"{argv[1]}_script_weights.json")
+    scripts, by_flags = weights(games.get(argv[1]).vanilla)
     doc = {"_about": "What each of the remaster's own field scripts does to a player who meets it where a mod has its "
                      "own events: \"reward\" (gives or takes something, changes the party, starts a fight) or \"scene\" "
                      "(lines and story flags). Written by tools/audit/prscript.py; read by the porter (the package's "
-                     "\"cut\").", "scripts": weights(games.get(argv[1]).vanilla)}
+                     "\"cut\"). \"by_flags\": the ones that go by a story flag, which no port sets as the remaster "
+                     "does (ff5_events.flag_driven).", "scripts": scripts, "by_flags": by_flags}
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(doc, f, indent=0, ensure_ascii=False)
         f.write("\n")
