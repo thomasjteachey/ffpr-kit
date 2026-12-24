@@ -506,6 +506,7 @@ namespace PrKit.Events
             ShowRoomChange(f.Value.Revision);
             Walked();
             if (stepPoll) PollStep(f.Value.Revision);
+            SnesRoomSong.Update();
             if (f.Value.Revision != lastRevision)
             {
                 // the room left: its SNES map is where the next room's exits are read from
@@ -524,6 +525,8 @@ namespace PrKit.Events
             entranceDue = false;
             Settle();
             var h = Here();
+            if (h != null) SnesRoomSong.Entered(h.Value.SnesMap, false);
+            else SnesRoomSong.Left();
             if (h == null || h.Value.Room.Entrance <= 0) return;
             int ev = h.Value.Room.Entrance;
             Routed++;

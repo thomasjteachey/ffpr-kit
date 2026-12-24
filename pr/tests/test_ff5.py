@@ -820,10 +820,15 @@ class HostCommandsTest(unittest.TestCase):
         self.assertIsNone(EV.party_ops(bytes([0x07]), mn))
         self.assertEqual(EV.dialect()["ops"]["D0"]["prim"], "sound_driver")
         self.assertEqual(EV.spc_ops(bytes([0x81, 0x80]), mn), {"ops": [], "bgm_fade": [0.0, 2.1298]})
-        self.assertEqual(EV.spc_ops(bytes([0x80, 0x1F]), mn), {"ops": [], "bgm_fade": [1.0, 0.2662]})
-        self.assertEqual([o["mnemonic"] for o in EV.spc_ops(bytes([0xF0, 0]), mn)], ["StopBGM", "StopSE"])
-        self.assertEqual([o["mnemonic"] for o in EV.spc_ops(bytes([0xF2, 0]), mn)], ["StopSE"])
+        self.assertEqual(EV.spc_ops(bytes([0x80, 0x1F]), mn), {"ops": [], "bgm_fade": [1.0, 0.2662], "se_fade": [1.0, 0.2662]})
+        self.assertEqual(EV.spc_ops(bytes([0x82, 0x80]), mn), {"ops": [], "se_fade": [0.0, 2.1298]})
+        both, song, se = (EV.spc_ops(bytes([c, 0]), mn) for c in (0xF0, 0xF1, 0xF2))
+        self.assertEqual([[o["mnemonic"] for o in x["ops"]] for x in (both, song, se)], [["StopBGM"], ["StopBGM"], []])
+        self.assertEqual([x.get("se_fade") for x in (both, song, se)], [[0.0, 0.0], None, [0.0, 0.0]])
         self.assertIsNone(EV.spc_ops(bytes([0x86, 0x10]), mn))
+        # the driver's own sounds (D0 1A): a PR SE when the song map has one
+        self.assertEqual(EV.spc_ops(bytes([0x1A, 0]), mn, {0x11A: 157})["ops"][0]["operands"]["iValues"][:2], [157, 1])
+        self.assertIsNone(EV.spc_ops(bytes([0x50, 0]), mn, {0x11A: 157}))
 
 
 class SongMapTest(unittest.TestCase):
@@ -837,19 +842,28 @@ class SongMapTest(unittest.TestCase):
         self.assertEqual(got[2][0], 20)
         self.assertNotIn(3, got)                                    # a split vote decides nothing
         self.assertNotIn(2, SM.vote(pairs, min_votes=3))            # nor one scene alone, when more are asked for
-        self.assertEqual(SM.name_words("Exdeath's Castle"), SM.name_words("EXDEATHS CASTLE"))
+
+    def test_picks(self):
+        import snes_song_map as SM
+        doc = SM.build([(5, 10)] * 3 + [(6, 11)] * 3, [({"songs": [], "sounds": [2]}, {"songs": [], "sounds": [9]})],
+                       {"songs": {5: 12, 6: 11, 7: 0}, "sounds": {}})
+        self.assertEqual(doc["songs"], {"5": [12, "picked", 10, 6, 6], "6": [11, "picked"], "7": [0, "picked"]})
+        self.assertEqual(doc["sounds"]["2"][0], 9)                  # no pick: the scene's vote
 
     @unittest.skipUnless(os.path.exists(os.path.join(HERE, "..", "data", "ff5_song_map.json")), "needs data/ff5_song_map.json")
     def test_ff5(self):
         import ff5_song_map as SM
         songs, sounds = SM.load()
-        self.assertGreaterEqual(len(songs), 40)
+        self.assertGreaterEqual(len(songs), 68)
         self.assertEqual(songs[0x04], 9)            # Pirates Ahoy: the PR's track of the same name
         self.assertEqual(songs[0x1A], 30)           # Mambo de Chocobo
         self.assertEqual(songs[0x05], 10)           # Tenderness in the Air: the towns' song (map votes): Town Theme
         self.assertEqual(songs[0x0D], 4)            # Lenna's Theme: the PR's "Reina's Theme" (scene votes)
-        self.assertNotIn(0x47, songs)               # The Tide Rolls In: one scene's guess, left out
-        self.assertGreater(len(sounds), 10)
+        self.assertEqual((songs[0x10], songs[0x30]), (24, 28))      # what the scenes play, whatever fans call them
+        self.assertEqual(songs[0x11], SM.SILENCE)
+        self.assertTrue(all(songs[k] == SM.SILENCE for k in SM.AMBIENCE))       # no music under a place's own sound
+        for picked, got in ((SM.SONGS, songs), (SM.SOUNDS, sounds)):
+            self.assertEqual({k: got.get(k) for k in picked}, picked)   # the data file is the tool's current output
 
 
 class NamesTest(unittest.TestCase):
