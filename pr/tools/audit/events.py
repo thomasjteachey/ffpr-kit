@@ -190,6 +190,19 @@ class Events:
                 flat(conds)
         return frozenset(out)
 
+    @lru_cache(maxsize=None)
+    def written_bits(self):
+        """The flags that can be set at all: a new game's own (the package's init_bits) and those an event sets; None
+        when the package doesn't say what a new game starts with."""
+        init = self.seed.pkg.get("init_bits")
+        if not init:
+            return None
+        raw = bytes.fromhex(init["hex"])
+        out = {init["first"] + 8 * i + b for i, v in enumerate(raw) for b in range(8) if v >> b & 1}
+        for e in range(1, len(self.seed.events)):
+            out |= {b for b, v in self.effects(e).bits if v}
+        return frozenset(out)
+
     def entry_events(self, entry):
         """The events an entry's cases can run."""
         return [ev for _conds, ev in (self.entries.get(str(entry)) or {}).get("cases", []) if isinstance(ev, int) and ev > 0]

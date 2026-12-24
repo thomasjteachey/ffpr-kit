@@ -250,6 +250,7 @@ def unfired(seed, rooms=None):
     same = {int(m): {tuple(r) for r in rows} for m, rows in (seed.vanilla_triggers or {}).items()}
     mod_reads = _mod_reads(seed, same)
     ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
+    settable = ev.written_bits()
     spots = lambda row: [(r["name"], r["dx"], r["dy"]) for r in (row or {}).get("rooms", [])]      # noqa: E731
     for m in sorted(seed.owned):
         d = seed.pkg["maps"].get(str(m))
@@ -258,8 +259,9 @@ def unfired(seed, rooms=None):
         if ids.get(m) in seed.owned and spots(d) == spots(seed.pkg["maps"].get(str(ids[m]))):
             continue        # it loads under another map's id, in the same rooms: that map's triggers, that map's findings
         tied = {row for r in d.get("rooms", []) for row in answered(r)}
+        # (an NPC whose show switch a new game leaves clear and no event sets is never seen on the SNES either)
         rows = [("tile", t[0], t[1], t[2]) for t in d.get("tiles", [])] + \
-               [("npc", n[1], n[2], n[3]) for n in d.get("npcs", [])]
+               [("npc", n[1], n[2], n[3]) for n in d.get("npcs", []) if settable is None or n[4] in settable]
         lines_only = 0
         left = []
         for kind, x, y, entry in rows:

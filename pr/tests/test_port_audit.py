@@ -10,6 +10,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -541,6 +542,36 @@ class Weight(Tmp):
         self.assertEqual(shows(op("Hide"), op("SetPuppet", i=[0, 117, 3]), op("Exit"), op("Move", i=[1])), "")    # a statue
         self.assertIsNone(shows(op("Hide"), op("GetItem", i=[2, 1])))
         self.assertIsNone(shows(op("PlaySE", i=[3]), flag))                                  # nothing changes in the room
+
+
+class NeverShown(unittest.TestCase):
+    """An NPC whose show switch a new game leaves clear and no event sets isn't one the port misses."""
+
+    def test_unfired(self):
+        from audit import native
+        from audit.events import Effects, Events
+
+        def fx(*bits):
+            out = Effects()
+            out.bits, out.events = list(bits), {1}
+            return out
+
+        class Seed:
+            owned, vanilla_triggers, events, dl = {5}, {}, [0, 1, 2], {"ops": {}}
+            pkg = {"entries": {}, "init_bits": {"first": 0x200, "hex": "02"},      # a new game sets 201 alone
+                   "maps": {"5": {"tiles": [], "rooms": [], "npcs": [[0, 1, 1, 100, 0x201], [1, 2, 2, 100, 0x202],
+                                                                      [2, 3, 3, 100, 0x203], [3, 4, 4, 100, 0x204]]}}}
+            place = staticmethod(lambda m: f"map {m}")
+            script_names = staticmethod(dict)
+        seed = Seed()
+        ev = Events(seed)
+        ev.effects = lambda e: fx((0x202, 1)) if e == 1 else fx((0x203, 0))        # one event sets 202, one clears 203
+        ev.entry_effects = lambda entry: fx((0x40, 1))
+        ev.reachable = lambda: frozenset()
+        keys = [f["key"] for f in native.unfired(seed, SimpleNamespace(events=ev)) if "/unfired/" in f["key"]]
+        self.assertEqual(sorted(k.split(":")[-1] for k in keys), ["1,1", "2,2"])
+        del seed.pkg["init_bits"]                                                   # not told: every one counts
+        self.assertIsNone(Events.written_bits(Events(seed)))
 
 
 class Unanswered(unittest.TestCase):

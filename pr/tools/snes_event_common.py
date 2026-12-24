@@ -327,7 +327,8 @@ class FrontEnd:
     """A game's event front end. The game's module is the spec, read when a method runs:
       GAME, GAME_DIR, DATA, OUT, VERSION        its name ("ff4"), extracted PR data, data/ and build/event_vm/
       TRIGGER_BASE, NPC_BASE, NPC_BIT, PARTY    entry keys, the NPC bit base, the party's object slot
-      Rom(data, vanilla)                        its ROM reader: map_triggers(), npcs(), events, dl, moved, notes
+      Rom(data, vanilla)                        its ROM reader: map_triggers(), npcs(), events, dl, moved, notes;
+                                                (optional) npc_switch(script): the script whose switch shows the NPC
       size_at(code, pos, dl), branch_reach      command sizes; where a branching command can land (optional)
       alignment()                               {SNES map: [(PR id, room, dx, dy, aligned)]}
       is_actor(op)                              a one-command actor action (coverage counts them as "actor")
@@ -672,9 +673,10 @@ class FrontEnd:
         al = g.alignment() if al is None else al
         out = {}
         mt, mn = rom.map_triggers(), rom.npcs()
+        switch = getattr(rom, "npc_switch", lambda sc: sc)
         for m in sorted(set(mt) | set(mn)):
             tiles = [[x, y, g.TRIGGER_BASE + a] for x, y, kind, a, _b, _c in mt.get(m, []) if kind == "event"]
-            npcs = [[slot, x, y, g.NPC_BASE + sc, g.NPC_BIT + sc] for slot, sc, x, y in mn.get(m, [])]
+            npcs = [[slot, x, y, g.NPC_BASE + sc, g.NPC_BIT + switch(sc)] for slot, sc, x, y in mn.get(m, [])]
             rooms, places = [], {}
             for pid, rname, dx, dy, aligned in al.get(m, []):
                 places.setdefault(pid, []).append((rname, dx, dy, aligned))

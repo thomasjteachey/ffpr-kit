@@ -551,6 +551,7 @@ class SpotListsTest(unittest.TestCase):
             slots, spans = rom.npc_overrides()
             self.assertEqual(slots, {(280, 0): 900})
             self.assertEqual(spans, [(EV.hirom(self.TABLE) + 0x10, EV.hirom(self.TABLE) + 0x19)])
+            self.assertEqual([rom.npc_switch(900), rom.npc_switch(6)], [5, 6])      # its own script's flag shows it
             self.assertEqual(rom.npcs(), {280: [(0, 900, 8, 6), (1, 6, 20, 20)], 281: [(0, 5, 8, 6)]})
 
 

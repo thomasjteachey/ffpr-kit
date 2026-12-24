@@ -571,19 +571,26 @@ class Rom:
     def npc_overrides(self):
         """({(map, slot): NPC script index}, [(start, end) file offsets of the extra lists]): cond_overrides for talking:
         the NPCs beside a cell from which the mod's own code gives the talk a case list of its own
-        (ff5_mod_code.npc_overrides: Career Day's Odin, who waits for a flag). The extra lists follow the table's own."""
+        (ff5_mod_code.npc_overrides: Career Day's Odin, who waits for a flag). The extra lists follow the table's own,
+        one for each NPC, whose own script still numbers the flag that shows it (npc_switch)."""
         if self.vanilla is None:
             return {}, []
         import ff5_mod_code as MC
         count, rows = self.at["npcScript"][2], self._npcs()
         slots, spans = {}, []
         for o in MC.npc_overrides(self.data, self.vanilla):
-            beside = [k for k, _sc, x, y in rows.get(o["map"], ()) if abs(x - o["x"]) + abs(y - o["y"]) == 1]
-            if beside:
-                b = hirom(o["base"])
-                spans.append((b + o["start"], b + max(o["start"], o["end"])))
-                slots.update({(o["map"], k): count + len(spans) - 1 for k in beside})
+            b = hirom(o["base"])
+            for k, _sc, x, y in rows.get(o["map"], ()):
+                if abs(x - o["x"]) + abs(y - o["y"]) == 1:
+                    slots[o["map"], k] = count + len(spans)
+                    spans.append((b + o["start"], b + max(o["start"], o["end"])))
         return slots, spans
+
+    def npc_switch(self, script):
+        """The NPC script whose number is the flag that shows an NPC with this script: its own, or for a case list of
+        the mod's code (npc_overrides) the one the NPC's record names."""
+        at = {k: spot for spot, k in self.npc_overrides()[0].items()}.get(script)
+        return script if at is None else next(sc for slot, sc, _x, _y in self._npcs()[at[0]] if slot == at[1])
 
     @lru_cache(maxsize=None)
     def cond_lists(self):
@@ -1108,7 +1115,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             return False
         rows = added.setdefault((pid, rname), [])
         eid = ADDED_ENTITY_FIRST + len(rows)
-        rows.append((m, slot, x + dx, y + dy, look, -1 if scene_actor else NPC_BIT + sc, eid))
+        rows.append((m, slot, x + dx, y + dy, look, -1 if scene_actor else NPC_BIT + rom.npc_switch(sc), eid))
         ents[f"{slot:02X}"] = eid
         if not scene_actor:
             trig.append(["npc", x, y, NPC_BASE + sc, -1, -1, eid])

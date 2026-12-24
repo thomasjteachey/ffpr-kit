@@ -204,7 +204,16 @@ original game's with an event that writes a flag the mod's case lists go by), ro
 | any other NPC | an NPC object of the port's own (`added`, entities 9000+), on the NPC record's cell, with the PR look of its SNES sprite (none known: the look of the SNES's unseen NPCs) | shown while the room stands for the map and the NPC's switch is set |
 
 What stays `native/unfired` after that is a cell no room of the map draws (a map with no PR room, or a part of it
-the rooms leave out): the alignment's business, not a trigger's.
+the rooms leave out): the alignment's business, not a trigger's. For FF V that is `data/ff5_room_pairs.json`: a pair is
+an SNES map, a PR room and the offset between them, found by the exits, arrivals and doors the two share (`pairs`
+before the twins are looked for, `after` once they are). A room that draws several parts of a map, or a part across the
+edge the SNES map wraps at, names the cells of each part. An NPC whose show switch a new game leaves clear and no event
+sets is never seen on the SNES, so the audit doesn't list it (`Events.written_bits`).
+
+A mod's own code can also give one trigger or NPC a case list of its own instead of moving the trigger. FF V's reader
+finds those lists where the hook swaps them in (`ff5_mod_code._spot_lists`: `cond_overrides` for a step trigger,
+`npc_overrides` for talking to an NPC), appends them to the game's own and points the trigger or the NPC at them. The
+NPC keeps the show switch of its own script (`npc_switch`). The package lists both under the same names.
 
 ## Known gaps
 
