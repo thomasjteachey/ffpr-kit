@@ -1,0 +1,377 @@
+{
+ "_doc": [
+  "The FF V dialogue lines tools/ff5_line_map.py's matching can't settle, by hand (SNES line id -> what shows).",
+  "keys: the PR story keys that say the line, checked against the Japanese of both games.",
+  "text: a line the Pixel Remaster dropped or merged away; our own words from the Japanese, in the PR's names. Never the",
+  "wording of a fan translation (tests/test_ff5.py checks against the ROM when it is there)."
+ ],
+ "keys": {
+  "8": [
+   "S9999_999_a_11"
+  ],
+  "25": [
+   "E0001_01_198_a_01"
+  ],
+  "27": [
+   "E0001_03_071_a_01"
+  ],
+  "28": [
+   "E0001_04_209_a_01"
+  ],
+  "37": [
+   "E0003_00_189_a_08",
+   "E0003_00_189_a_09"
+  ],
+  "86": [
+   "E0012_00_198_a_04"
+  ],
+  "98": [
+   "E0012_01_200_a_03",
+   "E0012_01_200_a_04"
+  ],
+  "131": [
+   "E0106_00_153_a_07"
+  ],
+  "156": [
+   "E0017_00_209_a_04"
+  ],
+  "158": [
+   "E0017_00_209_a_06"
+  ],
+  "159": [
+   "E0017_00_209_a_07"
+  ],
+  "177": [
+   "E0170_00_031_a_04"
+  ],
+  "185": [
+   "E0167_00_030_a_01"
+  ],
+  "193": [
+   "E0173_00_033_a_02"
+  ],
+  "206": [
+   "N102_C00_030_04_02"
+  ],
+  "220": [
+   "E0169_00_031_a_01"
+  ],
+  "226": [
+   "E0172_00_031_a_01"
+  ],
+  "230": [
+   "N104_C00_031_02_01"
+  ],
+  "241": [
+   "E0175_00_036_a_01"
+  ],
+  "280": [
+   "E0024_00_198_a_12"
+  ],
+  "430": [
+   "E0183_00_066_a_02"
+  ],
+  "496": [
+   "E0037_01_070_a_10",
+   "E0037_02_080_a_01"
+  ],
+  "500": [
+   "E0187_02_081_a_01"
+  ],
+  "519": [
+   "E0165_00_074_a_02"
+  ],
+  "526": [
+   "E0165_01_071_a_04"
+  ],
+  "530": [
+   "N101_C00_070_02_02"
+  ],
+  "541": [
+   "N101_C00_072_01_02"
+  ],
+  "609": [
+   "E0047_00_104_a_02"
+  ],
+  "627": [
+   "E0048_04_579_a_04"
+  ],
+  "711": [
+   "E0053_01_251_a_03"
+  ],
+  "722": [
+   "E0053_08_251_a_10"
+  ],
+  "744": [
+   "E0362_00_285_a_92"
+  ],
+  "750": [
+   "E0285_00_173_a_03"
+  ],
+  "766": [
+   "N104_C00_118_01_01"
+  ],
+  "780": [
+   "E0196_00_118_a_05"
+  ],
+  "787": [
+   "E0363_00_123_a_03"
+  ],
+  "803": [
+   "E0364_00_129_a_12"
+  ],
+  "808": [
+   "E0199_00_129_a_01"
+  ],
+  "893": [
+   "E0370_01_296_a_04"
+  ],
+  "917": [
+   "E0071_00_296_a_05"
+  ],
+  "918": [
+   "E0071_00_296_a_06"
+  ],
+  "974": [
+   "E0075_02_307_a_03"
+  ],
+  "975": [
+   "E0075_02_307_a_04",
+   "E0075_02_307_a_05"
+  ],
+  "994": [
+   "E0077_00_293_a_01"
+  ],
+  "1022": [
+   "E0084_00_583_a_09"
+  ],
+  "1087": [
+   "E0086_00_316_a_01"
+  ],
+  "1096": [
+   "E0089_00_587_a_08"
+  ],
+  "1136": [
+   "E0091_00_324_a_04"
+  ],
+  "1339": [
+   "N999_C02_160_01_01"
+  ],
+  "1340": [
+   "N999_C02_160_01_02"
+  ],
+  "1341": [
+   "N999_C02_160_01_03"
+  ],
+  "1342": [
+   "N999_C02_160_01_04"
+  ],
+  "1343": [
+   "N999_C02_160_01_05"
+  ],
+  "1344": [
+   "N999_C02_160_01_06"
+  ],
+  "1345": [
+   "N999_C02_160_01_07"
+  ],
+  "1346": [
+   "N999_C02_160_01_08"
+  ],
+  "1347": [
+   "N999_C02_160_01_09"
+  ],
+  "1348": [
+   "N999_C02_160_01_10"
+  ],
+  "1350": [
+   "E0241_00_160_a_01"
+  ],
+  "1351": [
+   "E0383_00_160_a_01"
+  ],
+  "1352": [
+   "E0385_00_160_a_01"
+  ],
+  "1355": [
+   "E0241_00_160_a_03"
+  ],
+  "1360": [
+   "N110_C01_159_05_01"
+  ],
+  "1376": [
+   "N101_C01_347_03_02"
+  ],
+  "1377": [
+   "N101_C01_347_04_05"
+  ],
+  "1384": [
+   "E0109_00_347_a_03"
+  ],
+  "1392": [
+   "N101_C01_347_03_03"
+  ],
+  "1398": [
+   "E0391_00_588_a_01"
+  ],
+  "1404": [
+   "E0113_00_354_a_10"
+  ],
+  "1426": [
+   "E0116_00_353_a_01"
+  ],
+  "1467": [
+   "E0120_00_388_a_03"
+  ],
+  "1541": [
+   "E0125_00_406_a_01"
+  ],
+  "1565": [
+   "N101_C00_073_05_01"
+  ],
+  "1667": [
+   "E0136_00_410_a_02"
+  ],
+  "1680": [
+   "E0162_02_594_a_11"
+  ],
+  "1683": [
+   "E0162_02_594_a_14"
+  ],
+  "1692": [
+   "E0162_02_594_a_24",
+   "E0162_02_594_a_25",
+   "E0162_02_594_a_26",
+   "E0162_02_594_a_27",
+   "E0162_02_594_a_28"
+  ],
+  "1710": [
+   "END_LETTER_05_20"
+  ],
+  "1712": [
+   "END_LETTER_05_21"
+  ],
+  "1758": [
+   "END_LETTER_05_26"
+  ],
+  "1764": [
+   "END_LETTER_04_52"
+  ],
+  "1765": [
+   "END_LETTER_03_34"
+  ],
+  "1766": [
+   "END_LETTER_03_35"
+  ],
+  "1767": [
+   "END_LETTER_03_36"
+  ],
+  "1768": [
+   "END_LETTER_04_28"
+  ],
+  "1769": [
+   "END_LETTER_03_37"
+  ],
+  "1770": [
+   "END_LETTER_03_38"
+  ],
+  "1838": [
+   "E0143_00_443_a_02"
+  ],
+  "1843": [
+   "E0143_00_443_a_07"
+  ],
+  "1844": [
+   "E0143_00_443_a_08"
+  ],
+  "1855": [
+   "P005_C00_175_04_02"
+  ],
+  "1938": [
+   "N114_C00_115_01_01"
+  ],
+  "1950": [
+   "E0192_00_115_a_02"
+  ],
+  "1951": [
+   "E0192_00_115_a_03"
+  ],
+  "1954": [
+   "N104_C01_123_03_01"
+  ],
+  "1961": [
+   "N103_C00_123_01_01"
+  ],
+  "2022": [
+   "N024_C00_161_07_01"
+  ],
+  "2024": [
+   "N024_C00_161_01_01"
+  ],
+  "2030": [
+   "N024_C00_164_04_01"
+  ],
+  "2032": [
+   "N024_C00_164_04_02"
+  ],
+  "2041": [
+   "N110_C00_343_06_01"
+  ],
+  "2151": [
+   "E0344_00_551_a_01"
+  ]
+ },
+ "text": {
+  "0": "Nothing happens.",
+  "1": "You have no room for any more items.",
+  "3": "Received (NUM) gil!",
+  "20": "Received Cottage!",
+  "228": "The character at the top of the menu is the one you see walking about. If you'd like to change who that is...",
+  "330": "The sea grows more stagnant by the day... It breaks my heart...",
+  "348": "The missus and I haven't had a single row lately!",
+  "351": "I suppose a wife ought to hear her husband out now and then.",
+  "485": "Come quick, everyone! Princess Lenna's home!",
+  "647": "......",
+  "674": "???",
+  "745": "Received Blitz Whip!",
+  "853": "Elsewhere...",
+  "885": "Cid: Just a little longer!",
+  "886": "Mid: So much to do! So much to do!",
+  "889": "Galuf: Don't fret. It's coming back to me, bit by bit...<P>\\n(BARTZ): You remembered something else?<P>\\nGaluf: Krile... My granddaughter. Sweet girl, that one...",
+  "890": "Faris: Family, eh... Not a bad thing to have...",
+  "891": "Lenna: Family? You have me, silly.<P>\\nFaris: ......<P>\\nLenna: Sarisa!",
+  "892": "Cid: There, good as new!<P>\\nMid: She'll fly!",
+  "997": "Cid: Flawless!<P>\\nMid: Heh heh, you bet!",
+  "998": "Cid: Good! On to the next one.",
+  "1007": "Cid: This one's all set!<P>\\nMid: Quick, to the next one!",
+  "1016": "Lenna: Is anyone hurt?<P>\\nMid: Nope!<P>\\nCid: I thought we were done for...!",
+  "1129": "Sage's Staff",
+  "1158": "(BARTZ): Nose?",
+  "1230": "Kelger: Good! He's sealed away!<P>\\nGaluf: So long as the crystals keep shining, Exdeath will never wake...",
+  "1256": "Galuf: Brrr! That was freezing!",
+  "1263": "Galuf: Krile!<P>\\nKrile: Grand...pa...<P>\\nGaluf: Stay with me, girl!<P>\\nKrile: Something's calling me...",
+  "1322": "......",
+  "1333": "By now, our ships ought to have landed east of Exdeath's castle.",
+  "1357": "Received Float!",
+  "1363": "Owww...",
+  "1417": "Galuf: That fool means to die in there!",
+  "1422": "(BARTZ): No other way...",
+  "1430": "The stairs go up to the third floor, but there's nothing in any of the rooms. What was this place for?",
+  "1459": "Received Aegis Shield!",
+  "1460": "Received Flame Shield!",
+  "1464": "Moogle: Kupopo!<P>\\nLenna: I don't think it's safe up there yet...",
+  "1482": "Exdeath: Curse you...",
+  "1494": "Krile: Grandpa!<P>\\n(BARTZ): Galuf!<P>\\nLenna: Galuf!<P>\\nFaris: On your feet, old man!",
+  "1513": "Krile: ......",
+  "1521": "Urgh...",
+  "1575": "Oh? Heading out?",
+  "1576": "What a relief to have Princess Lenna and Princess Sarisa home again! Now I can rest easy!",
+  "1631": "Ghido: Should Exdeath master the Void, darkness will swallow everything...<P>\\nGhido: (BARTZ)! Faris! Krile! Make haste to the Rift!",
+  "1633": "(BARTZ): It's no good... I can't bear to look... Let's go...",
+  "1659": "(BARTZ): Now's our chance!",
+  "1661": "Lenna: (BARTZ)... I...",
+  "1701": "It's nothing... I only want to shut my eyes a while...",
+  "1933": "That cave up north...? It was built by the kingdom of Ronka, which fell five hundred years ago.",
+  "2159": "Hm?"
+ }
+}

@@ -5,7 +5,7 @@ ROM, and a mod built on the US ROM (some mods) keeps them. The PR's English is
 a new translation, so English-to-English matching is weak (tools/dialog_align*.py: 56% of lines,
 some off by one); its Japanese follows the Super Famicom's Japanese nearly character for character.
 So: the Japanese ROM's dialogues are decoded with a character table learned from the PR's own
-story_mes_ja (no font, no download), and every PR story line is matched to the dialogue (and the
+story_mes_ja (snes_japanese.py, shared with the other games: no font, no download), and every PR story line is matched to the dialogue (and the
 speaker turns of it) whose Japanese it shares.
 
 JP ROM dialogue codes: 00 end, 01 newline, 13 new page, 02-0F character names, 10/12 waits,
@@ -19,7 +19,6 @@ turn, last turn, score, how]}), jp_turns.json (each dialogue's decoded turns, fo
 Nothing of the game's text is written outside build/.
 """
 import collections
-import difflib
 import json
 import os
 import re
@@ -32,24 +31,13 @@ try:
 except ImportError:   # the kit repository alone has none (its tools are already on the path)
     pass
 import prdata as P  # noqa: E402
+import snes_japanese as J  # noqa: E402
+from snes_japanese import kana as skeleton  # noqa: E402
 
 JP_ROM_NAME = "Final Fantasy VI (Japan).sfc"
 OUT = os.path.join(P.ROOT, "build", "dialog")
 COUNT = 3084
 TAG = re.compile(r"<[^>]*>|\\n|\([A-Z_]+\)|[\s　]")
-KATA = {chr(c): chr(c - 0x60) for c in range(0x30A1, 0x30F7)}
-
-
-def skeleton(s):
-    """Kana only, katakana as hiragana (the PR writes kanji or katakana where the SFC wrote kana:
-    許して/ゆるして, ウソ/うそ); punctuation and digits kept, kanji dropped."""
-    out = []
-    for ch in s:
-        ch = KATA.get(ch, ch)
-        if "一" <= ch <= "鿿" or ch == "□":
-            continue
-        out.append(ch)
-    return "".join(out)
 
 
 def jp_rom_path():
@@ -122,54 +110,21 @@ def clean_ja(s):
     return TAG.sub("", NAME_TAG.sub(NAME, s))
 
 
+# the evidence FF VI's table was settled with: its codes write one or two characters (snes_japanese.Rules)
+RULES = J.Rules(share=0.55, alike=0, wide=2, grow=0)
+
+
 def learn_table(jp, prj, anchors, rounds=4):
     """Code -> text from dialogues the English aligner placed (anchors: {dialogue: [PR keys]})."""
     pairs = []
     for i, keys in anchors.items():
         codes = [c for t in jp[i] for c in t if c != "nm"]   # names: not glyphs of the table
         pairs.append((codes, "".join(clean_ja(prj.get(k, "")) for k in keys).replace(NAME, "")))
-    votes = collections.defaultdict(collections.Counter)
-    for c, t in pairs:
-        if c and len(c) == len(t):
-            for a, b in zip(c, t):
-                votes[a][b] += 1
-    table = {a: v.most_common(1)[0][0] for a, v in votes.items() if v.most_common(1)[0][1] >= 2}
-    for _ in range(rounds):
-        v1 = collections.defaultdict(collections.Counter)
-        for c, t in pairs:
-            dec, owner = [], []
-            for n, x in enumerate(c):
-                s = table.get(x, "\0")
-                dec += list(s)
-                owner += [n] * len(s)
-            sm = difflib.SequenceMatcher(None, dec, t, autojunk=False)
-            for op, a1, a2, b1, b2 in sm.get_opcodes():
-                if op == "equal":
-                    for p, q in zip(range(a1, a2), range(b1, b2)):
-                        if p == a1 or owner[p] != owner[p - 1]:
-                            n = owner[p]
-                            v1[c[n]][t[q:q + len(table.get(c[n], ""))] if len(table.get(c[n], "")) > 1 else t[q]] += 1
-                elif op == "replace":
-                    codes_here = sorted(set(owner[a1:a2]))
-                    if len(codes_here) == b2 - b1:
-                        for n, q in zip(codes_here, range(b1, b2)):
-                            v1[c[n]][t[q]] += 1
-                    elif len(codes_here) == 1 and b2 - b1 == 2:
-                        v1[c[codes_here[0]]][t[b1:b2]] += 1
-                    elif 2 * len(codes_here) == b2 - b1:
-                        for j, n in enumerate(codes_here):
-                            v1[c[n]][t[b1 + 2 * j:b1 + 2 * j + 2]] += 1
-        new = {}
-        for a, v in v1.items():
-            ch, n = v.most_common(1)[0]
-            if n >= 2 and n >= 0.55 * sum(v.values()):
-                new[a] = ch
-        table = new
-    return table
+    return J.learn(pairs, rounds=rounds, rules=RULES)
 
 
 def decode(turn, table):
-    return "".join(NAME if x == "nm" else table.get(x, "□") for x in turn)
+    return J.decode(turn, {**table, "nm": NAME})
 
 
 def grams(s):
