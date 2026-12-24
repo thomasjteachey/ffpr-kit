@@ -499,5 +499,57 @@ class ChangedSlots(unittest.TestCase):
         self.assertEqual((len(armor.rows), M.item_content(170)), (rows + 1, crossbow))   # the item keeps its own row
 
 
+class SpecialBytes(unittest.TestCase):
+    """port_specials with profiles.special_bytes: a mod that re-rolls the monsters' special attacks (record byte 31)."""
+
+    def setUp(self):
+        import port_specials
+        self.P = port_specials
+        self.addCleanup(self.switch, False, False)
+        self.switch(True, True)
+
+    def switch(self, on, ai):
+        self.P.SNES_BYTES, self.P.SNES_AI = on, ai
+        self.P._PLANS.clear()
+
+    def test_statuses_vanilla_monsters_never_set(self):
+        hit = self.P.DAMAGE
+        for byte, funcs, system in ((0x4A, {(9, 19, 0, 0)}, "5"),       # Image, not a monster's Image immunity (Vanish)
+                                    (0x19, {(9, 32, 0, 0)} | hit, "3"),  # Frozen
+                                    (0x5A, {(9, 31, 0, 0)}, "5"),       # Life 3
+                                    (0x10, hit, "3"), (0x50, set(), "5"),   # Dance: the hit without it
+                                    (0x32, {(12, 2002, 0, 0)} | hit, "3"), (0x72, {(12, 2002, 0, 0)}, "5")):   # Reflect off
+            self.assertEqual(self.P.build(byte), (funcs, system, 0, 1.0), hex(byte))
+        self.assertEqual(self.P.build(0x8B), ({(9, 6, 0, 0)} | hit, "3", 1, 1.0))   # as before: Silence, unblockable
+
+    def test_a_mod_with_bytes_of_its_own(self):
+        self.switch(False, True)
+        self.assertIsNone(self.P.build(0x32))
+        self.assertIsNone(self.P.build(0x1A))
+        self.assertIsNone(self.P.build(0x09))
+
+    @unittest.skipUnless(HAVE_TABLES and os.path.exists(P.VANILLA_ROM), "needs the US ROM and the PR's tables")
+    def test_monsters_the_remaster_gives_no_special(self):
+        van, mod = S.Rom(P.VANILLA_ROM), S.Rom(P.VANILLA_ROM)
+        data = bytearray(mod.data)
+        inviz, statue, plain = 3, 339, 0
+        self.assertNotIn(inviz, self.P.pr_specials())
+        self.assertNotIn(statue, self.P.pr_specials())
+        data[0x0F0000 + 32 * statue + 31] = 0x23        # x2.5
+        data[0x0F0000 + 32 * plain + 31] = 0x5A         # Life 3 on whoever it hits
+        mod.data = bytes(data)
+        tables = {}
+        self.P.port(van, mod, tables, {}, lambda *a: None)
+        owner = self.P.plan(van, mod)[0]
+        ab, groups = tables["ability"], tables["function_group"]
+
+        def funcs(e):
+            return set(self.P.FunctionGroups.funcs(groups[int(ab[owner[e]]["battle_function_group_id"])]))
+        self.assertEqual(funcs(inviz), {(9, 33, 0, 0)})   # kept its byte: the mod's own AI script still asks for it
+        self.assertEqual(funcs(statue), self.P.DAMAGE)
+        self.assertEqual((ab[owner[statue]]["process_prog"], ab[owner[statue]]["data_a"]), ("multiply", "250"))
+        self.assertEqual(funcs(plain), {(9, 31, 0, 0)})
+
+
 if __name__ == "__main__":
     unittest.main()

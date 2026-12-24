@@ -26,6 +26,9 @@ class Profile:
     # vanilla's (BNW, checked cell by cell); off keeps the templates' (T-Edition's didn't: its Level ? Death lost LEVEL5,
     # Siren took Mind Blast's program, ability 218 filled its sketches; WC and BC seeds weren't checked)
     rom_battle_bits = False
+    # the monsters' special-attack bytes alone, as rom_battle_bits (None: follow it). True for a mod that re-rolls them
+    # within vanilla's meanings, False for one whose code gives them others
+    special_bytes = None
     # a mod's "Scan Status" patch (BNW): Scan ignores can't-scan and hides HP for byte 18 bit 6 (port.scan_status)
     scan_status = False
     esper_learning = "snes"  # "snes": an esper's 5 (rate, spell) pairs, the PR's learn rate = the SNES
