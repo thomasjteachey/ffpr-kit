@@ -29,15 +29,11 @@
   },
   {
    "rule": "shared-to-game",
-   "reason": "A shared hook starts its game's part itself, inside #if FF<n>_BUILD. Next: the game folders register theirs. SnesEventRunner, SnesEventPrHost and Harness wait for the open Career Day branches.",
+   "reason": "A shared hook names a game's classes. SnesEventRunner, SnesEventPrHost and Harness wait for the open Career Day branches (then as FeatureHost: each game's folder fills in its part, PortHosts.cs). RandomEncounterFrequency looks for FF VI's step counter in plugins built with an older kit, by its name.",
    "where": {
     "pr/plugin/PrKit/Events/SnesEventPrHost.cs -> Ff5": 1,
     "pr/plugin/PrKit/Events/SnesEventRunner.cs -> Ff6": 6,
-    "pr/plugin/PrKit/Features.cs -> Ff4": 1,
-    "pr/plugin/PrKit/Features.cs -> Ff5": 2,
-    "pr/plugin/PrKit/Features.cs -> Ff6": 2,
     "pr/plugin/PrKit/Harness.cs -> Ff6": 4,
-    "pr/plugin/PrKit/LearnAbility.cs -> Ff5": 1,
     "pr/plugin/PrKit/RandomEncounterFrequency.cs -> Ff6": 2
    }
   },
@@ -53,7 +49,7 @@
   },
   {
    "rule": "game-type",
-   "reason": "One game's engine routines kept in a shared folder, or its type named in a shared hook. A move changes every project file that lists them.",
+   "reason": "One game's engine routines or sound driver kept in a shared folder, or its type named in a shared hook. The offline engine tests compile both games' routines together, so a move must split those tests too.",
    "where": {
     "pr/plugin/PrKit/BattleActCreation.cs -> Serial.FF6": 1,
     "pr/plugin/PrKit/Engine/SnesEnginePrimitivesFf4.cs -> Ff4": 1,
@@ -158,36 +154,30 @@
   },
   {
    "rule": "kit-names-mod",
-   "reason": "A setting, message key or preset with a mod's name, or a comment that says where a rule was found. Next: neutral names, with the numbers passed in by the mod.",
+   "reason": "The mark Extra Options sets in the game's process, and the option it stands for: released versions of it and of the mods look it up by this name.",
    "where": {
-    "pr/plugin/PrKit/BattleLedger.cs": 3,
-    "pr/plugin/PrKit/ConfigRows.cs": 2,
-    "pr/plugin/PrKit/Events/RoomOverlays.cs": 6,
-    "pr/plugin/PrKit/Ff6/BattleSettingsLock.cs": 4,
-    "pr/plugin/PrKit/Ff6/FieldTiles.cs": 1,
-    "pr/plugin/PrKit/Ff6/SnesActionFreeze.cs": 1,
-    "pr/plugin/PrKit/Ff6/SnesAi.cs": 3,
-    "pr/plugin/PrKit/Ff6/SnesAiHost.cs": 1,
-    "pr/plugin/PrKit/Ff6/SnesAiHostHooks.cs": 1,
-    "pr/plugin/PrKit/Ff6/SnesColiseum.cs": 1,
-    "pr/plugin/PrKit/Ff6/SnesEncounters.cs": 1,
-    "pr/plugin/PrKit/Ff6/SnesEsperBonus.cs": 3,
-    "pr/plugin/PrKit/Ff6/SnesRelicPenalties.cs": 1,
-    "pr/plugin/PrKit/Ff6/SnesStatusClock.cs": 2,
-    "pr/plugin/PrKit/Ff6/SnesSwdTech.cs": 3,
-    "pr/plugin/PrKit/Ff6/SnesSwdTechRules.cs": 6,
-    "pr/plugin/PrKit/Hooks.cs": 2,
-    "pr/plugin/PrKit/ManualSaveSlots.cs": 1,
-    "pr/plugin/PrKit/Seeds/Flags.cs": 2,
-    "pr/plugin/PrKit/Snes/SnesBgm.cs": 1
+    "pr/plugin/PrKit/Ff6/BattleSettingsLock.cs": 4
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "Brave New World's status clock numbers. Next: its plugin holds them; Worlds Collide's generated copy of its rules (pr/plugin/BnwRules) has to be made again in the same step.",
+   "where": {
+    "pr/plugin/PrKit.Tests/Program.cs": 1,
+    "pr/plugin/PrKit/Ff6/SnesStatusClock.cs": 1
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "Worlds Collide's old name for a seed file's version: seeds already made have it, and its plugin reads the property.",
+   "where": {
+    "pr/plugin/PrKit/Seeds/Flags.cs": 2
    }
   },
   {
    "rule": "kit-names-mod",
    "reason": "A test that uses a mod's numbers as its example. Next: neutral names.",
    "where": {
-    "pr/plugin/PrKit.Tests/LedgerChecks.cs": 8,
-    "pr/plugin/PrKit.Tests/Program.cs": 35,
     "pr/tests/test_ff5.py": 1,
     "pr/tests/test_porter_items.py": 2,
     "pr/tests/test_snes_disasm.py": 10

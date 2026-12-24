@@ -101,7 +101,7 @@ namespace PrKit.Snes
             Hooks.Patch(h, t, "ResumeDriver", typeof(SnesBgm), nameof(ResumeDriver_Prefix));
             // the battle's song: the battle asks its enemy data for it (GetBgmId: the party row's), then plays it on
             // the second channel, or resumes the field's for 0 (BattleController.PlayBGM: a Harmony prefix there never
-            // runs, 2026-12-17 laptop runs of WC and T-Edition 0.1.16, likely inlined in the native code)
+            // runs, 2026-12-17 laptop runs of two mods, likely inlined in the native code)
             Hooks.Patch(h, typeof(BattleEnemyInstanceData), "GetBgmId", typeof(SnesBgm), null, nameof(BattleBgm_Postfix));
             // a mod's new songs by ids the game has no track for: it loads and checks the carrier instead
             // (its own code dereferences the track's asset unchecked)

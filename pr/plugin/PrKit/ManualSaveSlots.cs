@@ -192,7 +192,7 @@ namespace PrKit
         static string FilePath(string folder, string name)
         {
             // Call the same resolver as the game so existing ModSaves patches select the active namespace:
-            // a bare file name, or "<Tag>/<list>/<file>" for a mod with one save list per seed (Worlds Collide).
+            // a bare file name, or "<Tag>/<list>/<file>" for a mod with one save list per seed.
             string file = (string)SaveFileName?.Invoke(null, new object[] { name });
             string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
             string path = string.IsNullOrEmpty(file) || Path.IsPathRooted(file) ? null : Path.GetFullPath(Path.Combine(root, file));
