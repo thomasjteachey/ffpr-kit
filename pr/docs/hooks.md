@@ -28,6 +28,7 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 - `SnesCharacterJoin` calls a mod's callback after `JoinCharacter` finishes and the owned character exists. Use it for post-join ability, name, or save-flag reconciliation; without a callback, the game is unchanged.
 - `SnesBattleRewards` can adjust the collected EXP and wallet gil, alter EXP before distribution, and inspect the actual result after distribution. A policy that enables `SeparateMagicPoints` can provide different values for Morph, Esper learning, and the result screen. The game object's original value is restored when the calculation exits.
 - `SnesCommandWeapons.Apply` follows a seed and restores the original Runic and Bushido lists when it is cleared. A fixed table can call `Replace` with its expected contents to leave unfamiliar lists alone.
+- `StealRecord` reads and writes the game's own record of what has been stolen from an enemy (FF V and VI count it per enemy; FF IV's is read-only), so a steal a mod makes itself and the game's Steal see each other. Don't ask `StealCountMaxByMonster(int, int)`: it bumps an existing count.
 - `SnesVeldtReturn` observes the script local after the game chooses the Veldt return mode. A pre-join callback can return an interpreter result to handle the rejoin or null to let the game run it.
 
 ### Event and battle time hooks
@@ -80,6 +81,8 @@ Use this snapshot for roster repairs and keep early load hooks for work the game
 `SnesEquipmentAccess.Register` shares one dispatcher at the equipment provider's virtual entry. It calls the original with the character status ID and gives every policy the native result. Return `null` to abstain, `true` to restrict the character to accessories, or `false` to allow all slots governed by this check. The highest-priority decision wins. A restriction wins at equal priority.
 
 The vtable installer matches the native method's metadata and code pointer. Methods that share the compiled code body continue to use that body directly. Call `RetryWhenReady` from the mod runner if the provider initializes after plugin startup.
+
+`UmaroEquipment.Apply(harmony, isEnabled)` is the ready-made policy for a mod that lets Umaro wear weapons and armor: it answers `false` for him through `SnesEquipmentAccess`, and takes his gear off before the airship's two native unequip services run, since those skip him. The harness command `umarogear` reads the menu's answer, his place and his weapon.
 
 ### FF6 act creation
 
