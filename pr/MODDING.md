@@ -465,6 +465,19 @@ port gets it):
   the plugin calls `FieldTimers.Update()` each frame and `FieldTimers.OnGUI()` (the countdown).
   T-Edition uses it since 2026-12-09 (TedTimers.cs removed): its translator writes the `KIT:` calls, and
   TedPlugin still sends `TED:timer_start/_reset/_left` from older builds to the same timers.
+- Conditions (2026-12-24): C0-C7 jump when any of their terms holds, C8-CF when all of them do (`snes_events.matches_any`;
+  the engine's C0/B2C8 and C0/B32D). The kit had them the other way round, and guards of two or more terms with it.
+- Who is in the parties (2026-12-24): a run of 3F, and 3C → `SysCall "KIT:party <PR character>:<party> ..."` /
+  `"KIT:party_order ..."` (`party_command`). `PrKit/Ff6/FieldParty.cs` answers them: `FieldParty.EnableEventCommands(harmony,
+  active)`. The active party never empties, also across a warp: the old members stay until the first new one arrives.
+  Harness: `kitparty [<character>:<party> ...]`.
+- An actor the room hasn't loaded (2026-12-24, FF IV, V, VI): `PrKit/Events/MissingActors.cs`, `MissingActors.Enable(harmony,
+  active)`. The PR's script waits for good on a puppet whose entity isn't there; it is left out instead.
+- Story bits no walked event sets (or none clears) have one value for the whole game (`Program.constant_bit`), so a test of
+  one is decided when the scene is translated.
+- Poses, speeds, diagonals, jumps, sounds that loop, volumes, statuses and HP per character, the mosaic, battle bits
+  nothing tests: translated (2026-12-24). A command the PR has no form for keeps its stub with the reason
+  (`NO_PR_FORM`, and `left(ins, why)` at the place that decides).
 - A mod's dialogue: `index_dialog_hook(<port_checks>/<Mod>_dialogue.json)` gives its own dialogues'
   keys and choice keys, and the PR's keys for a dialogue the index doesn't list (the porter wrote the
   mod's text onto the PR's own lines).
