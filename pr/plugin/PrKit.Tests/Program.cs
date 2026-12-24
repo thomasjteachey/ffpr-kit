@@ -29,6 +29,8 @@ static class Program
         Test("monster images: files, keys, marker", MonsterImagesWrite);
         Test("monster images: slot-form color tables", MonsterImagesSlots);
         Test("FF V's SNES ATB rules (OriginalAtbRules)", Ff5AtbRules);
+        Test("FF V: what stays on after a job or ability change (ReequipRules)", Ff5ReequipRules);
+        Test("world map travel speeds (WorldTravelRules)", WorldTravelFactors);
         Test("SNES Suplex: the monsters it misses", SuplexRules);
         Test("SNES ATB: fill rates, waits, Jump's air time", AtbRules);
         Test("SNES SwdTech: each mod's gauge + wait against the harness", SwdTechRules);
@@ -960,6 +962,41 @@ static class Program
         calls = 0;
         RunClock(60, 0, Re | St, null, (c, k) => { calls++; return k; });
         Eq(0, calls, "no StepKind while stopped");
+    }
+
+    static void Ff5ReequipRules()
+    {
+        Eq(true, PrKit.Ff5.ReequipRules.PutsOnTheBest(true, true), "Optimal after a job change");
+        Eq(false, PrKit.Ff5.ReequipRules.PutsOnTheBest(true, false), "Optimal after an ability change: kept");
+        Eq(false, PrKit.Ff5.ReequipRules.PutsOnTheBest(false, true), "Keep after a job change");
+        Eq(true, PrKit.Ff5.ReequipRules.Fits(true, true, false), "the job wears it");
+        Eq(true, PrKit.Ff5.ReequipRules.Fits(true, false, true), "an ability (Equip Swords) lets the job wear it");
+        Eq(false, PrKit.Ff5.ReequipRules.Fits(true, false, false), "neither does");
+        Eq(false, PrKit.Ff5.ReequipRules.Fits(false, true, true), "a second weapon without Dual-Wield");
+        Eq(true, PrKit.Ff5.ReequipRules.Asks(true, 1), "the box before something comes off");
+        Eq(false, PrKit.Ff5.ReequipRules.Asks(true, 0), "no box when all stays");
+        Eq(false, PrKit.Ff5.ReequipRules.Asks(false, 0), "nor where the game has none");
+    }
+
+    static void WorldTravelFactors()
+    {
+        var none = new PrKit.WorldTravelRules();
+        for (int state = 0; state <= 7; state++)
+            foreach (bool held in new[] { false, true })
+                Near(1, none.Factor(state, held, false), 1e-6, $"no rules: the game's own speed (state {state})");
+        var r = new PrKit.WorldTravelRules { FootRun = 2, Vehicle = 3, VehicleSlow = 0.5f, AirshipSlow = 0.25f };
+        Near(1, r.Factor(PrKit.WorldTravelRules.Walk, false, false), 1e-6, "walking");
+        Near(2, r.Factor(PrKit.WorldTravelRules.Walk, true, false), 1e-6, "the button runs");
+        Near(2, r.Factor(PrKit.WorldTravelRules.Walk, false, true), 1e-6, "Default Speed: Run");
+        Near(1, r.Factor(PrKit.WorldTravelRules.Walk, true, true), 1e-6, "... and the button walks");
+        Near(1, r.Factor(PrKit.WorldTravelRules.Run, true, false), 1e-6, "the run state has its own speed");
+        foreach (int v in new[] { PrKit.WorldTravelRules.Airship, PrKit.WorldTravelRules.Ship, PrKit.WorldTravelRules.LowFlying, PrKit.WorldTravelRules.Chocobo })
+        {
+            Near(3, r.Factor(v, false, true), 1e-6, $"vehicle {v}: Default Speed doesn't matter");
+            Near(v == PrKit.WorldTravelRules.Airship ? 0.25 : 0.5, r.Factor(v, true, false), 1e-6, $"vehicle {v}: slow while held");
+        }
+        Near(1, r.Factor(6, true, true), 1e-6, "a sliding floor stays");
+        Near(1, r.Factor(7, true, true), 1e-6, "a speed of its own stays");
     }
 
     // FF V's SNES ATB (PrKit/Ff5/OriginalAtbRules.cs): the SNES's wait 120 - Agility + Weight / 8, turned into the PR's
