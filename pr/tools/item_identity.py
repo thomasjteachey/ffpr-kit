@@ -15,11 +15,6 @@ picks, for every slot of the mod:
   * its template: the vanilla item whose look the row gets (the identity; for a new item the
     vanilla item of the same kind and icon with the closest power, the row's own when it fits).
 
-port.py applies it when a profile asks (`item_identity = True`): idmap.ITEM_OVERRIDES for slots
-whose row isn't the default one, a vanilla baseline per row (each row diffed against the vanilla
-item it held, so the porters' slot-by-slot diffs write every difference), and the look columns
-copied from each template's row (`apply_looks`).
-
 A mod that keeps FF6's list but turns a few slots into something their row can't hold asks for
 `item_identity = "changed"` instead (`changed_slots`): a consumable that became a weapon gets a new
 row, every other slot keeps its own.
@@ -27,6 +22,11 @@ row, every other slot keeps its own.
 A Tool or scroll a mod lets the battle's Item list cast a spell with needs both: its own `item` row
 (the Tools and Throw commands read it) and an armor row, which alone can say what using it casts.
 `usable_twin` adds that second row; the plugin's Ff6/BattleItemCasts offers it in the Item list.
+
+port.py applies it when a profile asks (`item_identity = True`): idmap.ITEM_OVERRIDES for slots
+whose row isn't the default one, a vanilla baseline per row (each row diffed against the vanilla
+item it held, so the porters' slot-by-slot diffs write every difference), and the look columns
+copied from each template's row (`apply_looks`).
 
     .venv/Scripts/python tools/item_identity.py tedition     (prints the assignment)
 """
