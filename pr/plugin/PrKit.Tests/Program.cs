@@ -39,6 +39,8 @@ static class Program
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
+        Test("spell effects: a mod's list, and one it can't mean", SpellEffectChecks.Reading);
+        Test("spell effects: hits, targets, statuses and amounts by the rules", SpellEffectChecks.Math);
         Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);

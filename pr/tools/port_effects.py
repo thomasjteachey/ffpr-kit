@@ -371,6 +371,54 @@ class EffectPorter:
 RAGES = 0x0F4600  # 256 monsters x 2 attacks (the mod: first 2/3 of the time, second 1/3)
 
 
+RAGE_BASE, LAST_RAGE = 800, 254   # Gau's Rage of SNES monster e is PR ability 800 + e; his battle list stops before 255
+
+
+def rage_attack(van, mod, e, x):
+    """The PR ability of Rage attack byte x of SNES monster e."""
+    if x == 0xEE:
+        return 1
+    if x == 0xEF:
+        return port_specials.special_of(van, mod, e, 1)   # the monster's own special
+    return M.spell(x)
+
+
+def add_rages(van, mod, tables, log):
+    """The Rages the PR left out (Siegfried's, Chupon's and Allo Ver's: vanilla's Gau learns only on the Veldt, where they
+    never are), for a mod whose Gau learns from other battles too: ability, name and attack group of each such monster in
+    one of the mod's formations. Before port_rages, which gives the group its odds."""
+    import port_encounters as E
+    mo = tables.setdefault("monster", P.Table("monster"))
+    ab = tables.setdefault("ability", P.Table("ability"))
+    arg = tables.setdefault("ability_random_group", P.Table("ability_random_group"))
+    content = tables.setdefault("content", P.Table("content"))
+    ext = S.extended(mod, "formations")
+    met = {e for f in range(ext[2] if ext else 576) for e, _x, _y in E.formation(mod, f, include_hidden=True)}
+    src_ab = ab.rows[RAGE_BASE]
+    src_ct = next(r for r in content.rows.values() if r["type_id"] == "4" and r["type_value"] == str(RAGE_BASE))
+    changed, names = {"ability": set(), "content": set(), "monster": set(), "ability_random_group": set()}, []
+    for e in sorted(met & set(range(LAST_RAGE + 1))):
+        k = RAGE_BASE + e
+        attacks = [rage_attack(van, mod, e, x) for x in mod.data[RAGES + 2 * e:RAGES + 2 * e + 2]]
+        if k in ab.rows or e + 1 not in mo.rows or None in attacks:
+            continue
+        ab.rows[k] = dict(src_ab, id=str(k), sort_id=str(k), data_a=str(e + 1))
+        cid = max(content.rows) + 1
+        content.rows[cid] = dict(src_ct, id=str(cid), type_value=str(k), mes_id_name=mo.rows[e + 1]["mes_id_name"])
+        gid = max(int(r["group_id"]) for r in arg) + 1
+        for a in attacks:
+            rid = max(arg.rows) + 1
+            arg.rows[rid] = {"id": str(rid), "group_id": str(gid), "ability_id": str(a), "invocation_rate": "50", "condition_group_id": "0"}
+            changed["ability_random_group"].add(rid)
+        mo.rows[e + 1] = dict(mo.rows[e + 1], rage_ability_random_group_id=str(gid))
+        changed["ability"].add(k)
+        changed["content"].add(cid)
+        changed["monster"].add(e + 1)
+        names.append(f"{k} (monster {e + 1})")
+    log(f"rages added, which the PR has no row for: {', '.join(names) or 'none'}")
+    return changed
+
+
 def port_rages(van, mod, tables, log, odds=(67, 33)):
     """Gau's Rage attacks -> each monster's rage ability_random_group rows."""
     mo = tables.setdefault("monster", P.Table("monster"))
@@ -386,11 +434,7 @@ def port_rages(van, mod, tables, log, odds=(67, 33)):
     copies = set(port_specials.plan(van, mod)[1])
 
     def ability(e, x):
-        if x == 0xEE:
-            return 1
-        if x == 0xEF:
-            return port_specials.special_of(van, mod, e, 1)   # the monster's own special
-        return M.spell(x)
+        return rage_attack(van, mod, e, x)
 
     def split(total, weights):
         # total spread over the rows in the PR's own proportions (sums exactly)
@@ -403,7 +447,7 @@ def port_rages(van, mod, tables, log, odds=(67, 33)):
 
     changed, skipped = set(), Counter()
     odds_only = 0
-    for e in range(256):
+    for e in range(LAST_RAGE + 1):
         v, b = van.data[RAGES + 2 * e:RAGES + 2 * e + 2], mod.data[RAGES + 2 * e:RAGES + 2 * e + 2]
         if v == b:
             # The mod kept this monster's two attacks: the PR's rows stay (its ability ids,

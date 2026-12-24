@@ -1354,6 +1354,9 @@ def _main(profile):
     import event_translate
     alloc = getattr(profile, "snes_event_alloc", None)
     port_effects.flag_commands = effects.flag_commands(lambda bit: event_translate.story_flag(bit, alloc))
+    if getattr(profile, "rages_from_battles", False):
+        for name, ids in port_effects.add_rages(van, mod, tables, log).items():
+            changed.setdefault(name, set()).update(ids)
     for name, ids in port_effects.port_rages(van, mod, tables, log, profile.rage_odds).items():
         changed.setdefault(name, set()).update(ids)
     tuning = getattr(profile, "condition_tuning", None) or {}
@@ -1369,7 +1372,8 @@ def _main(profile):
     for name, ids in port_specials.port(van, mod, tables, messages, log, profile).items():
         changed.setdefault(name, set()).update(ids)
     import port_flags
-    for name, ids in port_flags.port(van, mod, tables, log, profile).items():
+    for name, ids in port_flags.port(van, mod, tables, log, profile, sp.templates if sp.effects else None,
+                                         sp.own_effects).items():
         changed.setdefault(name, set()).update(ids)
     import port_skills
     for name, ids in port_skills.port(van, mod, tables, log).items():

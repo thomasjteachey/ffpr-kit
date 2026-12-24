@@ -39,17 +39,28 @@ class Profile:
     mod_name = "Generic"
     rom = None
     rage_odds = (50, 50)  # vanilla: each Rage attack half the time
+    rages_from_battles = False   # its Gau learns Rages from any battle he wins, not only on the Veldt (port_effects.add_rages)
     rename_all = False    # True: use the mod's names everywhere; False: only names/text the mod changed
     spell_bank_only = False  # True: espers teach nothing in battle (learn rate 0); spells come from
                              # the plugin's SP bank instead (a mod's c2.asm "Remove learning spells")
     fixed_spell_heals = {}  # SNES effect id -> HP per point of spell power, for spells with the healing flag
     # the porter takes the ROM's battle bits the templates used to decide: True for a mod whose bytes all mean vanilla's
     # (check them cell by cell), or only the parts that do (ROM_BATTLE_BITS); off keeps the templates'. A mod that rewrote
-    # the effects keeps the templates' for "spell_effects", "specials" and "sketch": taken from one's ROM, its Level ?
-    # Death lost LEVEL5, Siren got Mind Blast's program, and one ability filled its sketches
+    # the effects names its own for "spell_effects" (effect_routines) and keeps the templates' for "specials" and
+    # "sketch": taken from one's ROM as vanilla's, its Siren got Mind Blast's program, and one ability filled its sketches
     rom_battle_bits = False
+    # what the mod's own battle code does for a spell's special effect byte where it rewrote vanilla's routine: {effect:
+    # description} in snes_spell_effects' words ({} when it only moved or kept them all). With "spell_effects" in
+    # rom_battle_bits every spell's functions, amounts, statuses, hits and targets then come from its record read this
+    # way, and snes_spell_effects.plugin_rules has what the PR has no function for (the plugin's PrKit.Ff6.SpellEffects).
+    # None: the vanilla meaning of the bytes, taken piece by piece from the templates (port_spells.effect_fields)
+    effect_routines = None
+    # the spell slots whose fractions of HP take the target's current HP, when the mod's code has a list and the rest
+    # take its max HP; None: all current, as vanilla (read with effect_routines)
+    current_hp_fractions = None
     # {the mod's spell name: vanilla's name (SNES or PR) of the spell whose row it is built on}, both in lower case: a
-    # renamed or moved spell otherwise keeps its slot's old look and effect (port_spells.template)
+    # renamed or moved spell otherwise keeps its slot's old look and effect (port_spells.template). A spell slot as the
+    # key goes before the names: for a name another vanilla spell also has
     spell_aliases = {}
     # a mod's "Scan Status" patch: Scan ignores can't-scan and hides HP for byte 18 bit 6 (port.scan_status)
     scan_status = False

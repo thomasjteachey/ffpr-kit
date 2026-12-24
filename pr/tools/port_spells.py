@@ -113,7 +113,7 @@ def norm(name):
 
 
 def fsig(fg_table, gid):
-    if gid not in fg_table.rows:
+    if gid not in getattr(fg_table, "rows", fg_table):   # a table, or its rows
         return []
     r = fg_table[gid]
     out = []
@@ -297,6 +297,21 @@ def ability_copies(vab=None):
     return out
 
 
+def copies_by_spell(vab=None):
+    """{spell ability: [its copies]} (ability_copies)."""
+    out = defaultdict(list)
+    for c, k in sorted(ability_copies(vab).items()):
+        out[k].append(c)
+    return dict(out)
+
+
+def ground_abilities(spells, routines=None):
+    """The PR abilities of the spells that miss a floating target, by vanilla's routine or a mod's own (profile.effect_routines)."""
+    routines = routines or {}
+    effects = {e for e, r in routines.items() if r.get("ground")} | ({GROUND_EFFECT} - set(routines))
+    return {M.spell(s.id) for s in spells if s.effect in effects and s.id != 255 and M.spell(s.id) is not None}
+
+
 def sync_ability_copies(ab, log, vab=None):
     """Each copy (ability_copies) takes its spell's ported value in every column vanilla had equal, unless another
     stage already changed that column of the copy. Returns {"ability": rows changed}."""
@@ -360,6 +375,11 @@ class SpellPorter:
         self.content_by_ability = {int(r["type_value"]): r for r in self.content if r["type_id"] == "4"}
         self.effect_impl, self.effect_progs = effect_programs(self.vsp, self.vab)
         self.fixes = defaultdict(list)   # what effect_fields changed, by kind, for the log
+        self.own_effects = {}   # ability -> whether it does something else than the spell its row is built on
+        self.effects = None   # a mod that rewrote the battle code's effect routines names them (profile.effect_routines)
+        if "spell_effects" in self.rom_bits and getattr(self.profile, "effect_routines", None) is not None:
+            import snes_spell_effects as E
+            self.effects = E.Porter(self.vsp, self.vab.rows, E.Tables(self.fg, self.cg), self.profile)
         self._index_names()
 
     # --- templates ------------------------------------------------------------
@@ -381,7 +401,7 @@ class SpellPorter:
 
     def template(self, slot, mod_name):
         n = norm(mod_name)
-        for key in (n, norm(self.profile.spell_aliases.get(n, "")), norm(ALIASES.get(n, ""))):
+        for key in (norm(self.profile.spell_aliases.get(slot, "")), n, norm(self.profile.spell_aliases.get(n, "")), norm(ALIASES.get(n, ""))):
             if key and key in self.by_name:
                 return self.by_name[key], True
         if M.spell(slot) not in self.vab.rows:
@@ -592,6 +612,84 @@ class SpellPorter:
             if did:
                 self.fixes[kind].append(label)
 
+    # Functions a whole-field range (9) works with: vanilla's Quake and W Wind have it with 3 and 33; the status
+    # functions share 3's class.
+    WHOLE_FIELD_FUNCS = {3, 9, 10, 12, 33}
+    SIDE_RANGES = {"2", "4", "9", "16"}   # ranges of a whole side or the field
+
+    def routine_fields(self, tmpl_spell, tmpl_row, b, new, label):
+        """Everything the mod's spell does by its record and the mod's own effect routines (snes_spell_effects), over
+        the template's row: battle_fields and effect_fields for a mod that names its routines."""
+        if tmpl_row["standard_value"] == str(tmpl_spell.power):
+            new["standard_value"] = str(b.power)
+        same = self.effects.as_template(b, tmpl_spell)
+        self.own_effects[int(new["id"])] = not same
+        if not same and b.targets & 0x0C:   # a whole side, where the PR gave the template's one target for what it does
+            for col in ("renge_id", "battle_renge_id"):
+                if new[col] not in self.SIDE_RANGES:
+                    new[col] = self.range_for(col, b, new[col])
+        if b.flags3 & LEVEL_FLAG:
+            new["accuracy_rate"] = "100"   # the byte is the level's divisor; vanilla's four have this
+        out = self.effects.fields(b, tmpl_spell, new)
+        if out is not None:
+            funcs, columns = out
+            for f in funcs:
+                if isinstance(f[1], tuple):
+                    f[1] = self.condition_set(f[1])
+            new.update(columns, battle_function_group_id=str(self.function_group(funcs)))
+            self.fixes["effect"].append(label)
+        k = int(new["id"])
+        rule = self.effects.rules.get(k)
+        if rule and rule.get("hits", {}).get("random"):
+            # each hit picks its own target: the row takes the whole side to pick from
+            import snes_spell_effects as E
+            for col in ("renge_id", "battle_renge_id"):
+                fm = self.maps.get(col)
+                new[col] = nearest_target_range(fm.table, E.RANDOM_SIDE) if fm and fm.table else new[col]
+        ids = {f[0] for f in fsig(self.fg, int(new["battle_function_group_id"]))}
+        whole = tmpl_row["battle_renge_id"] == "9" or bool(ids) and ids <= self.WHOLE_FIELD_FUNCS
+        for col in ("renge_id", "battle_renge_id"):
+            if new[col] == "9" and not whole:
+                new[col] = "4"
+            elif new[col] == "4" and whole and self.range_for(col, b, new[col]) == "9":
+                new[col] = "9"
+        self.everyone_to_side.discard(k)
+        if not whole and self.range_for("battle_renge_id", b, "0") == "9":
+            self.everyone_to_side.add(k)
+        self.set_system(tmpl_spell, b, new)
+        menu, battle = tmpl_row["menu_function_group_id"], tmpl_row["battle_function_group_id"]
+        if menu == "0" and b.flags2 & MENU_FLAG:
+            new["menu_function_group_id"], new["menu_renge_id"] = new["battle_function_group_id"], new["battle_renge_id"]
+        elif menu != "0" and fsig(self.fg, int(menu)) == fsig(self.fg, int(battle)):   # all of vanilla's but Warp's
+            new["menu_function_group_id"] = new["battle_function_group_id"]
+
+    # ability.system_id by what the spell does, as vanilla's rows have it
+    HEALS, HELPS, HARMS, HINDERS = "1", "2", "3", "5"
+    AILMENTS = {5, 6, 7, 9, 10, 12, 13, 14, 15, 16, 18, 20, 22, 32}   # conditions a caster gives an enemy
+
+    def set_system(self, tmpl_spell, b, new):
+        """system_id for a spell that does another kind of thing than its template."""
+        f, t = self.effects.rom(b), self.effects.van(tmpl_spell)
+        if (f.does, bool(f.add), bool(f.lift)) == (t.does, bool(t.add), bool(t.lift)) or f.own is not None:
+            return
+        if f.does:
+            new["system_id"] = self.HARMS if f.does == "damage" else self.HEALS
+        elif f.add:
+            harm = {STATUS_TO_COND[x] for x in f.add} & self.AILMENTS
+            new["system_id"] = self.HINDERS if harm else self.HELPS
+
+    def condition_set(self, conds):
+        """A condition group of exactly these, as vanilla's or this porter's, or a new one."""
+        if not hasattr(self, "_cond_sets"):
+            sets = defaultdict(list)
+            for r in self.cg:
+                sets[int(r["group_id"])].append((int(r["condition_id"]), r["type_id"], r["invocation_rate"]))
+            self._cond_sets = {frozenset(v): g for g, v in sorted(sets.items(), reverse=True)}
+        key = frozenset((c, "1", "0") for c in conds)
+        if key not in self._cond_sets:
+            self._cond_sets[key] = self.new_condition_group(sorted(set(conds)))
+        return self._cond_sets[key]
+
     # --- main -----------------------------------------------------------------------
     def convert(self, fm, value, fallback):
         out = fm.convert(value) if fm else None
@@ -632,10 +730,12 @@ class SpellPorter:
         276 kept its template's none: the copy was made before the group)."""
         self.element_copies[src].add(copy)
 
-    def add_element_groups(self):
+    def add_element_groups(self, first_id=0):
         """The groups for elements_for's element sets, found or made once every other porter has made its attribute
-        groups (port.py calls this after them), so the resistance groups keep their ids."""
+        groups (port.py calls this after them), so the resistance groups keep their ids. `first_id`: the lowest id for new
+        ones, for tables that are merged with a port's."""
         groups = G.GroupTable("attribute_group", "attribute_id", ("type_id",), self.ag)
+        groups.next_group, groups.next_row = max(groups.next_group, first_id), max(groups.next_row, first_id)
         followers = set()
         for k, members in sorted(self.pending_elements.items()):
             gid = str(groups.find_or_create(members))
@@ -659,6 +759,61 @@ class SpellPorter:
             return fallback
         out = nearest_target_range(fm.table, spell.targets)
         return out if out is not None else fallback
+
+    def by_record(self, b, tmpl_spell, tmpl_row, k, new, label):
+        """The columns of `new` (ability k, a row built on the template's) that the mod's 14-byte record decides: cost,
+        accuracy, elements, targets, what it does, Reflect and the menu."""
+        new["use_value"] = str(b.mp)
+        new["condition_group_id"] = snes_casting_condition_group(new["condition_group_id"], b.mp, self.casting_groups)
+        acc = self.maps.get("accuracy_rate")
+        new["accuracy_rate"] = ((snes_accuracy(acc.table, b.accuracy) if acc.snes_field == "accuracy"
+                                 else acc.convert(b.accuracy)) if acc else None) or tmpl_row["accuracy_rate"]
+        new.update(self.elements_for(b, tmpl_row, k, tmpl_spell))
+        for col in ("renge_id", "battle_renge_id", "menu_renge_id"):
+            # the template's own range unless the mod changed the targeting: the byte -> range map gives the
+            # commonest range, and vanilla's own differs for some (Gale Cut's 16, Vargas's group attack, as 4
+            # froze the user's battle a long while, 2026-11-22; Tentacle, Bushido, Pummel, Bum Rush)
+            new[col] = (tmpl_row[col] if b.targets == tmpl_spell.targets
+                        else self.range_for(col, b, tmpl_row[col]))
+            # range 9 (the whole field: Quake, W Wind, Merton) only on a template whose function is built for
+            # it; any other function, given 9, hits the wrong side: a mod's Exploder (byte $04, templated on the
+            # Lore's 163, range 3) blew up the Bomb's fellow monsters instead of the party its script aims at
+            # (the user's Veldt Conjurers, 2026-11-28; a QA batch). Range 4 (all of one side,
+            # multi-target) takes the script's targets: the whole party, the Conjurers untouched.
+            if new[col] == "9" and tmpl_row[col] != "9":
+                new[col] = "4"
+                self.everyone_to_side.add(k)
+        if self.effects:
+            self.routine_fields(tmpl_spell, tmpl_row, b, new, label)
+        else:
+            group, new["standard_value"] = self.battle_fields(tmpl_spell, tmpl_row, b)
+            new["battle_function_group_id"] = str(group)
+            if "spell_effects" in self.rom_bits:
+                self.effect_fields(tmpl_spell, tmpl_row, b, new, label)
+        if "spell_flags" in self.rom_bits:
+            # flags2's own bits, which the template's row carried: Reflect can't bounce it (a mod's HasteX, RegenX,
+            # SleepX bounced off a Reflecting ally; its Demi, Drain, Osmose went through the party's Reflect), and
+            # the menu (Dispel and !Defib were usable there in the PR only)
+            refl = "1" if b.flags2 & NO_REFLECT_FLAG else "0"
+            if new["invalid_reflection"] != refl:
+                new["invalid_reflection"] = refl
+                self.fixes["reflect"].append(label)
+            if not b.flags2 & MENU_FLAG and new["menu_function_group_id"] != "0":
+                new["menu_function_group_id"] = "0"
+                self.fixes["not in the menu"].append(label)
+            elif b.flags2 & MENU_FLAG and new["menu_function_group_id"] == "0":
+                self.fixes["menu use without a menu effect (template has none)"].append(label)
+
+    def added_attack(self, b, k):
+        """An attack of the mod outside the game's 256 (an expansion's, over the slot of one the mod also keeps) as
+        ability k, by its record like any other. -> (the SNES slot of the vanilla spell it looks like, matched by name)."""
+        tslot, matched = self.template(b.id, b.name)
+        self.templates[k] = tslot
+        row = dict(self.vab[M.spell(tslot)], id=str(k), sort_id=str(k))
+        self.by_record(b, self.vsp[tslot], self.vab[M.spell(tslot)], k, row, b.name or str(b.id))
+        self.ab.rows[k] = row
+        self.changed["ability"].add(k)
+        return tslot, matched
 
     def port(self):
         unmatched = []
@@ -713,44 +868,8 @@ class SpellPorter:
                 # vanilla Lore slot): the type alone makes an enemy's use teach it, and the SNES learns only the
                 # Lore slots (Strago learned a mod's Air Blast, the user, 2026-12-16)
                 new["type_id"] = own_type if own_type not in (None, LORE_TYPE) else ENEMY_SKILL_TYPE
-            new["use_value"] = str(b.mp)
-            new["condition_group_id"] = snes_casting_condition_group(new["condition_group_id"], b.mp, self.casting_groups)
-            acc = self.maps.get("accuracy_rate")
-            new["accuracy_rate"] = ((snes_accuracy(acc.table, b.accuracy) if acc.snes_field == "accuracy"
-                                     else acc.convert(b.accuracy)) if acc else None) or tmpl_row["accuracy_rate"]
-            new.update(self.elements_for(b, tmpl_row, k, tmpl_spell))
-            for col in ("renge_id", "battle_renge_id", "menu_renge_id"):
-                # the template's own range unless the mod changed the targeting: the byte -> range map gives the
-                # commonest range, and vanilla's own differs for some (Gale Cut's 16, Vargas's group attack, as 4
-                # froze the user's battle a long while, 2026-11-22; Tentacle, Bushido, Pummel, Bum Rush)
-                new[col] = (tmpl_row[col] if b.targets == tmpl_spell.targets
-                            else self.range_for(col, b, tmpl_row[col]))
-                # range 9 (the whole field: Quake, W Wind, Merton) only on a template whose function is built for
-                # it; any other function, given 9, hits the wrong side: a mod's Exploder (byte $04, templated on the
-                # Lore's 163, range 3) blew up the Bomb's fellow monsters instead of the party its script aims at
-                # (the user's Veldt Conjurers, 2026-11-28; a QA batch). Range 4 (all of one side,
-                # multi-target) takes the script's targets: the whole party, the Conjurers untouched.
-                if new[col] == "9" and tmpl_row[col] != "9":
-                    new[col] = "4"
-                    self.everyone_to_side.add(k)
-            group, new["standard_value"] = self.battle_fields(tmpl_spell, tmpl_row, b)
-            new["battle_function_group_id"] = str(group)
             label = S.spell_label(self.mod, b.id, b.name) or str(b.id)
-            if "spell_effects" in self.rom_bits:
-                self.effect_fields(tmpl_spell, tmpl_row, b, new, label)
-            if "spell_flags" in self.rom_bits:
-                # flags2's own bits, which the template's row carried: Reflect can't bounce it (a mod's HasteX, RegenX,
-                # SleepX bounced off a Reflecting ally; its Demi, Drain, Osmose went through the party's Reflect), and
-                # the menu (Dispel and !Defib were usable there in the PR only)
-                refl = "1" if b.flags2 & NO_REFLECT_FLAG else "0"
-                if new["invalid_reflection"] != refl:
-                    new["invalid_reflection"] = refl
-                    self.fixes["reflect"].append(label)
-                if not b.flags2 & MENU_FLAG and new["menu_function_group_id"] != "0":
-                    new["menu_function_group_id"] = "0"
-                    self.fixes["not in the menu"].append(label)
-                elif b.flags2 & MENU_FLAG and new["menu_function_group_id"] == "0":
-                    self.fixes["menu use without a menu effect (template has none)"].append(label)
+            self.by_record(b, tmpl_spell, tmpl_row, k, new, label)
             if new != row:
                 self.ab.rows[k] = new
                 self.changed["ability"].add(k)
@@ -803,9 +922,7 @@ class SpellPorter:
         self.log(f"battle lines after a hit dropped (another spell in the slot): abilities {sorted(gone)}")
 
     def float_miss(self):
-        def ground(spells):
-            return {M.spell(s.id) for s in spells if s.effect == GROUND_EFFECT and s.id != 255 and M.spell(s.id) is not None}
-        mod, van = ground(self.bsp), ground(self.vsp)
+        mod, van = ground_abilities(self.bsp, getattr(self.profile, "effect_routines", None)), ground_abilities(self.vsp)
         float_miss["on"], float_miss["off"] = sorted(mod), sorted(van - mod)
         self.log(f"miss a floating target (effect $25): abilities {float_miss['on']}, no longer {float_miss['off']}")
 
