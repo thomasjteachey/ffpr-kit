@@ -43,6 +43,11 @@ static class Program
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
+        Test("battle ledger: the ring keeps the newest rows", LedgerChecks.Ring);
+        Test("battle ledger: CSV cells, columns and notes", LedgerChecks.Csv);
+        Test("bug report: zip names, the file plan, a log's tail", LedgerChecks.BundlePlan);
+        Test("bug report: the zip written and read back", LedgerChecks.BundleZip);
+        Test("battle ledger and bug report: config keys, no game needed to bind", LedgerChecks.Config);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
     }

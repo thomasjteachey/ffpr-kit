@@ -87,6 +87,14 @@ namespace PrKit.Seeds
             }
             catch (Exception e) { Kit.Warn($"{Tag} {StatePath}: {e.Message}"); }
             Runs.Testing = TestRunning;
+            // a bug report names the seed being played and carries its json (BugReport)
+            BugReport.AddInfo("seed", () => Active == null ? "none" : Describe(Active));
+            BugReport.AddInfo("seed_id", () => Active?.Id);
+            BugReport.AddInfo("seed_flags", () => Active?.Flags);
+            BugReport.AddInfo("seed_preset", () => Active?.Preset);
+            BugReport.AddInfo("seed_version", () => Active?.Version);
+            BugReport.AddInfo("seed_created", () => Active?.Created);
+            BugReport.AddFile("seed/" + JsonName, () => Active == null ? null : Path.Combine(Active.Dir, JsonName));
             if (SavesPerSeed)
             {
                 ModSaves.ListFolder = () => ModOn() && Active != null ? Active.Id : ModSaves.DefaultList;

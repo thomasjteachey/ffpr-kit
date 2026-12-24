@@ -1186,6 +1186,69 @@ every PR):
   A no-graphics headless run never paints, so it can't catch this. `kit.py check <mod>` reads the
   built DLL and names every stripped method it calls (needs `ilspycmd`).
 
+### Battle ledger and bug reports (`PrKit/BattleLedger.cs`, `PrKit/BugReport.cs`)
+
+A player's "this fight did something odd" can't be reproduced without a record of the fight. Every plugin on a
+`FeatureHost` gets both of these with no code (FF IV, V and VI builds; `Last.*` types only):
+
+- **The ledger** keeps the newest 4,000 rows of battle history in memory. Nothing is written per hit. Row kinds:
+  - `battle`: a battle began (the party and the monsters with their HP) or ended (the judgment).
+  - `act`: an action started executing. Attacker (`atk_side` P/E, `atk_id` character or monster id, `atk_slot`,
+    name), `command`, `ability`, and that ability's master data: `power` (`standard_value`), `accuracy`
+    (`accuracy_rate`), `hits` (`attack_count`), `ability_type`, `element`; the item used; its target or target list;
+    `mp_spent` as a note.
+  - `hit`: one damage, healing or miss number on one target. The action's columns again, `result` (hit, crit, miss,
+    heal), the game's `hit_type`, `value` as the popup got it (negative for an absorbed hit), `value_kind` (hp/mp),
+    `tgt_hp_before`, `tgt_hp_after`, `tgt_hp_max`, `st_added`, `st_removed`. `src` says how the attacker was found:
+    `function` (the popup's own battle function), `act` (the action executing, when the unit is one of its targets),
+    or empty (a poison or regen tick).
+  - `status`: a unit's statuses changed and no hit row showed it (a status-only spell, a timer). Written when the
+    next action starts.
+  The game applies an action's results before the action plays and long before it shows their numbers, so the HP
+  columns are sampled, not read from the hit: the ledger reads every unit's HP once a frame. `tgt_hp_after` is the
+  HP when the number appeared; `tgt_hp_before` is the HP before the newest change seen up to the action's start
+  (the action's own result), or the HP at its start when nothing had changed yet. All of one action's hits on a
+  target share both. A change nothing showed (a mod or the harness writing HP directly) just before an action
+  counts as that action's.
+- **The bug report**: F11 writes `<game>/BepInEx/bugreports/<yyyyMMdd-HHmmss>.zip` and shows the path on screen (where
+  the plugin's runner calls `Features.OnGUI()`) and in the log. Nothing is uploaded. The zip holds `ledger.csv`,
+  `report.json` (the game, map, position and battle; every BepInEx plugin with its version and DLL hash; the kit; the
+  Magicite folders; the active seed for a mod on the kit's seed library), `LogOutput.tail.log` (the last 512 KB of
+  BepInEx's log), `saves/` (read-only copies of the current slot's save, the newest saves beside it, and their
+  sidecars) and `bundle-notes.txt` when something was left out. The log tail and `report.json` can name the player's
+  Windows user folder, so the zip is for sending to the mod's author, not for posting in public.
+
+Config, in any kit plugin's file (the first plugin that changes a key decides for the process):
+
+| `[Kit]` key | Default | |
+| --- | --- | --- |
+| `BattleLedger` | `true` | `false` stops the recording. |
+| `BattleLedgerCsv` | `false` | Also append every row to `BepInEx/battle_ledger.csv` as it happens (a file with other columns is kept aside). |
+| `BugReportKey` | `F11` | A Unity key name; `None` turns the key off. On a Steam Deck, map a back button to it in Steam Input. |
+
+Harness: `ledger [rows]` answers with the newest rows as CSV (`ledger clear`, `ledger note <key> <value>`,
+`ledger record <kind> <text>`), and `bugreport [reason]` writes a zip and answers with its path.
+
+A mod adds what only it knows. Every call is safe from any plugin, whichever plugin's kit copy owns the ledger, and
+does nothing when no ledger runs:
+
+```csharp
+BattleLedger.Column("bnw_factor");                    // at load: a CSV column of its own (other notes share "notes")
+BattleLedger.NoteNext(target, "bnw_factor", "1.5");   // when a hit is calculated: onto that target's next hit row
+BattleLedger.Note("proc", "Wind Slash");              // onto the newest row
+BattleLedger.Record("morph", "Terra reverted");       // a row of the mod's own kind
+BugReport.AddInfo("data_version", () => "3.0-frc");   // a fact for report.json
+BugReport.AddFile("mymod/state.json", () => path);    // a file copied into the zip (null: none now)
+string zip = BugReport.Create("the player's menu entry");
+```
+
+`NoteNext` keeps a short queue per target: a key noted a second time starts the notes of that target's following
+hit, so a multi-hit action's calculations line up with its numbers. A plugin without a `FeatureHost` (BNW) calls
+`BattleLedger.Bind(Config)`, `BugReport.Bind(Config)`, `BattleLedger.Start(harmony)` and `BugReport.Start(harmony)`
+at load, `BattleLedger.Update()` and `BugReport.Update()` every frame, and `BugReport.OnGUI()` for the on-screen
+line. A build made with `-p:PrKitCommit=<sha>` carries the kit's commit, and `report.json` names it per plugin.
+The ring, the CSV and the zip's file plan are tested offline (`PrKit.Tests`: `LedgerChecks`).
+
 ## Testing
 
 - Offline, in seconds: `.venv/Scripts/python -m unittest discover -s tests` (each scaffolded mod gets
