@@ -111,6 +111,16 @@ class Events:
         return tuple(Cmd(e, pos, op, bytes(code[pos + 1:pos + n]))
                      for pos, op, n in self.EV.walk(code, self.seed.events[e], self.dl) if n)
 
+    def prim(self, c):
+        """What a command does, by its dialect's word for it."""
+        return (self.ops.get(c.op) or {}).get("prim")
+
+    def warp(self, c):
+        """(SNES map, x, y) a warp lands on: by the game's own reader where it has one (a world map's cell can take bits
+        that name a facing elsewhere)."""
+        at = getattr(self.EV, "warp_at", None)
+        return at and at(bytes((c.op,)) + c.args, 0, c.op, 1 + len(c.args)) or tuple(self.arg(c, k) for k in ("map", "x", "y"))
+
     def _is(self, c, prim=None, name=None):
         row = self.ops.get(c.op) or {}
         return (prim is None or row.get("prim") == prim) and (name is None or row.get("name", "").startswith(name))

@@ -137,10 +137,10 @@ class Port:
             return json.load(f)
 
     @lru_cache(maxsize=None)
-    def table(self, name):
-        """{id: row} of a master table, the port's rows over the game's."""
+    def table(self, name, game=False):
+        """{id: row} of a master table, the port's rows over the game's (game: the game's alone)."""
         out = {}
-        for root in [self.van] + self.roots:
+        for root in [self.van] + ([] if game else self.roots):
             p = os.path.join(root, *MASTER, name + ".csv")
             if os.path.exists(p):
                 with open(p, encoding="utf-8-sig") as f:

@@ -31,6 +31,7 @@ why).
 | `checks.*` | any | a mod's own tests and tools under the same gate: each failing test, each bad line of a generator's log (a step that failed while the run ended 0), a tool's report read by a parser |
 | `columns` | fixed FF VI ports | a spell, monster, item, weapon or armor row that kept its template's value where the mod's ROM record differs; which column follows which byte is learned from the vanilla game |
 | `native` | event-VM ports | a scene, reward or trigger of the remaster's that still runs beside the mod's events |
+| `rooms` | event-VM ports | an SNES map the player can get to that no PR room stands for; a warp with no arrival, or one on another cell; a PR door that leads elsewhere than its SNES exit |
 | `rewards` | event-VM ports | a reward slot nothing gives, or that two things give |
 | `compare` (`snes`) | FF V event-VM ports | every event a player can start, run on the SNES and on the port's VM: flags, map, fights, gil and rewards that differ |
 

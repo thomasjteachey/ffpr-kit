@@ -497,6 +497,18 @@ class RoomRows(unittest.TestCase):
         self.assertEqual(self.ties(row), [(1000, 1), (1001, 2)])
         self.assertEqual(row["parts"], [[-32, 52, 32, 0, 63, 63], [0, 0, 0, 0, 31, 63]])
 
+    def test_a_map_with_nothing_on_it_is_listed_where_a_way_leads_there(self):
+        import snes_event_common as C
+
+        class Rom:
+            map_triggers = npcs = staticmethod(dict)
+        fe = C.FrontEnd.__new__(C.FrontEnd)
+        fe.g = type("Game", (), {"PARTY": 0, "NPC_BIT": 0})
+        fe.room_objects = lambda name: []
+        al = {8: [(7, "R", 1, 2, True)], 9: [(7, "R", 0, 0, True)]}
+        got = fe.maps(Rom, al=al, empty={9: {(1, 1)}, 10: {(1, 1)}})
+        self.assertEqual({m: [r["name"] for r in d["rooms"]] for m, d in got.items()}, {"9": ["R"]})
+
     def test_cut_is_asked_once_the_triggers_are_known(self):
         objs = [self.obj(1, 5, 5, 11), self.obj(2, 20, 20, 12)]
         seen = []
@@ -587,6 +599,73 @@ class NeverShown(unittest.TestCase):
         self.assertEqual(sorted(k.split(":")[-1] for k in keys), ["1,1", "2,2"])
         del seed.pkg["init_bits"]                                                   # not told: every one counts
         self.assertIsNone(Events.written_bits(Events(seed)))
+
+
+class RoomWays(unittest.TestCase):
+    """The rooms audit: what the player can get to and has no room, warps that arrive elsewhere, doors that lead elsewhere."""
+
+    # event -> its warps (command address, map, x, y); entry -> its events
+    WARPS = {1: [(10, 5, 4, 4)], 2: [(20, 6, 9, 9)], 3: [(30, 7, 1, 1)], 4: [(40, 5, 30, 4)], 5: [(50, 5, 5, 5)]}
+    ENTRIES = {100: [2], 200: [3], 300: [4]}
+
+    def found(self):
+        from audit import rooms
+        warps, entries = self.WARPS, self.ENTRIES
+
+        class Events:
+            def __init__(self, seed):
+                pass
+            calls = staticmethod(lambda e: {e})
+            cmds = staticmethod(lambda e: [SimpleNamespace(pos=p, at=at) for p, *at in warps.get(e, [])])
+            prim = staticmethod(lambda c: "warp")
+            warp = staticmethod(lambda c: c.at)
+            entry_events = staticmethod(lambda entry: entries.get(entry, []))
+            written_bits = staticmethod(lambda: {0x201})
+            reachable = staticmethod(lambda: {5})
+
+        def obj(t, x, y, **p):
+            return {"layer": "entity_default", "type": t, "x": x, "y": y, "props": p}
+
+        class Seed:
+            owned, events = {5, 6, 9}, [0] * 6
+            pkg = {"start": {"event": 1}, "item_events": {},
+                   "maps": {"5": {"rooms": [{"id": 50, "name": "A", "dx": 1, "dy": 0, "triggers": []}],
+                                  "tiles": [[3, 3, 100]], "npcs": [[0, 7, 7, 200, 0x201], [1, 8, 8, 300, 0x202]]},
+                            "8": {"rooms": [{"id": 80, "name": "B", "dx": 0, "dy": 0, "triggers": []}]}},
+                   # (map 9: the port owns it, nothing leads there)
+                   "exits": {"5": [[12, 12, 8], [20, 20, 8], [3, 3, -1, 100]], "9": [[1, 1, 5]]},
+                   "warps": {"10": [50, 1, 5], "50": [50, 2, 5]}}
+            place = staticmethod(lambda m: f"map {m}")
+            rooms = staticmethod(lambda: {50: "A", 80: "B", 81: "C"})
+            room_objects = staticmethod(lambda room: {"A": [
+                obj(0, 5, 5, object_id=1), obj(0, 5, 20, object_id=2),
+                obj(3, 13, 13, map_id=80), obj(3, 21, 20, map_id=81)]}.get(room, []))
+        with mock.patch.object(rooms, "Events", Events):
+            return {f["key"].split("/", 1)[1]: f for f in rooms.run(Seed())}
+
+    def test_maps_without_a_room(self):
+        got = self.found()
+        rooms = {k: f["severity"] for k, f in got.items() if k.startswith("no-room")}
+        # 6 by a step trigger, 7 by an NPC; 9 is the port's, but nothing leads there
+        self.assertEqual(rooms, {"no-room/m6": "high", "no-room/m7": "high", "no-room/m9": "low"})
+        self.assertIn("event 2 from SNES map 5", got["no-room/m6"]["text"])
+
+    def test_warps(self):
+        got = {k: f["severity"] for k, f in self.found().items() if k.startswith("warp")}
+        # event 1 lands a cell off (a doorstep); 2 and 3 have no arrival; 4's NPC never shows; 5 lands far off
+        self.assertEqual(got, {"warp/e2:m6:9,9": "high", "warp/e3:m7:1,1": "high", "warp/e5:m5:5,5": "low"})
+
+    def test_steps_in_the_game(self):
+        from audit import rooms
+        case = {"from": [73, 33, 56], "set": ["+43", "-64"], "map": 50, "point": 2, "cell": [5, 9], "snes_map": 72}
+        steps, passes = rooms.steps(case)
+        self.assertEqual(steps[:4], ["snesev bit 2B 1", "snesev bit 40 0", "snesev from 73 33 56", "warp 50 2 nofade"])
+        self.assertEqual(passes[0], "here: map 50: SNES map 72 ")
+        self.assertRegex("positions p@5,9 e3@1,1", passes[1])
+        self.assertEqual(rooms.steps(dict(case, **{"from": None, "set": []}))[0][0], "warp 50 2 nofade")   # a scene's warp
+
+    def test_doors(self):
+        self.assertEqual([k for k in self.found() if k.startswith("door")], ["door/m5:20,20:A"])
 
 
 class Unanswered(unittest.TestCase):

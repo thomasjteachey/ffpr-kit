@@ -352,9 +352,9 @@ namespace PrKit.Events
         {
             Harness.Register("snesev", Command,
                 "snesev load <dialect.json> <package.json> | bits <hex> | bit <hex bit> [0|1] | answer <n ...> | run <address> [SNES map] | status | trace | " +
-                "route on|off [own <SNES map ...>] | talk <object id>|e<entity id> | objects | routed | here | stop | cores | state | host | positions [on|off] | items | useitem [content]: the kit's SNES event VM (paths from BepInEx/); " +
+                "route on|off [own <SNES map ...>] | talk <object id>|e<entity id> | objects | routed | here | from <SNES map> <x> <y> | stop | cores | state | host | positions [on|off] | items | useitem [content]: the kit's SNES event VM (paths from BepInEx/); " +
                 "run answers when the event starts, status says done or running (and where a PR script waits); route: the trigger router in the package's owned " +
-                "rooms (own adds rooms); here: which SNES map the room on the field stands for and why; stop: end the VM's event and its PR script; cores: the interpreter's running cores; " +
+                "rooms (own adds rooms); here: which SNES map the room on the field stands for and why; from: the next room is chosen as if the party left that SNES cell for it; stop: end the VM's event and its PR script; cores: the interpreter's running cores; " +
                 "positions: where the field's actors stand (tilemap cells); on: each waited object queue's end and the event's end go into the trace; " +
                 "items: the package's item events (ItemEvents) and the last use; useitem: what the field item menu does for an item that runs a script (one taken, its script run), " +
                 "default the package's first item event; " +
@@ -456,6 +456,11 @@ namespace PrKit.Events
                                 : $"here: map {MapScripts.MapId}: SNES map {c.Value.SnesMap}{(Package.Owned.Contains(c.Value.SnesMap) ? " owned" : " not owned")}" +
                                   $" entrance {c.Value.Room.Entrance:X6}; {SnesEventRouter.LastChoice}";
                         }
+                    case "from":
+                        if (Package == null) return "error: snesev load first";
+                        if (a.Length < 4) return "error: snesev from <SNES map> <x> <y>";
+                        SnesEventRouter.LeftFrom = (int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]));
+                        return $"from: SNES map {a[1]} at ({a[2]},{a[3]})";
                     case "stop":
                         return Stop();
                     case "cores":

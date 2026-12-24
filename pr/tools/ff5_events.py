@@ -1180,7 +1180,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             for slot, e in got.items():
                 ents[f"{slot:02X}"] = e
             tally["actors"] += len(got)
-    maps = FE.maps(rom, npc, room, al=rooms_in_use(rom), cut=NS.cut_objects(rom))
+    maps = FE.maps(rom, npc, room, al=rooms_in_use(rom), cut=NS.cut_objects(rom), empty=FE.reached(rom))
     # the song a map starts when it loads (the world maps choose theirs by the story: the PR's own do too)
     import ff5_song_map as SM
     for m, song in SM.map_songs(data).items():

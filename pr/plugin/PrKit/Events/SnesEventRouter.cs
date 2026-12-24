@@ -32,6 +32,8 @@ namespace PrKit.Events
         static bool patched;
         static int lastRevision = -1, arrivedPr = -1, arrivedSnes = -1, choiceRevision = -1, prevSnes = -1;
         static (int X, int Y)? prevCell;      // the SNES cell of prevSnes the party was last seen on
+        // a test's word for the two (snesev from): the next room is chosen as if the party left this cell for it
+        internal static (int SnesMap, int X, int Y)? LeftFrom;
         static bool entranceDue;
         static int changedFrame;
         static (int SnesMap, SnesEventPackage.Room Room, SnesEventPackage.PrRoom Pr)? choice;
@@ -517,6 +519,7 @@ namespace PrKit.Events
                 bool known = choiceRevision == lastRevision && choice != null;
                 prevSnes = known ? choice.Value.SnesMap : -1;
                 prevCell = known && stood is { } s && s.Revision == lastRevision ? choice.Value.Pr.SnesCell(s.X, s.Y) : null;
+                if (LeftFrom is { } left) (prevSnes, prevCell, LeftFrom) = (left.SnesMap, (left.X, left.Y), null);
                 if (f.Value.MapId != arrivedPr) arrivedPr = arrivedSnes = -1;
                 lastRevision = f.Value.Revision;
                 events.Clear();     // a room load reads the NPCs' events from the map again

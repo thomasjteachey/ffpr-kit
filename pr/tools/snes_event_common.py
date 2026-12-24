@@ -87,6 +87,7 @@ def pack(spans):
 # --- the shared front end ----------------------------------------------------------------------------------------------
 
 NPC_TYPE = 6                      # PR map object types: an NPC
+POINT_TYPE = 0                    # ... an arrival point (PointIn)
 DOOR_TYPE = 3                     # ... a door (GotoMap)
 WALL = 1                          # a collision layer's closed cell
 DOORSTEP = 2                      # cells: how far the PR moved a doorstep the SNES lands on
@@ -460,7 +461,7 @@ class FrontEnd:
     def _points(self, name):
         """[(point id, x, y)] of a PR room's arrival points (PointIn objects)."""
         return [(p.get("object_id", 0), x, y) for fn, t, x, y, p in self.room_objects(name)
-                if t == 0 and fn == "entity_default.json"]
+                if t == POINT_TYPE and fn == "entity_default.json"]
 
     def warp(self, dest, x, y):
         """[PR map id, arrival point, SNES map] for an SNES map and cell: the arrival point nearest the cell in the
@@ -545,7 +546,7 @@ class FrontEnd:
                 at = min(near)[2] if near else at
             way = None if facing is None else 1 << facing
             faces = {p.get("object_id", 0): p.get("direction") for fn, t, _x, _y, p in self.room_objects(r["name"])
-                     if t == 0 and fn == "entity_default.json"}
+                     if t == POINT_TYPE and fn == "entity_default.json"}
             mine = added.setdefault((r["id"], r["name"]), [])
             have = [q[0] for q in pts if (q[1], q[2]) == at and way in (None, faces.get(q[0]))] + \
                    [q[0] for q in mine if (q[1], q[2]) == at and way in (None, q[4])]
@@ -782,12 +783,13 @@ class FrontEnd:
         row["choice_keys"] = []
         return row
 
-    def maps(self, rom, npc=None, room=None, al=None, cut=None):
+    def maps(self, rom, npc=None, room=None, al=None, cut=None, empty=()):
         """{SNES map: its tiles, NPCs and PR rooms (entities and trigger objects)}. npc(m, slot, script, x, y, PR object,
         entities, triggers) -> True when the game placed that NPC itself; room(m, objs, dx, dy, entities): more
         entities for a room after its NPCs; al: the alignment to use (alignment()); cut(m, room name, objs, triggers,
         cell) -> the entity ids of the room's objects whose own script must not start while the room stands for m (the
-        room row's "cut": SnesEventRouter).
+        room row's "cut": SnesEventRouter). empty: maps to list although they have no trigger and no NPC (a way leads
+        there: a warp needs the room to arrive in, and the router an answer other than their twin).
         A room the alignment names more than once for one map holds parts of it the remaster moved apart (FF V's Big
         Bridge): one row with its first part's dx and dy, and all of them in "parts" ([[dx, dy, x0, y0, x1, y1]]: the
         SNES cells each takes; the first that holds a cell wins)."""
@@ -796,7 +798,7 @@ class FrontEnd:
         out = {}
         mt, mn = rom.map_triggers(), rom.npcs()
         switch = getattr(rom, "npc_switch", lambda sc: sc)
-        for m in sorted(set(mt) | set(mn)):
+        for m in sorted(set(mt) | set(mn) | set(empty) & set(al)):
             tiles = [[x, y, g.TRIGGER_BASE + a] for x, y, kind, a, _b, _c in mt.get(m, []) if kind == "event"]
             npcs = [[slot, x, y, g.NPC_BASE + sc, g.NPC_BIT + switch(sc)] for slot, sc, x, y in mn.get(m, [])]
             rooms, places = [], {}
