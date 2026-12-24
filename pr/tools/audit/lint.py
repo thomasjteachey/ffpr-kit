@@ -3,7 +3,7 @@ missing only when neither has it.
 
   script    a script (sc_*.json) the port wrote: a jump, call or branch past the script's end; a script it hands
             over to (ChangeScript, the script after a map change, a fight or a timer) that no file holds; a line
-            (Msg) whose key has no text in any message file
+            (Msg) whose key has no text in any message file; a fight whose party has no row in monster_party.csv
   object    an object of a room file the port wrote: a script id with no row in script.csv, a line key with no text
   dialog    an event-VM port: a line the mod's reachable events show that the package gives no text
 
@@ -18,6 +18,7 @@ AUDIT = "lint"
 JUMPS = {"Jump": 0, "Call": 0, "Branch": 2}
 AFTER = ("ChangeScript", "ChangeScriptAtOnTrigger", "ChangeMap", "Encount", "EncountBoss", "SetTimer")
 LINES = ("Msg", "MsgFunfare")
+FIGHTS = ("Encount", "EncountBoss")
 
 
 def _files(root, want):
@@ -46,7 +47,8 @@ def _script_names(port):
 
 
 def _vanilla_names(port, path):
-    """{(command, first text operand)} of the game's own copy of a script the port wrote, if it has one."""
+    """{(command, first text operand)}, and {(command, party)} of its fights, of the game's own copy of a script the port
+    wrote, if it has one."""
     van = os.path.join(port.van, *port.rel(path).split("/"))
     if not os.path.exists(van):
         return set()
@@ -55,7 +57,8 @@ def _vanilla_names(port, path):
             ms = json.load(f).get("Mnemonics") or []
     except (OSError, ValueError):
         return set()
-    return {(m.get("mnemonic"), next((s for s in (m.get("operands") or {}).get("sValues") or [] if s), None)) for m in ms}
+    return {(m.get("mnemonic"), next((s for s in (m.get("operands") or {}).get("sValues") or [] if s), None)) for m in ms} | \
+        {(m["mnemonic"], v) for m in ms if m.get("mnemonic") in FIGHTS for v in (m["operands"].get("iValues") or [])[:1]}
 
 
 def _vanilla_objects(port, path):
@@ -78,6 +81,7 @@ def run(port):
     out = []
     texts = _texts(port)
     names = _script_names(port)
+    parties = port.table("monster_party")
     rel = port.rel
     short = lambda p: "/".join(rel(p).split("/")[-2:])                    # noqa: E731
     for path in port.walk(lambda f: f.startswith("sc_") and f.endswith(".json")):
@@ -92,6 +96,9 @@ def run(port):
             op = m.get("mnemonic") or ""
             o = m.get("operands") or {}
             ints, strs = o.get("iValues") or [], [s for s in (o.get("sValues") or []) if s]
+            if op in FIGHTS and ints and parties and ints[0] not in parties and (op, ints[0]) not in theirs:
+                out.append(finding(AUDIT, "script", f"{short(path)}:{i}:party", "high",
+                                   f"{rel(path)} command {i} ({op}): no party {ints[0]} in monster_party.csv"))
             if strs and (op, strs[0]) in theirs:
                 continue                    # the game's own script names it too: the game's business
             if op in JUMPS and len(ints) > JUMPS[op] and not 0 <= ints[JUMPS[op]] < len(ms):

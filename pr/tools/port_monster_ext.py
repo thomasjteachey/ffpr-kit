@@ -378,7 +378,8 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
             if own_routine.intersection(mons):
                 KEPT_ROUTINES.add(routines.get(fight["script_name"]))
         if ids:                                                 # the random battles' party has their look: one more
-            export["story_parties"][ids[0]] = encounters.party_for(f, tmpl)
+            export["story_parties"][ids[0]] = pid = encounters.party_for(f, tmpl)
+            changed["monster_party"].add(pid)
             continue
         pid = E.first_party_id(f)
         if pid in vmp.rows:
