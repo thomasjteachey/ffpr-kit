@@ -166,6 +166,13 @@ namespace PrKit.Events
                                                              (t.EntityId > 0 && t.EntityId == eid)).ToList();
                 if (hits.Count == 0)
                 {
+                    if (here.Value.Pr.Cut.Contains(eid))
+                    {
+                        // the PR's reward, fight or scene where the SNES map has nothing (the mod took it out, or has it
+                        // elsewhere): the porter's list (FrontEnd.maps "cut")
+                        LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid}: the PR's own is cut, SNES map {here.Value.SnesMap} has nothing there";
+                        return false;
+                    }
                     LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} has no SNES trigger: the PR's own";
                     return true;
                 }

@@ -389,6 +389,91 @@ class VanillaTriggers(unittest.TestCase):
         self.assertEqual(got, {5: [("tile", 3, 4, 0), ("npc", 9, 9, 0)]})       # the moved trigger (and event 2) is the mod's
 
 
+class RoomRows(unittest.TestCase):
+    """The package's room rows (snes_event_common.FrontEnd.maps): story copies, parts of a map moved apart, and the
+    remaster's own events where the SNES map has nothing."""
+
+    @staticmethod
+    def obj(eid, x, y, script=0, t=2, **more):
+        return (f"ev_{eid}.json", t, x, y, dict(entity_id=eid, script_id=script, **more))
+
+    def maps(self, objs, triggers, rooms, cut=None, area=None, npcs=None):
+        import snes_event_common as C
+
+        class Game:
+            TRIGGER_BASE, NPC_BASE, NPC_BIT, PARTY = 1000, 2000, 0, 0
+            part_area = staticmethod(lambda m, r, dx, dy: (area or {}).get((dx, dy)))
+            alignment = staticmethod(lambda: {9: rooms})
+
+        class Rom:
+            map_triggers = staticmethod(lambda: {9: triggers})
+            npcs = staticmethod(lambda: {9: npcs or []})
+        fe = C.FrontEnd.__new__(C.FrontEnd)
+        fe.g = Game
+        fe.room_objects = lambda name: objs
+        return fe.maps(Rom, cut=cut)["9"]["rooms"]
+
+    def ties(self, row):
+        return sorted((t[3], t[6]) for t in row["triggers"])
+
+    def test_each_story_layouts_copy_is_the_same_trigger(self):
+        objs = [self.obj(1, 5, 5, 11), self.obj(2, 5, 5, 12), self.obj(3, 5, 5), self.obj(4, 9, 9, 13)]
+        row, = self.maps(objs, [(5, 5, "event", 0, 0, 0)], [(7, "R", 0, 0, True)])
+        self.assertEqual(self.ties(row), [(1000, 1), (1000, 2)])        # 3 does nothing, 4 stands elsewhere
+
+    def test_a_script_laid_over_more_cells_is_one_trigger(self):
+        objs = [self.obj(1, 5, 5, 11), self.obj(2, 6, 5, 11), self.obj(3, 7, 5, 11), self.obj(4, 8, 5, 11), self.obj(5, 6, 6, 99)]
+        row, = self.maps(objs, [(5, 5, "event", 0, 0, 0)], [(7, "R", 0, 0, True)])
+        self.assertEqual(self.ties(row), [(1000, 1), (1000, 2), (1000, 3)])     # within two cells, the same script
+
+    def test_two_parts_of_a_map_in_one_room(self):
+        objs = [self.obj(1, 14, 94, 11), self.obj(2, 15, 46, 12)]
+        row, = self.maps(objs, [(46, 42, "event", 0, 0, 0), (15, 46, "event", 1, 0, 0)],
+                         [(7, "R", -32, 52, True), (7, "R", 0, 0, True)],
+                         area={(-32, 52): (32, 0, 63, 63), (0, 0): (0, 0, 31, 63)})
+        self.assertEqual(self.ties(row), [(1000, 1), (1001, 2)])
+        self.assertEqual(row["parts"], [[-32, 52, 32, 0, 63, 63], [0, 0, 0, 0, 31, 63]])
+
+    def test_cut_is_asked_once_the_triggers_are_known(self):
+        objs = [self.obj(1, 5, 5, 11), self.obj(2, 20, 20, 12)]
+        seen = []
+
+        def cut(m, room, objects, trig, cell):
+            seen.append((m, room, [t[6] for t in trig], cell(1, 1)))
+            return [2]
+        row, = self.maps(objs, [(3, 6, "event", 0, 0, 0)], [(7, "R", 2, -1, True)], cut=cut)
+        self.assertEqual(seen, [(9, "R", [1], (3, 0))])
+        self.assertEqual(row["cut"], [2])
+        self.assertNotIn("cut", self.maps(objs, [(3, 6, "event", 0, 0, 0)], [(7, "R", 2, -1, True)], cut=lambda *a: [])[0])
+
+    def test_the_audit_reads_a_row_as_the_kit_does(self):
+        from audit import native
+        row = {"dx": -32, "dy": 52, "parts": [[-32, 52, 32, 0, 63, 63], [0, 0, 0, 0, 31, 63]],
+               "triggers": [["tile", 1, 1, 1000, -1, -1, 4]], "cut": [6]}
+        for snes, pr in (((46, 42), (14, 94)), ((15, 46), (15, 46))):
+            self.assertEqual(native.pr_cell(row, *snes), pr)
+            self.assertEqual(native.snes_cell(row, *pr), snes)
+        self.assertEqual(native.pr_cell({"dx": 2, "dy": -3}, 5, 5), (7, 2))
+        self.assertEqual(native.Rooms.ours(None, row), {4, 6})
+
+
+class Weight(Tmp):
+    """What a remaster script does to a player who meets it where the mod has something else (prscript.weight)."""
+
+    def weigh(self, *ms):
+        self.n = getattr(self, "n", 0) + 1
+        script(self.van, "Map_1_1", f"sc_x{self.n}", list(ms) + [op("Exit")])
+        return prscript.weight(prscript.Scripts(model.Port(self.port, self.van)).run(f"sc_x{self.n}"))
+
+    def test_weights(self):
+        flag = op("SetFlag", i=[9], s=["ScenarioFlag1"])
+        self.assertEqual(self.weigh(op("GetItem", i=[23, 1])), "reward")
+        self.assertEqual(self.weigh(op("EncountBoss", i=[499])), "reward")
+        self.assertEqual(self.weigh(*[op("Msg", s=[f"L{i}"]) for i in range(4)], flag), "scene")
+        self.assertEqual(self.weigh(op("Msg", s=["L1"]), flag), "remark")
+        self.assertIsNone(self.weigh(op("PlaySE", i=[3])))
+
+
 class LoadsAs(unittest.TestCase):
     """An FF V map that loads under another map's id reads that map's event triggers and NPCs, and its own exits."""
 

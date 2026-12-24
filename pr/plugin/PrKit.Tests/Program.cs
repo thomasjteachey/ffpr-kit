@@ -36,6 +36,7 @@ static class Program
         Test("SNES ATB: BNW's Speed Balance, Quickfill, time held for actions", AtbBnw);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
+        Test("event package: a room's cut objects and moved parts", EventPackageRooms);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
@@ -263,6 +264,26 @@ static class Program
         Eq(177, PrKit.Ff6.SnesSuplexRules.VanillaWithCopies.Length, "regulars + copies");
         Eq(true, PrKit.Ff6.SnesSuplexRules.Misses(suplex, 500, new HashSet<int>(PrKit.Ff6.SnesSuplexRules.VanillaWithCopies)),
            "Suplex misses a flagged monster's Coliseum copy");
+    }
+
+    // the porter's room rows (tools/snes_event_common.py FrontEnd.maps): "cut" and "parts"
+    static void EventPackageRooms()
+    {
+        const string json = @"{""code"":"""",""entries"":{},""maps"":{""315"":{""tiles"":[],""npcs"":[],""rooms"":[
+            {""id"":7,""name"":""Map_30230"",""dx"":-32,""dy"":52,""copy"":false,""entities"":{},""triggers"":[[""tile"",46,42,9,-1,-1,8]],
+             ""cut"":[5,6],""parts"":[[-32,52,32,0,63,63],[0,0,0,0,31,63]]},
+            {""id"":8,""name"":""Map_1"",""dx"":2,""dy"":-3,""copy"":false,""entities"":{},""triggers"":[]}]}}}";
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var rooms = PrKit.Events.SnesEventPackage.Parse(doc.RootElement).Maps[315].PrRooms;
+        void Cell(PrKit.Events.SnesEventPackage.PrRoom r, int x, int y, int px, int py)
+        {
+            var got = r.Cell(x, y);
+            if (got.X != px || got.Y != py) throw new Exception($"SNES ({x},{y}): want ({px},{py}), got ({got.X},{got.Y})");
+        }
+        Cell(rooms[0], 46, 42, 14, 94);     // the bridge's south half, drawn below the north
+        Cell(rooms[0], 15, 46, 15, 46);     // the north half
+        Cell(rooms[1], 10, 10, 12, 7);      // one part: the row's own offset
+        if (!rooms[0].Cut.SetEquals(new[] { 5, 6 }) || rooms[1].Cut.Count != 0) throw new Exception("cut objects");
     }
 
     static void GameNames()

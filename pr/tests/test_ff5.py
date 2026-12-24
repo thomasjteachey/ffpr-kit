@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
@@ -445,6 +446,76 @@ class MapTwinsTest(unittest.TestCase):
         import ff5_events as EV
         self.assertGreater(len(EV.alignment()), len(EV.alignment(twins=False)) + 200)
         self.assertEqual([r[1] for r in EV.alignment()[265]], ["Map_20190"])    # a mod's map 265, a twin
+
+
+class RoomPairsTest(unittest.TestCase):
+    """data/ff5_room_pairs.json: the pairs of SNES map and PR room checked by what stands in them."""
+
+    def test_file(self):
+        import ff5_events as EV
+        doc = EV.room_pairs()
+        for m, rows in doc["pairs"].items():
+            by = {}
+            for r in rows:
+                self.assertIn(len(r), (3, 4), m)
+                by.setdefault(r[0], []).append(r)
+            for room, parts in by.items():
+                self.assertTrue(len(parts) == 1 or all(len(r) == 4 for r in parts), f"{m} {room}: each part says its cells")
+        self.assertEqual(EV.part_area(315, "Map_30230", -32, 52), (32, 0, 63, 63))
+        self.assertIsNone(EV.part_area(221, "Map_30190", 9, 7))
+
+    def test_rooms_in_use(self):
+        import ff5_events as EV
+
+        class Rom:
+            dl, events = None, [0]
+
+            @staticmethod
+            def map_triggers():
+                return {10: [(5, 5, "event", 0, 0, 0)], 11: [(50, 50, "event", 0, 0, 0)], 12: [(50, 50, "event", 0, 0, 0)]}
+
+            @staticmethod
+            def npcs():
+                return {}
+        shared, alone = (1, "A", 0, 0, True), (2, "B", 0, 0, True)
+        with unittest.mock.patch.object(EV, "room_size", lambda name: (20, 20)):
+            got = EV.rooms_in_use(Rom, {10: [shared], 11: [shared, alone], 12: []})
+        self.assertEqual(got, {10: [shared], 11: [alone], 12: []})     # 11 has nothing in A, 10 has; B is nobody else's
+
+
+class ScriptWeightsTest(unittest.TestCase):
+    """data/ff5_script_weights.json, and which of a room's objects the package cuts (ff5_events.cut_objects)."""
+
+    def test_cut_objects(self):
+        import ff5_events as EV
+        names = {1: "sc_gift", 2: "sc_door", 3: "sc_talk", 4: "sc_box"}
+        weights = {"sc_gift": "reward", "sc_door": "scene", "sc_box": "reward"}
+
+        class Rom:
+            @staticmethod
+            def map_triggers():
+                return {30: [(7, 7, "exit", 5, 1, 1)]}
+        obj = lambda eid, x, y, s, t=2: ("f", t, x, y, {"entity_id": eid, "script_id": s})     # noqa: E731
+        objs = [obj(1, 3, 3, 1), obj(2, 4, 4, 1), obj(3, 8, 8, 2), obj(4, 5, 5, 3), obj(5, 6, 6, 4, EV.CHEST_TYPE),
+                obj(6, -1, 3, 1)]
+        with unittest.mock.patch.object(EV, "script_weights", lambda: weights), \
+                unittest.mock.patch.object(EV.C, "script_names", lambda d: names):
+            cut = EV.cut_objects(Rom)
+        trig = [["tile", 2, 2, 9, -1, -1, 1]]
+        cell = lambda x, y: (x + 1, y + 1)                                                     # noqa: E731
+        # tied, no tie, on an exit, a remark, a chest, off the room
+        self.assertEqual(cut(30, "R", objs, trig, cell), [2])
+        self.assertEqual(cut(0, "World", objs, trig, cell), [])
+
+
+class SongsTest(unittest.TestCase):
+    """The bard's songs, which the two games name differently, are the PR's 195-202 in the same order."""
+
+    def test_songs(self):
+        import ff5_idmap as M5
+        m = M5.load()
+        self.assertEqual([m.spell(s) for s in M5.SONGS], list(range(195, 203)))
+        self.assertEqual([m.content(("ability", m.spell(s))) for s in M5.SONGS], list(range(461, 469)))
 
 
 class ObjectPlacementTest(unittest.TestCase):

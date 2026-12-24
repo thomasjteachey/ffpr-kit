@@ -44,6 +44,17 @@ namespace PrKit.Events
             public bool Copy;
             // the PR objects that stand for the SNES map's tile and NPC triggers in this room
             public readonly List<Trigger> Triggers = new List<Trigger>();
+            // the PR objects (entity ids) whose own script must not run here: the SNES map has nothing on their cell
+            public readonly HashSet<int> Cut = new HashSet<int>();
+            // a room that holds several parts of the SNES map moved apart: the SNES cells each takes (inclusive) and its offset
+            public readonly List<(int Dx, int Dy, int X0, int Y0, int X1, int Y1)> Parts = new List<(int, int, int, int, int, int)>();
+            // the PR cell of an SNES cell of the map
+            public (int X, int Y) Cell(int x, int y)
+            {
+                foreach (var p in Parts)
+                    if (x >= p.X0 && x <= p.X1 && y >= p.Y0 && y <= p.Y1) return (x + p.Dx, y + p.Dy);
+                return (x + Dx, y + Dy);
+            }
         }
         // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties)
         public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; }
@@ -267,6 +278,11 @@ namespace PrKit.Events
                                         Kind = t[0].GetString(), X = t[1].GetInt32(), Y = t[2].GetInt32(), Event = t[3].GetInt32(),
                                         ObjectId = t[4].GetInt32(), PropObjectId = t[5].GetInt32(), EntityId = t[6].GetInt32(),
                                     });
+                            if (r.TryGetProperty("cut", out var cu))
+                                foreach (var v in cu.EnumerateArray()) pr2.Cut.Add(v.GetInt32());
+                            if (r.TryGetProperty("parts", out var pts))
+                                foreach (var t in pts.EnumerateArray())
+                                    pr2.Parts.Add((t[0].GetInt32(), t[1].GetInt32(), t[2].GetInt32(), t[3].GetInt32(), t[4].GetInt32(), t[5].GetInt32()));
                             room.PrRooms.Add(pr2);
                         }
                     p.Maps[int.Parse(x.Name)] = room;

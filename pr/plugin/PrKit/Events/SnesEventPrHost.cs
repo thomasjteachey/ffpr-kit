@@ -223,7 +223,8 @@ namespace PrKit.Events
                     {
                         // the party to an SNES cell of the room: the leader's SetPos at that cell plus the room's offset
                         if (Room == null) { Note("party_pos (no PR room)"); return null; }
-                        PlaceParty(ins.Arg("x") + Room.Dx, ins.Arg("y") + Room.Dy);
+                        var to = Room.Cell(ins.Arg("x"), ins.Arg("y"));
+                        PlaceParty(to.X, to.Y);
                         return null;
                     }
                 case "object_pos":
@@ -240,7 +241,7 @@ namespace PrKit.Events
                             x += pc.Value.X; y += pc.Value.Y;
                         }
                         else if (Room == null) { Note("object_pos (no PR room)"); return null; }
-                        else { x += Room.Dx; y += Room.Dy; }
+                        else (x, y) = Room.Cell(x, y);
                         vm.Trace.Add("pos", $"e{e}@{x},{y}");
                         var body = new List<PrScriptBuilder.Op> { PrScriptBuilder.Make("SetPos", new object[] { x, y }) };
                         if (ins.Args.TryGetValue("dir", out var dir)) body.Add(PrScriptBuilder.Make("LookAt", new object[] { dir }));
@@ -430,7 +431,10 @@ namespace PrKit.Events
                 else if (a.Name == "show") body.Add(PrScriptBuilder.Make("Show"));
                 else if (a.Name == "hide") body.Add(PrScriptBuilder.Make("Hide"));
                 else if (a.Name == "pos" && a.Args.Length >= 2 && Room != null)
-                    body.Add(PrScriptBuilder.Make("SetPos", new object[] { a.Args[0] + Room.Dx, a.Args[1] + Room.Dy }));
+                {
+                    var to = Room.Cell(a.Args[0], a.Args[1]);
+                    body.Add(PrScriptBuilder.Make("SetPos", new object[] { to.X, to.Y }));
+                }
                 // poses, speeds, jumps: later
             }
             script.Puppet(e, body, ins.Wait, $"SNES object {ins.Object:X2}");

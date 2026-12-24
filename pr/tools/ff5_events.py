@@ -685,12 +685,112 @@ def alignment(twins=True):
 
 
 @lru_cache(maxsize=None)
+def room_pairs():
+    """The pairs the tiles got wrong or missed, checked by the objects that stand there (data/ff5_room_pairs.json)."""
+    from kit_data import kit_data
+    with open(kit_data(os.path.join(DATA, "ff5_room_pairs.json"), "the checked SNES map and PR room pairs"),
+              encoding="utf-8") as f:
+        return json.load(f)
+
+
+def part_area(m, rname, dx, dy):
+    """(x0, y0, x1, y1): the SNES cells a part of a map takes in a PR room that holds several, or None (all)."""
+    return next((tuple(r[3]) for r in room_pairs()["pairs"].get(str(m), ()) if r[:3] == [rname, dx, dy] and len(r) > 3),
+                None)
+
+
+@lru_cache(maxsize=None)
 def _alignment(twins=True):
     if twins:
         out = dict(_alignment(twins=False))
         out.update(twin_rooms()[0])
         return out
-    return C.read_alignment(os.path.join(DATA, "snes_tile_alignment_ff5.json"), skip=("empty", "unmatched"))
+    path = os.path.join(DATA, "snes_tile_alignment_ff5.json")
+    out = C.read_alignment(path, skip=("empty", "unmatched"))
+    fix = room_pairs()
+    with open(path, encoding="utf-8") as f:
+        ids = {name: int(pid) for name, _, pid in (k.partition("#") for k in json.load(f))}
+    for m, rooms in fix["drop"].items():
+        out[int(m)] = [r for r in out.get(int(m), []) if r[1] not in rooms]
+    for m, rows in fix["pairs"].items():
+        out.setdefault(int(m), []).extend((ids[r[0]], *r[:3], True) for r in rows)
+    return {m: rows for m, rows in out.items() if rows}
+
+
+def reached(rom):
+    """{SNES map: {(x, y)}}: the cells that show where in a map the game has anything: its event triggers, exits and
+    NPCs, and where the exits and events of the whole game land on it."""
+    out = {}
+    for m, rows in rom.map_triggers().items():
+        for x, y, kind, a, b, c in rows:
+            out.setdefault(m, set()).add((x, y))
+            if kind == "exit":
+                out.setdefault(a, set()).add((b, c))
+    for m, rows in rom.npcs().items():
+        out.setdefault(m, set()).update((x, y) for _slot, _sc, x, y in rows if (x, y) != (0, 0))
+    for e in range(1, len(rom.events)):
+        body = _body_bytes(rom, rom.events[e])
+        for pos, op, n in walk(body, 0, rom.dl):
+            if op in (0xE0, 0xE1, 0xE3) and n == 6:
+                out.setdefault((body[pos + 1] | body[pos + 2] << 8) & 0x3FF, set()).add((body[pos + 3] & 0x3F, body[pos + 4]))
+    return out
+
+
+def in_room(rname, dx, dy, x, y):
+    """Whether SNES cell (x, y) falls inside a PR room at that offset."""
+    w, h = room_size(rname)
+    return 0 <= x + dx < w and 0 <= y + dy < h
+
+
+def rooms_in_use(rom, al=None):
+    """The alignment without the rooms a map only shares its layout with. The SNES keeps several places in one layout,
+    each map using a part of it, so a map's twins (twin_rooms) and the tile alignment name rooms the party never sees on
+    that map: a room goes from a map that has nothing in it (reached) while another map has. Left in, such a map made
+    the port own the room, and the remaster's own script there answered for a place the mod has elsewhere."""
+    al = alignment() if al is None else al
+    cells, use = reached(rom), {}
+    for m, rows in al.items():
+        for r in rows:
+            if m >= WORLDS:
+                x0, y0, x1, y1 = part_area(m, r[1], r[2], r[3]) or (0, 0, 63, 63)
+                use[m, r[0], r[2], r[3]] = any(x0 <= x <= x1 and y0 <= y <= y1 and in_room(r[1], r[2], r[3], x, y)
+                                               for x, y in cells.get(m, ()))
+    live = {k[1] for k, v in use.items() if v}
+    return {m: [r for r in rows if m < WORLDS or m in HOSTS or use[m, r[0], r[2], r[3]] or r[0] not in live]
+            for m, rows in al.items()}
+
+
+@lru_cache(maxsize=None)
+def script_weights():
+    """{the remaster's field script: "reward" | "scene"} (data/ff5_script_weights.json: tools/audit/prscript.py)."""
+    from kit_data import kit_data
+    with open(kit_data(os.path.join(DATA, "ff5_script_weights.json"), "what the remaster's own field scripts do"),
+              encoding="utf-8") as f:
+        return json.load(f)["scripts"]
+
+
+CHEST_TYPE = 7      # a PR object that is a treasure chest
+
+
+def cut_objects(rom):
+    """FrontEnd.maps' cut: the objects of a PR room whose own script gives a reward, starts a fight, changes the party
+    or plays a scene, where the SNES map the room stands for has nothing on their cell. The map's own tables say
+    everything a player can meet there, so on the SNES nothing happens on that cell: the mod took the event out, or
+    has it somewhere else. Left alone: an object on one of the map's exits (the remaster's scripted doors), a chest
+    (the port's chest tables decide it) and one parked off the room's cells (scenes start those, no player does)."""
+    names = C.script_names(os.path.join(GAME_DIR, "master", "Assets", "GameAssets", "Serial", "Data", "Master"))
+    weights, triggers = script_weights(), rom.map_triggers()
+
+    def cut(m, _rname, objs, trig, cell):
+        if m < WORLDS:
+            return []           # the world maps: the PR's own vehicles and doors
+        doors = {cell(x, y) for x, y, kind, _a, _b, _c in triggers.get(m, []) if kind == "exit"}
+        tied = {r[6] for r in trig}
+        return sorted({p["entity_id"] for _fn, t, x, y, p in objs
+                       if "entity_id" in p and p["entity_id"] not in tied and (x, y) not in doors
+                       and t != CHEST_TYPE and x >= 0 and y >= 0
+                       and names.get(p.get("script_id") or 0) in weights})
+    return cut
 
 
 room_dir, room_objects, points, warp = FE.room_dir, FE.room_objects, FE.points, FE.warp
@@ -709,10 +809,17 @@ def room_id(name):
 
 @lru_cache(maxsize=None)
 def room_size(name):
-    """(width, height) of a PR room's tile grid (its collision layers)."""
-    with open(os.path.join(room_dir(name), "collision.json"), encoding="utf-8") as f:
-        lay = json.load(f)["layers"][-1]
-    return lay["width"], lay["height"]
+    """(width, height) of a PR room's tile grid (its collision layers; a room without them, its objects' grid), (0, 0)
+    for a room the game names and doesn't have."""
+    d = room_dir(name)
+    if not os.path.isdir(d):
+        return 0, 0
+    with open(os.path.join(d, "collision.json"), encoding="utf-8") as f:
+        layers = json.load(f).get("layers")
+    if not layers:
+        with open(os.path.join(d, "entity_default.json"), encoding="utf-8") as f:
+            layers = [json.load(f)]
+    return layers[-1].get("width") or 0, layers[-1].get("height") or 0
 
 
 @lru_cache(maxsize=None)
@@ -995,8 +1102,12 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             for slot, e in got.items():
                 ents[f"{slot:02X}"] = e
             tally["actors"] += len(got)
-    maps = FE.maps(rom, npc, room)
+    maps = FE.maps(rom, npc, room, al=rooms_in_use(rom), cut=cut_objects(rom))
     owned = FE.owned(own, maps, rom, vanilla)
+    for m, d in maps.items():
+        if int(m) not in owned:
+            for r in d["rooms"]:
+                r.pop("cut", None)      # the remaster's own events are that map's port
     # warps and PR ops, per command
     warps, ops = {}, {}
     added_points = {}   # (PR map id, room name) -> [(point id, PR cell x, y)]: arrival points a host room lacks

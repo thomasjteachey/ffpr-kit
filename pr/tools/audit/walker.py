@@ -35,7 +35,7 @@ import re
 import subprocess
 import sys
 
-from . import compare
+from . import compare, native
 from . import snes_ff5 as snes
 from .events import Events
 from .model import finding
@@ -154,7 +154,7 @@ def cases(seed, findings, evidence, jobs=None):
             rooms = seed.pkg["maps"].get(str(m), {}).get("rooms", [])
             if not objs and rooms:
                 r = rooms[0]
-                add(f, "look", r["name"], m, "enter", near=[x + r["dx"], y + r["dy"]])
+                add(f, "look", r["name"], m, "enter", near=list(native.pr_cell(r, x, y)))
         elif kind == "routed":
             e = d.get("event")
             if e in jobs:

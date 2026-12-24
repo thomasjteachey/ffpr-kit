@@ -185,6 +185,71 @@ def scripted_on(objs, x, y):
     return rows
 
 
+WHOLE_MAP = (0, 0, 63, 63)      # an SNES map's cells, first and last
+
+
+def in_area(area, x, y):
+    """Whether an SNES cell lies in (x0, y0, x1, y1), inclusive; None: anywhere."""
+    return area is None or area[0] <= x <= area[2] and area[1] <= y <= area[3]
+
+
+def part_cell(parts):
+    """fn(x, y) -> the PR cell of an SNES cell in a room that holds parts [[dx, dy, x0, y0, x1, y1]] of the map: the first
+    part that takes the cell (None: none does). A room with one part takes every cell, off its map's edge too."""
+    if len(parts) == 1:
+        dx, dy = parts[0][:2]
+        return lambda x, y: (x + dx, y + dy)
+    return lambda x, y: next(((x + p[0], y + p[1]) for p in parts if in_area(p[2:], x, y)), None)
+
+
+SAME_SCRIPT_NEAR = 2      # cells
+
+
+def story_copies(objs, trig, cell):
+    """More trigger rows for the PR objects that share a trigger's place with the one tied to it. The remaster keeps
+    an object once per story layout (ev_*.json), each with its own entity id and script: every one the player can act
+    on there stands for the same SNES trigger, whichever layout the room's script shows. A trigger's place: its own cell,
+    and the cell of the object tied to it when no other trigger stands there; and an unclaimed object with the same script
+    within SAME_SCRIPT_NEAR cells of the tied one. trig: the package's rows; cell: SNES
+    cell -> PR cell."""
+    at = {}
+    for _fn, t, x, y, p in objs:
+        if "entity_id" in p and t != 3 and x >= 0 and y >= 0:
+            at.setdefault((x, y), []).append((t, p))
+    where = {}
+    for spot, rows in at.items():
+        for _t, p in rows:
+            where.setdefault(p["entity_id"], spot)
+    own = {cell(r[1], r[2]) for r in trig}
+    tied = {(r[0], r[1], r[2], r[3], r[6]) for r in trig}
+    out = []
+    for r in list(trig):
+        spots = [cell(r[1], r[2])]
+        if where.get(r[6]) is not None and where[r[6]] not in own:
+            spots.append(where[r[6]])
+        for spot in spots:
+            for t, p in at.get(spot, ()):
+                key = (r[0], r[1], r[2], r[3], p["entity_id"])
+                acts = (p.get("script_id") or 0) > 0 or t == NPC_TYPE and p.get("message_key")
+                if acts and key not in tied and (r[0] == "npc" or t != NPC_TYPE):
+                    tied.add(key)
+                    out.append(r[:6] + [p["entity_id"]])
+    # the remaster lays one event over more cells than the SNES does (a doorway two cells wide become three): an
+    # object no trigger claims, with the script of a tied one beside it, is that event too
+    script = {p["entity_id"]: p.get("script_id") or 0 for rows in at.values() for _t, p in rows}
+    claimed = {r[6] for r in trig + out}
+    for (x, y), rows in sorted(at.items()):
+        for t, p in rows:
+            if t == NPC_TYPE or p["entity_id"] in claimed or not script[p["entity_id"]]:
+                continue
+            twin = [r for r in trig if script.get(r[6]) == script[p["entity_id"]] and
+                    max(abs(where[r[6]][0] - x), abs(where[r[6]][1] - y)) <= SAME_SCRIPT_NEAR]
+            if twin:
+                r = min(twin, key=lambda r: abs(where[r[6]][0] - x) + abs(where[r[6]][1] - y))
+                out.append(r[:6] + [p["entity_id"]])
+    return out
+
+
 def script_names(master_dir):
     """Map a PR object's script ID to the script name in the master table."""
     out = {}
@@ -336,8 +401,16 @@ class FrontEnd:
 
     def warp(self, dest, x, y):
         """[PR map id, arrival point, SNES map] for an SNES map and cell: the arrival point nearest the cell in the
-        map's first PR room that has one, or None."""
-        for pid, rname, dx, dy, _aligned in self.g.alignment().get(dest, []):
+        map's PR room that holds the cell (else its first) that has one, or None."""
+        rows = self.g.alignment().get(dest, [])
+        size = getattr(self.g, "room_size", None)
+        if size and len(rows) > 1:
+            # a map drawn as several rooms, or in several parts of one: the one the cell is in
+            def inside(r):
+                w, h = size(r[1])
+                return in_area(self.part_area(dest, *r[1:4]), x, y) and 0 <= x + r[2] < w and 0 <= y + r[3] < h
+            rows = sorted(rows, key=lambda r: not inside(r))
+        for pid, rname, dx, dy, _aligned in rows:
             pts = self.points(rname)
             if not pts:
                 continue
@@ -464,24 +537,36 @@ class FrontEnd:
         row["choice_keys"] = []
         return row
 
-    def maps(self, rom, npc=None, room=None):
+    def maps(self, rom, npc=None, room=None, al=None, cut=None):
         """{SNES map: its tiles, NPCs and PR rooms (entities and trigger objects)}. npc(m, slot, script, x, y, PR object,
         entities, triggers) -> True when the game placed that NPC itself; room(m, objs, dx, dy, entities): more
-        entities for a room after its NPCs."""
+        entities for a room after its NPCs; al: the alignment to use (alignment()); cut(m, room name, objs, triggers,
+        cell) -> the entity ids of the room's objects whose own script must not start while the room stands for m (the
+        room row's "cut": SnesEventRouter).
+        A room the alignment names more than once for one map holds parts of it the remaster moved apart (FF V's Big
+        Bridge): one row with its first part's dx and dy, and all of them in "parts" ([[dx, dy, x0, y0, x1, y1]]: the
+        SNES cells each takes; the first that holds a cell wins)."""
         g = self.g
-        al = g.alignment()
+        al = g.alignment() if al is None else al
         out = {}
         mt, mn = rom.map_triggers(), rom.npcs()
         for m in sorted(set(mt) | set(mn)):
             tiles = [[x, y, g.TRIGGER_BASE + a] for x, y, kind, a, _b, _c in mt.get(m, []) if kind == "event"]
             npcs = [[slot, x, y, g.NPC_BASE + sc, g.NPC_BIT + sc] for slot, sc, x, y in mn.get(m, [])]
-            rooms = []
+            rooms, places = [], {}
             for pid, rname, dx, dy, aligned in al.get(m, []):
+                places.setdefault(pid, []).append((rname, dx, dy, aligned))
+            for pid, parts in places.items():
+                rname, dx, dy, aligned = parts[0]
+                parts = [[q[1], q[2], *(self.part_area(m, *q[:3]) or WHOLE_MAP)] for q in parts]
+                cell = part_cell(parts)
                 objs = self.room_objects(rname)
                 ents = {f"{g.PARTY:02X}": PARTY_ENTITY}
                 trig = []
                 for slot, sc, x, y in mn.get(m, []):
-                    p = match_object(objs, "npc", x + dx, y + dy)
+                    if cell(x, y) is None:
+                        continue
+                    p = match_object(objs, "npc", *cell(x, y))
                     if npc is not None and npc(m, slot, sc, x, y, p, ents, trig):
                         continue
                     if p:
@@ -490,20 +575,32 @@ class FrontEnd:
                     else:
                         # no NPC of the remaster's stands for it: the scripted object(s) on its cell take the talk
                         # (the trigger only: the scene's actor commands have no NPC to move)
-                        for q in scripted_on(objs, x + dx, y + dy):
+                        for q in scripted_on(objs, *cell(x, y)):
                             trig.append(["npc", x, y, g.NPC_BASE + sc, -1, -1, q["entity_id"]])
                 if room is not None:
                     room(m, objs, dx, dy, ents)
                 for x, y, a in [(t[0], t[1], t[2]) for t in tiles]:
-                    p = match_object(objs, "tile", x + dx, y + dy)
+                    p = match_object(objs, "tile", *cell(x, y)) if cell(x, y) else None
                     if p:
                         trig.append(["tile", x, y, a, -1, -1, p["entity_id"]])
-                rooms.append({"id": pid, "name": rname, "dx": dx, "dy": dy, "copy": not aligned, "entities": ents,
-                              "triggers": trig})
+                trig += story_copies(objs, trig, cell)
+                row = {"id": pid, "name": rname, "dx": dx, "dy": dy, "copy": not aligned, "entities": ents,
+                       "triggers": trig}
+                if len(parts) > 1:
+                    row["parts"] = parts
+                gone = cut(m, rname, objs, trig, cell) if cut is not None else None
+                if gone:
+                    row["cut"] = gone
+                rooms.append(row)
             out[str(m)] = {"entrance": -1, "tiles": tiles, "npcs": npcs, "rooms": rooms,
                            "pr": {"name": rooms[0]["name"], "id": rooms[0]["id"]} if rooms else None,
                            "entities": rooms[0]["entities"] if rooms else {}}
         return out
+
+    def part_area(self, m, rname, dx, dy):
+        """The SNES cells one of a map's PR rooms takes (the game's part_area), or None: all of them."""
+        area = getattr(self.g, "part_area", None)
+        return area(m, rname, dx, dy) if area else None
 
     @staticmethod
     def exits(rom, maps):

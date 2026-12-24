@@ -12,6 +12,9 @@ A script (sc_*.json) is a list of commands ("Mnemonics") with labels; jumps name
 Everything else is an effect, kept as (command, integer operands, text operands). The walk is over-approximate on
 purpose: it follows every way a script can go that the flags don't rule out, so "can't" is a sure answer and "can" may
 need the story state it doesn't model (party, items, the player's choice).
+
+    python -m audit.prscript weights ff5      (from tools/) -> data/ff5_script_weights.json: {script: "reward" | "scene"},
+                                              every script of the game's that a port may have to keep from starting
 """
 import os
 from functools import lru_cache
@@ -111,6 +114,33 @@ class Result:
 
     def lines(self):
         return len(self.of(*LINES))
+
+
+SCENE_LINES = 4       # lines: from here a script that sets story flags is a scene, not a remark
+
+
+def weight(r):
+    """What a script would do to a player who meets it by surprise: "reward" (it gives or takes something, changes the
+    party or starts a fight), "scene" (it plays a scene and marks it seen), "remark" (a line or a flag), or None (a
+    door, a switch's animation, nothing). r: a Result, or None."""
+    if r is None or not (r.progress() or r.shows()):
+        return None
+    if r.heavy():
+        return "reward"
+    if r.lines() >= SCENE_LINES and r.sets():
+        return "scene"
+    return "remark" if r.lines() or r.sets() else None
+
+
+class GameFiles:
+    """The game's own files as Scripts reads a seed, no port laid over them."""
+
+    def __init__(self, van):
+        self.van, self.roots = van, []
+
+    @staticmethod
+    def is_ours(_path):
+        return False
 
 
 class Scripts:
@@ -235,3 +265,31 @@ class Scripts:
                         break                      # the map changes: the script ends there
                 at += 1
         return res
+
+
+def weights(van):
+    """{script name: "reward" | "scene"} of the game's own scripts (weight, from any story state), by name."""
+    sc = Scripts(GameFiles(van))
+    out = {n: weight(sc.run(n)) for n in sorted(sc._all())}
+    return {n: w for n, w in out.items() if w in ("reward", "scene")}
+
+
+def main(argv):
+    import json
+    from prkit import games
+    if len(argv) != 2 or argv[0] != "weights":
+        raise SystemExit(__doc__)
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "data", f"{argv[1]}_script_weights.json")
+    doc = {"_about": "What each of the remaster's own field scripts does to a player who meets it where a mod has its "
+                     "own events: \"reward\" (gives or takes something, changes the party, starts a fight) or \"scene\" "
+                     "(lines and story flags). Written by tools/audit/prscript.py; read by the porter (the package's "
+                     "\"cut\").", "scripts": weights(games.get(argv[1]).vanilla)}
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(doc, f, indent=0, ensure_ascii=False)
+        f.write("\n")
+    print(f"{len(doc['scripts'])} scripts -> {os.path.normpath(path)}")
+
+
+if __name__ == "__main__":
+    import sys
+    main(sys.argv[1:])
