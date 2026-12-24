@@ -129,6 +129,13 @@ namespace PrKit.Events
             Dialect = dialect; Package = package; State = state; Host = host;
         }
 
+        // The game cleared these bits itself (the dialect's step_clears or load_clears): each one that was set, as a write
+        public void Cleared(int[] bits)
+        {
+            foreach (int b in bits)
+                if (State.SetBit(b, false)) Trace.Add("bit", "-" + b.ToString("X3"));
+        }
+
         public void Start(int addr)
         {
             stack.Clear();
@@ -683,6 +690,9 @@ namespace PrKit.Events
                 case "party_remove": Trace.Add("party", $"-{ins.Arg("char")}"); break;
             }
             Next(ins);
+            // the party starts a step: the game's own clears (the player's steps: SnesEventRouter.Walked)
+            if (ins.Prim == "actor" && ins.Actions != null && d.StepClears.Length > 0 && d.IsParty(ins.Object) &&
+                ins.Actions.Any(a => a.Name == "move" || a.Name == "diag")) Cleared(d.StepClears);
             if (ins.Prim == "actor" && ins.Actions != null)
                 for (int i = 0; i < ins.Actions.Length; i++)
                     if (ins.Actions[i].Name == "toggle")
@@ -728,6 +738,7 @@ namespace PrKit.Events
                     }
                 case "warp":
                     SnesMap = ins.Arg("map");
+                    Cleared(Dialect.LoadClears);
                     break;
             }
         }

@@ -37,6 +37,7 @@ static class Program
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
+        Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
@@ -289,6 +290,45 @@ static class Program
         if (rooms[0].Shows[8].Script != "sc_wall" || !rooms[0].Shows[8].Events.SetEquals(new[] { 1327, 1628 }) || rooms[1].Shows.Count != 0)
             throw new Exception("the scripts that show a room change");
         if (!rooms[0].Cut.SetEquals(new[] { 5, 6 }) || rooms[1].Cut.Count != 0) throw new Exception("cut objects");
+    }
+
+    sealed class QuietHost : PrKit.Events.ISnesEventHost
+    {
+        public PrKit.Events.SnesEventWait Run(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => null;
+        public int CaseWord(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => 0;
+    }
+
+    // a dialect's step_clears and load_clears (FF V's rows, as tools/ff5_events.py writes them): an event's own party
+    // step and its warp clear what the SNES clears there, and a bit set after them stays for the player's next step
+    static void EventVmOwnClears()
+    {
+        const string rows = @"""queue"":{""first"":-1,""last"":-1,""party_first"":32,""camera"":-1,""npc_first"":0},
+            ""byte_actions"":{""first"":0,""last"":111,""obj_shift"":8,""action_mask"":255,""obj_add"":32,
+                ""tables"":{""default"":[[],[""move"",0,1],[""move"",1,1],[""move"",2,1],[""move"",3,1],[""pose"",5]]}},
+            ""ops"":{""A4"":{""name"":""bit_hi_set"",""flow"":""next"",""cls"":"""",""prim"":""event_bit"",""size"":2,""args"":[[""bit"",""b"",{""add"":256}]]},
+                ""E1"":{""name"":""map_cut"",""flow"":""next"",""cls"":"""",""prim"":""warp"",""size"":6,
+                    ""args"":[[""map"",""w"",{""mask"":1023}],[""x"",""b"",{""at"":3,""mask"":63}],[""y"",""b"",{""at"":4}]]},
+                ""FF"":{""name"":""end"",""flow"":""end"",""cls"":"""",""prim"":""return"",""size"":1,""args"":[]}}}";
+        // set 1FC 1FD 1F1 188; the party: a pose, a step up; set 1FD; warp to map 40 (7,8); set 1FC; end
+        const string package = @"{""code"":""pPyk/aTxpIgMAaT94SgABwgApPz/"",""entries"":{},""maps"":{}}";
+        List<string> Run(string clears)
+        {
+            using var dd = System.Text.Json.JsonDocument.Parse(@"{""game"":""t"",""bit_count"":1536," + clears + rows);
+            using var pd = System.Text.Json.JsonDocument.Parse(package);
+            var dialect = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+            var state = new PrKit.Events.SnesEventState(dialect.BitCount, dialect.WordCount);
+            var vm = new PrKit.Events.SnesEventVm(dialect, PrKit.Events.SnesEventPackage.Parse(pd.RootElement), state, new QuietHost());
+            vm.Start(0);
+            for (int i = 0; i < 100 && vm.Running; i++) vm.Tick();
+            if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
+            var bits = vm.Trace.Lines.Where(l => l.StartsWith("bit ")).Select(l => l.Substring(4)).ToList();
+            bits.Add(string.Join(",", new[] { 0x188, 0x1F1, 0x1FC, 0x1FD }.Where(state.Bit).Select(b => b.ToString("X3"))));
+            return bits;
+        }
+        Eq("+1FC +1FD +1F1 +188 -1FC -1FD +1FD -1F1 -1FD +1FC 188,1FC",
+           string.Join(" ", Run(@"""step_clears"":[508,509],""load_clears"":[497,509],")), "FF V's clears");
+        // a game with none (FF IV, FF VI): every bit stays as the event left it
+        Eq("+1FC +1FD +1F1 +188 188,1F1,1FC,1FD", string.Join(" ", Run("")), "no clears");
     }
 
     static void GameNames()

@@ -108,6 +108,7 @@ namespace PrKit.Events
             try
             {
                 if (SnesEventRunner.Busy || MapScripts.Busy || FieldMaps.MainGameState != SubSceneManagerMainGame.State.Player) return false;
+                Walked();
                 var here = Here();
                 if (here == null || here.Value.Pr.Steps.Count == 0) return false;
                 var cell = SnesEventRunner.PlayerCell();
@@ -129,6 +130,32 @@ namespace PrKit.Events
                 return true;
             }
             catch (Exception e) { Hooks.WarnOnce("snesev-step", e); return false; }
+        }
+
+        // Where the party stood when the router last looked (the room visit and the cell)
+        static (int Revision, int X, int Y)? stood;
+
+        // The bits the game itself clears when the party starts a step, and when a map loads (the dialect's step_clears
+        // and load_clears), for what the player does: the party stands on another cell than at the last look, or in
+        // another room. Called before the router reads any trigger's case list, and each frame. An event's own steps and
+        // warps are the VM's (it clears as the SNES does, and a bit an event sets before it warps stays set on arrival:
+        // that is how it keeps the trigger it lands on quiet).
+        static void Walked()
+        {
+            var d = SnesEventRunner.Dialect;
+            var s = SnesEventRunner.State;
+            if (d == null || s == null || (d.StepClears.Length == 0 && d.LoadClears.Length == 0)) return;
+            var f = FieldMaps.Active;
+            var cell = f == null ? null : SnesEventRunner.PlayerCell();
+            if (cell == null) return;
+            var now = (f.Value.Revision, cell.Value.X, cell.Value.Y);
+            if (!SnesEventRunner.Busy && stood is { } was && was != now)
+            {
+                foreach (int b in d.StepClears) s.SetBit(b, false);
+                if (was.Revision != now.Revision)
+                    foreach (int b in d.LoadClears) s.SetBit(b, false);
+            }
+            stood = now;
         }
 
         // (without the game's step report) the party's cell each frame: a new cell in the same room visit is a step
@@ -267,6 +294,7 @@ namespace PrKit.Events
                     LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} while the VM's event {SnesEventRunner.StatusLine()}: the PR's own";
                     return true;
                 }
+                Walked();
                 var here = Here();
                 if (here == null) return true;
                 // the PR entity's EntityId (the room's own numbering, the same at runtime); a runtime ObjectId is a layer index,
@@ -358,6 +386,7 @@ namespace PrKit.Events
             if (f == null) return;
             ShowAdded(f.Value.MapId);
             ShowRoomChange(f.Value.Revision);
+            Walked();
             if (stepPoll) PollStep(f.Value.Revision);
             if (f.Value.Revision != lastRevision)
             {

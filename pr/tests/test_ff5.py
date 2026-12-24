@@ -582,6 +582,18 @@ class OwnedMapsTest(unittest.TestCase):
         self.assertEqual(room["cut"], [3])
 
 
+class OwnClearsTest(unittest.TestCase):
+    """The flags the game clears itself, with no event command (the dialect's step_clears and load_clears)."""
+
+    def test_dialect(self):
+        import ff5_events as EV
+        d = EV.dialect()
+        self.assertEqual((d["step_clears"], d["load_clears"]), ([0x1FC, 0x1FD], [0x1F1, 0x1FD]))
+        # a trigger that waits for the party's next step doesn't run under a party a warp put on it
+        self.assertTrue(all(EV.quiet_on_arrival([[392, 1], [b, 0]]) for b in d["step_clears"]))
+        self.assertFalse(EV.quiet_on_arrival([[392, 1], [0x1F1, 0]]))
+
+
 class SongsTest(unittest.TestCase):
     """The bard's songs, which the two games name differently, are the PR's 195-202 in the same order."""
 

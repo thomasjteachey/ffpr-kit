@@ -412,7 +412,7 @@ namespace PrKit.Events
             if (Room != null && Room.Entities.TryGetValue(obj, out var re)) return re;
             if (vm.SnesMap >= 0 && vm.Package.Maps.TryGetValue(vm.SnesMap, out var room) && room.Entities.TryGetValue(obj, out var e)) return e;
             if (obj == d.Camera) return NoEntity;
-            if (d.PartyFirst >= 0 && obj >= d.PartyFirst && obj < d.PartyFirst + 4) return -1001 - (obj - d.PartyFirst);
+            if (d.IsParty(obj)) return -1001 - (obj - d.PartyFirst);
             if (d.NpcFirst >= 0 && obj < d.NpcFirst)
                 return vm.Package.Characters.TryGetValue(obj, out var c) ? -c : -(obj + 1);
             Note($"object {obj:X2} on SNES map {vm.SnesMap} (no PR entity)");

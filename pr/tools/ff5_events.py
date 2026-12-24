@@ -228,6 +228,14 @@ ACTIONS[0x09] = ["show"]
 ACTIONS[0x0A] = ["hide"]
 
 
+# The flags the game clears itself, with no event command. An event sets 1FC or 1FD to keep the trigger it stands on
+# quiet (55 case lists want 1FC clear) and the next step the party takes clears both (C0/102F and C0/1357, the start of
+# a step on the world map and in a field: LDA #$FC / JSR $C796 / LDA #$FD / JSR $C796). A map load clears 1F1 and 1FD
+# (C0/54E4). The VM and the router do the same (the dialect's step_clears and load_clears).
+STEP_CLEARS = (0x1FC, 0x1FD)
+LOAD_CLEARS = (0x1F1, 0x1FD)
+
+
 def dialect(ext=None):
     """FF V's event dialect (a dict, the VM's format); ext: {code: EXT_ROWS key} for a mod's own commands."""
     ops = {}
@@ -246,6 +254,7 @@ def dialect(ext=None):
         "address_bank": 0, "dialog_mask": 0x7FFF,     # bit 15 of a line id: the window at the bottom
         "bit_count": BIT_COUNT,
         "case_first_bit": -1, "word_count": 0, "battle_lost_bit": -1,
+        "step_clears": list(STEP_CLEARS), "load_clears": list(LOAD_CLEARS),
         "frame_rate": FRAME_RATE,
         "queue": {"first": -1, "last": -1, "party_first": PARTY, "camera": -1, "npc_first": 0},
         "actions": {"dirs": DIRS},
@@ -749,8 +758,8 @@ def warp_commands(rom):
 
 def quiet_on_arrival(conds):
     """Whether a trigger's conditions keep it from running under a party a warp put on it: it goes by the way the party
-    faces, or by the flags the SNES keeps a trigger quiet with right after a warp (508-511)."""
-    return any(c[0] == "facing" or isinstance(c[0], int) and 508 <= c[0] <= 511 for c in conds)
+    faces, or by the flags an event sets to keep a trigger quiet until the party's next step (1FC-1FF: STEP_CLEARS)."""
+    return any(c[0] == "facing" or isinstance(c[0], int) and 0x1FC <= c[0] <= 0x1FF for c in conds)
 
 
 def rooms_in_use(rom, al=None):
