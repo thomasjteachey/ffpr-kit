@@ -363,6 +363,12 @@ class EventPorting(unittest.TestCase):
         var = ["MapLocalVariable", "＝", "imm"]
         self.assertEqual(self.plain(ops)[0], ("Branch", [6, 0, "@L_000040"], var))
         self.assertEqual([x[1][:2] for x in self.plain(ops)[1:3]], [[5, 1], [7, 1]])
+        # an event that reads the case word another one left: the mod says which load it counts on
+        ops, _ = self.scene("C0 A7 81 40 00 00 FE", data={0x40: "FE"}, case_words={0x10: "case_party"})
+        self.assertEqual(self.plain(ops)[0][:2], ("BranchByCharacter", [8, 0, 0, "@L_000040"]))
+        import event_bindings as B
+        import event_translate as T
+        self.assertEqual(B.patched(T.Translator, {"CA/0010": {"case": "case_party"}}).case_words, {0x10: "case_party"})
 
     def test_where_the_objects_of_a_scene_stand(self):
         import snes_stage as ST

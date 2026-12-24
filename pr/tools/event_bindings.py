@@ -587,7 +587,8 @@ def resolved_conditions(t, conditions, named=None):
 def patched(base, patches, named=None, arrivals=None):
     """A Translator subclass with a manifest's per-instruction patches ({SNES address: patch}) and shared arrivals
     ({(SNES map, x, y): (PR room, PointIn id)}). A patch: "before" / "after" (op specs around the instruction's own
-    ops), "replace" (op specs instead of them; [] = nothing), "match": "any" | "all" (a conditional's terms),
+    ops), "replace" (op specs instead of them; [] = nothing), "match": "any" | "all" (a conditional's terms), "case":
+    a DE-E3 load's name (a test of the case word its event never loads: Translator.case_words),
     "payment": a literal-payment command for 85 (Translator.gil_payment_command)."""
     by_off = {E.parse_addr(a): p for a, p in (patches or {}).items()}
     arrivals = dict(arrivals or {})
@@ -595,6 +596,8 @@ def patched(base, patches, named=None, arrivals=None):
         return base
 
     class Patched(base):
+        case_words = {**base.case_words, **{off: p["case"] for off, p in by_off.items() if "case" in p}}
+
         def condition_matches_any(self, ins):
             p = by_off.get(ins.off)
             if p is not None and "match" in p:

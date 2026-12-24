@@ -875,6 +875,9 @@ class Translator:
     # runtime command of the mod's left the three results in, 1 or 0), or the DE-E3 load's name; tests and switches of the case bits read it (cond, switch)
     case_kind = None
     cmp_state = None
+    # {address of a test: the DE-E3 load it counts on} where a mod's event never loads the case word itself and reads
+    # what the last event left in it
+    case_words = {}
     # the case word's loads the PR can test per character: DE (the active party) -> BranchByCharacter scope 0; the
     # created / recruited / available / any-party loads -> scope 1 (the PR's "who's here at all" checks)
     CASE_SCOPE = {"case_party": 0, "case_created": 1, "case_recruited": 1, "case_available": 1, "case_parties": 1}
@@ -1936,6 +1939,8 @@ class Translator:
 
     def stage(self, ins, obj):
         """How SNES object `obj` stands when the command finds it (snes_stage.Stage; tiles are the PR room's)."""
+        if self.stage_from is None:                # one instruction by itself: nothing goes before it
+            return ST.HERE
         if self._stages is None:
             start = dict(self.start_tiles)
             if not start and self.pressed_a is False:      # stepped on: the leader stands on the one tile that starts it
@@ -2209,6 +2214,7 @@ class Translator:
             ins2 = copy.copy(ins)
             ins2.args = dict(a, bits=rest)
             return self.cond(ins2)
+        self.case_kind = self.case_words.get(ins.off, self.case_kind)
         cased = self.case_cond(ins, any_of)
         if cased is not None:
             return cased

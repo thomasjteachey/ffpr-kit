@@ -120,8 +120,9 @@ binding scripts a port used to need (T-Edition's pub, esper and Molulu routes, 2
 - `patches`: `{"CA/5763": patch}`, per SNES instruction of the scene. A patch has `before` or
   `after` (op specs around the instruction's own ops), `replace` (op specs instead of them, `[]`
   for nothing, with an optional `why` for the report), `match` (`"any"` or `"all"`: how a
-  conditional's terms combine where the default guess is wrong) or `payment` (the runtime
-  command an 85 literal payment uses).
+  conditional's terms combine, for a mod whose engine combines them its own way), `case` (the
+  DE-E3 load, by name, that a test of the case word counts on when its event has none) or
+  `payment` (the runtime command an 85 literal payment uses).
 - `spawn`: `{"at": [x, y], "look": asset}` puts a new NPC object in the room's `entity_default`
   carrying the scene. The look defaults to the SNES NPC's (`source.map`, `source.npc`). The kit's
   `npc_object`, `trigger_object` and `visibility_ops` (hide an added NPC while its show bit is
