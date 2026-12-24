@@ -231,7 +231,7 @@ namespace PrKit.Events
             if (!entranceDue || UnityEngine.Time.frameCount - changedFrame < 3 || MapScripts.Busy || SnesEventRunner.Busy) return;
             entranceDue = false;
             var h = Here();
-            if (h != null) SnesRoomSong.Entered(h.Value.SnesMap);
+            if (h != null) SnesRoomSong.Entered(h.Value.SnesMap, false);
             else SnesRoomSong.Left();
             if (h == null || h.Value.Room.Entrance <= 0) return;
             int ev = h.Value.Room.Entrance;

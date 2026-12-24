@@ -280,7 +280,7 @@ namespace PrKit.Events
         {
             Room = vm.Package.ByPrMap(warp.PrMap, warp.SnesMap)?.Pr;
             SnesEventRouter.Arrived(warp.PrMap, warp.SnesMap);
-            SnesRoomSong.Entered(warp.SnesMap);
+            SnesRoomSong.Entered(warp.SnesMap, true);
             if (afterWarp.Remove(ins.Addr, out var ops))
                 script.AddRaw(ops.Main, ops.Blocks, $"SNES arrival {ins.Addr:X6}");
         }
@@ -337,7 +337,7 @@ namespace PrKit.Events
                         from = FieldMaps.Active?.Revision ?? -1;
                         var ld = new LoadData();
                         ld.NextMapData(w.PrMap, w.Point, ViewType.Normal);
-                        ep.EventGotoMap(ld, false, false);
+                        ep.EventGotoMap(ld, false, SnesRoomSong.Leaving());     // (its third argument leaves the music alone)
                         Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}");
                         stage = 1; frame = 0;
                         return false;

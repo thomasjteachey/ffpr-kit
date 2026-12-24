@@ -9,7 +9,7 @@ namespace PrKit.Events
     // Room.Song) and leaves it alone when it already plays; with the dialect's KeepSongBit set the song that plays goes on.
     // The PR picks a room's music otherwise: the room's row, and for some rooms a load script that goes by the PR's own
     // story flags, which a mod's story doesn't set. So once the room and that script are done the room's song is put
-    // right. Rooms the VM doesn't own keep the PR's music.
+    // right. Rooms the VM doesn't own keep the PR's music, unless an event brought the party there: the scene is the mod's.
     // A song that is a place's sound (the package's Ambience: birds at night) is the PR's sound on its ambient channel,
     // with no music under it.
     //
@@ -30,7 +30,20 @@ namespace PrKit.Events
             return before;
         }
 
-        // the party is in a room the VM doesn't own
+        static bool GoesOn => SnesEventRunner.Dialect is { KeepSongBit: >= 0 } d && SnesEventRunner.State != null
+            && SnesEventRunner.State.Bit(d.KeepSongBit);
+
+        static int Plays(AudioManager audio) => audio.IsPlaying(BgmChannel.Primary) ? audio.GetPlayingBgmId(BgmChannel.Primary) : 0;
+
+        // an event leaves the room -> whether the song that plays goes on in the next one
+        public static bool Leaving()
+        {
+            if (!GoesOn) return false;
+            if (current < 0 && AudioManager.Instance is { } audio) current = Plays(audio);
+            return true;
+        }
+
+        // the party walked into a room the VM doesn't own
         public static void Left() { current = wanted = -1; Place(0); }
 
         static void Place(int se)
@@ -44,17 +57,16 @@ namespace PrKit.Events
             Kit.Info($"[snesev] room song: ambient sound {ambience} (asked {se}, played {before})");
         }
 
-        // the party is in an owned SNES map, the room's own load script done (or an event's warp put it there)
-        public static void Entered(int snesMap)
+        // the party is on an SNES map, the room's own load script done: it walked there, or an event's warp put it there
+        public static void Entered(int snesMap, bool byEvent)
         {
             var p = SnesEventRunner.Package;
-            if (p == null || !p.Owned.Contains(snesMap) || !p.Maps.TryGetValue(snesMap, out var room)) { Left(); return; }
-            int keep = SnesEventRunner.Dialect?.KeepSongBit ?? -1;
-            bool goesOn = keep >= 0 && SnesEventRunner.State != null && SnesEventRunner.State.Bit(keep);
-            if (!goesOn)
+            if (p == null || !byEvent && !p.Owned.Contains(snesMap)) { Left(); return; }
+            if (!GoesOn)
             {
-                if (room.Song < 0 || !p.Songs.TryGetValue(room.Song, out current)) current = -1;
-                Place(p.Ambience.TryGetValue(room.Song, out var se) ? se : 0);
+                int song = p.Maps.TryGetValue(snesMap, out var room) ? room.Song : -1;
+                if (song < 0 || !p.Songs.TryGetValue(song, out current)) current = -1;
+                Place(p.Ambience.TryGetValue(song, out var se) ? se : 0);
             }
             wanted = current; tries = 0;
         }
@@ -67,7 +79,7 @@ namespace PrKit.Events
             {
                 var audio = AudioManager.Instance;
                 if (audio == null) return;
-                int plays = audio.IsPlaying(BgmChannel.Primary) ? audio.GetPlayingBgmId(BgmChannel.Primary) : 0;
+                int plays = Plays(audio);
                 if (plays == wanted) { wanted = -1; return; }
                 if (wanted == 0) audio.Stop(BgmChannel.Primary, 0f);
                 else if (tries == 0) Kit.Info($"[snesev] room song: PR bgm {wanted} (played {plays})");
