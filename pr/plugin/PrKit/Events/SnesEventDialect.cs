@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 
 namespace PrKit.Events
@@ -88,7 +89,14 @@ namespace PrKit.Events
         public readonly SnesEventOp[] Ops = new SnesEventOp[256];
         public readonly SnesEventByteActions ByteActions = new SnesEventByteActions();
 
+        // Bits the game itself clears, with no event command: when the party starts a step (the player's or an event's:
+        // FF V's 1FC and 1FD, which an event sets to keep the trigger it stands on quiet until the party walks on), and
+        // when a map loads. The VM clears them for an event's own steps and warps, the router for the player's.
+        public int[] StepClears = Array.Empty<int>(), LoadClears = Array.Empty<int>();
+
         public bool IsQueue(int op) => op >= QueueFirst && op <= QueueLast;
+        // one of the party's own objects (its figure on the field, or a party slot)
+        public bool IsParty(int obj) => PartyFirst >= 0 && obj >= PartyFirst && obj < PartyFirst + 4;
 
         // A map that loads plays its own song (the package's Room.Song) unless this bit is set: the one that plays goes on.
         public int KeepSongBit = -1;
@@ -115,6 +123,8 @@ namespace PrKit.Events
                 KeepSongBit = Int(e, "keep_song_bit", -1),
             };
             if (e.TryGetProperty("frame_rate", out var fr) && fr.ValueKind == JsonValueKind.Number) d.FrameRate = fr.GetDouble();
+            if (e.TryGetProperty("step_clears", out var sc)) d.StepClears = sc.EnumerateArray().Select(v => v.GetInt32()).ToArray();
+            if (e.TryGetProperty("load_clears", out var lc)) d.LoadClears = lc.EnumerateArray().Select(v => v.GetInt32()).ToArray();
             if (e.TryGetProperty("queue", out var q))
             {
                 d.QueueFirst = Int(q, "first", -1); d.QueueLast = Int(q, "last", -1);

@@ -35,14 +35,17 @@ import re
 import subprocess
 import sys
 
-from . import compare
+import snes_event_common as C
+
+from . import compare, native
 from . import snes_ff5 as snes
-from .events import Events
+from .events import Events, answered
 from .model import finding
 
 VERSION = 1
 RULES = {"live-reward": "live", "live-scene": "live", "entry-scene": "enter", "unfired": "unfired"}
 SNES_RULES = ("map", "flags", "fights", "gil", "reward", "asked")
+OWN = "own action started"         # the game's word for an object whose own script ran (SnesEventWalker)
 DONE = re.compile(r"walk (done|error) (\S+) \| (.*)$")
 
 
@@ -66,10 +69,15 @@ def _point(seed, room):
 
 
 def _tied(seed, m, x, y, entry=None, event=None):
-    """(room row, entity, entry) of the PR object the package ties to SNES map m's trigger at (x, y), or None.
+    """(room row, target, entry) of what answers SNES map m's trigger at (x, y) in the game, or None: "e<entity>", the
+    PR object the package ties to it, else "c<x>,<y>", the PR cell of a step trigger the router answers by cell (a
+    room's "steps").
     event: of several triggers on the cell (two NPCs, one shown at a time), the one whose case list holds it."""
-    hits = [(r, t[6], t[3]) for r in seed.pkg["maps"].get(str(m), {}).get("rooms", []) for t in r.get("triggers", [])
+    rooms = seed.pkg["maps"].get(str(m), {}).get("rooms", [])
+    hits = [(r, f"e{t[6]}", t[3]) for r in rooms for t in r.get("triggers", [])
             if (t[1], t[2]) == (x, y) and (entry is None or t[3] == entry) and t[6] and t[6] > 0]
+    hits += [(r, "c%d,%d" % C.row_cell(r, x, y, anyway=True), t[2]) for r in rooms for t in r.get("steps", [])
+             if (t[0], t[1]) == (x, y) and (entry is None or t[2] == entry)]
     holds = [h for h in hits if any(e == event for _c, e in (seed.pkg["entries"].get(str(h[2])) or {}).get("cases", []))]
     return (holds or hits or [None])[0]
 
@@ -154,14 +162,15 @@ def cases(seed, findings, evidence, jobs=None):
             rooms = seed.pkg["maps"].get(str(m), {}).get("rooms", [])
             if not objs and rooms:
                 r = rooms[0]
-                add(f, "look", r["name"], m, "enter", near=[x + r["dx"], y + r["dy"]])
+                add(f, "look", r["name"], m, "enter", near=list(C.row_cell(r, x, y, anyway=True)))
         elif kind == "routed":
             e = d.get("event")
-            if e in jobs:
-                m, x, y, _why = jobs[e]
+            at = d.get("at") or (jobs[e][:3] if e in jobs else None)     # (at: a trigger that was asked for by its cell)
+            if at:
+                m, x, y = at
                 hit = _tied(seed, m, x, y, event=e)
                 if hit:
-                    add(f, "routed", hit[0]["name"], m, f"e{hit[1]}", [e], entry=hit[2])
+                    add(f, "routed", hit[0]["name"], m, hit[1], [e], entry=hit[2])
     for i, c in enumerate(out):
         c["id"] = f"c{i:04d}"
     return out
@@ -499,18 +508,116 @@ def run_batch(workshop, path, machine, wait=180):
     r = subprocess.run(cmd, cwd=workshop, capture_output=True, text=True, encoding="utf-8", errors="replace")
     tail = (r.stdout + r.stderr)[-1200:]
     out = []
+    with open(path, encoding="utf-8") as f:
+        runs = [r["name"] for r in json.load(f)["runs"]]
     for f in sorted(set(os.listdir(logs)) - before):
-        if f.endswith(".log"):
+        # this batch's own runs: other batches write their logs here while it waits its turn
+        if f.endswith(".log") and any(f"_{r}@" in f or f"_{r}." in f for r in runs):
             out.append(os.path.join(logs, f))
     return out, tail
 
 
+def asked_triggers(seed, triggers):
+    """[finding] for triggers asked for by their place ((SNES map, x, y): any the router answers, through an object
+    or by cell): each played from that trigger, against the SNES record of the event of its case list that does the
+    most. Kept under "snes/asked/trigger:M:X,Y"."""
+    ev = Events(seed)
+    out = []
+    for m, x, y in triggers:
+        rows = [row for r in seed.pkg["maps"].get(str(m), {}).get("rooms", []) for row in answered(r) if row[1:3] == (x, y)]
+        for entry in sorted({row[3] for row in rows}):
+            for e in (target_event(seed, ev, entry) or sorted(ev.entry_events(entry))[:1]):
+                out.append(finding("snes", "asked", f"trigger:{m}:{x},{y}:{e}", "high",
+                                   f"the trigger at ({x},{y}) of SNES map {m}, event {e}: played because it was asked for",
+                                   event=e, at=[m, x, y]))
+    return out
+
+
+LIVE_KEY = re.compile(r"native/(?:live-reward|live-scene|ported-reward)/(?P<room>[^:]+):[^:]+:e(?P<entity>\d+)$")
+
+
+def recheck_cases(seed, evidence, listed):
+    """[case] for the remaster's own scripts the walker saw running (a confirmed native/live-* finding) and the audit no
+    longer lists: the object started again, once per thing the package now says of it. Tied to a trigger: the event of
+    its case list that does the most, set against the SNES's record. Cut, or tied to a trigger with no event at all (the
+    mod emptied it): nothing may happen."""
+    ev, ids, rows_of, out, seen = Events(seed), seed.room_ids(), {}, [], set()
+    for m, d in seed.pkg["maps"].items():
+        if int(m) in seed.owned:
+            for r in d["rooms"]:
+                rows_of.setdefault(r["name"], []).append((int(m), r))
+    for key, e in sorted(evidence.items()):
+        k = LIVE_KEY.match(key)
+        if not k or e["verdict"] != "confirmed" or key in listed or k["room"] not in ids:
+            continue
+        room, entity = k["room"], int(k["entity"])
+        near = next(([o["x"], o["y"]] for o in seed.room_objects(room) if o["props"].get("entity_id") == entity), None)
+
+        def add(kind, m, events=(), entry=None):
+            if (key, kind, tuple(events)) in seen:
+                return
+            seen.add((key, kind, tuple(events)))
+            c = {"key": key, "content": "", "kind": kind, "room": room, "map": ids[room], "point": _point(seed, room),
+                 "snes_map": m, "target": f"e{entity}", "events": list(events), "near": near, "cell": None, "text": key}
+            if entry is not None:
+                c["set"], c["face"] = conditions(seed, entry, list(events))
+                c["set"] = sorted(set(c["set"]) | set(shown(seed, m, entry)))
+            out.append(c)
+        for m, r in rows_of.get(room, []):
+            if entity in r.get("cut", ()):
+                add("live", m)
+            for t in r["triggers"]:
+                if t[6] == entity:
+                    played = target_event(seed, ev, t[3])
+                    if played:
+                        add("routed", m, played, t[3])
+                    else:
+                        add("live", m)
+    return out
+
+
+def left_alone(seed, evidence, listed):
+    """{key: [SNES maps]} of the confirmed scripts of this port the audit no longer lists because their room stands
+    only for maps the mod left as the original has them: there the remaster's own script is the port."""
+    maps = seed.snes_maps_of()
+    out = {}
+    for key, e in evidence.items():
+        k = LIVE_KEY.match(key)
+        if k and e["verdict"] == "confirmed" and e.get("port") == seed.name and key not in listed:
+            ms = [m for m, _r in maps.get(k["room"], [])]
+            if ms and not set(ms) & set(seed.owned):
+                out[key] = ms
+    return out
+
+
+def settle_rechecks(evidence, done):
+    """The played rechecks put into the evidence: a script that no longer runs leaves it (the finding is gone from the
+    audit and from the game), one that still does stays. An object the router gave to the mod's event is out too when
+    that event then differs from the SNES's record: the difference is the event's, printed for whoever reads the walk,
+    and no longer about the remaster's script.
+    done: [(case, lines, verdict, why)] -> {key: [(verdict, why)]}."""
+    def quiet(lines, verdict):
+        how = game_shape(lines)["how"]
+        return verdict == "harmless" or ("routed" in how and OWN not in how)
+    out = {}
+    for case, lines, verdict, _why in done:
+        out[case["key"]] = out.get(case["key"], True) and quiet(lines, verdict)
+    by = {}
+    for case, _lines, verdict, why in done:
+        by.setdefault(case["key"], []).append((verdict, why))
+    for key, gone in out.items():
+        if gone:
+            evidence.pop(key, None)
+    return by
+
+
 def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, limit=None, per_launch=150, dry=False,
-         say=print, events=()):
+         say=print, events=(), triggers=(), recheck=False):
     """Every port's unwalked candidates played, port by port (a later port only plays what the earlier ones didn't
     settle: most findings are the base's, the same in every seed). image_of(port) -> the port's SNES ROM or None.
     events: SNES events to play as well, finding or not (each from the trigger the SNES comparison starts it at), set
-    against the SNES's record; what the game did is printed and kept under "snes/asked/event:N"."""
+    against the SNES's record; what the game did is printed and kept under "snes/asked/event:N".
+    recheck: only the confirmed scripts the audit no longer lists (recheck_cases), on every port asked for."""
     from . import gate
     import shutil
     import time
@@ -529,10 +636,27 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         jobs = compare.jobs(port)
         asked = [finding("snes", "asked", f"event:{e}", "high", f"event {e}: played because it was asked for", event=e)
                  for e in events]
-        todo = cases(port, found, evidence, jobs)
+        if recheck:
+            listed = {f["key"] for f in found}
+            alone = left_alone(port, evidence, listed)
+            for key, ms in sorted(alone.items()):
+                say(f"walker: {port.name}: {key}: its room stands for SNES map {', '.join(map(str, ms))}, which the mod "
+                    f"left alone: the remaster's script is the port's")
+                del evidence[key]
+            if alone and not dry:
+                save(evidence_path, evidence)
+            todo = recheck_cases(port, evidence, listed)
+            asked_again = {c["key"] for c in todo} | listed
+            for key, e in sorted(evidence.items()):
+                if LIVE_KEY.match(key) and e["verdict"] == "confirmed" and e.get("port") == port.name \
+                        and key not in asked_again:
+                    say(f"walker: {port.name}: {key}: neither listed by the audit nor playable again: nothing answers "
+                        f"for it")
+        else:
+            todo = cases(port, found, evidence, jobs)
         if limit and len(todo) > limit:        # a sample across the kinds (a first try of a new setup)
             todo = todo[::len(todo) // limit][:limit]
-        extra = cases(port, asked, {}, jobs)
+        extra = cases(port, asked + asked_triggers(port, triggers), {}, jobs)
         for e in set(events) - {c["events"][0] for c in extra}:
             say(f"walker: {port.name}: event {e} can't be played: no PR object is tied to a trigger that starts it")
         todo += extra
@@ -549,7 +673,8 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
             records, marker = compare.snes_records(port, image, need, cache, say=say)
         bits = {c["id"]: start_bits(records, marker, c["events"]) for c in todo if c["events"]}
         # the port under the name its files carry (a Magicite folder's name is the port's)
-        name = f"walk-{port.name}"
+        # (and a mark of this checkout: another checkout's walk of the same port can be in the same machine's queue)
+        name = f"walk-{port.name}-{hashlib.sha256(os.path.abspath(work).lower().encode()).hexdigest()[:4]}"
         dest = os.path.join(work, "ports", port.name, "CdAudit")
         shutil.rmtree(os.path.dirname(dest), ignore_errors=True)
         shutil.copytree(port.port, dest)
@@ -579,7 +704,11 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         # (a case the game never played, held in a battle the walker couldn't end, has no record: the next walk's)
         seen = {k: v for k, v in seen.items() if not (v and v[0].startswith("error the game is held"))}
         done = [(c, seen[c["id"]], *judge(port, c, seen[c["id"]], records, reads)) for c in todo if c["id"] in seen]
-        save(evidence_path, record(evidence, done, port.name, tools))
+        again = [d for d in done if d[0]["content"] == ""]
+        for key, rows in sorted(settle_rechecks(evidence, again).items()):
+            for verdict, why in rows:
+                say(f"walker: {port.name}: again: {key}: {verdict}: {why}")
+        save(evidence_path, record(evidence, [d for d in done if d[0]["content"] != ""], port.name, tools))
         n = {v: sum(1 for d in done if d[2] == v) for v in ("harmless", "confirmed")}
         play = sum(game_shape(d[1])["seconds"] for d in done)
         say(f"walker: {port.name}: {len(done)}/{len(todo)} case(s) answered in {took:.0f} s ({play:.0f} s of cases, "

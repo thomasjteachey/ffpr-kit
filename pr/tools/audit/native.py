@@ -17,9 +17,11 @@ runs can set.
 """
 from collections import Counter
 
-from .events import Events
+import snes_event_common as C
+
+from .events import Events, answered
 from .model import finding
-from .prscript import Scripts
+from .prscript import Scripts, weight
 
 AUDIT = "native"
 NPC = 6
@@ -71,8 +73,10 @@ class Rooms:
         self.state = StoryState(seed)
         self.names = seed.script_names()
 
-    def routed(self, row):
-        return {t[6] for t in row.get("triggers", []) if t[6]}
+    def ours(self, row):
+        """The objects of a room row the port answers for: tied to an SNES trigger, or cut (the router starts none of
+        their scripts)."""
+        return {t[6] for t in row.get("triggers", []) if t[6]} | set(row.get("cut", ()))
 
     def room(self, room):
         """(the room's own script's Result or None, the objects on the field, [(SNES map, row, unrouted objects)])
@@ -81,12 +85,11 @@ class Rooms:
         res = self.scripts.run(ms, self.state, room=room) if ms else None
         layers = {"entity_default"} | (res.layers if res else set())
         objs = [o for o in self.seed.room_objects(room) if o["layer"] in layers]
-        # a room can stand for several SNES maps (story copies, the other world's twin); which one it is now the
-        # router chooses in the game. An object is surely the remaster's only when none of them ties it.
+        # a room can stand for several SNES maps (story copies, the other world's twin), and the router goes by the one
+        # it stands for now: each has its own list
         rows = [(m, row) for m, row in self.seed.snes_maps_of().get(room, []) if m in self.seed.owned]
-        tied = set().union(*(self.routed(row) for _m, row in rows)) if rows else set()
-        free = [o for o in objs if acts(o) and o["props"].get("entity_id") not in tied]
-        owned = [(m, row, free if i == 0 else []) for i, (m, row) in enumerate(rows)]
+        owned = [(m, row, [o for o in objs if acts(o) and o["props"].get("entity_id") not in self.ours(row)])
+                 for m, row in rows]
         return res, objs, owned
 
     def run_object(self, room, o):
@@ -100,7 +103,7 @@ class Rooms:
 def _near(seed, m, row, o):
     """The SNES triggers and NPCs of map m near a PR object's cell, as text."""
     d = seed.pkg["maps"][str(m)]
-    x, y = o["x"] - row["dx"], o["y"] - row["dy"]
+    x, y = C.row_snes_cell(row, o["x"], o["y"])
     out = []
     for kind, rows in (("trigger", [(t[0], t[1]) for t in d.get("tiles", [])]),
                        ("NPC", [(n[1], n[2]) for n in d.get("npcs", [])])):
@@ -111,7 +114,6 @@ def _near(seed, m, row, o):
 
 
 DEMOTE = {"high": "medium", "medium": "low", "low": "low", "info": "info"}
-SCENE_LINES = 4       # lines: from here a script that still runs is a scene, not a remark
 
 
 def reward_keys(effects):
@@ -123,21 +125,17 @@ def reward_keys(effects):
 
 def classify(r, owned):
     """(rule, severity) of a script of the remaster's that still runs, or None when nobody would mind.
-    owned: the room stands for an SNES map the mod changed; else the mod left the map alone and the remaster's own is
-    the port, wrong only where it goes by a story flag (which a ported game never sets as the remaster would)."""
-    if r is None or not (r.progress() or r.shows()):
+    owned: the room stands for an SNES map the mod changed, or for none anybody knows of (what the mod made of the
+    place is unknown); else the mod left the map alone and the remaster's own is the port, wrong only where it goes by
+    a story flag (which a ported game never sets as the remaster would)."""
+    w = weight(r)
+    if w is None:
         return None
-    if r.heavy() and r.ported:
+    if w == "reward" and r.ported:
         return "ported-reward", "info"             # the port's own edit of that script: the rewards audit checks it
     if not owned and not r.reads:
         return None
-    if r.heavy():
-        return "live-reward", "high"
-    if r.lines() >= SCENE_LINES and r.sets():
-        return "live-scene", "medium"
-    if r.lines() or r.sets():
-        return "live-remark", "low"
-    return None                                    # a door, a switch's animation
+    return {"reward": ("live-reward", "high"), "scene": ("live-scene", "medium"), "remark": ("live-remark", "low")}[w]
 
 
 def live(seed, rooms=None, depth=0):
@@ -158,10 +156,11 @@ def live(seed, rooms=None, depth=0):
             maps = som.get(room, [])
             m, row = maps[0] if maps else (None, None)
             owned = [(m, row, [o for o in objs if acts(o)])]
+        ours = is_owned or not som.get(room)
         what = "although the port owns" if is_owned else "in a room the port leaves to the remaster,"
         m0 = owned[0][0]
         # the room's own script: a scene it plays by itself on entering, from this story state
-        c = classify(res, is_owned)
+        c = classify(res, ours)
         if c and c[0] != "ported-reward" and (res.heavy() or res.lines()):
             out.append(finding(AUDIT, "entry-scene", room, sev_of("high" if res.heavy() else "medium"),
                                f"{room}{seed.area(room)}: entering can play the remaster's own scene ({res.summary()}) "
@@ -183,14 +182,15 @@ def live(seed, rooms=None, depth=0):
                 name = rooms.names.get(v, f"script {v}")
                 if r:
                     sets |= set(r.sets())
-                c = classify(r, is_owned)
+                c = classify(r, ours)
                 if not c:
                     continue
                 rule, sev = c
                 if rule == "ported-reward":         # for the rewards audit: what the port's own edits give, live
                     seed.shared.setdefault("native_gives", set()).update(reward_keys(r.effects))
                 near = f" For SNES map {m}, {_near(seed, m, row, o)}" if is_owned else ""
-                reads = "" if is_owned else " It goes by story flag(s) " + ", ".join(
+                near = near or ("" if som.get(room) else " No SNES map is known to be this room.")
+                reads = "" if ours else " It goes by story flag(s) " + ", ".join(
                     f"{seg + 1}:{i}" for seg, i in sorted(r.reads)[:6]) + "."
                 out.append(finding(AUDIT, rule, f"{room}:{o['layer']}:e{eid}", sev_of(sev),
                                    f"{room}{seed.area(room)}: the remaster's own {name} still runs from "
@@ -231,12 +231,13 @@ def _objects_on(seed, d, kind, x, y):
     reach = NEAR if kind == "npc" else 0
     names = seed.script_names()
     for r in d.get("rooms", []):
+        cx, cy = C.row_cell(r, x, y, anyway=True)
         for o in seed.room_objects(r["name"]):
             p = o["props"]
             a = acts(o)
             door = p.get("map_id") if o["type"] == GOTO_MAP and (p.get("map_id") or 0) > 0 else None
             if not (a or door) or "entity_id" not in p or o["x"] < 0 or \
-                    abs(o["x"] - r["dx"] - x) + abs(o["y"] - r["dy"] - y) > reach:
+                    abs(o["x"] - cx) + abs(o["y"] - cy) > reach:
                 continue
             out.append({"room": r["name"], "entity": p["entity_id"], "type": o["type"], "layer": o["layer"],
                         "script": names.get(a[1]) if a and a[0] == "script" else None, "to": door,
@@ -259,7 +260,7 @@ def unfired(seed, rooms=None):
             continue
         if ids.get(m) in seed.owned and spots(d) == spots(seed.pkg["maps"].get(str(ids[m]))):
             continue        # it loads under another map's id, in the same rooms: that map's triggers, that map's findings
-        tied = {(t[0], t[1], t[2], t[3]) for r in d.get("rooms", []) for t in r.get("triggers", [])}
+        tied = {row for r in d.get("rooms", []) for row in answered(r)}
         rows = [("tile", t[0], t[1], t[2]) for t in d.get("tiles", [])] + \
                [("npc", n[1], n[2], n[3]) for n in d.get("npcs", [])]
         lines_only = 0
