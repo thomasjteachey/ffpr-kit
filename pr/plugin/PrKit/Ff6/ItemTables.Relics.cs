@@ -364,6 +364,9 @@ namespace PrKit.Ff6
         public static int ScaleRoll(int roll, int scale) =>
             roll < 0 || roll > 99 || scale == 0 ? roll : scale > 0 ? roll / 2 : roll * 2;
 
+        // Special 15's MP: 28 and a roll's low three bits (C2/3F50, C2/3F35)
+        public static int DearCritical(int roll) => 0x1C + (roll & 7);
+
         // The evasion that halves what is left of a hit's chance: a hit lands (128 - evasion) in 128 times.
         public static int HalvedHits(int evasion) => evasion >= 128 ? evasion : 128 - (128 - evasion) / 2;
     }

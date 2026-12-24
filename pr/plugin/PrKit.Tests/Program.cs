@@ -96,6 +96,7 @@ static class Program
         Expect(1, RelicMath.RollScale(false, true), "due only"); Expect(-1, RelicMath.RollScale(true, false), "given only");
         Expect(0, RelicMath.RollScale(true, true), "both agree"); Expect(100, RelicMath.ScaleRoll(100, 1), "not that roll");
         Expect(64, RelicMath.HalvedHits(0), "half of 128 in 128"); Expect(74, RelicMath.HalvedHits(20), "54 left of 108");
+        Expect(28, RelicMath.DearCritical(0), "the least MP"); Expect(35, RelicMath.DearCritical(255), "the most");
         Expect(128, RelicMath.HalvedHits(128), "never hit"); Expect(59, RelicMath.HalvedHits(-10), "a clumsy one");
     }
 

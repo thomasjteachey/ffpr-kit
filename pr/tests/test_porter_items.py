@@ -413,6 +413,13 @@ class ItemTables(unittest.TestCase):
         rom = self.rom(i0_12=dirk[12] | 4, i0_13=dirk[13] | 4, i212_12=0)
         self.assertEqual((self.T.wearers(rom, "random_evade"), self.T.wearers(rom, "low_hp_reflect")), ([94], [94]))
 
+    def test_criticals_for_more_mp(self):
+        # weapon special 15: among the MP criticals, and the plugin takes the difference
+        rom = self.rom(i0_27=0xF0)
+        self.assertEqual(self.T.wearers(rom, "dear_criticals"), [94])
+        (t,) = self.T.tables(self.van, rom)
+        self.assertEqual((t["effect"], 94 in [e["content_id"] for e in t["mod"]]), ("mp_critical", True))
+
     def test_a_rule_of_the_mods_own(self):
         # step healing read from another bit: 12.7 in place of 5.7
         ring = S.items(self.van)[185].raw

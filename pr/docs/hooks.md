@@ -223,7 +223,7 @@ A few static fields can't name every replacement: an accessory list holds armor 
 
 `ItemTables.Claim(harmony, owner, tables)` makes a list of tables the whole of an owner's claims, for a mod whose items change with the seed, and `ItemTables.Read` parses the list `tools/item_tables.py` writes. That tool names the effects, knows which SNES item bit gives each, and compares the mod's ROM with the vanilla one: a mod passes data and needs no table of its own. `ItemTables.SetInnate` names items that count as worn although no slot holds them.
 
-Two effects of the SNES item record exist nowhere in the remaster: "evade at random" (byte 12 bit 2, only the Beads have it) and Reflect at low HP (byte 13 bit 2, on no item of the original game). `SnesRelics.Apply` plays both for the content ids a mod sets in `SnesRelics.RandomEvade` and `LowHpReflect`, which `item_tables.wearers` lists. Call `SnesRelics.Update()` every battle frame.
+Three effects of the SNES item record exist nowhere in the remaster: "evade at random" (byte 12 bit 2, only the Beads have it), Reflect at low HP (byte 13 bit 2) and criticals for 28-35 MP (weapon special 15); no item of the original game has the last two. `SnesItemEffects.Apply` plays them for the content ids a mod sets in `RandomEvade`, `LowHpReflect` and `DearCriticals`, which `item_tables.wearers` lists. Call `SnesItemEffects.Update()` every battle frame.
 
 ### Spells cast from the battle Item list
 

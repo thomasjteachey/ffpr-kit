@@ -14,7 +14,7 @@ An item_id of 0 marks an item the game's list can't name: an accessory list hold
 accessory slots only, so a weapon or a helmet with the effect is counted by its content id.
 
     wearers(mod, effect)    the content ids of the items with one of UNCODED, the effects the remaster has nowhere
-                            (the plugin plays them: Ff6/SnesRelics.cs).
+                            (the plugin plays them: Ff6/SnesItemEffects.cs).
 """
 import idmap as M
 
@@ -61,15 +61,15 @@ EFFECTS = {
     # Umaro's attacks: the SNES battle code compares his relics with these two item ids (C2/1649, C2/1662)
     "umaro_ring": (("slot", 0xC6), [("Last.Battle.ActSelectUmalo", "Init.Ring", "id", None)]),
     "umaro_orb": (("slot", 0xC5), [("Last.Battle.ActSelectUmalo", "Init.Orb", "id", None)]),
-    # weapon specials: 7 criticals that spend MP, E the same and may break, C hits that heal
-    "mp_critical": (("special", 7, 14), [(CORRECTION, "UseMpCriticalWeaponIds", "array", None)]),
+    # weapon specials: 7 criticals that spend MP, E the same and may break, F the same for more MP, C hits that heal
+    "mp_critical": (("special", 7, 14, 15), [(CORRECTION, "UseMpCriticalWeaponIds", "array", None)]),
     "healing_hit": (("special", 12), [(CORRECTION, "NormalAttackHeal", "array", None)]),
     "breaks": (("special", 14), [("Serial.FF6.Battle.BattleActExectionSerial", "UseBrokenWeaponIds", "array", None)]),
 }
 
 
 # in the SNES item record, but in no table or id of the remaster's
-UNCODED = {"random_evade": bit(12, 2), "low_hp_reflect": bit(13, 2)}
+UNCODED = {"random_evade": bit(12, 2), "low_hp_reflect": bit(13, 2), "dear_criticals": ("special", 15)}
 
 
 def select(equip, rule, content):
