@@ -46,20 +46,6 @@ def templates():
 
 # --- a fixed mod's port, for its audit profile ---
 
-def kit_data(pr):
-    """The porter reads its data from the mod repository's pr/data (prdata.ROOT, with the kit as its kit/ submodule):
-    the kit's pr/data files the repository doesn't have go there first, as the train's re-port does (untracked)."""
-    import os
-    import shutil
-    kd, hd = os.path.join(pr, "..", "kit", "pr", "data"), os.path.join(pr, "data")
-    for r, _dirs, names in os.walk(kd):
-        for n in names:
-            dst = os.path.join(hd, os.path.relpath(os.path.join(r, n), kd))
-            if not os.path.exists(dst):
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.copy2(os.path.join(r, n), dst)
-
-
 def make_port(profile, dest, pr):
     """Port a mod (a porter profile object) into dest/port, and write beside it what the column audit reads
     (records.json: the vanilla and the mod's records by PR row, each ported spell's template)."""
@@ -68,7 +54,6 @@ def make_port(profile, dest, pr):
     import port
     import prdata as P
     out = os.path.join(dest, "port")
-    kit_data(pr)
     cls = profile.__class__
     profile.__class__ = type(cls.__name__, (cls,), {"out": property(lambda self: out)})
     os.chdir(pr)

@@ -1203,8 +1203,7 @@ _table = None
 def overrides():
     """Hand-confirmed pairs (data/snes_pr_maps_overrides.json): [(SNES map, PR map, dx, dy, note)].
     A mod repository may supply its own file; the build follows exits from it too."""
-    project_file = os.path.join(P.ROOT, "data", "snes_pr_maps_overrides.json")
-    path = project_file if os.path.exists(project_file) else OVERRIDES_FILE
+    path = P.data_file(os.path.basename(OVERRIDES_FILE))
     if not os.path.exists(path):
         return []
     with open(path, encoding="utf-8") as f:
