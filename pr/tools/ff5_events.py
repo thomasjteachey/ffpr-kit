@@ -924,7 +924,8 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc):
         is set (a "gated" trigger, the eighth column 2: the mod's event hides its NPC when it has given its reward,
         and the remaster's object has no such switch).
       - any other NPC: an NPC object of the port's own (add_npc; the package's "added"), on its record's cell.
-    A cell outside every room of the map stays unanswered (the audit's finding): no room draws that part of the map."""
+    A cell outside every room of the map stays unanswered (the audit's finding), a step cell or an NPC's: no room
+    draws that part of the map, and an object put there would count as one the player can reach."""
     from types import SimpleNamespace
     from audit.events import Events
     ev = Events(SimpleNamespace(dl=rom.dl, pkg={"entries": entries}, code=code, events=events, owned=owned))
@@ -959,9 +960,9 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc):
                 elif r["entities"].get(key, 0) > 0:
                     r["triggers"].append(["npc", x, y, entry, -1, -1, r["entities"][key], 2])
                     tally["actor_talks"] += 1
-                elif inside[k](x, y) or not any(f(x, y) for f in inside.values()):
-                    # (a cell outside every room: the NPC is parked off the map until an event places it, in the
-                    # remaster's rooms as on the SNES)
+                elif not inside[k](x, y):
+                    tally["unanswered"] += not any(f(x, y) for f in inside.values())
+                else:
                     # (a sprite with no PR look: the look of the SNES's own unseen NPCs, so the spot is talked to)
                     if not add_npc(m, slot, entry - NPC_BASE, x, y, r["id"], r["name"], r["dx"], r["dy"], r["entities"],
                                    r["triggers"], look=npc_looks().get(NO_SPRITE)):
