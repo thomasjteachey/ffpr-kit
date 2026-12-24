@@ -1,4 +1,6 @@
 """SNES (US v1.0) id -> Pixel Remaster id mappings, checked by tools/check_vanilla.py."""
+import contextlib
+
 import prdata as P
 
 
@@ -6,6 +8,18 @@ import prdata as P
 # identity, tools/item_identity.py; empty for vanilla, some mods). A mod rebuilt FF6's item
 # list: its Mythril Sword sits in Valiant Knife's slot and gets the Mythril Sword's row.
 ITEM_OVERRIDES = {}
+
+
+@contextlib.contextmanager
+def vanilla_items():
+    """Within it (or a function decorated with it), an item slot is the vanilla item's: for reading vanilla's own data
+    while a mod's item identity is in ITEM_OVERRIDES."""
+    saved = dict(ITEM_OVERRIDES)
+    ITEM_OVERRIDES.clear()
+    try:
+        yield
+    finally:
+        ITEM_OVERRIDES.update(saved)
 
 
 def item(snes_id):
