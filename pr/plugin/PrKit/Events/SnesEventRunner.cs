@@ -140,12 +140,8 @@ namespace PrKit.Events
             FieldShops.Enable(h, loaded);
 #endif
 #if FF6_BUILD
-            PrKit.Ff6.FieldTiles.Enable(h, loaded);
-            PrKit.Ff6.FieldEquip.Enable(h, loaded);
-            PrKit.Ff6.FieldTimers.Enable(h, loaded);
+            PrKit.Ff6.EventCommands.Enable(h, loaded);
             PrKit.Ff6.FieldTimers.Starters["snesev"] = TimerEvent;
-            PrKit.Ff6.FieldParty.EnableEventCommands(h, loaded);
-            PrKit.Ff6.SnesRecruitLevels.EnableLevelAverage(h, loaded);
 #endif
             // test runs (snesev positions on): where everyone stands once a waited object queue is done, for the SNES
             // comparison (tools/event_vm_compare.py); the argument is the SNES address the event goes on at

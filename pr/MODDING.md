@@ -470,7 +470,8 @@ port gets it):
 - Who is in the parties (2026-12-24): a run of 3F, and 3C → `SysCall "KIT:party <PR character>:<party> ..."` /
   `"KIT:party_order ..."` (`party_command`). `PrKit/Ff6/FieldParty.cs` answers them: `FieldParty.EnableEventCommands(harmony,
   active)`. The active party never empties, also across a warp: the old members stay until the first new one arrives.
-  Harness: `kitparty [<character>:<party> ...]`.
+  Harness: `kitparty [<character>:<party> ...]`. `PrKit/Ff6/EventCommands.cs` turns on every `KIT:` command of FF VI's
+  translated events in one call.
 - An actor the room hasn't loaded (2026-12-24, FF IV, V, VI): `PrKit/Events/MissingActors.cs`, `MissingActors.Enable(harmony,
   active)`. The PR's script waits for good on a puppet whose entity isn't there; it is left out instead.
 - Story bits no walked event sets (or none clears) have one value for the whole game (`Program.constant_bit`), so a test of
