@@ -1,0 +1,328 @@
+"""The offline port audit (tools/audit): the gate's baseline, a port read in layers, the lint, the PR script walk, the
+column audit and the checks that wrap a mod's own tools, each on a small made-up port (no game files, no ROM).
+
+    python -m unittest tests.test_port_audit -v
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import textwrap
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.join(os.path.dirname(HERE), "tools")
+sys.path.insert(0, TOOLS)
+from audit import checks, columns, gate, lint, model, prscript  # noqa: E402
+from audit import snes_ff5  # noqa: E402
+
+SERIAL = ("Assets", "GameAssets", "Serial")
+
+
+def write(root, rel, text):
+    path = os.path.join(root, *rel.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text if isinstance(text, str) else json.dumps(text))
+    return path
+
+
+def op(name, i=(), s=(), label=None):
+    m = {"mnemonic": name, "operands": {"iValues": list(i), "sValues": list(s)}}
+    if label:
+        m["label"] = label
+    return m
+
+
+def script(root, room, name, ms):
+    place = "_".join(room.split("_")[:2])
+    return write(root, f"{place.lower()}/Assets/GameAssets/Serial/Res/Map/{place}/{room}/{name}.json", {"Mnemonics": ms})
+
+
+class Tmp(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="port-audit-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.van = os.path.join(self.tmp, "vanilla")
+        self.port = os.path.join(self.tmp, "seed")
+        os.makedirs(self.van)
+        os.makedirs(self.port)
+
+    def table(self, root, name, rows):
+        cols = list(rows[0])
+        write(root, f"master/Assets/GameAssets/Serial/Data/Master/{name}.csv",
+              ",".join(cols) + "\n" + "".join(",".join(str(r[c]) for c in cols) + "\n" for r in rows))
+
+
+class Layers(Tmp):
+    def test_a_ports_file_wins_over_what_lies_under_it_and_the_games(self):
+        static = os.path.join(self.tmp, "static")
+        for root, text in ((self.van, "van"), (static, "static"), (os.path.join(self.port, "files"), "seed")):
+            write(root, "map_1/x.json", {"from": text})
+        write(self.van, "map_1/only_van.json", {"from": "van"})
+        write(static, "map_1/only_static.json", {"from": "static"})
+        p = model.Port(self.port, self.van, under=[static])
+        self.assertEqual(p.json_file("map_1", "x.json")["from"], "seed")
+        self.assertEqual(p.json_file("map_1", "only_static.json")["from"], "static")
+        self.assertEqual(p.json_file("map_1", "only_van.json")["from"], "van")
+        self.assertEqual(p.rel(os.path.join(self.port, "files", "map_1", "x.json")), "map_1/x.json")
+        self.assertTrue(p.is_ours(os.path.join(static, "map_1", "only_static.json")))
+        self.assertFalse(p.is_ours(os.path.join(self.van, "map_1", "only_van.json")))
+        # one copy of a file the layers share: the highest
+        got = [p.rel(f) for f in p.walk(lambda f: f == "x.json")]
+        self.assertEqual(got, ["map_1/x.json"])
+
+    def test_tables_and_texts_lay_the_ports_rows_over_the_games(self):
+        self.table(self.van, "item", [{"id": 1, "buy": 10}, {"id": 2, "buy": 20}])
+        self.table(self.port, "item", [{"id": 2, "buy": 99}])
+        write(self.van, "message/Assets/GameAssets/Serial/Data/Message/system_en.txt", "A\tone\nB\ttwo\n")
+        write(self.port, "message/Assets/GameAssets/Serial/Data/Message/system_en.txt", "B\tdeux\n")
+        p = model.Port(self.port, self.van)
+        self.assertEqual({i: r["buy"] for i, r in p.table("item").items()}, {1: "10", 2: "99"})
+        self.assertEqual(p.vanilla_table("item")[2]["buy"], "20")
+        self.assertEqual(p.text("system_en"), {"A": "one", "B": "deux"})
+        self.assertEqual(p.port_text_keys("system_en"), frozenset({"B"}))
+
+
+class Lint(Tmp):
+    def test_what_a_ports_script_names_that_nothing_holds(self):
+        write(self.van, "message/Assets/GameAssets/Serial/Data/Message/story_mes_en.txt", "KNOWN\thello\n")
+        script(self.van, "Map_1_1", "sc_after", [op("Exit")])
+        script(self.port, "Map_1_1", "sc_e_0001", [
+            op("Msg", s=["KNOWN"]), op("Msg", s=["GONE"]), op("Jump", i=[99]),
+            op("ChangeMap", i=[2, 1], s=["sc_after"]), op("ChangeMap", i=[2, 1], s=["sc_nowhere"]),
+            op("Msg", s=["PLUGIN_LINE"])])
+        p = model.Port(self.port, self.van)
+        p.extra_keys.add("PLUGIN_LINE")
+        keys = sorted(f["key"] for f in lint.run(p))
+        self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0001.json:1:line", "lint/script/Map_1_1/sc_e_0001.json:2:jump",
+                                "lint/script/Map_1_1/sc_e_0001.json:4:script"])
+
+    def test_what_the_games_own_copy_names_too_is_the_games_business(self):
+        script(self.van, "Map_1_1", "sc_e_0002", [op("Msg", s=["THEIRS"]), op("Exit")])
+        script(self.port, "Map_1_1", "sc_e_0002", [op("Msg", s=["THEIRS"]), op("Msg", s=["OURS"]), op("Exit")])
+        keys = [f["key"] for f in lint.run(model.Port(self.port, self.van))]
+        self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0002.json:1:line"])
+
+
+class Scripts(Tmp):
+    """The walk that found the Tycoon return (2026-12-18): a scene behind a story flag the port leaves clear, reached
+    through a map change's after-script in a room the mod doesn't own."""
+
+    def setUp(self):
+        super().setUp()
+        script(self.van, "Map_1_1", "sc_door", [
+            op("Branch", i=[36, 0, 3], s=["ScenarioFlag1", "＝", "imm"], label="Main"),
+            op("ChangeMap", i=[7, 1]), op("Exit"),
+            op("ChangeMap", i=[72, 1], s=["sc_scene"])])
+        script(self.van, "Map_1_1", "sc_scene", [op("Msg", s=["L1"]), op("Msg", s=["L2"]), op("SetFlag", i=[36], s=["ScenarioFlag1"])])
+        self.scripts = prscript.Scripts(model.Port(self.port, self.van))
+
+    def test_a_clear_flag_plays_the_scene(self):
+        r = self.scripts.run("sc_door", flags=lambda seg, idx: 0)
+        self.assertEqual(r.lines(), 2)
+        self.assertIn("sc_scene", r.scripts)
+
+    def test_a_set_flag_does_not(self):
+        r = self.scripts.run("sc_door", flags=lambda seg, idx: 1)
+        self.assertEqual(r.lines(), 0)
+        self.assertNotIn("sc_scene", r.scripts)
+
+    def test_an_unknown_flag_takes_both_ways_and_is_recorded_as_read(self):
+        r = self.scripts.run("sc_door")
+        self.assertEqual(r.lines(), 2)
+        self.assertEqual(len(r.reads), 1)
+
+
+class Columns(unittest.TestCase):
+    """Vanilla rows whose columns follow their records, and a mod row that kept its template's value."""
+
+    def setUp(self):
+        # record: byte 0 = targeting (2 one ally, 0x2A the party), byte 1 = hit rate, bytes 2-3 = power (a word)
+        import random
+        rnd = random.Random(7)
+        self.records, self.rows = {}, {}
+        for i in range(1, 31):
+            target = 0x2A if i % 3 == 0 else 2
+            hit, power = 50 + (i % 5) * 10, 100 * i
+            self.records[i] = bytes([target, hit, power & 255, power >> 8])
+            self.rows[i] = {"id": str(i), "renge_id": "9" if target == 0x2A else "1", "accuracy_rate": str(hit),
+                            "standard_value": str(power), "icon": str(rnd.randrange(4))}
+
+    def test_what_follows_what_is_learned_from_the_games_own_rows(self):
+        deps = columns.learn(self.rows, self.records, skip=("id",))
+        self.assertEqual(deps["accuracy_rate"][:2], ("same", "byte 1"))
+        self.assertEqual(deps["standard_value"][:2], ("same", "word 2"))
+        self.assertEqual(deps["renge_id"][0], "follows")
+        self.assertNotIn("icon", deps)          # nothing in the record decides it
+
+    def test_a_row_that_kept_its_templates_value(self):
+        # the mod's spell 40 is built on vanilla 1 (one ally, hit 60, power 100); its own record says the party, 255, 900
+        mod = {40: bytes([0x2A, 60, 900 & 255, 900 >> 8]), 2: self.records[2]}
+        port = dict(self.rows)
+        port[40] = dict(self.rows[1], id="40", standard_value="900")        # the porter wrote the power only
+        spec = columns.Rows("ability", self.records, mod, templates={40: 1})
+        found = {f["detail"]["column"]: f for f in columns.check(spec, self.rows, port)}
+        self.assertEqual(set(found), {"renge_id"})                          # the hit rate is the template's own: same
+        self.assertEqual(found["renge_id"]["severity"], "medium")
+        self.assertEqual(found["renge_id"]["detail"]["expected"], "9")
+        # ... and once the porter writes the range, nothing
+        port[40]["renge_id"] = "9"
+        self.assertEqual(columns.check(spec, self.rows, port), [])
+
+    def test_a_number_the_porter_left_is_high(self):
+        mod = {5: bytes([2, 99, 0x34, 0x12])}                               # vanilla row 5 re-made: hit 99, power 0x1234
+        spec = columns.Rows("ability", self.records, mod)
+        found = {f["detail"]["column"]: f["severity"] for f in columns.check(spec, self.rows, dict(self.rows))}
+        self.assertEqual(found, {"accuracy_rate": "high", "standard_value": "high"})
+
+    def test_a_row_the_mod_left_alone_is_no_finding(self):
+        spec = columns.Rows("ability", self.records, dict(self.records))
+        self.assertEqual(columns.check(spec, self.rows, dict(self.rows)), [])
+
+
+class Checks(Tmp):
+    def port_obj(self):
+        return model.Port(self.port, self.van)
+
+    def test_a_log_line_that_says_a_step_failed(self):
+        write(self.port, "generate.log", "ok\nTraceback (most recent call last):\nWARNING: Patch 3 ignored\nwarning: 12 rows left\nwarning: 15 rows left\n")
+        audit = checks.log_clean("generator", "generate.log", allow=(r"^WARNING: Patch ",))
+        keys = sorted(f["key"] for f in audit(self.port_obj()))
+        self.assertEqual(keys, ["checks/generator/Traceback (most recent call last):", "checks/generator/warning: N rows left"])
+
+    def test_each_failing_test_is_a_finding(self):
+        pkg = os.path.join(self.tmp, "t")
+        write(pkg, "tests/__init__.py", "")
+        write(pkg, "tests/test_x.py", textwrap.dedent("""
+            import unittest
+            class X(unittest.TestCase):
+                def test_good(self): pass
+                def test_bad(self): self.assertEqual(1, 2)
+        """))
+        found = checks.unittests("tests", "tests.test_x", cwd=pkg)(self.port_obj())
+        self.assertEqual(len(found), 1)
+        self.assertIn("test_bad", found[0]["key"])
+
+    def test_a_command_that_ends_non_zero_with_nothing_parsed(self):
+        audit = checks.command("tool", [sys.executable, "-c", "import sys; print('boom'); sys.exit(3)"], cwd=self.tmp)
+        found = audit(self.port_obj())
+        self.assertEqual([f["key"] for f in found], ["checks/tool/exit"])
+        self.assertIn("boom", found[0]["text"])
+
+    def test_once_runs_on_the_first_port_only(self):
+        audit = checks.command("tool", [sys.executable, "-c", "import sys; sys.exit(1)"], cwd=self.tmp, once=True)
+        self.assertEqual(len(audit(self.port_obj())), 1)
+        self.assertEqual(audit(self.port_obj()), [])
+
+
+PROFILE_TOOL = '''
+import json, os, sys
+sys.path.insert(0, {tools!r})
+from audit import gate, model
+
+def make(spec, dest):
+    with open(os.path.join(dest, "x_seed.json"), "w") as f:
+        json.dump(spec, f)
+
+def audit(port):
+    with open({state!r}) as f:
+        return [model.finding("a", "r", k, sev, "text") for k, sev in json.load(f)]
+
+def broken(port):
+    raise ValueError("no such table")
+
+PROFILE = gate.Profile("fake", __file__, {root!r}, [{{"name": "one"}}, {{"name": "two"}}], make,
+                       lambda folder: model.Port(folder, {root!r}), {{"a": audit}}, depends=[])
+
+if __name__ == "__main__":
+    sys.exit(gate.main(PROFILE))
+'''
+
+
+class Gate(Tmp):
+    """The verdict: a high or medium finding that isn't in the baseline stops the gate; a baseline entry nothing
+    produces any more is named as fixed."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = os.path.join(self.tmp, "state.json")
+        tool = write(self.tmp, "fake_audit.py", PROFILE_TOOL.format(tools=TOOLS, state=self.state, root=self.tmp))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("fake_audit", tool)
+        self.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mod)
+        self.profile = self.mod.PROFILE
+
+    def findings(self, rows):
+        with open(self.state, "w") as f:
+            json.dump(rows, f)
+
+    def run_gate(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate.run(self.profile)
+        return code, out.getvalue()
+
+    def test_new_known_and_fixed(self):
+        self.findings([["k1", "high"], ["k2", "low"]])
+        code, out = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("new: 1", out)                      # the low one doesn't gate
+        self.assertTrue(os.path.exists(os.path.join(self.profile.seed_dir, "two", "x_seed.json")))
+        with contextlib_null():
+            gate.accept(self.profile, [], new="because")
+        self.assertEqual(self.run_gate()[0], 0)
+        self.findings([["k3", "medium"]])
+        code, out = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("FIXED (take it out of the baseline): a/r/k1", out)
+        with open(os.path.join(self.profile.work, "report.json"), encoding="utf-8") as f:
+            doc = json.load(f)
+        self.assertEqual(doc["new"], ["a/r/k3"])
+        self.assertEqual(doc["findings"][0]["ports"], ["one", "two"])
+
+    def test_an_audit_that_breaks_is_a_finding(self):
+        self.profile.audits["b"] = self.mod.broken
+        self.findings([])
+        code, out = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("b/crashed/ValueError", out)
+
+    def test_a_port_is_kept_until_what_it_is_made_from_changes(self):
+        self.findings([])
+        self.run_gate()
+        mark = os.path.join(self.profile.seed_dir, "one", "x_seed.json")
+        first = os.path.getmtime(mark)
+        self.run_gate()
+        self.assertEqual(os.path.getmtime(mark), first)
+        dep = write(self.tmp, "dep/data.json", "1")
+        self.profile.depends.append((os.path.dirname(dep), lambda f: True))
+        os.utime(mark, (first - 100, first - 100))
+        self.run_gate()
+        self.assertGreater(os.path.getmtime(mark), first - 50)
+
+
+def contextlib_null():
+    import contextlib
+    import io
+    return contextlib.redirect_stdout(io.StringIO())
+
+
+class Ff5Recorder(unittest.TestCase):
+    def test_what_the_party_gained_between_two_snapshots(self):
+        size = snes_ff5.DATA[1] if isinstance(snes_ff5.DATA, tuple) else 0x1000
+        before = bytearray(size)
+        after = bytearray(before)
+        base = snes_ff5.DATA[0]
+        after[snes_ff5.GIL - base:snes_ff5.GIL - base + 3] = (500).to_bytes(3, "little")
+        at = snes_ff5.SPELLS[0] - base
+        after[at + 1] |= 0x80 >> 4                      # spell 12: byte 1, the fifth bit from the top
+        self.assertEqual(sorted(snes_ff5.gains(bytes(before), bytes(after))), ["gil +500", "spell +12"])
+
+
+if __name__ == "__main__":
+    unittest.main()

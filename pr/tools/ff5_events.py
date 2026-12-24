@@ -126,7 +126,8 @@ OPS = {
     0xAC: ("spell_learn", "unsupported", [_a("spell")], 2),
     0xAD: ("inn", "inn", [_a("price")], 2),
     0xAE: ("pixelate", "unsupported", [_a("mode")], 2),
-    0xAF: ("gil_add", "gil", [_a("gil")], 2),
+    # the SNES gives ten times the operand (AF 32 in a new game: 500 gil; tools/audit/compare.py saw it on the emulator)
+    0xAF: ("gil_add", "gil", [_a("gil", mul=10)], 2),
     0xB0: ("gil_remove", "gil", [_a("gil")], 2),
     0xB1: ("party_gfx", "unsupported", [_a("gfx")], 2),
     0xB2: ("wait_frames", "wait", [_a("frames")], 2),
