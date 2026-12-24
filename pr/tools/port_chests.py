@@ -483,9 +483,11 @@ def chest_folder_sizes():
     return {os.path.relpath(f, P.VANILLA).replace("\\", "/"): list(pr_size(f)) for f in sorted(folders) if pr_size(f)}
 
 
+@M.vanilla_items()   # the PR's chests hold vanilla's items, whatever a mod's item numbering
 def match_flags(vanilla, tol=8, changed=None):
-    """SNES chest bit -> [PR entities of its flag] (see the module notes). changed: the bits
-    the mod changed, which win a chest the PR shares between two SNES maps."""
+    """SNES chest bit -> [PR entities of its flag] (see the module notes). vanilla: the US ROM's own chests
+    (snes_chests), not a baseline in a mod's item numbering. changed: the bits the mod changed, which win a
+    chest the PR shares between two SNES maps."""
     ents = _flags(pr_chests())
     # a monster-in-a-box is a box in both: the PR's box entity holds 0 gil, as an empty chest does,
     # and one-chest maps had paired an empty SNES chest with Narshe's Lobo box (a seed's item for
@@ -551,6 +553,14 @@ def match_flags(vanilla, tol=8, changed=None):
         claim[bit], owner[(e["flag"], f)] = e["flag"], bit
         first.setdefault(e["flag"], bit)
         groups[vanilla[bit]["map"]].add(e["group"])
+
+    def hand_over(holder, bit, flag, f):
+        del claim[holder]
+        for k in [k for k, b in owner.items() if b == holder]:
+            del owner[k]
+        claim[bit], owner[(flag, f)] = flag, bit
+        if first.get(flag) == holder:
+            first[flag] = bit
 
     for strong in (True, False):
         # the weak ones nearest first (the PR mostly keeps a room's coordinates, a tile off)
@@ -620,13 +630,22 @@ def match_flags(vanilla, tol=8, changed=None):
                     or (vanilla[bit]["x"], vanilla[bit]["y"]) != (vanilla[holder]["x"], vanilla[holder]["y"])
                     or (groups[m] and e["group"] not in groups[m]) or not where_ok(bit, e["file"])):
                 continue
-            del claim[holder]
-            for k in [k for k, b in owner.items() if b == holder]:
-                del owner[k]
-            claim[bit], owner[(fl, e["file"])] = fl, bit
-            if first.get(fl) == holder:
-                first[fl] = bit
+            hand_over(holder, bit, fl, e["file"])
             taken += 1
+        # The SNES keeps a room's copy in a second map (a Doma Castle room: its door leads into map 124, and map 123
+        # holds the same room with no way in): one treasure bit, one spot. The copy holding the PR's chest is as it was,
+        # so the changed one is the chest the mod means.
+        for bit in sorted(changed):
+            c = vanilla.get(bit)
+            if bit in claim or not c or c["type"] == MONSTER:
+                continue
+            for (fl, f), holder in list(owner.items()):
+                h = vanilla[holder]
+                if (holder not in changed and (h["bit"], h["x"], h["y"]) == (c["bit"], c["x"], c["y"])
+                        and content_key(h) == content_key(c) and where_ok(bit, f)):
+                    hand_over(holder, bit, fl, f)
+                    taken += 1
+                    break
     instances = defaultdict(list)
     for e in ents:
         if e["flag"] is not None:
@@ -907,7 +926,9 @@ def port(van, bnw, out_dir, log, tables=None, deleted_gifts=None):
     there, an event: BNW's Pendant), or, when its PR chest runs a script, is left empty. Returns {table: changed ids}."""
     vc, bc = snes_chests(van), snes_chests(bnw)
     changed_bits = {bit for bit, b in bc.items() if not vc.get(bit) or (vc[bit]["type"], vc[bit]["contents"]) != (b["type"], b["contents"])}
-    flags = match_flags(vc, changed=changed_bits)
+    # with a mod's item identity `van` is vanilla in the mod's item numbering, where an item no slot took is gone: which
+    # PR chest is which SNES chest goes by the US ROM itself
+    flags = match_flags(snes_chests(S.Rom(P.VANILLA_ROM)) if M.ITEM_OVERRIDES else vc, changed=changed_bits)
     split = split_flags(flags, vc, bc)
     moved = moved_chests(vc, bc, flags)
     porter_ = []
@@ -1054,9 +1075,9 @@ def port(van, bnw, out_dir, log, tables=None, deleted_gifts=None):
     made = set()
     kept = []
     if scripts:
-        import pr_script as S
+        import pr_script
         for name in sorted(scripts):
-            sc = S.load(name)
+            sc = pr_script.load(name)
             if tables is not None:
                 scripts[name] = seed_party(van, bnw, forms[name], scripts[name], tables, porter, miab[name][0])
                 scripts[name] = box_look(tables, forms[name], scripts[name], miab[name][0], made)
@@ -1066,8 +1087,8 @@ def port(van, bnw, out_dir, log, tables=None, deleted_gifts=None):
             for m in sc.get("Mnemonics", []):
                 if m.get("mnemonic") in BATTLES:
                     m["operands"]["iValues"][0] = scripts[name]
-            S.save(sc, out_dir, name)
-            rel = S.rel(name)
+            pr_script.save(sc, out_dir, name)
+            rel = pr_script.rel(name)
             group, path = rel.split("/", 1)
             stem = os.path.splitext(path)[0]
             written[group].append((keys.get((group, stem), stem.split("/")[-2] + "/" + stem.split("/")[-1]), stem))

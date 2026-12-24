@@ -128,12 +128,8 @@ def vanilla_shop_groups():
         import idmap
         import port
         van = E.load("us")
-        saved = dict(idmap.ITEM_OVERRIDES)        # vanilla's items for vanilla's stock (a build may have a mod's in)
-        idmap.ITEM_OVERRIDES.clear()
-        try:
+        with idmap.vanilla_items():               # vanilla's stock (a build may have a mod's items in)
             port.port_shops(van, van, {})
-        finally:
-            idmap.ITEM_OVERRIDES.update(saved)
         _vanilla_shop_groups = {}
         for shop, group in port.port_shops.pairs:
             _vanilla_shop_groups.setdefault(shop, []).append(group)
