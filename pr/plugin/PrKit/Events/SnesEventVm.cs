@@ -429,7 +429,11 @@ namespace PrKit.Events
                     if (end >= 0 && Pc >= end)
                     {
                         var top = stack.Peek();
-                        if (--top.Count > 0) Pc = top.Start; else stack.Pop();
+                        // a block a command runs across (a mod that cut bytes out of one and left its length: Career
+                        // Day's event 1677, whose block ends inside its battle command) is run once on the SNES: the
+                        // game repeats only when a command ends on the block's last byte (the SNES's record of that
+                        // event: one fight, not twenty)
+                        if (Pc == end && --top.Count > 0) Pc = top.Start; else stack.Pop();
                         continue;
                     }
                     var ins = Decode(Pc);
