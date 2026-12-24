@@ -1,7 +1,7 @@
 """SNES songs and sounds -> the PR's own (bgm and SE ids), for any SNES-era Pixel Remaster (shared core).
 
-The track names, when the disassembly names its songs (the PR's music player names its tracks: etc_text), and two
-kinds of votes:
+The game's front end picks the ids somebody checked (by the scene, the track's name, the sound itself); two kinds of
+votes fill in the rest, and say where a pick and the PR's own scenes differ:
 - maps: an SNES map's song (its map properties) and the bgm of the PR maps aligned to it (map.csv bgm_id);
 - scenes: an SNES event's songs and sounds, in order, and the PlayBGM / PlaySE of the PR script that shows the same
   lines (tools/snes_line_map.py pairs lines with PR story keys; the script holding most of an event's keys is its
@@ -49,60 +49,6 @@ def vote(pairs, weight=2, min_votes=1, min_share=0.5):
         b, v = min(c.items(), key=lambda kv: (-kv[1], kv[0]))
         if v >= min_share * total[a] and v >= max(1, min_votes):
             out[a] = [b, round(v, 2), round(total[a], 2)]
-    return out
-
-
-STOP = {"the", "of", "a", "to", "in", "at", "theme", "s"}
-
-
-def name_words(name):
-    return [w for w in re.findall(r"[a-z]+", name.lower().replace("'", "")) if w not in STOP]
-
-
-def snes_song_names(inc_path, enum="SONG"):
-    """{song id: name} from a disassembly's song enum (lines "NAME ; $xx" inside ".enum <enum>")."""
-    out, on = {}, False
-    with open(inc_path, encoding="utf-8") as f:
-        for line in f:
-            if line.strip().startswith(".enum"):
-                on = line.split()[1:2] == [enum]
-                continue
-            if on and line.strip().startswith(".endenum"):
-                break
-            m = re.match(r"\s*(\w+)\s*;\s*\$([0-9a-fA-F]+)", line)
-            if on and m:
-                out[int(m.group(2), 16)] = m.group(1).replace("_", " ")
-    return out
-
-
-def pr_bgm_names(master_dir, message_dir, game):
-    """{PR bgm id: track name}: the music player's names (etc_text BGM_<GAME>_<nn>_NAME) on the bgm asset ids."""
-    tag = game.upper()
-    ids = {}
-    with open(os.path.join(master_dir, "bgm_asset.csv"), encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            m = re.match(rf"SWAV_BGM_{tag}_(\d+)", row.get("asset_name", ""))
-            if m:
-                ids[int(m.group(1))] = int(row["id"])
-    out = {}
-    with open(os.path.join(message_dir, "etc_text_en.txt"), encoding="utf-8") as f:
-        for line in f:
-            k, _, v = line.rstrip("\n").partition("\t")
-            m = re.fullmatch(rf"BGM_{tag}_(\d+)_NAME", k)
-            if m and int(m.group(1)) in ids:
-                out[ids[int(m.group(1))]] = v
-    return out
-
-
-def name_matches(snes, pr, min_score=0.75):
-    """{SNES id: (PR id, score)}: each SNES name's best PR name by word overlap (Dice), when it scores min_score."""
-    out = {}
-    pw = {b: name_words(n) for b, n in pr.items()}
-    for a, n in snes.items():
-        aw = name_words(n)
-        best = max(((S.score(aw, w), -b) for b, w in pw.items()), default=(0, 0))
-        if best[0] >= min_score:
-            out[a] = (-best[1], round(best[0], 2))
     return out
 
 
@@ -159,19 +105,19 @@ def scene_script(lines, line_keys, by_key, min_keys=2):
     return sc if n >= min_keys else None
 
 
-def build(map_pairs, scene_pairs, names=None):
-    """{"songs": {SNES song: [bgm, votes, total]}, "sounds": {...}} from map pairs [(SNES song, PR bgm)], scene
-    pairs [({"songs", "sounds"} SNES, {"songs", "sounds"} PR)] and song names {SNES song: (PR bgm, score)}
-    (name_matches, words shared by three in four): the same name decides; a near one votes as much as two maps."""
-    names = names or {}
+def build(map_pairs, scene_pairs, picks=None):
+    """{"songs": {SNES song: [bgm, votes, total]}, "sounds": {...}} from map pairs [(SNES song, PR bgm)] and scene
+    pairs [({"songs", "sounds"} SNES, {"songs", "sounds"} PR)]. picks: {"songs": {SNES song: bgm}, "sounds": {...}},
+    the front end's checked ids: they decide ([id, "picked"], and the votes' own choice behind it when it is another);
+    a song picked as 0 is silence."""
     songs = vote([([a], [b]) for a, b in map_pairs if a and b] +
-                 [(sn["songs"], pr["songs"]) for sn, pr in scene_pairs] +
-                 [([a], [b]) for a, (b, sc) in names.items() for _ in range(2) if sc < 1],
+                 [(sn["songs"], pr["songs"]) for sn, pr in scene_pairs],
                  min_votes=3, min_share=0.66)      # songs few scenes play (ambience) stay unmapped, not guessed
-    for a, (b, sc) in names.items():
-        if sc >= 1:
-            songs[a] = [b, "name", 1.0]
     sounds = vote([(sn["sounds"], pr["sounds"]) for sn, pr in scene_pairs])
+    for kind, got in (("songs", songs), ("sounds", sounds)):
+        for a, b in ((picks or {}).get(kind) or {}).items():
+            voted = got.get(a)
+            got[a] = [b, "picked"] + (voted if voted and voted[0] != b else [])
     return {"version": 1,
             "songs": {str(k): v for k, v in sorted(songs.items())},
             "sounds": {str(k): v for k, v in sorted(sounds.items())}}
@@ -209,8 +155,8 @@ def trigger_pairs(src, master_dir):
     return out
 
 
-def build_game(src, master_dir, line_map_path, song_names_path, game, tag="song map", verbose=True):
-    """A game's song map from its source (see the module's docstring), its line map and its PR data."""
+def build_game(src, master_dir, line_map_path, picks=None, tag="song map", verbose=True):
+    """A game's song map from its source (see the module's docstring), its line map, its PR data and its picks."""
     rom = src.rom
     al = src.alignment()
     bgm = pr_map_bgm(master_dir)
@@ -229,8 +175,7 @@ def build_game(src, master_dir, line_map_path, song_names_path, game, tag="song 
             room, fn = sc.split("/", 1)
             scene_pairs.append((src.event_audio(e), script_audio(os.path.join(src.room_dir(room), fn))))
     trig = trigger_pairs(src, master_dir)
-    names = name_matches(snes_song_names(song_names_path), pr_bgm_names(master_dir, src.msg_dir, game))
-    doc = build(map_pairs, scene_pairs + trig, names)
+    doc = build(map_pairs, scene_pairs + trig, picks)
     if verbose:
         print(f"[{tag}] {len(doc['songs'])} songs, {len(doc['sounds'])} sounds "
               f"({len(map_pairs)} map pairs, {len(scene_pairs)} scenes by lines, {len(trig)} by trigger place)")

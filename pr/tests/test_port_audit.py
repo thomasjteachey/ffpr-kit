@@ -124,6 +124,18 @@ class Lint(Tmp):
         p = self.package({"8": {"text": "Hi!"}})
         self.assertEqual([f["key"] for f in lint.run(p)], ["lint/dialog/line:7", "lint/dialog/line:9"])
 
+    def test_what_an_event_or_a_map_plays_needs_a_piece(self):
+        import base64
+        import ff5_events as EV
+        code = bytes([0xFF, 0xB4, 0x02, 0xB4, 0x05, 0xB5, 0x10, 0xD5, 0x11, 0, 0xF0, 0xD0, 0x81, 0x40, 0xD0, 0xF3, 0, 0xFF])
+        pkg = {"game": "ff5", "code": base64.b64encode(code).decode(), "events": [0, 1], "owned": [3, 4], "entries": {},
+               "maps": {"3": {"song": 2}, "4": {"song": 9}, "5": {"song": 12}},       # 5 is the PR's own room
+               "start": {"event": 1}, "dialog": {}, "songs": {"2": 27}, "sounds": {"16": 55}, "pr_ops": {"11": {"ops": []}}}
+        write(self.port, "event_dialect.json", EV.dialect())
+        write(self.port, "event_vm.json", pkg)
+        self.assertEqual([f["key"] for f in lint.run(model.Port(self.port, self.van))],
+                         ["lint/audio/driver:F300", "lint/audio/song:05", "lint/audio/song:09", "lint/audio/sound:11"])
+
     def test_the_base_translations_wording_is_not_shipped(self):
         import snes_wording as W
         story = "message/Assets/GameAssets/Serial/Data/Message/story_mes_en.txt"
