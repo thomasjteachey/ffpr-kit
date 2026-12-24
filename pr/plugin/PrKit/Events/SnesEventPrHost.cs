@@ -281,6 +281,7 @@ namespace PrKit.Events
         {
             Room = vm.Package.ByPrMap(warp.PrMap, warp.SnesMap)?.Pr;
             SnesEventRouter.Arrived(warp.PrMap, warp.SnesMap);
+            SnesEventRouter.Settle();
             Landing = SnesEventRunner.PlayerCell() is { } cell ? (warp.SnesMap, ins.Arg("x"), ins.Arg("y"), cell) : null;
             if (afterWarp.Remove(ins.Addr, out var ops))
                 script.AddRaw(ops.Main, ops.Blocks, $"SNES arrival {ins.Addr:X6}");

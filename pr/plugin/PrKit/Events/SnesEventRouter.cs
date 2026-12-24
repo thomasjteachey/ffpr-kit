@@ -265,6 +265,37 @@ namespace PrKit.Events
             }
         }
 
+        const int NpcObject = 6;      // a PR map object's type: an NPC
+
+        // The party is in a room and its own load script is done: the remaster's NPCs whose SNES NPCs all have their
+        // switch off are taken off, as the SNES leaves them out when it loads a map (a boss beaten, a guard who left).
+        // From here on the events show and hide them (SnesEventPrHost.Mirror). Only where the package says which
+        // switches a new game starts with (init_bits): without, the VM's state doesn't know an NPC that is there.
+        public static void Settle()
+        {
+            var p = SnesEventRunner.Package;
+            if (!On || p == null || p.InitFirst < 0 || SnesEventRunner.State == null) return;
+            try
+            {
+                if (Here() is not { } here) return;
+                var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+                if (fc?.entityList == null) return;
+                var gone = new List<int>();
+                foreach (var e in fc.entityList)
+                {
+                    var prop = e?.Property;
+                    if (prop == null || prop.EntityId <= 0 || (int)prop.ObjectType != NpcObject || p.IsAdded(MapScripts.MapId, prop.EntityId)) continue;
+                    var mine = here.Pr.Triggers.FindAll(t => t.EntityId == prop.EntityId);
+                    if (mine.Count == 0 || mine.Exists(t => t.Kind != "npc" || t.Role != SnesEventPackage.TriggerRole.Plain || Shown(here.Room, t))) continue;
+                    if (e.gameObject == null || !e.gameObject.activeInHierarchy) continue;
+                    e.Hide(0f);
+                    gone.Add(prop.EntityId);
+                }
+                if (gone.Count > 0) Kit.Info($"[snesev] SNES map {here.SnesMap}: NPC switches off, not here: entities {string.Join(", ", gone)}");
+            }
+            catch (Exception e) { Hooks.WarnOnce("snesev-settle", e); }
+        }
+
         // the PR entity ids of the objects on the field now (shown: without the hidden ones), or null off the field
         public static HashSet<int> OnField(bool shown = false)
         {
@@ -434,6 +465,7 @@ namespace PrKit.Events
             // the choice reads the field's objects: only once the room's own load script has placed them
             if (!entranceDue || UnityEngine.Time.frameCount - changedFrame < 3 || MapScripts.Busy || SnesEventRunner.Busy) return;
             entranceDue = false;
+            Settle();
             var h = Here();
             if (h == null || h.Value.Room.Entrance <= 0) return;
             int ev = h.Value.Room.Entrance;

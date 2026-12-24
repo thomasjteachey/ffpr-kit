@@ -415,6 +415,7 @@ class Walker(Gate):
         self.assertEqual(walker._tied(Seed, 9, 5, 6, event=1677)[2], 0x200385)
         self.assertEqual(walker.shown(Seed, 9, 0x200385), ["+1413", "-640"])
         self.assertEqual(walker.shown(Seed, 9, 0x200999), [])
+        self.assertEqual(walker.shown(Seed, 9, 0x100001, (7, 7)), ["-529"])        # a step trigger under an NPC
 
 
 class VanillaTriggers(unittest.TestCase):
@@ -842,7 +843,7 @@ class LoadsAs(unittest.TestCase):
 
     def test_the_snes_names_a_map_by_the_id_it_loads_under(self):
         class Seed:
-            pkg = {"loads_as": {"385": 384}, "owned": [384, 385], "items": {}}
+            pkg, dl = {"loads_as": {"385": 384}, "owned": [384, 385], "items": {}}, {}
 
             def rooms(self):
                 return {418: "room"}
@@ -860,7 +861,7 @@ class LoadsAs(unittest.TestCase):
     def test_a_fight_event_is_held_to_its_own_rewards(self):
         """What the two games' fights drop and teach isn't the event's; a fight ended by force hides only what is missing."""
         class Seed:
-            pkg = {"items": {"98": 27, "242": 15}}
+            pkg, dl = {"items": {"98": 27, "242": 15}}, {"step_clears": [0x1FC]}
         rec = {"trace": ["battle 504", "ability +17", "ability +18", "item 98 1", "bit +75"], "map": 5}
         rewards = [("item", 98), ("ability", 40)]
         seen = ["routed e8", "held battle", "battle", "item 27 1", "item 176 1", "ability +410", "bit +75"]
@@ -868,6 +869,10 @@ class LoadsAs(unittest.TestCase):
         missing = walker.against_snes(Seed(), walker.game_shape(seen[:3]), rec, 5, {0x75}, rewards)
         self.assertEqual(len(missing), 4)                       # the item, the ability, the flag, and why
         self.assertIn("ended by force", missing[0])
+        # an ability the kit teaches is told by its content id; a flag the party's next step clears isn't compared
+        rec = {"trace": ["ability +39", "bit +1FC"], "map": 5}
+        got = walker.game_shape(["routed e8", "taught +914"])
+        self.assertEqual(walker.against_snes(Seed(), got, rec, 5, {0x1FC}), [])
 
 
 def contextlib_null():

@@ -54,6 +54,9 @@ namespace PrKit
         public static IReadOnlyCollection<int> Taught(int statusId) =>
             taught.TryGetValue(statusId, out var s) ? s : (IReadOnlyCollection<int>)Array.Empty<int>();
 
+        // (a test: what the last case taught is not known to the next)
+        public static void Forget() => taught.Clear();
+
         // what the call did: "KIT:learn 345: 1 new, 2 had; ..."
         public static string Run(string[] args)
         {

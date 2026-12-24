@@ -37,7 +37,7 @@ namespace PrKit.Events
     //   prflag +2:17 / -2:17       a story flag of the remaster's (segment 1-4 : index); chest +N / -N a chest flag
     //   item C N                   content C's count changed by N (key items too)
     //   gil N                      the party's gil changed by N
-    //   job +J | spell +S | ability +A | party +C / -C
+    //   job +J | spell +S | ability +A | taught +C (an ability by content id, LearnAbility's) | party +C / -C
     //   map M X Y                  the party ended on PR map M at room cell X, Y (only when the map changed)
     //   battle                     once per fight started
     //   script NAME                each script of the remaster's seen running
@@ -53,7 +53,7 @@ namespace PrKit.Events
             public byte[] Bits;
             public int[] Story = new int[Segment * Segments], Chests = new int[Segment * Segments];
             public Dictionary<int, int> Items = new Dictionary<int, int>();
-            public HashSet<int> Jobs = new HashSet<int>(), Spells = new HashSet<int>(), Abilities = new HashSet<int>(), Party = new HashSet<int>();
+            public HashSet<int> Jobs = new HashSet<int>(), Spells = new HashSet<int>(), Abilities = new HashSet<int>(), Taught = new HashSet<int>(), Party = new HashSet<int>();
             public int Gil, Map;
             public (int X, int Y) Cell;
         }
@@ -118,7 +118,11 @@ namespace PrKit.Events
                 var chars = udm.GetOwnedCharactersClone(true);
                 if (chars != null)
                     foreach (var c in chars)
-                        if (c != null) foreach (var a in HarnessFixture.Learned(c)) p.Abilities.Add(a);
+                    {
+                        if (c == null) continue;
+                        foreach (var a in HarnessFixture.Learned(c)) p.Abilities.Add(a);
+                        foreach (var a in LearnAbility.Taught(c.characterStatusId)) p.Taught.Add(a);
+                    }
 #if FF4_BUILD
                 foreach (var c in HarnessFixture.Party()) p.Party.Add(c.characterStatusId);     // (FF IV has no party list call)
 #else
@@ -157,6 +161,7 @@ namespace PrKit.Events
             Sets("job", a.Jobs, b.Jobs);
             Sets("spell", a.Spells, b.Spells);
             Sets("ability", a.Abilities, b.Abilities);
+            Sets("taught", a.Taught, b.Taught);
             Sets("party", a.Party, b.Party);
             if (a.Map != b.Map) o.Add($"map {b.Map} {b.Cell.X} {b.Cell.Y}");
         }
@@ -182,6 +187,7 @@ namespace PrKit.Events
                     if (ds.Get(Story(seg), i) != basePicture.Story[k]) { ds.Set(Story(seg), i, basePicture.Story[k]); n++; }
                     if (ds.Get(Chest(seg), i) != basePicture.Chests[k]) { ds.Set(Chest(seg), i, basePicture.Chests[k]); n++; }
                 }
+            LearnAbility.Forget();
             // the party, the bag and the gil too: a scene of the remaster's can take the whole party away, and the
             // cases after it need one (jobs, spells and abilities gained stay: nothing takes them back)
             try

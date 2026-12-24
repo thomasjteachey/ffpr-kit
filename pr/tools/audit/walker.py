@@ -83,13 +83,14 @@ def _tied(seed, m, x, y, entry=None, event=None):
     return (holds or hits or [None])[0]
 
 
-def shown(seed, m, entry):
+def shown(seed, m, entry, cell=None):
     """["+N" | "-N"]: the show flags that put an NPC of SNES map m on its cell and take the others of that cell off
-    (the router gives a cell's action to the first NPC shown there)."""
+    (the router gives a cell's action to the first NPC shown there). A step trigger's entry: the ones that take the NPCs
+    off its cell, or nobody could step there."""
     npcs = seed.pkg["maps"].get(str(m), {}).get("npcs", [])
     me = next((n for n in npcs if n[3] == entry), None)
     if not me:
-        return []
+        return sorted({f"-{n[4]}" for n in npcs if cell and (n[1], n[2]) == tuple(cell)})
     return [f"+{me[4]}"] + [f"-{n[4]}" for n in npcs if (n[1], n[2]) == (me[1], me[2]) and n[4] != me[4]]
 
 
@@ -135,7 +136,7 @@ def cases(seed, findings, evidence, jobs=None):
     jobs = jobs if jobs is not None else compare.jobs(seed)
     out = []
 
-    def add(f, kind, room, snes_map, target, events=(), near=None, cell=None, entry=None):
+    def add(f, kind, room, snes_map, target, events=(), near=None, cell=None, entry=None, at=None):
         if room not in ids:
             return
         out.append({"key": f["key"], "content": content(f), "kind": kind, "room": room, "map": ids[room],
@@ -144,7 +145,8 @@ def cases(seed, findings, evidence, jobs=None):
         if entry is not None and events:
             out[-1]["set"], out[-1]["face"] = conditions(seed, entry, list(events))
             if kind == "routed":
-                out[-1]["set"] = sorted(set(out[-1]["set"]) | set(shown(seed, snes_map, entry)))
+                asked = {s[1:] for s in out[-1]["set"]}
+                out[-1]["set"] = sorted(out[-1]["set"] + [s for s in shown(seed, snes_map, entry, at) if s[1:] not in asked])
     for f in findings:
         if f["severity"] not in ("high", "medium") or valid(evidence, f):
             continue
@@ -171,7 +173,7 @@ def cases(seed, findings, evidence, jobs=None):
                 m, x, y = at
                 hit = _tied(seed, m, x, y, event=e)
                 if hit:
-                    add(f, "routed", hit[0]["name"], m, hit[1], [e], entry=hit[2])
+                    add(f, "routed", hit[0]["name"], m, hit[1], [e], entry=hit[2], at=(x, y))
     for i, c in enumerate(out):
         c["id"] = f"c{i:04d}"
     return out
@@ -266,8 +268,9 @@ def game_shape(lines):
             out["fights"] += 1
         elif p[0] == "item":
             out["items"][int(p[1])] = int(p[2])
-        elif p[0] in ("job", "spell", "ability") and p[1][0] == "+":
-            out["got"].append((p[0], int(p[1][1:])))
+        elif p[0] in ("job", "spell", "ability", "taught") and p[1][0] == "+":
+            # (taught: an ability by its content id, the kit's own list of those a reward gave)
+            out["got"].append(("ability" if p[0] == "taught" else p[0], int(p[1][1:])))
         elif p[0] == "gil":
             out["gil"] = int(p[1])
         elif p[0] == "party":
@@ -388,7 +391,9 @@ def against_snes(seed, g, rec, home, reads, rewards=()):
             out.append(f"the SNES ends on map {smap} ({'the mod runs its triggers' if smap in owned else 'not the mod’s'}), "
                        f"the game's room stands for map {g['here'][0]} "
                        f"({'the mod runs its triggers' if g['here'][1] else 'the remaster’s own objects'})")
-    lost = sorted(n for n, d in s["bits"].items() if n in reads and g["bits"].get(n) != d)
+    # (not the flags the game clears by itself with the party's next step or map: one record ends before it, one after)
+    brief = {b for k in ("step_clears", "load_clears") for b in seed.dl.get(k) or ()}
+    lost = sorted(n for n, d in s["bits"].items() if n in reads - brief and g["bits"].get(n) != d)
     if lost:
         out.append("flag(s) the port's triggers go by, changed on the SNES and not in the game: "
                    + ", ".join(f"{'+' if s['bits'][n] > 0 else '-'}{n:03X}" for n in lost[:10]))
