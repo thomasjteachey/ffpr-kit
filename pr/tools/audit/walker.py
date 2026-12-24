@@ -324,15 +324,25 @@ def read_bits(seed):
     return out
 
 
-def against_snes(seed, g, rec, home, reads):
-    """[difference] between a game record and an SNES record of one event (home: the SNES map it started on)."""
+def rewards_of(seed, e):
+    """[(kind, value)] the reward commands of an event (and of those it calls) name, from the port's slot table."""
+    slots = {s["n"]: s for s in seed.report.get("slots", [])}
+    rows = [slots[n] for n in Events(seed).effects(e).rewards if n in slots]
+    return [(s["kind"], s["value"]) for s in rows if s["kind"]]
+
+
+def against_snes(seed, g, rec, home, reads, rewards=()):
+    """[difference] between a game record and an SNES record of one event. home: the SNES map the game played it on (the
+    record can be of the same event on another map: its "map"). rewards: what the event's own commands give
+    (rewards_of): with a fight, the two records also hold what each game's fight dropped and taught, so there the
+    event's rewards are looked for in the game's record instead of the two compared whole."""
     s = compare.shape(rec["trace"], False)
     if s["stuck"]:
         return None
     out = []
-    if g["stuck"]:
-        out.append(g["stuck"] + (" (ended by force, not won: what the event gives after the fight wasn't seen)"
-                                 if "held" in g["stuck"] else ""))
+    held = "held" in (g["stuck"] or "")
+    if g["stuck"] and not held:
+        out.append(g["stuck"])
     if s["fights"] != g["fights"]:
         out.append(f"the SNES fights {s['fights']} time(s), the game {g['fights']}")
     items = seed.pkg.get("items") or {}
@@ -340,6 +350,9 @@ def against_snes(seed, g, rec, home, reads):
     # (a key item is a flag on the SNES and content in the remaster: the flags below compare it, not the bag)
     bag = {int(v) for v in items.values()}
     have = {c for c, n in g["items"].items() if n > 0 and (c in bag or not bag)}
+    if s["fights"]:
+        want = {int(items[str(v)]) for k, v in rewards if k == "item" and str(v) in items}
+        have &= want
     if want != have:
         out.append(f"the SNES gives content {sorted(want) or 'nothing'}, the game {sorted(have) or 'nothing'}")
     count = lambda rows, kind: sum(1 for k, _ in rows if k == kind)      # noqa: E731
@@ -347,14 +360,17 @@ def against_snes(seed, g, rec, home, reads):
         a, b = count(s["got"], kind), count(g["got"], kind)
         if kind == "ability":           # the remaster keeps a spell as an ability too: one of each per spell learned
             b = max(0, b - count(g["got"], "spell"))
+        if s["fights"]:
+            a = count(rewards, kind)
+            b = min(a, b)
         if a != b:
             out.append(f"the SNES gives {a} {kind}(s), the game {b}")
     if not s["fights"] and not g["fights"] and s.get("gil", 0) != g["gil"]:
         out.append(f"the SNES party's gil changes by {s.get('gil', 0)}, the game's by {g['gil']}")
     # the SNES names a map by the id it loads under (the package's loads_as)
     ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
-    home = ids.get(home, home)
-    smap = None if s["map"] == home else s["map"]
+    home, began = ids.get(home, home), rec.get("map", home)
+    smap = None if s["map"] == ids.get(began, began) else s["map"]
     if smap is None and g["map"] is not None and home not in _snes_maps(seed, g["map"]):
         out.append(f"the SNES stays on map {home}, the game ends on PR map {g['map']}")
     elif smap is not None and g["map"] is None:
@@ -375,6 +391,9 @@ def against_snes(seed, g, rec, home, reads):
     if lost:
         out.append("flag(s) the port's triggers go by, changed on the SNES and not in the game: "
                    + ", ".join(f"{'+' if s['bits'][n] > 0 else '-'}{n:03X}" for n in lost[:10]))
+    if held and (out or not (s["bits"] or rewards or smap is not None)):
+        # (with something of the event's to see after the fight, and all of it seen, the fight's end was no matter)
+        out.insert(0, g["stuck"] + " (ended by force, not won: what the event gives after the fight wasn't seen)")
     return out
 
 
@@ -400,7 +419,7 @@ def judge(seed, case, lines, records, reads):
         if not rec:
             continue
         home = case["snes_map"]
-        diffs = against_snes(seed, g, rec, home, reads)
+        diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e))
         if diffs is None:
             continue
         if best is None or len(diffs) < len(best[1]):
@@ -640,6 +659,8 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         image = image_of(port) if need else None
         if need and image:
             records, marker = compare.snes_records(port, image, need, cache, say=say)
+            for e, rec in records.items():
+                rec["map"] = need[e][0]
         bits = {c["id"]: start_bits(records, marker, c["events"]) for c in todo if c["events"]}
         # the port under the name its files carry (a Magicite folder's name is the port's)
         # (and a mark of this checkout: another checkout's walk of the same port can be in the same machine's queue)

@@ -313,8 +313,7 @@ namespace PrKit.Events
                     LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} has no SNES trigger: the PR's own";
                     return true;
                 }
-                // story variants of one PR NPC: the SNES NPC whose show bit is set
-                var pick = hits.FirstOrDefault(t => t.Kind != "npc" || Shown(here.Value.Room, t)) ?? hits[0];
+                var pick = Pick(hits, here.Value.SnesMap, here.Value.Room, here.Value.Pr);
                 int ev = pick.Event;
                 if (pick.Gated && !Shown(here.Value.Room, pick))
                 {
@@ -363,6 +362,20 @@ namespace PrKit.Events
             if (visit != revision) return;      // the event went on to another room
             string why = MapScripts.Start(script);
             Kit.Info($"[snesev] room change: {script}" + (why == null ? "" : ": " + why));
+        }
+
+        // The trigger an action on a PR object means, of the several it can stand for: story variants of one NPC (the one
+        // whose show bit is set), an NPC and the step trigger before it, neighbouring step triggers the remaster made one
+        // object. One whose case list runs an event now comes before one that has nothing to do, and among those the step
+        // trigger the party stands on.
+        static SnesEventPackage.Trigger Pick(List<SnesEventPackage.Trigger> hits, int snesMap, SnesEventPackage.Room room, SnesEventPackage.PrRoom pr)
+        {
+            var shown = hits.Where(t => t.Kind != "npc" || Shown(room, t)).ToList();
+            if (shown.Count < 2) return shown.FirstOrDefault() ?? hits[0];
+            var runs = shown.Where(t => EventOf(t.Event, snesMap) != 0).ToList();
+            if (runs.Count < 2) return runs.FirstOrDefault() ?? shown[0];
+            (int X, int Y)? on = SnesEventRunner.PlayerCell() is { } cell ? pr.SnesCell(cell.X, cell.Y) : null;
+            return runs.Find(t => t.Kind == "tile" && (t.X, t.Y) == on) ?? runs[0];
         }
 
         static bool Shown(SnesEventPackage.Room room, SnesEventPackage.Trigger t)
