@@ -10,6 +10,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), "tools")
@@ -589,6 +590,12 @@ class Unanswered(unittest.TestCase):
 class Recheck(unittest.TestCase):
     """The remaster's scripts the walker saw running, played again once the audit no longer lists them."""
 
+    def cases(self, seed, evidence, target, listed=()):
+        with mock.patch.object(walker, "Events", lambda seed: None), \
+                mock.patch.object(walker, "target_event", lambda seed, ev, entry: target), \
+                mock.patch.object(walker, "_point", lambda seed, room: 1):
+            return walker.recheck_cases(seed, evidence, listed)
+
     def test_cut_and_tied_objects(self):
         class Seed:
             owned = {5}
@@ -603,21 +610,26 @@ class Recheck(unittest.TestCase):
         evidence = {"native/live-reward/R:ev_a:e4": seen(), "native/live-scene/R:ev_a:e6": seen(),
                     "native/live-reward/R:ev_b:e6": seen("harmless"), "native/live-reward/R:ev_c:e4": seen(),
                     "native/unfired/5:1,2": seen(), "native/live-reward/Gone:ev_a:e1": seen()}
-        keep = walker.Events, walker.target_event, walker._point
-        walker.Events, walker.target_event, walker._point = lambda seed: None, lambda seed, ev, entry: [3], lambda seed, room: 1
-        try:
-            got = walker.recheck_cases(Seed, evidence, {"native/live-reward/R:ev_c:e4"})
-        finally:
-            walker.Events, walker.target_event, walker._point = keep
+        got = self.cases(Seed, evidence, [3], {"native/live-reward/R:ev_c:e4"})
         self.assertEqual([(c["key"], c["kind"], c["snes_map"], c["target"], c["events"], c["near"]) for c in got],
                          [("native/live-reward/R:ev_a:e4", "live", 5, "e4", [], [8, 9]),
                           ("native/live-scene/R:ev_a:e6", "routed", 5, "e6", [3], None)])
         self.assertEqual(got[1]["set"], ["+7"])
+        # tied to a trigger whose cases run nothing (the mod emptied it): nothing may happen
+        self.assertEqual([(c["kind"], c["target"], c["events"]) for c in self.cases(Seed, evidence, [])],
+                         [("live", "e4", []), ("live", "e4", []), ("live", "e6", [])])
         # quiet now: out of the evidence; one of two still at it: stays
         a, b = got
-        walker.settle_rechecks(evidence, [(a, [], "harmless", ""), (b, [], "harmless", ""), (b, [], "confirmed", "gives")])
+        own, routed = ["own action started"], ["routed map 1: tile (1,2) -> SNES map 5 event 000100"]
+        settle = lambda *rows: walker.settle_rechecks(evidence, [(c, w, v, "") for c, w, v in rows])   # noqa: E731
+        settle((a, own, "harmless"), (b, routed, "harmless"), (b, own, "confirmed"))
         self.assertNotIn(a["key"], evidence)
         self.assertIn(b["key"], evidence)
+        settle((b, ["error no such object"], "confirmed"))
+        self.assertIn(b["key"], evidence)
+        # the router's, whatever the mod's event then leaves: no longer the remaster's script
+        settle((b, routed, "confirmed"))
+        self.assertNotIn(b["key"], evidence)
 
 
 class LoadsAs(unittest.TestCase):

@@ -45,6 +45,7 @@ from .model import finding
 VERSION = 1
 RULES = {"live-reward": "live", "live-scene": "live", "entry-scene": "enter", "unfired": "unfired"}
 SNES_RULES = ("map", "flags", "fights", "gil", "reward", "asked")
+OWN = "own action started"         # the game's word for an object whose own script ran (SnesEventWalker)
 DONE = re.compile(r"walk (done|error) (\S+) \| (.*)$")
 
 
@@ -538,7 +539,8 @@ LIVE_KEY = re.compile(r"native/(?:live-reward|live-scene|ported-reward)/(?P<room
 def recheck_cases(seed, evidence, listed):
     """[case] for the remaster's own scripts the walker saw running (a confirmed native/live-* finding) and the audit no
     longer lists: the object started again, once per thing the package now says of it. Tied to a trigger: the event of
-    its case list that does the most, set against the SNES's record. Cut: nothing may happen."""
+    its case list that does the most, set against the SNES's record. Cut, or tied to a trigger with no event at all (the
+    mod emptied it): nothing may happen."""
     ev, ids, rows_of, out, seen = Events(seed), seed.room_ids(), {}, [], set()
     for m, d in seed.pkg["maps"].items():
         if int(m) in seed.owned:
@@ -566,20 +568,31 @@ def recheck_cases(seed, evidence, listed):
                 add("live", m)
             for t in r["triggers"]:
                 if t[6] == entity:
-                    for e2 in target_event(seed, ev, t[3]):
-                        add("routed", m, [e2], t[3])
+                    played = target_event(seed, ev, t[3])
+                    if played:
+                        add("routed", m, played, t[3])
+                    else:
+                        add("live", m)
     return out
 
 
 def settle_rechecks(evidence, done):
-    """The played rechecks put into the evidence: a script that no longer does anything of its own leaves it (the
-    finding is gone from the audit and from the game), one that still does stays confirmed with what was seen now.
+    """The played rechecks put into the evidence: a script that no longer runs leaves it (the finding is gone from the
+    audit and from the game), one that still does stays. An object the router gave to the mod's event is out too when
+    that event then differs from the SNES's record: the difference is the event's, printed for whoever reads the walk,
+    and no longer about the remaster's script.
     done: [(case, lines, verdict, why)] -> {key: [(verdict, why)]}."""
+    def quiet(lines, verdict):
+        how = game_shape(lines)["how"]
+        return verdict == "harmless" or ("routed" in how and OWN not in how)
+    out = {}
+    for case, lines, verdict, _why in done:
+        out[case["key"]] = out.get(case["key"], True) and quiet(lines, verdict)
     by = {}
     for case, _lines, verdict, why in done:
         by.setdefault(case["key"], []).append((verdict, why))
-    for key, rows in by.items():
-        if all(v == "harmless" for v, _w in rows):
+    for key, gone in out.items():
+        if gone:
             evidence.pop(key, None)
     return by
 
