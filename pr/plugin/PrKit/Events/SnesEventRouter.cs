@@ -30,6 +30,9 @@ namespace PrKit.Events
         static (int SnesMap, SnesEventPackage.Room Room, SnesEventPackage.PrRoom Pr)? choice;
         public static string LastRoute = "", LastChoice = "";
         public static int Routed;
+        // the walker's switch (SnesEventWalker): its own call started the event, and the party it put on the object's cell
+        // makes the game ask once more while the event runs. That second ask is no player's: dropped, not the PR's own
+        internal static bool DropWhileBusy;
         // talk events an event changed in this room visit: (SNES map, SNES object) -> event address (actor_event)
         static readonly Dictionary<(int, int), int> events = new Dictionary<(int, int), int>();
 
@@ -152,6 +155,11 @@ namespace PrKit.Events
                 var prop = __0.Property;
                 if (prop == null) return true;
                 int oid = prop.ObjectId, eid = prop.EntityId;
+                if (SnesEventRunner.Busy && DropWhileBusy)
+                {
+                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} while the VM's event runs: dropped (the walker's case)";
+                    return false;
+                }
                 if (SnesEventRunner.Busy)
                 {
                     // the VM runs one event at a time (as the SNES does): the PR's own action goes on
@@ -190,7 +198,13 @@ namespace PrKit.Events
         {
             var s = SnesEventRunner.State;
             var npc = room.Npcs.FirstOrDefault(n => n.X == t.X && n.Y == t.Y && n.Event == t.Event);
-            return npc == null || s == null || npc.ShowBit < 0x300 || s.Bit(npc.ShowBit);
+            // a show bit below the game's first NPC switch is no switch: always shown. FF VI's start at 0x300; a package
+            // that carries the new game's NPC switches (init_bits: FF V's, from 0x200) says where its own start. (With
+            // 0x300 for FF V, an NPC under switch 0x100 counted as shown whatever its switch said, and took the talk
+            // from the story variant on its cell that was: Career Day's event 1677 never started.)
+            var pkg = SnesEventRunner.Package;
+            int first = pkg != null && pkg.InitFirst >= 0 ? pkg.InitFirst : 0x300;
+            return npc == null || s == null || npc.ShowBit < first || s.Bit(npc.ShowBit);
         }
 
         // each frame: a new room on the field -> its SNES entrance event, once the room's own load script is done
