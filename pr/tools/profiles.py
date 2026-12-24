@@ -11,6 +11,25 @@ import prdata as P
 PROJECT = os.path.normpath(os.path.join(P.ROOT, ".."))
 
 
+# what a profile's rom_battle_bits can take from the ROM:
+#   kind           monsters' human and undead bits (port)
+#   run            a monster that can't be run from (port_encounters)
+#   sketch         can't-sketch and the sketch pairs (port_skills)
+#   specials       the specials the PR lacks, and their unblockable bit (port_specials)
+#   spell_effects  spells' MP, effect programs and fractions (port_spells)
+#   spell_flags    Reflect and the menu (port_spells)
+ROM_BATTLE_BITS = frozenset({"kind", "run", "sketch", "specials", "spell_effects", "spell_flags"})
+
+
+def rom_bits(profile):
+    """The parts of ROM_BATTLE_BITS a profile takes: all for True, none for False, else the ones it names."""
+    want = getattr(profile, "rom_battle_bits", False)
+    parts = ROM_BATTLE_BITS if want is True else frozenset(want or ())
+    if parts - ROM_BATTLE_BITS:
+        raise ValueError(f"unknown rom_battle_bits: {sorted(parts - ROM_BATTLE_BITS)}")
+    return parts
+
+
 class Profile:
     name = "generic"
     mod_name = "Generic"
@@ -20,12 +39,14 @@ class Profile:
     spell_bank_only = False  # True: espers teach nothing in battle (learn rate 0); spells come from
                              # the plugin's SP bank instead (a mod's c2.asm "Remove learning spells")
     fixed_spell_heals = {}  # SNES effect id -> HP per point of spell power, for spells with the healing flag
-    # the porter takes the ROM's battle bits the templates used to decide: spells' MP, effect programs, fractions,
-    # Reflect and menu (port_spells); monsters' human, can't-run and can't-sketch bits, sketch pairs, the specials the PR
-    # lacks and their unblockable bit (port, port_encounters, port_skills, port_specials). On for a mod whose bytes mean
-    # vanilla's (BNW, checked cell by cell); off keeps the templates' (T-Edition's didn't: its Level ? Death lost LEVEL5,
-    # Siren took Mind Blast's program, ability 218 filled its sketches; WC and BC seeds weren't checked)
+    # the porter takes the ROM's battle bits the templates used to decide: True for a mod whose bytes all mean vanilla's
+    # (check them cell by cell), or only the parts that do (ROM_BATTLE_BITS); off keeps the templates'. A mod that rewrote
+    # the effects keeps the templates' for "spell_effects", "specials" and "sketch": taken from one's ROM, its Level ?
+    # Death lost LEVEL5, Siren got Mind Blast's program, and one ability filled its sketches
     rom_battle_bits = False
+    # {the mod's spell name: vanilla's name (SNES or PR) of the spell whose row it is built on}, both in lower case: a
+    # renamed or moved spell otherwise keeps its slot's old look and effect (port_spells.template)
+    spell_aliases = {}
     # a mod's "Scan Status" patch (BNW): Scan ignores can't-scan and hides HP for byte 18 bit 6 (port.scan_status)
     scan_status = False
     esper_learning = "snes"  # "snes": an esper's 5 (rate, spell) pairs, the PR's learn rate = the SNES

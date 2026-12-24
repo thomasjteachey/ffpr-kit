@@ -487,7 +487,7 @@ def port_enemies(van, bnw, tables):
         # with profiles.rom_battle_bits, against the PR's row, not vanilla's byte: the PR's one undead the SNES has
         # that it doesn't (L.10 Magic, BNW's Lv.1 Mage: species 2, flags {4}) takes the mod's (audit 2026-12-18)
         pr_undead = bool(int(row["species"]) & 1)
-        if (ev.raw[18] ^ eb.raw[18]) & 0x80 or port_specials.ROM_BITS and bool(eb.raw[18] & 0x80) != pr_undead:
+        if (ev.raw[18] ^ eb.raw[18]) & 0x80 or "kind" in port_specials.ROM_BITS and bool(eb.raw[18] & 0x80) != pr_undead:
             undead = bool(eb.raw[18] & 0x80)
             sp = int(row["species"])
             setv(row, "species", sp | 1 if undead else sp & ~1, ch)
@@ -496,7 +496,7 @@ def port_enemies(van, bnw, tables):
         # human (byte 18 bit 4): species bit 1, which the man-killers' effective_species 2 reads (Butterfly, Man Eater,
         # Morning Star, Kusarigama x2). BNW made Lich, Banshee, Wight, Dullahan, Ziegfried... human and Bonelord, Fiend,
         # Yeti, Heresy... not (audit 2026-12-18)
-        if (ev.raw[18] ^ eb.raw[18]) & 0x10 and port_specials.ROM_BITS:
+        if (ev.raw[18] ^ eb.raw[18]) & 0x10 and "kind" in port_specials.ROM_BITS:
             sp = int(row["species"])
             setv(row, "species", sp | HUMAN_SPECIES if eb.raw[18] & 0x10 else sp & ~HUMAN_SPECIES, ch)
         if ev.items != eb.items:
@@ -1310,8 +1310,9 @@ def _main(profile):
     M.SPELL_OVERRIDES.clear()
     M.SPELL_OVERRIDES.update(getattr(profile, "spell_relocations", None) or {})
     import port_specials
+    import profiles
     port_specials.SNES_AI = bool(getattr(profile, "snes_ai", False))   # before anything plans the specials
-    port_specials.ROM_BITS = bool(getattr(profile, "rom_battle_bits", False))   # profiles.rom_battle_bits
+    port_specials.ROM_BITS = profiles.rom_bits(profile)
     port_specials._PLANS.clear()
     if M.SPELL_OVERRIDES:
         log(f"spells relocated to abilities of their own: {M.SPELL_OVERRIDES}")

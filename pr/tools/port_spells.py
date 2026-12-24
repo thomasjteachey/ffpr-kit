@@ -324,8 +324,8 @@ class SpellPorter:
         import profiles
         self.profile = profile or profiles.Profile()
         self.van, self.bnw, self.log = van, bnw, log
-        # the spell bits the template's row used to decide (effect_fields, Reflect, the menu): profiles.rom_battle_bits
-        self.spell_bits = bool(getattr(self.profile, "rom_battle_bits", False))
+        # the spell bits the template's row used to decide: "spell_effects" (effect_fields), "spell_flags" (Reflect, menu)
+        self.rom_bits = profiles.rom_bits(self.profile)
         self.ab = tables.setdefault("ability", P.Table("ability"))
         self.vab = P.Table("ability")  # untouched vanilla rows: templates must never see ported data
         self.fg = tables.setdefault("function_group", P.Table("function_group"))
@@ -379,7 +379,7 @@ class SpellPorter:
 
     def template(self, slot, bnw_name):
         n = norm(bnw_name)
-        for key in (n, norm(ALIASES.get(n, ""))):
+        for key in (n, norm(self.profile.spell_aliases.get(n, "")), norm(ALIASES.get(n, ""))):
             if key and key in self.by_name:
                 return self.by_name[key], True
         if M.spell(slot) not in self.vab.rows:
@@ -495,7 +495,7 @@ class SpellPorter:
         # nothing left (the template's statuses gone, no damage of the mod's): an empty group, not the template's, which
         # still held those statuses (BNW's Bedevil on Specter only Muddled; effect_fields gives it its effect); but the
         # same special effect keeps the template's, whose condition is the effect's own (Overcast's 82, no SNES status)
-        if not funcs and (b.effect == tmpl_spell.effect != NO_EFFECT or not self.spell_bits):
+        if not funcs and (b.effect == tmpl_spell.effect != NO_EFFECT or "spell_effects" not in self.rom_bits):
             return gid, standard_value
         return self.function_group(funcs[:3]), standard_value
 
@@ -734,8 +734,9 @@ class SpellPorter:
             group, new["standard_value"] = self.battle_fields(tmpl_spell, tmpl_row, b)
             new["battle_function_group_id"] = str(group)
             label = S.spell_label(self.bnw, b.id, b.name) or str(b.id)
-            if self.spell_bits:
+            if "spell_effects" in self.rom_bits:
                 self.effect_fields(tmpl_spell, tmpl_row, b, new, label)
+            if "spell_flags" in self.rom_bits:
                 # flags2's own bits, which the template's row carried: Reflect can't bounce it (BNW's HasteX, RegenX,
                 # SleepX bounced off a Reflecting ally; its Demi, Drain, Osmose went through the party's Reflect), and
                 # the menu (Dispel and !Defib were usable there in the PR only)
