@@ -27,7 +27,7 @@ why).
 
 | Audit | Ports | Finds |
 |---|---|---|
-| `lint` | any | a script jump past the end, a script handed to that no file holds, a line key with no text, a fight whose party has no row, an object whose script id has no row |
+| `lint` | any | a script jump past the end, a script handed to that no file holds, a line key with no text, an object whose script id has no row |
 | `checks.*` | any | a mod's own tests and tools under the same gate: each failing test, each bad line of a generator's log (a step that failed while the run ended 0), a tool's report read by a parser |
 | `columns` | fixed FF VI ports | a spell, monster, item, weapon or armor row that kept its template's value where the mod's ROM record differs; which column follows which byte is learned from the vanilla game |
 | `native` | event-VM ports | a scene, reward or trigger of the remaster's that still runs beside the mod's events |
@@ -36,6 +36,8 @@ why).
 
 `columns` and `native` report candidates: a porter or a mod may leave something on purpose. `compare` reports facts
 about the SNES game (it found that FF V's `gil_add` gives ten times its operand).
+
+`lint` also reports a script's fight (`Encount`) whose party has no row in `monster_party.csv`.
 
 ## Wiring a mod
 
