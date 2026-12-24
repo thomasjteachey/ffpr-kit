@@ -328,11 +328,16 @@ def against_snes(seed, g, rec, home, reads):
         out.append(f"the SNES fights {s['fights']} time(s), the game {g['fights']}")
     items = seed.pkg.get("items") or {}
     want = {int(items[str(i)]) for kind, i in s["got"] if kind == "item" and str(i) in items}
-    have = {c for c, n in g["items"].items() if n > 0}
+    # (a key item is a flag on the SNES and content in the remaster: the flags below compare it, not the bag)
+    bag = {int(v) for v in items.values()}
+    have = {c for c, n in g["items"].items() if n > 0 and (c in bag or not bag)}
     if want != have:
         out.append(f"the SNES gives content {sorted(want) or 'nothing'}, the game {sorted(have) or 'nothing'}")
+    count = lambda rows, kind: sum(1 for k, _ in rows if k == kind)      # noqa: E731
     for kind in ("job", "spell", "ability"):
-        a, b = sum(1 for k, _ in s["got"] if k == kind), sum(1 for k, _ in g["got"] if k == kind)
+        a, b = count(s["got"], kind), count(g["got"], kind)
+        if kind == "ability":           # the remaster keeps a spell as an ability too: one of each per spell learned
+            b = max(0, b - count(g["got"], "spell"))
         if a != b:
             out.append(f"the SNES gives {a} {kind}(s), the game {b}")
     if not s["fights"] and not g["fights"] and s.get("gil", 0) != g["gil"]:
@@ -419,8 +424,13 @@ def save(path, walked):
 
 
 def valid(evidence, f):
+    """The evidence for a finding as it is worded now, or None. Two ports can word one finding two ways (a legacy
+    seed's events aren't the website's): an entry keeps the other wordings' evidence under "others"."""
     e = evidence.get(f["key"])
-    return e if e and e.get("content") == content(f) else None
+    c = content(f)
+    if not e:
+        return None
+    return e if e.get("content") == c else next((o for o in e.get("others", []) if o.get("content") == c), None)
 
 
 def record(evidence, done, port_name, tools):
@@ -432,9 +442,16 @@ def record(evidence, done, port_name, tools):
     for key, rows in by.items():
         rows.sort(key=lambda r: r[2] != "harmless")
         case, lines, verdict, why = rows[0]
-        evidence[key] = {"verdict": verdict, "why": why, "kind": case["kind"], "content": case["content"],
-                         "seen": [x for x in lines if not x.startswith("seconds")][:14], "port": port_name,
-                         "tools": tools, "date": datetime.date.today().isoformat()}
+        new = {"verdict": verdict, "why": why, "kind": case["kind"], "content": case["content"],
+               "seen": [x for x in lines if not x.startswith("seconds")][:14], "port": port_name,
+               "tools": tools, "date": datetime.date.today().isoformat()}
+        old = evidence.get(key)
+        if old and old.get("content") != new["content"]:      # another port's wording of the finding: both stand
+            rest = [{k: v for k, v in old.items() if k != "others"}] + old.get("others", [])
+            new["others"] = [o for o in rest if o.get("content") != new["content"]][:3]
+        elif old and old.get("others"):
+            new["others"] = old["others"]
+        evidence[key] = new
     return evidence
 
 

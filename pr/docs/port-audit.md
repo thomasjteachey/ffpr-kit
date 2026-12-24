@@ -119,7 +119,9 @@ Evidence is kept per finding with a digest of the finding as the audit words it 
 the digest matches, a harmless finding leaves the report (one `walker/harmless` info line counts them) and a
 confirmed one is high, with what was seen after `WALKED`. When the port, the script or the event changes the
 finding's words, the evidence counts for nothing and the finding is a candidate again: walk it again. The digest is
-the finding's, not the whole port's, so a kit change that leaves a finding alone doesn't ask for a new walk.
+the finding's, not the whole port's, so a kit change that leaves a finding alone doesn't ask for a new walk. Two
+ports can word one finding two ways (a legacy seed's events aren't the website's): the entry keeps each wording's
+evidence (`others`), and each port's finding is judged by its own.
 
 What the walker can't do: it starts every case from a New Game's story state, so a script that needs a later state
 is `absent` or ends at once (the same state a ported game is in unless one of the remaster's own scenes ran); the

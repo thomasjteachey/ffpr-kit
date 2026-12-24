@@ -331,6 +331,7 @@ namespace PrKit.Events
 
         static void Finish()
         {
+            SnesEventRouter.DropWhileBusy = false;
             var after = Take();
             if (before != null) Differ(before, after, lines);
             for (int i = 0; i < fights; i++) lines.Add("battle");
@@ -443,6 +444,7 @@ namespace PrKit.Events
                         catch (Exception) { }
                         int routed = SnesEventRouter.Routed;
                         var act = ep.RequestEntityAction(hit);
+                        SnesEventRouter.DropWhileBusy = SnesEventRouter.Routed > routed;
                         lines.Add(SnesEventRouter.Routed > routed ? "routed " + SnesEventRouter.LastRoute.Replace(';', ',')
                                   : "own " + (act == null ? "no action" : "action started"));
                         Go(Phase.Run);

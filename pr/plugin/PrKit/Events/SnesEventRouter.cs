@@ -30,6 +30,9 @@ namespace PrKit.Events
         static (int SnesMap, SnesEventPackage.Room Room, SnesEventPackage.PrRoom Pr)? choice;
         public static string LastRoute = "", LastChoice = "";
         public static int Routed;
+        // the walker's switch (SnesEventWalker): its own call started the event, and the party it put on the object's cell
+        // makes the game ask once more while the event runs. That second ask is no player's: dropped, not the PR's own
+        internal static bool DropWhileBusy;
         // talk events an event changed in this room visit: (SNES map, SNES object) -> event address (actor_event)
         static readonly Dictionary<(int, int), int> events = new Dictionary<(int, int), int>();
 
@@ -152,6 +155,11 @@ namespace PrKit.Events
                 var prop = __0.Property;
                 if (prop == null) return true;
                 int oid = prop.ObjectId, eid = prop.EntityId;
+                if (SnesEventRunner.Busy && DropWhileBusy)
+                {
+                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} while the VM's event runs: dropped (the walker's case)";
+                    return false;
+                }
                 if (SnesEventRunner.Busy)
                 {
                     // the VM runs one event at a time (as the SNES does): the PR's own action goes on
