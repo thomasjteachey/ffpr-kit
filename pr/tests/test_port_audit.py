@@ -445,7 +445,7 @@ class Unanswered(unittest.TestCase):
         self.assertEqual(r["steps"], [[3, 4, 100], [6, 6, 101], [7, 7, 102]])
         self.assertIn([9, 9, 100], s2["steps"])
         self.assertIn(["tile", 3, 4, 100, -1, -1, 9, 1], r["triggers"])           # the door gives way: a pass trigger
-        self.assertIn(["npc", 11, 11, 201, -1, -1, 17], r["triggers"])            # slot 1 has a PR entity already
+        self.assertIn(["npc", 11, 11, 201, -1, -1, 17, 2], r["triggers"])         # slot 1 has a PR entity already: gated
         self.assertIn((5, 0, "R", 12, 11), added)                                  # slot 0 gets an object of the port's
         self.assertNotIn(2, [a[1] for a in added])                                 # a party character's sprite: none
         self.assertEqual((tally["step_cells"], tally["door_triggers"], tally["actor_talks"]), (7, 1, 1))

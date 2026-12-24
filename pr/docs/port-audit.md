@@ -84,15 +84,17 @@ New Game of the port, and one case after another.
 | `enter` | `native/entry-scene` | the room is entered | the same |
 | `unfired` | `native/unfired` with a PR object on the cell (the finding's `objects`: a script, a line, a door) | that object's action | the game leaves what the SNES record of the trigger's event leaves (of its case list's events, the one that does the most: `walker.target_event`) |
 | `look` | `native/unfired` with nothing on the cell | the room is loaded and the objects within 2 cells listed | never: the record is the evidence that nothing answers there |
-| `routed` | a `snes` difference on a routed trigger, or `--event N` | its PR object's action, from the flags the SNES run started with | the game agrees with the SNES |
+| `routed` | a `snes` difference on a routed trigger, `--event N` or `--trigger M:X,Y` | its PR object's action, or for a step trigger answered by cell one step onto the cell, from the flags the SNES run started with | the game agrees with the SNES |
 
 `--event N` plays an SNES event whether a finding names it or not (from the trigger `compare` starts it at) and
-prints what the game did beside the verdict: the way to look at one event in the game.
+prints what the game did beside the verdict: the way to look at one event in the game. `--trigger M:X,Y` (or
+`@FILE`, a JSON list of `[map, x, y]`) plays the trigger at that cell of SNES map M, whatever answers it, against the
+event of its case list that does the most: the proof that a trigger the port answers itself starts in the game.
 
 The game's side is the harness command `snesev walk` (`PrKit/Events/SnesEventWalker.cs`):
 
     snesev walk base                                   the story state every case starts from (after New Game)
-    snesev walk start ID MAP POINT SNESMAP e<entity>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]
+    snesev walk start ID MAP POINT SNESMAP e<entity>|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]
     snesev walk status                                 "walk ID: <phase>", then "walk done ID | line; line; ..."
 
 A case puts the game back (a fight ended, a scene ended, the remaster's story and chest flags, the party, the bag,
@@ -121,6 +123,11 @@ confirmed one is high, with what was seen after `WALKED`. When the port, the scr
 finding's words, the evidence counts for nothing and the finding is a candidate again: walk it again. The digest is
 the finding's, not the whole port's, so a kit change that leaves a finding alone doesn't ask for a new walk.
 
+A `c<x>,<y>` target is a step trigger the router answers by cell: the party is put on a cell beside it that it can
+walk from and the direction key is held until it stands on the cell, so the game's own step report starts the
+router (`routed map N: step on (x,y) -> ...`). `own nothing answers` is a step no event took, `own action started`
+one the remaster's own object took, `stuck the party can't step on the cell` a cell the room's collision closes.
+
 What the walker can't do: it starts every case from a New Game's story state, so a script that needs a later state
 is `absent` or ends at once (the same state a ported game is in unless one of the remaster's own scenes ran); the
 party stands on the object's own cell; a question is answered with its first choice; jobs, spells and abilities
@@ -142,6 +149,23 @@ Before the walker, `native` cuts its own list: a trigger or NPC the mod left exa
 (the same cell, case list and events, byte for byte: `ff5_events.vanilla_triggers`, from the two ROMs) is
 `unfired-vanilla`, info, unless it sets a flag one of the mod's own case lists goes by. The port carries the mod,
 not the original game: there the remaster plays its own version of the place, as in a map the mod didn't change.
+
+## Triggers the port answers itself
+
+`native/unfired` was Career Day's largest class: the router starts an SNES event only from a PR object tied to its
+trigger, and a mod puts triggers and NPCs where the remaster has nothing. The FF V package now answers them
+(`ff5_events._answer_untied`, by the rule `FrontEnd.unanswered` shares with the audit: the mod's own, or the
+original game's with an event that writes a flag the mod's case lists go by), room by room:
+
+| What | In the package | In the game |
+|---|---|---|
+| a step trigger, cell inside the room | the room's `steps`: `[x, y, entry]` | `SnesEventRouter.Stepped`: the party stepped onto the cell and the game's own checks of it are done (`FieldCellEntry`) |
+| a door of the remaster's on that cell | also a `triggers` row with an eighth column 1 (pass) | the trigger's event runs in the door's place; the door opens when the case list runs none |
+| an NPC a scene-actor match gave a PR entity | a `triggers` row for that entity with an eighth column 2 (gated) | the entity's talk while the SNES NPC's own switch is set; the remaster's own otherwise |
+| any other NPC | an NPC object of the port's own (`added`, entities 9000+), on the NPC record's cell, with the PR look of its SNES sprite (none known: the look of the SNES's unseen NPCs) | shown while the room stands for the map and the NPC's switch is set |
+
+What stays `native/unfired` after that is a cell no room of the map draws (a map with no PR room, or a part of it
+the rooms leave out): the alignment's business, not a trigger's.
 
 ## Known gaps
 

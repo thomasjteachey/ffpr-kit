@@ -920,7 +920,9 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc):
         cell (PrKit SnesEventRouter). A door of the remaster's on the cell is tied to it as a "pass" trigger (an
         eighth column, 1): the door gives way to the trigger's event and opens when the case list runs none, as the
         SNES checks a cell's event before its exit.
-      - an NPC a scene actor match already gave a PR object: that object takes the talk.
+      - an NPC a scene actor match already gave a PR object: that object takes the talk while the NPC's own switch
+        is set (a "gated" trigger, the eighth column 2: the mod's event hides its NPC when it has given its reward,
+        and the remaster's object has no such switch).
       - any other NPC: an NPC object of the port's own (add_npc; the package's "added"), on its record's cell.
     A cell outside every room of the map stays unanswered (the audit's finding): no room draws that part of the map."""
     from types import SimpleNamespace
@@ -955,7 +957,7 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc):
                 if sprites.get(m, {}).get(slot) in CHARACTER_SPRITES:
                     tally["unanswered"] += 1
                 elif r["entities"].get(key, 0) > 0:
-                    r["triggers"].append(["npc", x, y, entry, -1, -1, r["entities"][key]])
+                    r["triggers"].append(["npc", x, y, entry, -1, -1, r["entities"][key], 2])
                     tally["actor_talks"] += 1
                 elif inside[k](x, y) or not any(f(x, y) for f in inside.values()):
                     # (a cell outside every room: the NPC is parked off the map until an event places it, in the
