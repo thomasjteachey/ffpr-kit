@@ -209,7 +209,7 @@ BOX_SCRIPTS = {
     "sc_b_0115": ("story", "Kefka at the Imperial camp: Shadow's chase, then out of the battle"),
     "sc_b_0065": ("story", "Ultros at the river: kept story-free in chests: its scene targets characters a chest party may "
                            "lack (PlayBattleEffect on Terra/Edgar/Sabin/Banon), then a forced exit; revisit with a save fixture "
-                           "(BC lead, 2026-11-21)"),
+                           "(a seed mod's lead, 2026-11-21)"),
     "sc_b_0017": ("story", "Terra's memory of Kefka burning soldiers, then out"),
     "sc_b_0036": ("story", "Terra's magic at Figaro: the party's talk, Terra fainting"),
     "sc_b_0055": ("story", "Vargas: Sabin joins mid-battle, the Blitz lesson, a scripted end"),

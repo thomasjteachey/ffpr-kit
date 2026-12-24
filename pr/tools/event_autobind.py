@@ -152,7 +152,7 @@ def event_parties(rom_path, name, encounters, log=print, dialect="us"):
             why["a random set's party"] += 1
             continue
         template = encounters.vmp.rows.get(idmap.party(f))
-        if template is None or not PE.formation(encounters.bnw, f):
+        if template is None or not PE.formation(encounters.mod, f):
             why["no vanilla party or no monsters"] += 1
             continue
         made.add(encounters.party_for(f, template))

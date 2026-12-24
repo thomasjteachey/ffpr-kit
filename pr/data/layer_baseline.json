@@ -1,0 +1,225 @@
+{
+ "_doc": [
+  "The breaches of the levels (docs/layers.md) that tools/layer_check.py found when it was added, by reason. It may only shrink:",
+  "fix one, then run `python tools/layer_check.py --update`. arriving: open work may still add these."
+ ],
+ "known": [
+  {
+   "rule": "import",
+   "reason": "The kit's dialogue writer and song reader still need Brave New World's and Beyond Chaos' modules. T-Edition's branch game-dialog moves both parts into the kit.",
+   "where": {
+    "pr/tools/rom_dialog.py -> bnw_dialog": 1,
+    "pr/tools/snes_music.py -> bc_entrances": 1
+   }
+  },
+  {
+   "rule": "import",
+   "reason": "owners.py, the table of who runs which test, is only in the workshop.",
+   "where": {
+    "pr/tools/test_batch.py -> owners": 1
+   }
+  },
+  {
+   "rule": "import",
+   "reason": "Reads the patch list out of a mod's own source folder when it is on this PC; without it the saved list is used.",
+   "where": {
+    "pr/tools/patch_catalog.py -> memory": 1,
+    "pr/tools/patch_catalog.py -> wc": 1
+   }
+  },
+  {
+   "rule": "shared-to-game",
+   "reason": "A shared hook starts its game's part itself, inside #if FF<n>_BUILD. Next: the game folders register theirs. SnesEventRunner, SnesEventPrHost and Harness wait for the open Career Day branches.",
+   "where": {
+    "pr/plugin/PrKit/Events/SnesEventPrHost.cs -> Ff5": 1,
+    "pr/plugin/PrKit/Events/SnesEventRunner.cs -> Ff6": 6,
+    "pr/plugin/PrKit/Features.cs -> Ff4": 1,
+    "pr/plugin/PrKit/Features.cs -> Ff5": 2,
+    "pr/plugin/PrKit/Features.cs -> Ff6": 2,
+    "pr/plugin/PrKit/Harness.cs -> Ff6": 4,
+    "pr/plugin/PrKit/LearnAbility.cs -> Ff5": 1,
+    "pr/plugin/PrKit/RandomEncounterFrequency.cs -> Ff6": 2
+   }
+  },
+  {
+   "rule": "game-to-game",
+   "reason": "FF IV's and FF V's readers borrow a general function that still lives in another game's reader. Next: move that function to a shared module.",
+   "where": {
+    "pr/tools/ff4_maps.py -> snes_maps": 1,
+    "pr/tools/ff4_maps.py -> snes_rooms": 1,
+    "pr/tools/ff5_events.py -> ff4_events": 1,
+    "pr/tools/port_ff4.py -> engine_package": 1
+   }
+  },
+  {
+   "rule": "game-type",
+   "reason": "One game's engine routines kept in a shared folder, or its type named in a shared hook. A move changes every project file that lists them.",
+   "where": {
+    "pr/plugin/PrKit/BattleActCreation.cs -> Serial.FF6": 1,
+    "pr/plugin/PrKit/Engine/SnesEnginePrimitivesFf4.cs -> Ff4": 1,
+    "pr/plugin/PrKit/Engine/SnesEnginePrimitivesFf6.cs -> Ff6": 1,
+    "pr/plugin/PrKit/Snes/Ff6Driver.cs -> Ff6": 1
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "The catalogue of known SNES patches: which mod carries a patch is what it records.",
+   "where": {
+    "pr/data/snes_patches.json": 152,
+    "pr/tests/test_patch_catalog.py": 2,
+    "pr/tools/patch_catalog.py": 25
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "Tools that install, test, switch and publish the project's mods, and their tests: they need the table of mods. Next: one data file holds that table.",
+   "where": {
+    "pr/modkit.json": 1,
+    "pr/tests/fixtures/event_replay/narshe-first-guards.json": 1,
+    "pr/tests/test_port_tools.py": 2,
+    "pr/tests/test_prkit.py": 17,
+    "pr/tools/autobind_play.py": 1,
+    "pr/tools/deploy.sh": 30,
+    "pr/tools/kit_publish.py": 5,
+    "pr/tools/modswitch/Switch-Ff6Mod.ps1": 11,
+    "pr/tools/modswitch/ff6-mod-switch.sh": 7,
+    "pr/tools/modswitch/install_pc.ps1": 2,
+    "pr/tools/modswitch/make_art.py": 2,
+    "pr/tools/repo_publish.py": 8,
+    "pr/tools/story_bosses.py": 6,
+    "pr/tools/test_batch.py": 65
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "Build or check the art of Extra Options, the add-on that draws NES and SNES art for every game: they name its plugin folder or packages.",
+   "where": {
+    "pr/tools/audit_bo_atlases.py": 2,
+    "pr/tools/audit_bo_motion.py": 2,
+    "pr/tools/audit_snes_animation_frames.py": 4,
+    "pr/tools/bo_bg_test_install.py": 9,
+    "pr/tools/bo_bg_test_request.py": 2,
+    "pr/tools/bo_import_snes.py": 3,
+    "pr/tools/nes_art.py": 3,
+    "pr/tools/nes_art_ff1.py": 1,
+    "pr/tools/nes_art_ff2.py": 1,
+    "pr/tools/nes_art_ff3.py": 1,
+    "pr/tools/nes_tile_art.py": 1,
+    "pr/tools/snes_art.py": 4,
+    "pr/tools/snes_art_45.py": 1,
+    "pr/tools/snes_art_map_audit.py": 1,
+    "pr/tools/snes_ff4_portraits.py": 4,
+    "pr/tools/snes_mod_art.py": 1,
+    "pr/tools/snes_tile_coverage.py": 1,
+    "pr/tools/snes_tile_ingame.py": 12,
+    "pr/tools/snes_tile_table.py": 1
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "The default tag in the porter's file names, text keys and shop calls is the first mod's. Released packages and plugins of every FF VI mod use it: a change would leave two copies of each file and break the shops.",
+   "where": {
+    "pr/tests/test_file_tag.py": 3,
+    "pr/tools/port_ai.py": 1,
+    "pr/tools/port_events.py": 1,
+    "pr/tools/prdata.py": 2,
+    "pr/tools/profiles.py": 1
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "A log text or script label that is looked up by its words: Brave New World's list of accepted losses, and seeds already made. A new wording would make each a new finding.",
+   "where": {
+    "pr/tools/port.py": 1,
+    "pr/tools/port_ai.py": 2,
+    "pr/tools/port_chests.py": 2,
+    "pr/tools/port_effects.py": 1
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "T-Edition's sprite table layout, which its repository asks for by this name. Next: its repository passes the layout in.",
+   "where": {
+    "pr/tools/snes_sprites.py": 3
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "Says in a comment which mod a rule was found on, in a file another branch was changing on 2026-12-24. Next: reword once that branch has landed.",
+   "where": {
+    "pr/tools/audit/native.py": 2,
+    "pr/tools/event_translate.py": 1,
+    "pr/tools/ff5_events.py": 1,
+    "pr/tools/rom_dialog.py": 1,
+    "pr/tools/snes_event_common.py": 1,
+    "pr/tools/snes_events.py": 1,
+    "pr/tools/snes_music.py": 3
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "A setting, message key or preset with a mod's name, or a comment that says where a rule was found. Next: neutral names, with the numbers passed in by the mod.",
+   "where": {
+    "pr/plugin/PrKit/BattleLedger.cs": 3,
+    "pr/plugin/PrKit/ConfigRows.cs": 2,
+    "pr/plugin/PrKit/Events/RoomOverlays.cs": 6,
+    "pr/plugin/PrKit/Ff6/BattleSettingsLock.cs": 4,
+    "pr/plugin/PrKit/Ff6/FieldTiles.cs": 1,
+    "pr/plugin/PrKit/Ff6/SnesActionFreeze.cs": 1,
+    "pr/plugin/PrKit/Ff6/SnesAi.cs": 3,
+    "pr/plugin/PrKit/Ff6/SnesAiHost.cs": 1,
+    "pr/plugin/PrKit/Ff6/SnesAiHostHooks.cs": 1,
+    "pr/plugin/PrKit/Ff6/SnesColiseum.cs": 1,
+    "pr/plugin/PrKit/Ff6/SnesEncounters.cs": 1,
+    "pr/plugin/PrKit/Ff6/SnesEsperBonus.cs": 3,
+    "pr/plugin/PrKit/Ff6/SnesRelicPenalties.cs": 1,
+    "pr/plugin/PrKit/Ff6/SnesStatusClock.cs": 2,
+    "pr/plugin/PrKit/Ff6/SnesSwdTech.cs": 3,
+    "pr/plugin/PrKit/Ff6/SnesSwdTechRules.cs": 6,
+    "pr/plugin/PrKit/Hooks.cs": 2,
+    "pr/plugin/PrKit/ManualSaveSlots.cs": 1,
+    "pr/plugin/PrKit/Seeds/Flags.cs": 2,
+    "pr/plugin/PrKit/Snes/SnesBgm.cs": 1
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "A test that uses a mod's numbers as its example. Next: neutral names.",
+   "where": {
+    "pr/plugin/PrKit.Tests/LedgerChecks.cs": 8,
+    "pr/plugin/PrKit.Tests/Program.cs": 35,
+    "pr/tests/test_ff5.py": 1,
+    "pr/tests/test_porter_items.py": 2,
+    "pr/tests/test_snes_disasm.py": 10
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "A note in a data file says which mod a value came from or is for.",
+   "where": {
+    "pr/data/dialog_map_corrections.json": 1,
+    "pr/data/snes_chest_areas.json": 1,
+    "pr/data/snes_event_overrides.json": 2,
+    "pr/data/snes_native_flags.json": 1
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "The header of an address list says who asked for it.",
+   "where": {
+    "pr/tools/ghidra/battle_options2.txt": 1
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "arriving": true,
+   "reason": "In branches that were open when this check was added (2026-12-24); lower it once they have landed.",
+   "where": {
+    "pr/plugin/PrKit/Events/SnesEventRouter.cs": 1,
+    "pr/tests/test_port_audit.py": 2,
+    "pr/tools/audit/walker.py": 3,
+    "pr/tools/ff5_events.py": 1
+   }
+  }
+ ]
+}

@@ -40,11 +40,11 @@ MASK = 0x17D87          # the gauge's frame mask (ROM offset)
 #   a ROM hack with a technique-count gauge: `AND #$03 : BNE +3 : JSR $FFEA` = `LDA #$07 : CMP $36 : BCC + : LDA $36 : + INC : ADC $7B82 :
 #     STA $7B82` ($36 = techs known, 1-8): every 4 frames +known + 2 (7 known: 9), all 8 known: +8
 RULES = [
-    ("ted", bytes.fromhex("A50E2903D000EE527B"), 0x7B52, "+1 every frame ($7B52)"),
-    ("bc-faster", bytes.fromhex("AD827B1869028D827B"), 0x7B82, "+2 every frame"),
-    ("bc-fastest", bytes.fromhex("AD827B1869048D827B"), 0x7B82, "+4 every frame"),
-    ("bnw", bytes.fromhex("A50E2903D00320EAFF"), 0x7B82, "every 4 frames +known+2 (8 known: +8)"),
-    ("wc-fst", bytes.fromhex("A50E2900D003EE827B"), 0x7B82, "+1 every frame"),
+    ("moved", bytes.fromhex("A50E2903D000EE527B"), 0x7B52, "+1 every frame ($7B52)"),
+    ("faster", bytes.fromhex("AD827B1869028D827B"), 0x7B82, "+2 every frame"),
+    ("fastest", bytes.fromhex("AD827B1869048D827B"), 0x7B82, "+4 every frame"),
+    ("techs-known", bytes.fromhex("A50E2903D00320EAFF"), 0x7B82, "every 4 frames +known+2 (8 known: +8)"),
+    ("fast", bytes.fromhex("A50E2900D003EE827B"), 0x7B82, "+1 every frame"),
     ("vanilla", bytes.fromhex("A50E2903D003EE827B"), 0x7B82, "+1 every 4 frames"),
 ]
 
@@ -158,7 +158,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("rom", nargs="?", default=P.VANILLA_ROM)
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--slot-taken", action="store_true", help="a menu slot held during the wait (BNW: no Quickfill)")
+    ap.add_argument("--slot-taken", action="store_true", help="a menu slot held during the wait (a mod without Quickfill)")
     a = ap.parse_args()
     r = run(a.rom, slot_taken=a.slot_taken)
     if a.json:

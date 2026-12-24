@@ -1,5 +1,5 @@
 """The PR's copies of a spell's ability row follow the spell (port_spells.ability_copies / sync_ability_copies).
-Flurry's three extra hits (1383-1385) kept vanilla's power 72 while BNW's Flurry (127) got 3, a multiplier there:
+Flurry's three extra hits (1383-1385) kept vanilla's power 72 while a mod's Flurry (127) got 3, a multiplier there:
 ~3,500 a hit at Lv 21 (the user's Deck, 2026-12-19). Offline, seconds; the vanilla check skips without the PR's
 tables in vanilla/.
 

@@ -20,6 +20,7 @@ import os
 import idmap as M
 import port_encounters as E
 import prdata as P
+import seed_rules
 
 GROUP, KEY = "misc", "serial_misc_assets"
 ASSET = "Assets/GameAssets/Serial/Data/Misc/serial_misc_assets"
@@ -59,7 +60,7 @@ def port(van, mod, tables, encounters, out_dir, log, all_formations=False, rage_
     """Write the mod's Veldt table; returns {"monster_party": parties made here}. all_formations: the profile's
     veldt_all_formations (the mod's Veldt ignores the formation flag); rage_first: veldt_rage_first (past the PR's
     400 entries, formations with a monster below 256, which teach a Rage, are kept first after required_formations)."""
-    if "WC_FLAGS" in os.environ:
+    if seed_rules.now().own_veldt:
         return {}
     vf, mf = veldt_formations(van), veldt_formations(mod, all_formations)
     if missing := set(required_formations) - set(mf):

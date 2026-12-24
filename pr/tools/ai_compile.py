@@ -92,17 +92,12 @@ MAX_VAR = 14  # the PR's own scripts use AI variables 0..14
 SCALED_BASE, SCALED_COUNT = 7600, 36
 SCALED_CATS = ["fire", "ice", "bolt", "earth", "wind", "water", "poison", "pearl", "non_elemental",
                "cure", "tek", "damage"]
-_SCALED = {}
 
 
 def scaled_tiers():
-    """The seed mod's tier table for this seed ({} when the port isn't a scaled seed mod seed)."""
-    import json
-    import os
-    path = os.environ.get("WC_AI_TIERS") or ""
-    if path not in _SCALED:
-        _SCALED[path] = json.load(open(path, encoding="utf-8")) if path and os.path.exists(path) else {}
-    return _SCALED[path]
+    """The seed's tier table (seed_rules.SeedRules.spell_tiers; {} when its monsters' spells don't scale)."""
+    import seed_rules
+    return seed_rules.now().spell_tiers or {}
 
 
 def scaled_index(snes):
