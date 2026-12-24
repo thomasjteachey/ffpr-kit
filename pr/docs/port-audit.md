@@ -121,7 +121,9 @@ Evidence is kept per finding with a digest of the finding as the audit words it 
 the digest matches, a harmless finding leaves the report (one `walker/harmless` info line counts them) and a
 confirmed one is high, with what was seen after `WALKED`. When the port, the script or the event changes the
 finding's words, the evidence counts for nothing and the finding is a candidate again: walk it again. The digest is
-the finding's, not the whole port's, so a kit change that leaves a finding alone doesn't ask for a new walk.
+the finding's, not the whole port's, so a kit change that leaves a finding alone doesn't ask for a new walk. Two
+ports can word one finding two ways (a legacy seed's events aren't the website's): the entry keeps each wording's
+evidence (`others`), and each port's finding is judged by its own.
 
 A `c<x>,<y>` target is a step trigger the router answers by cell: the party is put on a cell beside it that it can
 walk from and the direction key is held until it stands on the cell, so the game's own step report starts the
@@ -138,8 +140,9 @@ A run of one port: about 90 s to launch, install and start a New Game, then 4-6 
 (`look`, `enter`, an object that isn't there) and 6-30 s for one that plays a scene or a fight (a scripted fight is
 about 17 s; a battle its own script holds is ended by force after 20 s); 150 cases to a launch by default
 (`--per-launch`). Career Day's first seed, 2026-12-24: 202 cases in two launches, 36 and 7 minutes (2,075 s of
-cases); the other five website seeds added none and the two legacy seeds 9 each. The command also waits for the
-test machine, which other runs may hold: the seconds it prints include that wait.
+cases), and 57 cases in one 15-minute launch when the audit's list changed; the other seeds add only the findings
+they word differently (9 for a legacy seed, one to three for a website seed). The command also waits for the test
+machine, which other runs may hold: the seconds it prints include that wait.
 
 Two NPCs on one cell are story variants, one shown at a time. A `routed` case takes the one whose case list holds
 the event and sets the show flags that way (`walker.shown`: its own on, the others of the cell off), because the
