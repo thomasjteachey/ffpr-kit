@@ -119,17 +119,17 @@ namespace PrKit.Ff6
                 else if (d.Value.Code == Hp100 && d.Value.Scale == 10)
                 {
                     bool longText = key == "MSG_MAG_INF_138";
-                    key = longText ? "WC_ESPER_HP100" : "WC_ESPER_HP100_SHORT";
+                    key = longText ? "PRKIT_ESPER_HP100" : "PRKIT_ESPER_HP100_SHORT";
                     SetText(key, longText ? "+100% bonus to HP increase at next level-up" : "HP +100%");
                 }
                 else if (useExtendedLevels && d.Value.Code == LevelMinus1)
                 {
-                    key = "BC_ESPER_LEVEL_MINUS1";
+                    key = "PRKIT_ESPER_LEVEL_MINUS1";
                     SetText(key, "LV -1");
                 }
                 else if (useExtendedLevels && d.Value.Code == Level50)
                 {
-                    key = "BC_ESPER_LEVEL50";
+                    key = "PRKIT_ESPER_LEVEL50";
                     SetText(key, "LV +50% (EXP toward the next level)");
                 }
                 __result = key;

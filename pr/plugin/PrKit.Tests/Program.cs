@@ -23,7 +23,7 @@ static class Program
         Test("snake_case table to master type name", Pascal);
         Test("art new groups: art.json parsing, keys and the atlas address", ArtNewGroupsPlan);
         Test("SNES encounter rules: vanilla", EncountersVanilla);
-        Test("SNES encounter rules: BNW's roll and tables", EncountersBnw);
+        Test("SNES encounter rules: a mod's own roll and tables", EncountersOwn);
         Test("SNES battle openings: weighted layouts, relics and forced layouts", BattleOpenings);
         Test("monster images: recipe, pixels, thumbnail", MonsterImagesRecipe);
         Test("monster images: files, keys, marker", MonsterImagesWrite);
@@ -33,7 +33,7 @@ static class Program
         Test("SNES ATB: fill rates, waits, Jump's air time", AtbRules);
         Test("SNES SwdTech: each mod's gauge + wait against the harness", SwdTechRules);
         Test("SNES ATB: which acts wait", AtbChants);
-        Test("SNES ATB: BNW's Speed Balance, Quickfill, time held for actions", AtbBnw);
+        Test("SNES ATB: a mod's Speed Balance, Quickfill, time held for actions", AtbOwn);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
@@ -147,10 +147,10 @@ static class Program
         Eq((true, 100, "1"), (c.Changed, c.Value, string.Join(",", c.AddConditions ?? new int[0])), "an override adding a condition is a change");
     }
 
-    // PrKit/Ff6/SnesAiLives.cs: lives left from a counter script, as Extra Options shows them after the HP
+    // PrKit/Ff6/SnesAiLives.cs: lives left from a counter script, as an add-on shows them after the HP
     static void ExtraLives()
     {
-        // Brave New World's Yeti (SNES monster 272): at 0 HP it restores itself and counts the death in its own
+        // a mod's Yeti (SNES monster 272): at 0 HP it restores itself and counts the death in its own
         // byte ($24); with one death counted, everyone dies like a boss
         byte[] main = { 0xF0, 0xEE, 0xEE, 0xFE, 0xFF };
         byte[] Script(int deaths) => main.Concat(new byte[] { 0xFC, 0x06, 0x36, 0x00, 0xF5, 0x00, 0x00, 0x01, 0xF8, 0x24, 0x81,
@@ -469,7 +469,7 @@ static class Program
         Eq("MO_TED_S183", gs[0].Atlas, "default atlas name: the group in capitals");
         Eq("MO_X_ATLAS", gs[1].Atlas, "an atlas name given");
         using var none = System.Text.Json.JsonDocument.Parse("{\"sprites\": {}}");
-        Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing (WC, BNW, BC)");
+        Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing");
         const string dir = "Assets/GameAssets/Serial/Res/Chara/Map/MO_FF6_N001_C00/";
         var like = new Dictionary<string, string>
         {
@@ -515,7 +515,7 @@ static class Program
 
     // a mod's (its ROM, tools/port_encounter_rates.py): the roll 4 + random x 233 / 256, so no battle until
     // the danger's high byte passes 4; a zone byte's terrain groups; the data as a mod's data file has it
-    static void EncountersBnw()
+    static void EncountersOwn()
     {
         var r = PrKit.Ff6.SnesEncounterRules.Parse(System.Text.Json.JsonDocument.Parse(
             "{\"name\":\"mod\",\"roll\":{\"add\":4,\"range\":233},\"world_zones\":{\"1\":[" + string.Join(",", new int[64].Select((_, i) => i == 1 ? 0x23 : 0xFF)) + "]}," +
@@ -665,22 +665,22 @@ static class Program
                      $"{what}: technique {n + 1}");
         }
         Charge("vanilla", PrKit.Ff6.SnesSwdTechRules.Gauge.Vanilla, 8, 16, 33, new[] { 67, 193, 321, 447, 577, 705, 833, 959 });
-        Charge("WC -fst", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 16, 33, new[] { 67, 99, 131, 161, 195, 227, 259, 289 });
-        Charge("T-Edition 3.0.7 (wait $40)", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 64, 33, new[] { 223, 253, 285, 317, 349, 381, 413, 445 });
-        Charge("BC swdtechspeed:faster", PrKit.Ff6.SnesSwdTechRules.Gauge.TwoEveryFrame, 8, 16, 33, new[] { 67, 83, 99, 113, 131, 147, 163, 177 });
-        Charge("BC swdtechspeed:fastest", PrKit.Ff6.SnesSwdTechRules.Gauge.FourEveryFrame, 8, 16, 33, new[] { 67, 75, 83, 89, 99, 107, 115, 121 });
-        Eq((7, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8), "BNW, eight known: +7 every 4 frames (the BCC skips the INC)");
-        Eq((9, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 7), "BNW, seven known: +9");
-        Eq((3, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 1), "BNW, one known: +3");
+        Charge("fast patch", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 16, 33, new[] { 67, 99, 131, 161, 195, 227, 259, 289 });
+        Charge("moved code (wait $40)", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 64, 33, new[] { 223, 253, 285, 317, 349, 381, 413, 445 });
+        Charge("a randomizer's swdtechspeed:faster", PrKit.Ff6.SnesSwdTechRules.Gauge.TwoEveryFrame, 8, 16, 33, new[] { 67, 83, 99, 113, 131, 147, 163, 177 });
+        Charge("a randomizer's swdtechspeed:fastest", PrKit.Ff6.SnesSwdTechRules.Gauge.FourEveryFrame, 8, 16, 33, new[] { 67, 75, 83, 89, 99, 107, 115, 121 });
+        Eq((7, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 8), "by techniques, eight known: +7 every 4 frames (the BCC skips the INC)");
+        Eq((9, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 7), "by techniques, seven known: +9");
+        Eq((3, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 1), "by techniques, one known: +3");
         int nk = PrKit.Ff6.SnesAtbRules.NormalK, cb = PrKit.Ff6.SnesAtbRules.CharBias;
         try
         {
             PrKit.Ff6.SnesAtbRules.NormalK = 75; PrKit.Ff6.SnesAtbRules.CharBias = 51;     // a mod's own ATB numbers
-            Charge("BNW 3.0 (Speed 30, wait $20)", PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8, 32, 30, new[] { 132, 148, 168, 182, 206, 218, 240, 256 });
+            Charge("by techniques (Speed 30, wait $20)", PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 8, 32, 30, new[] { 132, 148, 168, 182, 206, 218, 240, 256 });
             for (int n = 0; n < 8; n++)
                 Near(new[] { 89, 104, 125, 139, 162, 175, 197, 212 }[n] / 60.0988,
-                     PrKit.Ff6.SnesSwdTechRules.ChargeSeconds(n, PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8, 32, 30, false, false, true), 3 / 60.0988,
-                     $"BNW under Quickfill: technique {n + 1}");
+                     PrKit.Ff6.SnesSwdTechRules.ChargeSeconds(n, PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 8, 32, 30, false, false, true), 3 / 60.0988,
+                     $"by techniques, under Quickfill: technique {n + 1}");
         }
         finally { PrKit.Ff6.SnesAtbRules.NormalK = nk; PrKit.Ff6.SnesAtbRules.CharBias = cb; }
     }
@@ -691,7 +691,7 @@ static class Program
         Eq(126, PrKit.Ff6.SnesAtbRules.HasteK, "vanilla's Haste multiplier");
         Eq(48, PrKit.Ff6.SnesAtbRules.SlowK, "vanilla's Slow multiplier");
         Eq(24, PrKit.Ff6.SnesAtbRules.MonsterSpeedTerm, "vanilla's monster battle-speed term");
-        Near(19.2577, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, false, false), 0.00005, "Speed 50's fill per second (WcTest atb)");
+        Near(19.2577, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, false, false), 0.00005, "Speed 50's fill per second (in the game)");
         Near(25.2643, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, true, false), 0.00005, "Speed 50 with Haste");
         Near(9.6289, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, false, true), 0.00005, "Speed 50 with Slow");
         Near(9.6289, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, true, true), 0.00005, "Slow wins over Haste (C2/09D2)");
@@ -701,7 +701,7 @@ static class Program
         Eq(420, PrKit.Ff6.SnesAtbRules.AtbAdd(50, false, 2, false, false), "a character's add at Speed 50: 70 x 96 / 16");
         // Jump's air time: 224 x 256 at half the ATB's add a move: Speed 43 = 189 a move, 304 moves
         Near(304 / PrKit.Ff6.SnesAtbRules.TicksPerSecond, PrKit.Ff6.SnesAtbRules.JumpSeconds(43, false, 2, false, false), 1e-9, "Jump at Speed 43: 304 moves");
-        Near(10.10, PrKit.Ff6.SnesAtbRules.JumpSeconds(43, false, 2, false, false), 0.02, "Jump at Speed 43 (WcTest: 10.10 s)");
+        Near(10.10, PrKit.Ff6.SnesAtbRules.JumpSeconds(43, false, 2, false, false), 0.02, "Jump at Speed 43 (in the game: 10.10 s)");
         Near(52 / 60.0988, PrKit.Ff6.SnesAtbRules.WaitSeconds(16, 33, false, 0, false, false), 2 / 60.0988, "Fight's wait at Speed 33 (harness: 51-57 frames, 52 by the rule)");
         Near(104 / 60.0988, PrKit.Ff6.SnesAtbRules.WaitSeconds(32, 33, false, 0, false, false), 1e-9, "Magic's wait at Speed 33: 52 moves (1.73 s; the harness saw the act at 136 frames)");
         Eq(0.0, PrKit.Ff6.SnesAtbRules.WaitSeconds(0, 33, false, 0, false, false), "no wait");
@@ -713,14 +713,14 @@ static class Program
         try
         {
             PrKit.Ff6.SnesAtbRules.HasteK = 144;
-            Eq(70 * 144 >> 4, PrKit.Ff6.SnesAtbRules.AtbAdd(50, false, 2, true, false), "T-Edition's Haste multiplier");
+            Eq(70 * 144 >> 4, PrKit.Ff6.SnesAtbRules.AtbAdd(50, false, 2, true, false), "a mod's Haste multiplier");
         }
         finally { PrKit.Ff6.SnesAtbRules.HasteK = was; }
     }
 
     // a mod's ATB (its c2.asm C2/09D2 ATBMultipliers, ef.asm EF/FBC8 Quickfill, C2/1124 nATB): the kit's
     // settings for it give a mod's numbers, and the vanilla defaults (some mods) are untouched once put back.
-    static void AtbBnw()
+    static void AtbOwn()
     {
         var R = typeof(PrKit.Ff6.SnesAtbRules);
         int nk = PrKit.Ff6.SnesAtbRules.NormalK, hk = PrKit.Ff6.SnesAtbRules.HasteK, sk = PrKit.Ff6.SnesAtbRules.SlowK;
@@ -863,47 +863,47 @@ static class Program
         try
         {
             PrKit.Ff6.SnesStatusClock.AddHaste = 96;
-            Near(4 * 256.0 / 96 * 32 / PrKit.Ff6.SnesStatusClock.FramesPerSecond, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "T-Edition's Haste add");
+            Near(4 * 256.0 / 96 * 32 / PrKit.Ff6.SnesStatusClock.FramesPerSecond, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "a mod's Haste add");
         }
         finally { PrKit.Ff6.SnesStatusClock.AddHaste = was; }
         StatusClockMods();
     }
 
-    // each mod's clock from its ROM (SnesClockRules): BNW's twice-as-often ticks on a faster clock
+    // each mod's clock from its ROM (SnesClockRules): twice-as-often ticks on a faster clock
     static void StatusClockMods()
     {
         double fps = PrKit.Ff6.SnesStatusClock.FramesPerSecond;
-        var ted = PrKit.Ff6.SnesClockRules.TEdition;
-        Eq((96, 9, 18, 64), (ted.AddHaste, ted.StopSteps, ted.SleepSteps, ted.AddNormal), "T-Edition: Haste 96, Stop 9 (C2/09D2, C2/4668)");
+        var mod = new PrKit.Ff6.SnesClockRules { AddHaste = 96, StopSteps = 9 };
+        Eq((96, 9, 18, 64), (mod.AddHaste, mod.StopSteps, mod.SleepSteps, mod.AddNormal), "a mod sets its own numbers, the rest stay vanilla's");
         try
         {
             PrKit.Ff6.SnesStatusClock.Use(PrKit.Ff6.SnesClockRules.BraveNewWorld);
             double step = 256.0 / 75 * 32 / fps;   // 1.82 s on average
-            Near(2 * step, MeanGap(RunClock(400, 0, Po | Re), "Regen"), 0.02, "BNW Regen: 2 steps (3.64 s)");
-            Near(4 * step, MeanGap(RunClock(400, 0, Po | Re), "Poison"), 0.03, "BNW Poison: 4 steps (7.27 s)");
-            Near(2 * step, MeanGap(RunClock(400, 0, Re | Sa), "Sap"), 0.02, "BNW Sap: Regen's flag");
-            Near(2 * 256.0 / 90 * 32 / fps, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "BNW Haste's Regen (add 90)");
-            Near(2 * 256.0 / 60 * 32 / fps, MeanGap(RunClock(400, 0, Sl | Re), "Regen"), 0.02, "BNW Slow's Regen (add 60)");
+            Near(2 * step, MeanGap(RunClock(400, 0, Po | Re), "Regen"), 0.02, "faster clock: Regen: 2 steps (3.64 s)");
+            Near(4 * step, MeanGap(RunClock(400, 0, Po | Re), "Poison"), 0.03, "faster clock: Poison: 4 steps (7.27 s)");
+            Near(2 * step, MeanGap(RunClock(400, 0, Re | Sa), "Sap"), 0.02, "faster clock: Sap: Regen's flag");
+            Near(2 * 256.0 / 90 * 32 / fps, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "faster clock: Haste's Regen (add 90)");
+            Near(2 * 256.0 / 60 * 32 / fps, MeanGap(RunClock(400, 0, Sl | Re), "Regen"), 0.02, "faster clock: Slow's Regen (add 60)");
             // Poison ticks between Regen's (steps 1 and 5), both keep their pace together
             var both = RunClock(200, 0, Po | Re);
-            Eq(true, Math.Abs(both.Count(x => x.Kind == "Regen") - 2 * both.Count(x => x.Kind == "Poison")) <= 2, "BNW: two Regens to a Poison");
+            Eq(true, Math.Abs(both.Count(x => x.Kind == "Regen") - 2 * both.Count(x => x.Kind == "Poison")) <= 2, "faster clock: two Regens to a Poison");
             Eq((9, 9, 0, 10), (PrKit.Ff6.SnesStatusClock.SleepSteps, PrKit.Ff6.SnesStatusClock.StopSteps,
-                               PrKit.Ff6.SnesStatusClock.ReflectSteps, PrKit.Ff6.SnesStatusClock.FreezeSteps), "BNW timers");
+                               PrKit.Ff6.SnesStatusClock.ReflectSteps, PrKit.Ff6.SnesStatusClock.FreezeSteps), "faster clock: timers");
             var rng = new Random(3);
             for (int i = 0; i < 200; i++)
             {
                 int lv = rng.Next(1, 100), n = PrKit.Ff6.SnesStatusClock.CondemnedCount(lv, rng);
-                if (n < 10 || n > 41 || (lv <= 1 && n != 41)) throw new Exception($"BNW Condemned at level {lv}: {n}");
+                if (n < 10 || n > 41 || (lv <= 1 && n != 41)) throw new Exception($"faster clock: Condemned at level {lv}: {n}");
             }
             var r1 = new Random(0);
-            Eq(true, Enumerable.Range(0, 50).Any(_ => PrKit.Ff6.SnesStatusClock.CondemnedCount(99, r1) == 10), "BNW Condemned floor 10 (random past 30)");
-            Eq(41, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, r1), "BNW Condemned at level 1: 41 (no level added)");
+            Eq(true, Enumerable.Range(0, 50).Any(_ => PrKit.Ff6.SnesStatusClock.CondemnedCount(99, r1) == 10), "faster clock: Condemned floor 10 (random past 30)");
+            Eq(41, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, r1), "faster clock: Condemned at level 1: 41 (no level added)");
             // a Reflect with no timer never runs out
             var c = new PrKit.Ff6.SnesStatusClock(0);
             var r2 = new Random(1);
             c.Visit(PrKit.Ff6.SnesStatus.None, r2);
             for (int i = 0; i < 2000; i++) c.Visit(PrKit.Ff6.SnesStatus.Reflect, r2);
-            Eq(PrKit.Ff6.SnesStatus.None, c.Expired, "BNW Reflect: no timer");
+            Eq(PrKit.Ff6.SnesStatus.None, c.Expired, "faster clock: Reflect: no timer");
         }
         finally { PrKit.Ff6.SnesStatusClock.Use(PrKit.Ff6.SnesClockRules.Vanilla); }
         Eq(81 - 1, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, new Random(0)), "vanilla Condemned at level 1: 81 - 1");

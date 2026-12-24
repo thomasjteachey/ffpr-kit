@@ -42,7 +42,7 @@ namespace PrKit.Ff6
         // an ordinary match on the recruitment wager before KeepRecruitmentMatch).
         public bool RecruitWithPrize;
         // When supplied, the wager list (ColosseumControllerBase.CreateSelectItemList) shows only the
-        // items this accepts (by content id): a mod whose menu leaves some items out (BNW's C3/FF44
+        // items this accepts (by content id): a mod whose menu leaves some items out (one's C3/FF44
         // skips the wagers whose prize is its blank item) keeps them out of the PR's list too.
         public Func<int, bool> Wagerable;
     }

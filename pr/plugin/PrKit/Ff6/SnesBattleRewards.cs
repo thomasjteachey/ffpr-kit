@@ -12,11 +12,3 @@ namespace PrKit.Ff6
             BattleResultHooks.Apply<Last.Systems.BattleResultProvider, Last.Systems.StatusUpProvider>(harmony, mod, gilPriority);
     }
 }
-
-namespace PrKit
-{
-    public sealed partial class FeatureHost
-    {
-        partial void RegisterGameRewards() => PortRewards.Install = (harmony, mod) => Ff6.SnesBattleRewards.Apply(harmony, mod);
-    }
-}

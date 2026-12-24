@@ -93,20 +93,20 @@ def pr_specials():
     return out
 
 
-def plan(van, bnw):
+def plan(van, mod):
     """{SNES monster e: PR ability carrying its mod special}, plus what to write:
     (owner, {ability: (template ability, the mod byte, [monsters])}). An ability shared by monsters
     the mod treats alike is rebuilt in place; otherwise each mod byte that changed gets its own copy
     (COPY_BASE + n, in a fixed order) and the shared one stays the PR's. When a rebuilt ability
     has multiple SNES names, each name after the first gets a further copy of the same effect."""
-    key = (id(van), id(bnw))
+    key = (id(van), id(mod))
     if key in _PLANS:
         owner, writes, lacking_ids = _PLANS[key]
         LACKING.clear()
         LACKING.update(lacking_ids)
         return owner, writes
     specials = pr_specials()
-    ve, be = S.enemies(van), S.enemies(bnw)
+    ve, be = S.enemies(van), S.enemies(mod)
     sharers = {}
     for e, a in specials.items():
         sharers.setdefault(a, []).append(e)
@@ -115,7 +115,7 @@ def plan(van, bnw):
         es = sorted(sharers[a])
         changed = {}
         for e in es:
-            if ve[e].raw[31] == be[e].raw[31] or (S.blank_enemy(bnw, e) and not S.blank_enemy(van, e)):
+            if ve[e].raw[31] == be[e].raw[31] or (S.blank_enemy(mod, e) and not S.blank_enemy(van, e)):
                 continue                   # The mod kept it (or emptied the slot: the PR's monster stays)
             if build(be[e].raw[31]) is None:
                 continue                   # a byte the rebuild doesn't cover: the PR's stays
@@ -136,14 +136,14 @@ def plan(van, bnw):
 
     # a monster the PR gives no special (pr_specials leaves it out) still has the mod's byte: its own ability, built
     # from the PR's commonest special (the plain-hit one most bosses share), one per distinct byte. The AI's Special
-    # (0xEF), Rage and Sketch fell back to Fight: BNW's Ninja lost Vanish, Spirit Sleep, Maiden Imp, Magic Pot x4,
+    # (0xEF), Rage and Sketch fell back to Fight: a mod's Ninja lost Vanish, Spirit Sleep, Maiden Imp, Magic Pot x4,
     # Gold/Red Dragon x1.5 (audit 2026-12-18). Not for a mod that kept the byte (the PR made those its own way).
     lacking_ids = set()
     if sharers and ROM_BITS:
         base = max(sharers, key=lambda a: (len(sharers[a]), -a))
         lacking = {}
         for e in range(min(len(ve), len(be), 384)):
-            if e in specials or S.blank_enemy(bnw, e) or ve[e].raw[31] == be[e].raw[31] and not SNES_AI:
+            if e in specials or S.blank_enemy(mod, e) or ve[e].raw[31] == be[e].raw[31] and not SNES_AI:
                 continue
             if build(be[e].raw[31]) is None:
                 continue
@@ -157,7 +157,7 @@ def plan(van, bnw):
             for e in who:
                 owner[e] = cid
 
-    names = [S.decode_name(raw).strip() for raw in bnw.table(*S.layout(bnw, "special_names", SPECIAL_NAMES))]
+    names = [S.decode_name(raw).strip() for raw in mod.table(*S.layout(mod, "special_names", SPECIAL_NAMES))]
     next_name_copy = NAME_COPY_BASE
     next_lacking = LACKING_BASE + len(lacking_ids)   # theirs stay in their own range: the 7900s keep their ids
     for aid, (template, byte, who) in sorted(writes.items()):
@@ -187,9 +187,9 @@ def plan(van, bnw):
     return owner, writes
 
 
-def special_of(van, bnw, e, default=None):
+def special_of(van, mod, e, default=None):
     """The PR ability monster e's mod special uses (default when the PR gives it none)."""
-    return plan(van, bnw)[0].get(e, default)
+    return plan(van, mod)[0].get(e, default)
 
 
 def multiplier(b):
@@ -266,14 +266,14 @@ class FunctionGroups:
         return gid
 
 
-def port(van, bnw, tables, messages, log, profile=None):
+def port(van, mod, tables, messages, log, profile=None):
     ab = tables.setdefault("ability", P.Table("ability"))
     content = tables.setdefault("content", P.Table("content"))
     groups = FunctionGroups(tables)
     ability_content = {int(r["type_value"]): r for r in content if r["type_id"] == "4"}
     game_text = P.messages()
-    ve, be = S.enemies(van), S.enemies(bnw)
-    owner, writes = plan(van, bnw)
+    ve, be = S.enemies(van), S.enemies(mod)
+    owner, writes = plan(van, mod)
     changed, mults, changed_content = set(), {}, set()
     for aid, (template, byte, who) in sorted(writes.items()):
         funcs, system, unblockable, mult = build(byte)
@@ -286,7 +286,7 @@ def port(van, bnw, tables, messages, log, profile=None):
         if unblockable:
             row["content_flag_group_id"] = UNBLOCKABLE_FLAG
         elif row["content_flag_group_id"] == UNBLOCKABLE_FLAG and ROM_BITS:
-            # the template's (BNW's Slurm, Crawler and Asura copies couldn't be dodged; their bytes have no bit 7)
+            # the template's (a mod's Slurm, Crawler and Asura copies couldn't be dodged; their bytes have no bit 7)
             row["content_flag_group_id"] = "0"
         if aid in LACKING:
             # no vanilla special to keep: the row's own multiplier is the mod's (as port_monster_ext's), not the
@@ -312,7 +312,7 @@ def port(van, bnw, tables, messages, log, profile=None):
     LAST.update(multipliers=mults)
     rename_all = getattr(profile, "rename_all", False)
     vn = [S.decode_name(x).strip() for x in van.table(*SPECIAL_NAMES)]
-    bn = [S.decode_name(x).strip() for x in bnw.table(*S.layout(bnw, "special_names", SPECIAL_NAMES))]
+    bn = [S.decode_name(x).strip() for x in mod.table(*S.layout(mod, "special_names", SPECIAL_NAMES))]
     sharers = {}
     for e, a in owner.items():
         sharers.setdefault(a, []).append(e)
@@ -348,7 +348,7 @@ def port(van, bnw, tables, messages, log, profile=None):
                 named += 1
     copies = sum(1 for aid, (t, _, _) in writes.items() if aid != t)
     log(f"monster special attacks: {len(owner)} monsters assigned specials ({len(sharers)} abilities); "
-        f"{len(writes) - copies} rebuilt from BNW's byte in place, {copies} copies for monsters a shared special no "
+        f"{len(writes) - copies} rebuilt from the mod's byte in place, {copies} copies for monsters a shared special no "
         f"longer fits ({', '.join(f'{aid}: {sorted(w)}' for aid, (t, _, w) in sorted(writes.items()) if aid != t)}), "
         f"{len(mults)} with a damage multiplier (plugin), {len(groups.changed)} new function groups, {named} names; "
         f"no special in the PR's data: {sorted(set(range(384)) - set(owner))}")

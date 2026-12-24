@@ -2,7 +2,7 @@
 
 A porter builds a mod's row from a row of the game's (a spell's from the vanilla spell it looks like, a monster's from
 the monster in its slot) and writes over it what it knows how to read from the ROM. Whatever it doesn't write stays
-the template's: BNW's RegenX hit one ally like the Regen it was built on, hit rates stayed 150, two-element spells
+the template's: a mod's RegenX hit one ally like the Regen it was built on, hit rates stayed 150, two-element spells
 kept one element, a re-made monster kept the vanilla one's steal, drop and EXP (2026-12-18..23), each found by a
 player.
 

@@ -165,6 +165,12 @@ namespace PrKit
         }
 
 #if PRKIT_PORTS
+        // what one game's build adds to the port hosts: that game's folder fills these in (Ff4, Ff5, Ff6: PortHosts.cs)
+        partial void RegisterGameAi();
+        partial void RegisterGameEngine();
+        partial void RegisterGameRewards();     // PortRewards.Install
+        partial void StartGameHosts();
+
         // the kit's port hosts, only when an installed mod's data has a port package (PortData): off for every other plugin
         bool portHostsStarted;
 
@@ -192,10 +198,7 @@ namespace PrKit
             catch (Exception e) { Kit.Error($"[snesai] host: {e}"); }
             try { Engine.SnesEnginePort.Start(Harmony); }
             catch (Exception e) { Kit.Error($"[snesengine] host: {e}"); }
-#if FF5_BUILD
-            try { Ff5.OriginalAtb.Start(Harmony); }
-            catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
-#endif
+            StartGameHosts();
             StartPortRules();
             return error;
         }
@@ -217,34 +220,20 @@ namespace PrKit
             // an installed port's SNES monster AI (each game's dialect registers itself; nothing installed: idle)
             try
             {
-#if FF4_BUILD
-                Ff4.SnesAiFf4.Register();
-#endif
-#if FF6_BUILD
-                Ff6.SnesAiPortFf6.Register();
-#endif
+                RegisterGameAi();
                 Ai.SnesAiPort.Start(Harmony);
             }
             catch (Exception e) { Kit.Error($"[snesai] host: {e}"); }
             // an installed port's own battle-engine routines on the kit's 65816 core (each game binds its hooks)
             try
             {
-#if FF6_BUILD
-                Ff6.SnesEngineFf6.Register();
-#endif
+                RegisterGameEngine();
                 Engine.SnesEnginePort.Start(Harmony);
             }
             catch (Exception e) { Kit.Error($"[snesengine] host: {e}"); }
-#if FF5_BUILD
-            // FF V's SNES ATB for an installed port that names it in its combat.json (one plugin hooks it per process)
-            try { Ff5.OriginalAtb.Start(Harmony); }
-            catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
-#endif
+            StartGameHosts();
             StartPortRules();
         }
-
-        // the game's own reward hooks (PortRewards.Install): its folder fills this in
-        partial void RegisterGameRewards();
 
         // the battle rules a port may ask for in its combat.json, each only when it does (PortRule)
         void StartPortRules()
