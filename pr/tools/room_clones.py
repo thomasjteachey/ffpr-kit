@@ -570,6 +570,35 @@ class Cloner:
                 "chest_flags": {str(b): f for b, f in sorted(self.flags.items())}, "problems": self.problems}
 
 
+def world(files=None, rooms=(), within=None):
+    """A room_walk.World of the game's rooms, or of what write() put in `files` over them (rooms: report()["rooms"]).
+    Scripts that carry the party to another room are doors too (a duct, a lift: pr_script.journeys), where `within`
+    (a function of the PR room's name) says that the room belongs to the place walked."""
+    import port_chests as C
+    import pr_script
+    paths = SM.pr_tilemaps()
+    names = {int(r["id"]): r["map_name"] for r in P.Table("map")}
+    made = {r["map_id"]: (r["name"], R.group_of(r["pr"])) for r in rooms}
+    known = {}
+
+    def folders(m):
+        if m in made:
+            name, group = made[m]
+            return [os.path.join(files, group, *R.RES.split("/"), name.rsplit("_", 1)[0], name)]
+        if names.get(m) not in paths:
+            return []
+        game = os.path.dirname(paths[names[m]])
+        return ([os.path.join(files, os.path.relpath(game, P.VANILLA))] if files else []) + [game]
+
+    def links(props):
+        sid = props.get("script_id")
+        if sid not in known:
+            known[sid] = [t for t in pr_script.journeys(C.script_name(sid) or "")
+                          if within is None or within(names.get(t[0], ""))]
+        return known[sid]
+    return W.World(folders, links)
+
+
 def _is_door(o, cell):
     return W.props(o).get("object_type") == W.GOTO_MAP and min(D._far(c, cell) for c in W.cells(o)) <= D.NEAR
 
