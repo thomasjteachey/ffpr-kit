@@ -709,10 +709,14 @@ def room_id(name):
 
 @lru_cache(maxsize=None)
 def room_size(name):
-    """(width, height) of a PR room's tile grid (its collision layers)."""
+    """(width, height) of a PR room's tile grid (its collision layers; a room without one, as the world maps: its
+    tile map's)."""
     with open(os.path.join(room_dir(name), "collision.json"), encoding="utf-8") as f:
-        lay = json.load(f)["layers"][-1]
-    return lay["width"], lay["height"]
+        layers = json.load(f)["layers"]
+    if not layers:
+        with open(os.path.join(room_dir(name), "tilemap.json"), encoding="utf-8") as f:
+            layers = [json.load(f)]
+    return layers[-1]["width"], layers[-1]["height"]
 
 
 @lru_cache(maxsize=None)
@@ -905,6 +909,64 @@ def scene_cells(rom, m):
     return out
 
 
+DOOR_TYPE = 3     # PR map object type: a door (GotoMap)
+NO_SPRITE = 0     # the SNES sprite of an NPC with no picture (a spot that is talked to): its PR look draws nothing
+
+
+def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc):
+    """The mod's triggers and NPCs that no PR object stands for (FrontEnd.unanswered), answered by the port itself, room
+    by room; -> a tally.
+      - a step trigger: the room's "steps" row [x, y, entry]: the kit's router starts it when the party steps on the
+        cell (PrKit SnesEventRouter). A door of the remaster's on the cell is tied to it as a "pass" trigger (an
+        eighth column, 1): the door gives way to the trigger's event and opens when the case list runs none, as the
+        SNES checks a cell's event before its exit.
+      - an NPC a scene actor match already gave a PR object: that object takes the talk.
+      - any other NPC: an NPC object of the port's own (add_npc; the package's "added"), on its record's cell.
+    A cell outside every room of the map stays unanswered (the audit's finding): no room draws that part of the map."""
+    from types import SimpleNamespace
+    from audit.events import Events
+    ev = Events(SimpleNamespace(dl=rom.dl, pkg={"entries": entries}, code=code, events=events, owned=owned))
+    same = {m: {tuple(r) for r in rows} for m, rows in vanilla_triggers(rom, vrom).items()}
+    left = FE.unanswered(maps, owned, entries, same, lambda entry: {b for b, _v in ev.entry_effects(entry).bits})
+    sprites, tally = rom.npc_sprites(), Counter()
+    for m, by_room in left.items():
+        d = maps[str(m)]
+        inside = {}
+        for k, r in enumerate(d["rooms"]):
+            w, h = HOST_SIZE.get(m) or room_size(r["name"])
+            inside[k] = lambda x, y, r=r, w=w, h=h: 0 <= x + r["dx"] < w and 0 <= y + r["dy"] < h
+        for k, rows in sorted(by_room.items()):
+            r = d["rooms"][k]
+            objs = None
+            for kind, x, y, entry, slot in rows:
+                if kind == "tile":
+                    if not inside[k](x, y):
+                        tally["unanswered"] += not any(f(x, y) for f in inside.values())
+                        continue
+                    r.setdefault("steps", []).append([x, y, entry])
+                    tally["step_cells"] += 1
+                    objs = room_objects(r["name"]) if objs is None else objs
+                    for eid in sorted({p["entity_id"] for _fn, t, ox, oy, p in objs if t == DOOR_TYPE
+                                       and (ox, oy) == (x + r["dx"], y + r["dy"]) and "entity_id" in p}):
+                        r["triggers"].append(["tile", x, y, entry, -1, -1, eid, 1])
+                        tally["door_triggers"] += 1
+                    continue
+                key = f"{slot:02X}"
+                if sprites.get(m, {}).get(slot) in CHARACTER_SPRITES:
+                    tally["unanswered"] += 1
+                elif r["entities"].get(key, 0) > 0:
+                    r["triggers"].append(["npc", x, y, entry, -1, -1, r["entities"][key]])
+                    tally["actor_talks"] += 1
+                elif inside[k](x, y) or not any(f(x, y) for f in inside.values()):
+                    # (a cell outside every room: the NPC is parked off the map until an event places it, in the
+                    # remaster's rooms as on the SNES)
+                    # (a sprite with no PR look: the look of the SNES's own unseen NPCs, so the spot is talked to)
+                    if not add_npc(m, slot, entry - NPC_BASE, x, y, r["id"], r["name"], r["dx"], r["dy"], r["entities"],
+                                   r["triggers"], look=npc_looks().get(NO_SPRITE)):
+                        tally["unanswered"] += 1
+    return tally
+
+
 def _cond(c):
     """A case condition as the package writes it: [bit, 1|0], or a state compare [quantity, op, [values]]."""
     return list(c) if isinstance(c, list) else [c[0], int(c[1])]
@@ -952,8 +1014,25 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     added = {}      # (PR map id, room name) -> [(SNES map, slot, NPC record cell in the room, look, show bit, entity)]
     looks = None
 
-    def npc(m, slot, sc, x, y, p, ents, trig):
+    def add_npc(m, slot, sc, x, y, pid, rname, dx, dy, ents, trig, scene_actor=False, look=None):
+        # an NPC object of the port's own for SNES NPC `slot` in this room (the package's "added"): it talks through
+        # the router, and shows while the room stands for map m and the NPC's switch is set
         nonlocal looks
+        if looks is None:
+            looks = npc_looks()
+        look = looks.get(sprites.get(m, {}).get(slot), look)
+        if look is None:
+            return False
+        rows = added.setdefault((pid, rname), [])
+        eid = ADDED_ENTITY_FIRST + len(rows)
+        rows.append((m, slot, x + dx, y + dy, look, -1 if scene_actor else NPC_BIT + sc, eid))
+        ents[f"{slot:02X}"] = eid
+        if not scene_actor:
+            trig.append(["npc", x, y, NPC_BASE + sc, -1, -1, eid])
+        tally["added_npcs"] += 1
+        return True
+
+    def npc(m, slot, sc, x, y, p, ents, trig):
         # a party character's sprite: the scene moves that character's PR field entity (its talk trigger, if the
         # PR has an object there, stays the object's)
         c = CHARACTER_SPRITES.get(sprites.get(m, {}).get(slot))
@@ -964,18 +1043,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                 pid, rname, dx, dy = HOSTS[m]
                 w, h = HOST_SIZE.get(m) or room_size(rname)
                 if 0 <= x + dx < w and 0 <= y + dy < h:
-                    if looks is None:
-                        looks = npc_looks()
-                    look = looks.get(sprites.get(m, {}).get(slot))
-                    if look is not None:
-                        rows = added.setdefault((pid, rname), [])
-                        eid = ADDED_ENTITY_FIRST + len(rows)
-                        rows.append((m, slot, x + dx, y + dy, look, -1 if scene_actor else NPC_BIT + sc, eid))
-                        ents[f"{slot:02X}"] = eid
-                        if not scene_actor:
-                            trig.append(["npc", x, y, NPC_BASE + sc, -1, -1, eid])
-                        tally["added_npcs"] += 1
-                        return True
+                    return add_npc(m, slot, sc, x, y, pid, rname, dx, dy, ents, trig, scene_actor)
             return False
         ents[f"{slot:02X}"] = -c
         tally["chars"] += 1
@@ -997,6 +1065,9 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             tally["actors"] += len(got)
     maps = FE.maps(rom, npc, room)
     owned = FE.owned(own, maps, rom, vanilla)
+    vrom = Rom(vanilla) if vanilla is not None else None
+    if vrom is not None:
+        tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc))
     # warps and PR ops, per command
     warps, ops = {}, {}
     added_points = {}   # (PR map id, room name) -> [(point id, PR cell x, y)]: arrival points a host room lacks
@@ -1041,8 +1112,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                 ops[str(pos)] = row
     # a mod that rewrote the new-game event starts there (the kit's PortStart), not in the PR's own opening
     start = None
-    if vanilla is not None:
-        vrom = Rom(vanilla)
+    if vrom is not None:
         mine, theirs = calls(rom, NEW_GAME_EVENT), calls(vrom, NEW_GAME_EVENT)
         if mine != theirs or any(_body_bytes(rom, rom.events[e]) != _body_bytes(vrom, vrom.events[e]) for e in mine):
             start = FE.start(code, events, dl, warps, NEW_GAME_EVENT,
@@ -1082,6 +1152,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         notes={"unread_conditions": notes.get("ram", 0), "state_compares": notes.get("compare", 0),
                "bad_condition_lists": notes.get("bad", 0),
                "scene_actors": tally["actors"], "added_npcs": tally["added_npcs"],
+               "step_cells": tally["step_cells"], "door_triggers": tally["door_triggers"],
+               "actor_talks": tally["actor_talks"], "unanswered": tally["unanswered"],
                "character_slots": tally["chars"],
                "moved_tables": {k: (f"{v:06X}" if isinstance(v, int) else [f"{x:06X}" for x in v[:2]])
                                 for k, v in rom.moved.items()},

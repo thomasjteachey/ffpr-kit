@@ -12,6 +12,11 @@ namespace PrKit.Events
     //  - Talking to an NPC or stepping on a trigger object: the game asks EventProcedure.RequestEntityAction(entity) for
     //    both. The router matches the entity to the package's triggers for this PR room (the PR object that stands for an
     //    SNES tile or NPC trigger), runs that SNES event on the VM, and the PR's own scene doesn't start.
+    //  - Stepping on a cell no PR object stands on: the SNES map's step trigger there, when the package says the room has
+    //    none of the remaster's for it (the room's Steps: a mod's own trigger on a cell the remaster left empty). The game
+    //    reports the step once its own foot checks are done (FieldCellEntry); a door of the remaster's on such a cell is
+    //    tied to the trigger as a Pass trigger: the trigger's event runs in the door's place, and the door opens when
+    //    the case list runs none (the SNES checks a cell's event before its exit).
     //  - Entering the room: once the room is on the field and its own load script is done, the SNES map's entrance event.
     // Rooms the VM doesn't own keep the PR's own events. Last.* only: every PR's field asks the same way.
     //
@@ -43,6 +48,64 @@ namespace PrKit.Events
             var m = AccessTools.Method(typeof(EventProcedure), "RequestEntityAction");
             if (m == null) { Kit.Warn("[snesev] EventProcedure.RequestEntityAction not found: no trigger routing"); return; }
             h.Patch(m, prefix: new HarmonyMethod(typeof(SnesEventRouter), nameof(RequestEntityAction_Prefix)));
+            // step triggers by cell: the game's own report of a step, or (a game it isn't hooked in) the party's cell
+            // read each frame
+            try { stepPoll = !FieldCellEntry.Observe(h, _ => Stepped("step")); }
+            catch (Exception e) { stepPoll = true; Hooks.WarnOnce("snesev-step-hook", e); }
+            if (stepPoll) Kit.Info("[snesev] step triggers by cell: the party's cell is read each frame (no step report in this game)");
+        }
+
+        static bool stepPoll;
+        static (int Revision, int X, int Y)? polled;
+        public static int Steps;      // step triggers started by cell
+
+        // the event an entry would run from the state as it is (0: none; -1: the address is an event's own)
+        static int EventOf(int addr, int snesMap)
+        {
+            if (SnesEventRunner.Dialect == null || SnesEventRunner.State == null) return -1;
+            return new SnesEventVm(SnesEventRunner.Dialect, SnesEventRunner.Package, SnesEventRunner.State, SnesEventRunner.Host) { SnesMap = snesMap }.EventOf(addr);
+        }
+
+        // The party stands on a cell it just stepped onto, and the game's own checks of the cell are done: the SNES
+        // map's step trigger there that no PR object stands for, if its case list runs an event. Not while anything
+        // else runs (an event, a script or a map change the game's own checks started: those took the step).
+        // -> whether an event started. how: "step" (the game's report), "poll", or a test's own word.
+        public static bool Stepped(string how)
+        {
+            if (!On || SnesEventRunner.Package == null) return false;
+            try
+            {
+                if (SnesEventRunner.Busy || MapScripts.Busy || FieldMaps.MainGameState != SubSceneManagerMainGame.State.Player) return false;
+                var here = Here();
+                if (here == null || here.Value.Pr.Steps.Count == 0) return false;
+                var cell = SnesEventRunner.PlayerCell();
+                if (cell == null) return false;
+                int x = cell.Value.X - here.Value.Pr.Dx, y = cell.Value.Y - here.Value.Pr.Dy;
+                if (!here.Value.Pr.Steps.TryGetValue((x, y), out int entry)) return false;
+                int ev = EventOf(entry, here.Value.SnesMap);
+                if (ev == 0)
+                {
+                    LastRoute = $"map {MapScripts.MapId}: {how} on ({x},{y}): SNES map {here.Value.SnesMap} entry {entry:X6} runs no event";
+                    return false;
+                }
+                Routed++; Steps++;
+                LastRoute = $"map {MapScripts.MapId}: {how} on ({x},{y}) -> SNES map {here.Value.SnesMap} event {entry:X6}";
+                Kit.Info("[snesev] route " + LastRoute);
+                SnesEventRunner.Run(entry, here.Value.SnesMap, here.Value.Pr);
+                return true;
+            }
+            catch (Exception e) { Hooks.WarnOnce("snesev-step", e); return false; }
+        }
+
+        // (without the game's step report) the party's cell each frame: a new cell in the same room visit is a step
+        static void PollStep(int revision)
+        {
+            var cell = SnesEventRunner.PlayerCell();
+            if (cell == null) { polled = null; return; }
+            var now = (revision, cell.Value.X, cell.Value.Y);
+            bool moved = polled != null && polled.Value.Revision == revision && polled.Value != now;
+            polled = now;
+            if (moved) Stepped("poll");
         }
 
         // the room the field shows, if the package knows it and the VM owns the SNES map it stands for now
@@ -154,6 +217,13 @@ namespace PrKit.Events
                 int oid = prop.ObjectId, eid = prop.EntityId;
                 if (SnesEventRunner.Busy)
                 {
+                    // a door on a step trigger's cell while an event runs: the event took the step (the SNES checks no
+                    // exit while an event runs)
+                    if (Current() is { } now && now.Pr.Triggers.Exists(t => t.Pass && t.EntityId > 0 && t.EntityId == eid))
+                    {
+                        LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} (a door on a step trigger's cell) while the VM's event runs: held";
+                        return false;
+                    }
                     // the VM runs one event at a time (as the SNES does): the PR's own action goes on
                     LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} while the VM's event {SnesEventRunner.StatusLine()}: the PR's own";
                     return true;
@@ -172,6 +242,11 @@ namespace PrKit.Events
                 // story variants of one PR NPC: the SNES NPC whose show bit is set
                 var pick = hits.FirstOrDefault(t => t.Kind != "npc" || Shown(here.Value.Room, t)) ?? hits[0];
                 int ev = pick.Event;
+                if (pick.Pass && EventOf(ev, here.Value.SnesMap) == 0)
+                {
+                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} on the step trigger at ({pick.X},{pick.Y}): entry {ev:X6} runs no event: the PR's own";
+                    return true;
+                }
                 // an event earlier in this room visit gave the NPC another talk event
                 var npc = pick.Kind == "npc" ? here.Value.Room.Npcs.FirstOrDefault(n => n.X == pick.X && n.Y == pick.Y && n.Event == pick.Event) : null;
                 if (npc != null && SnesEventRunner.Dialect != null &&
@@ -206,6 +281,7 @@ namespace PrKit.Events
             var f = FieldMaps.Active;
             if (f == null) return;
             ShowAdded(f.Value.MapId);
+            if (stepPoll) PollStep(f.Value.Revision);
             if (f.Value.Revision != lastRevision)
             {
                 // the room left: its SNES map is where the next room's exits are read from

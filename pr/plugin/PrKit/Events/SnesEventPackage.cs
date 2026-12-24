@@ -44,9 +44,14 @@ namespace PrKit.Events
             public bool Copy;
             // the PR objects that stand for the SNES map's tile and NPC triggers in this room
             public readonly List<Trigger> Triggers = new List<Trigger>();
+            // the SNES map's step triggers no PR object stands for (the room's "steps"): SNES cell -> its entry. The
+            // router starts one when the party steps on the cell (SnesEventRouter.Stepped)
+            public readonly Dictionary<(int X, int Y), int> Steps = new Dictionary<(int, int), int>();
         }
-        // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties)
-        public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; }
+        // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties).
+        // Pass (an eighth column, 1): an object of the remaster's that shares the cell with a step trigger (a door): its
+        // own action goes on when the trigger's case list runs no event, as the SNES checks a cell's event before its exit
+        public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; public bool Pass; }
         public sealed class Npc { public int Index, X, Y, Event, ShowBit; }
         // an SNES map: its first PR room (PrMap, PrName, Entities: phase 1's form), all its PR rooms, and its own
         // triggers from the ROM's tables (entrance event, tile events, NPC talk events)
@@ -266,7 +271,11 @@ namespace PrKit.Events
                                     {
                                         Kind = t[0].GetString(), X = t[1].GetInt32(), Y = t[2].GetInt32(), Event = t[3].GetInt32(),
                                         ObjectId = t[4].GetInt32(), PropObjectId = t[5].GetInt32(), EntityId = t[6].GetInt32(),
+                                        Pass = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && t[7].GetInt32() != 0,
                                     });
+                            if (r.TryGetProperty("steps", out var stepRows))
+                                foreach (var t in stepRows.EnumerateArray())
+                                    pr2.Steps[(t[0].GetInt32(), t[1].GetInt32())] = t[2].GetInt32();
                             room.PrRooms.Add(pr2);
                         }
                     p.Maps[int.Parse(x.Name)] = room;

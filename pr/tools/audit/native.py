@@ -17,7 +17,7 @@ runs can set.
 """
 from collections import Counter
 
-from .events import Events
+from .events import Events, answered
 from .model import finding
 from .prscript import Scripts
 
@@ -259,7 +259,7 @@ def unfired(seed, rooms=None):
             continue
         if ids.get(m) in seed.owned and spots(d) == spots(seed.pkg["maps"].get(str(ids[m]))):
             continue        # it loads under another map's id, in the same rooms: that map's triggers, that map's findings
-        tied = {(t[0], t[1], t[2], t[3]) for r in d.get("rooms", []) for t in r.get("triggers", [])}
+        tied = {row for r in d.get("rooms", []) for row in answered(r)}
         rows = [("tile", t[0], t[1], t[2]) for t in d.get("tiles", [])] + \
                [("npc", n[1], n[2], n[3]) for n in d.get("npcs", [])]
         lines_only = 0
