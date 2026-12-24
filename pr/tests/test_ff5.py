@@ -594,6 +594,38 @@ class OwnClearsTest(unittest.TestCase):
         self.assertFalse(EV.quiet_on_arrival([[392, 1], [0x1F1, 0]]))
 
 
+class UnusedGearTest(unittest.TestCase):
+    """Gear FF V holds and never gives, handed out by a mod (Port.add_gear): the new PR row's name."""
+
+    class Table:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def add(self, values, copy_of):
+            new = max(self.rows) + 1
+            self.rows[new] = {**self.rows[copy_of], **values, "id": new}
+            return new
+
+    def names(self, original, mods):
+        import port_ff5 as P
+        from types import SimpleNamespace as NS
+        gear = lambda i, name, power: NS(id=i, name=name, kind="weapon", props={"equip_type": 5, "power": power})  # noqa: E731
+        port = P.Port.__new__(P.Port)
+        tables = {"weapon": self.Table({70: {"id": 70, "sort_id": 1}}), "content": self.Table({9: {"id": 9, "mes_id_name": "ROD"}})}
+        text = {"ROD": "<IC_ROD>Rod"}
+        port.mm = NS(table=tables.get, text=lambda _f: text)
+        port.idm = NS(item=lambda i: ("weapon", 70) if i == 0x38 else None, item_content=lambda i: 9 if i == 0x38 else None)
+        port.report, port.items_given = {}, lambda: {0x38, 0x39}
+        port.add_gear([gear(0x38, "Rod", 10), gear(0x39, original, 19)], [gear(0x38, "Rod", 10), gear(0x39, mods, 19)])
+        return text.get("MSG_ITEM_NAME_PRKIT_39"), port.report.get("new_gear")
+
+    def test_name(self):
+        ours = ("<IC_ROD>Mythril Staff", {"Mythril Staff": 71})
+        self.assertEqual(self.names("Mythril Staff", "Mythril Staff"), ours)
+        self.assertEqual(self.names("\\x00" * 24, "\\x00" * 24), ours)          # a ROM-free base: the original's text zeroed
+        self.assertEqual(self.names("\\x00" * 24, "Healer"), ("<IC_ROD>Healer", {"Healer": 71}))
+
+
 class EventBattlesTest(unittest.TestCase):
     """The event battle table: 128 groups of two formations (C0/BD5E: 4 * battle, the second word one time in four)."""
 
