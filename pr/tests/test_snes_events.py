@@ -132,7 +132,7 @@ class EventPorting(unittest.TestCase):
     def test_action_button_conditions(self):
         import event_translate as T
 
-        program = self.program({0x10: "C0 B4 01 30 00 00 FE", 0x20: "C9 B4 81 01 80 30 00 00 FE",
+        program = self.program({0x10: "C0 B4 01 30 00 00 FE", 0x20: "C1 B4 81 01 80 30 00 00 FE",
                                 0x30: "FE"})
         t = T.Translator(program.rom, "sc_trigger", prog=program)
         t.flag = lambda bit: ("ScenarioFlag1", bit)
@@ -185,6 +185,141 @@ class EventPorting(unittest.TestCase):
             self.assertEqual(T.check(script), [])
             self.assertEqual([op["operands"]["iValues"][0]
                               for op in script["Mnemonics"] if op["mnemonic"] == "SetFlag"], flags)
+
+    def scene(self, raw, at=0x10, data=(), **flags):
+        """The Main ops of a made-up event as [(mnemonic, iValues, sValues)], jump targets as the labels they are, with
+        its translator. Every bit is the PR's ScenarioFlag1 of its own number unless `untied`."""
+        import event_translate as T
+
+        program = self.program({at: raw, **dict(data)})
+
+        class Scene(T.Translator):
+            def flag(self, bit):
+                return "ScenarioFlag1", bit
+
+        t = Scene(program.rom, "sc_example", snes_map=20, prog=program)
+        for k, v in flags.items():
+            setattr(t, k, v)
+        ops = t.body(at, "field", False)
+        return [(o["label"],) if o["mnemonic"] == "Nop" else (o["mnemonic"], o["operands"]["iValues"], o["operands"]["sValues"])
+                for o in ops], t
+
+    @staticmethod
+    def plain(ops):
+        """Ops without the operand lists' unused zeros and without labels nobody checks."""
+        out = []
+        for o in ops:
+            if len(o) == 3:
+                iv, sv = list(o[1]), [x for x in o[2] if x]
+                while iv and iv[-1] == 0:
+                    iv.pop()
+                out.append((o[0], iv, sv))
+        return out
+
+    def test_a_condition_jumps_on_any_term_or_on_all(self):
+        # C0-C7 leave for the target at the first term that holds (US C0/B2C8), C8-CF give up at the first that doesn't
+        # (C0/B32D); the world map's B0-B7 / B8-BF the same (EE/7107)
+        for op, want in ((0xC0, True), (0xC7, True), (0xC8, False), (0xCF, False), (0xB1, True), (0xB9, False)):
+            self.assertEqual(E.matches_any(op), want, hex(op))
+        ops, _ = self.scene("C1 41 80 42 00 40 00 00 FE", data={0x40: "FE"})        # 041 set or 042 clear
+        self.assertEqual(self.plain(ops)[:3], [("Branch", [0x41, 1, "@L_000040"], ["ScenarioFlag1", "＝", "imm"]),
+                                                ("Branch", [0x42, 0, "@L_000040"], ["ScenarioFlag1", "＝", "imm"]),
+                                                ("Exit", [], [])])
+        ops, _ = self.scene("C9 41 80 42 00 40 00 00 FE", data={0x40: "FE"})        # both
+        self.assertEqual(self.plain(ops)[:4], [("Branch", [0x41, 0, "@skip_000010"], ["ScenarioFlag1", "＝", "imm"]),
+                                                ("Branch", [0x42, 1, "@skip_000010"], ["ScenarioFlag1", "＝", "imm"]),
+                                                ("Jump", ["@L_000040"], []), ("Exit", [], [])])
+
+    def test_bits_nothing_changes_are_decided(self):
+        # 022 is set by an event, 021 by none: a test of 021 goes the way a clear bit does, one of 022 asks its flag
+        import event_translate as T
+        from unittest.mock import patch
+
+        class Scene(T.Translator):
+            alloc_flags = {}
+
+            def flag(self, bit):
+                return self.alloc_flags.setdefault(bit, ("ScenarioFlag4", len(self.alloc_flags)))
+
+        program = self.program({0x10: "C0 21 80 40 00 00 C0 22 80 40 00 00 C0 21 00 40 00 00 D0 23 FE", 0x40: "FE",
+                                0x50: "D0 22 FE"})
+        program.rom.data = bytes(0x10000)
+        program.entries = [(0x10, "tile", 20, None)]
+        with patch.object(T, "maps", return_value={"flags": {}, "either": {}}):
+            t = Scene(program.rom, "sc_example", snes_map=20, prog=program)
+            ops = [x[:2] for x in self.plain([(o["mnemonic"], o["operands"]["iValues"], []) for o in t.body(0x10, "field", False)])
+                   if x[0] != "Nop"]
+            # 021 set: never (no op at all); 022: its flag; 021 clear: always (a jump); 023, which nothing tests: nothing
+            self.assertEqual(ops[:2], [("Branch", [0, 1, "@L_000040"]), ("Jump", ["@L_000040"])])
+            self.assertEqual(sorted(t.alloc_flags), [0x22])
+            self.assertEqual(T.half_tied(program, [t.bit_use]), {0x22: ([0x16], [0x50])})
+            # an NPC bit starts as the new-game table says: 305 on there, and only ever set
+            data = bytearray(0x10000)
+            data[E.NPC_INIT_TABLE] = 1 << 5
+            program.rom.data = bytes(data)
+            self.assertEqual([program.constant_bit(b) for b in (0x305, 0x306, 0x22, 0x1B5)], [True, False, None, None])
+            program.entries = []                             # part of the events only: nothing is known of the rest
+            self.assertIsNone(t.decided(0x21))
+
+    def test_a_bit_the_pr_spreads_over_two_flags(self):
+        import event_translate as T
+        from unittest.mock import patch
+
+        two = {"flags": {}, "either": {0x25: [("ScenarioFlag2", 42), ("ScenarioFlag2", 122)]}}
+        yes, no = ["ScenarioFlag2", "＝", "imm"], ["ScenarioFlag1", "＝", "imm"]
+        with patch.object(T, "maps", return_value=two):
+            ops, _ = self.scene("C0 25 80 40 00 00 FE", data={0x40: "FE"})
+            self.assertEqual(self.plain(ops)[:2], [("Branch", [42, 1, "@L_000040"], yes), ("Branch", [122, 1, "@L_000040"], yes)])
+            ops, _ = self.scene("C0 25 00 40 00 00 FE", data={0x40: "FE"})           # clear: neither is set
+            self.assertEqual(self.plain(ops)[:3], [("Branch", [42, 1, "@some_000010_0"], yes),
+                                                    ("Branch", [122, 1, "@some_000010_0"], yes), ("Jump", ["@L_000040"], [])])
+            ops, _ = self.scene("C9 25 80 41 80 40 00 00 FE", data={0x40: "FE"})     # it and 041: neither set skips
+            self.assertEqual(self.plain(ops)[:5], [("Branch", [42, 1, "@some_000010_0"], yes),
+                                                    ("Branch", [122, 1, "@some_000010_0"], yes), ("Jump", ["@skip_000010"], []),
+                                                    ("Branch", [0x41, 0, "@skip_000010"], no), ("Jump", ["@L_000040"], [])])
+
+    def test_party_size(self):
+        # the ROM's own routine counting the party (found by its bytes): a call to it is nothing to run, the case bits
+        # after it are the party's size, also for a switch, and where a branch goes on
+        import event_translate as T
+        from unittest.mock import patch
+
+        call = "B2 60 00 00 "
+        with patch.object(T, "count_routines", return_value={0x60}):
+            ops, t = self.scene(call + "C0 A0 81 40 00 00 C0 A3 01 40 00 00 FE", data={0x40: "C0 A2 81 50 00 00 FE", 0x50: "FE", 0x60: "DE FE"})
+            size = [x for x in self.plain(ops) if x[0] == "BranchByNumOfMember"]
+            self.assertEqual(size, [("BranchByNumOfMember", [0, 1, "@L_000040"], ["＝"]), ("BranchByNumOfMember", [0, 4, "@L_000040"], ["≠"]),
+                                    ("BranchByNumOfMember", [0, 3, "@L_000050"], ["＝"])])
+            self.assertFalse(t.subs)
+            self.assertFalse(t.stubs)
+        rom = type("Rom", (), {"data": bytes(0x0A0020) + T.COUNT_PATTERN})()
+        self.assertEqual(T.count_routines(rom), {0x20})
+
+    def test_party_changes(self):
+        # 3F c n, a run at once: party n takes c, 0 takes it out (as does a number past the third party); 3C orders
+        # those who are in; a guest slot is whoever 40 made it
+        ops, t = self.scene("3F 00 00 3F 01 01 3F 05 07 91 3F 02 02 3C 01 00 FF FF 77 03 40 0E 10 7F 0E 10 3F 0E 01 FE")
+        self.assertEqual([x[2] for x in self.plain(ops) if x[0] == "SysCall"],
+                         [["KIT:party 1:0 2:1 6:0"], ["KIT:party 3:2"], ["KIT:party_order 2 1"], ["KIT:level_avg 4"],
+                          ["KIT:party 17:1"]])
+        self.assertFalse(t.stubs)
+        # the slot's owner is read from the code before the command, a guest the PR has no character for is left
+        ops, t = self.scene("3F 0E 01 FE", data={0x08: "40 0E 0F FE"})
+        self.assertEqual(self.plain(ops)[0][2], ["KIT:party 16:1"])
+        ops, t = self.scene("40 0E 25 3F 0E 01 FE")
+        self.assertEqual({name for _, name in t.stub_at.values()}, {"char_props", "party_char"})
+        # a run something jumps into: the second half can run on its own
+        ops, t = self.scene("3F 00 00 3F 01 01 C0 41 80 13 00 00 FE")
+        self.assertEqual([x[2] for x in self.plain(ops) if x[0] == "SysCall"], [["KIT:party 1:0"], ["KIT:party 2:1"]])
+
+    def test_the_case_word_follows_the_flow(self):
+        # DE before a branch and E2 after it: the branch's target still asks who is in the party, not who leads it; a
+        # routine that loads the word leaves it to its caller
+        ops, _ = self.scene("DE C0 41 80 40 00 00 E2 C0 A1 81 50 00 00 FE", data={0x40: "C0 A2 81 50 00 00 FE", 0x50: "FE"})
+        self.assertEqual([(x[0], x[1][0]) for x in self.plain(ops) if x[0].startswith("BranchBy")],
+                         [("BranchByLeader", 2), ("BranchByCharacter", 3)])
+        ops, _ = self.scene("B2 60 00 00 E2 B2 60 00 00 C0 A1 81 50 00 00 FE", data={0x50: "FE", 0x60: "DE FE"})
+        self.assertEqual([(x[0], x[1][0]) for x in self.plain(ops) if x[0].startswith("BranchBy")], [("BranchByCharacter", 2)])
 
     def test_graft_keeps_targets_with_repeated_labels(self):
         import event_translate as T
@@ -239,7 +374,7 @@ class Decoder(unittest.TestCase):
         # a World of Balance event tile runs the world map's vehicle commands: an if, then a map load
         p = prog("us")
         a = p.code[(0x5EB5, "vehicle")]
-        self.assertEqual((a.name, a.args["bits"], a.targets), ("v_if_all", [(0x10B, False)], [("cond", 0x5EB4)]))
+        self.assertEqual((a.name, a.args["bits"], a.targets), ("v_if_any", [(0x10B, False)], [("cond", 0x5EB4)]))
         b = p.code[(0x5EBB, "vehicle")]
         self.assertEqual((b.name, b.args["map"], b.next_mode), ("v_map", 0x37, "field"))
 
@@ -319,24 +454,21 @@ class Translation(unittest.TestCase):
                          [("Branch", [0, 0, "@L_000010"], "MapLocalVariable")])
 
     def test_party_ops(self):
-        # 3C (the party is c1-c4) -> OrganizePartySlot [1, ids, 0] as vanilla's pairs (CC/9F6D: 3C 00 0E 0F FF =
-        # [1, 1, 31, 32, -2, 0]); 99 with bit 7 of its count (vanilla's 99 81) -> the party menu; walk-in bits decided
+        # 99 with bit 7 of its count (vanilla's 99 81) -> the party menu, whose choice stands; walk-in bits decided
         T = self.T
         p = prog("us")
         t = T.Translator(p.rom, "sc_x", prog=p)
         ins = E.Instr.__new__(E.Instr)
-        ins.op, ins.off, ins.name, ins.cls, ins.size = 0x3C, 0, "party_set", "party", 5
+        ins.op, ins.off, ins.name, ins.cls, ins.size = 0x99, 0, "party_menu", "menu", 4
         ins.mode = ins.next_mode = "field"
-        ins.flow, ins.targets, ins.raw = "next", [], b"\x3C\x00\x0E\x0F\xFF"
-        ins.args = {"c1": 0, "c2": 0x0E, "c3": 0x0F, "c4": 0xFF}
+        ins.flow, ins.targets, ins.raw = "next", [], b"\x99\x81\x00\x00"
+        ins.args = {"parties": 0x81, "fixed": 0}
         ops, ok = t.instr(ins, False, None)
-        self.assertEqual([(o["mnemonic"], o["operands"]["iValues"][:6]) for o in ops], [("OrganizePartySlot", [1, 1, 31, 32, -2, 0])])
-        ins.op, ins.name, ins.cls, ins.args = 0x99, "party_menu", "menu", {"parties": 0x81, "fixed": 0}
-        ops, ok = t.instr(ins, False, None)
-        self.assertEqual([(o["mnemonic"], o["operands"]["sValues"][0]) for o in ops], [("SysCall", T.PARTY_MENU.format("１"))])
+        self.assertEqual([(o["mnemonic"], o["operands"]["sValues"][0]) for o in ops],
+                         [("SysCall", T.PARTY_MENU.format("１")), ("SysCall", "KIT:party")])
         ins.op, ins.args = 0xC0, {"bits": [(0x1CC, True)], "event": 0x10}          # if 1CC set: never on a walk-in
         self.assertEqual(t.cond(ins), [])
-        ins.op = 0xC8                                                                # any of (1CC clear): always
+        ins.op = 0xC1                                                                # any of (1CC clear): always
         ins.args = {"bits": [(0x1CC, False), (0x123, True)], "event": 0x10}
         self.assertEqual([o["mnemonic"] for o in t.cond(ins)], ["Jump"])
 

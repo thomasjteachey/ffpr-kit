@@ -30,6 +30,7 @@ static class Program
         Test("monster images: slot-form color tables", MonsterImagesSlots);
         Test("FF V's SNES ATB rules (OriginalAtbRules)", Ff5AtbRules);
         Test("SNES Suplex: the monsters it misses", SuplexRules);
+        Test("SNES party commands: assignments, an emptied party, the shown order", PartyPlans);
         Test("SNES ATB: fill rates, waits, Jump's air time", AtbRules);
         Test("SNES SwdTech: each mod's gauge + wait against the harness", SwdTechRules);
         Test("SNES ATB: which acts wait", AtbChants);
@@ -239,6 +240,44 @@ static class Program
         Check("53248,0,0,0,0,0", front, 4, hairpin: true);
         Check("0,1,0,0,0,0", preemptive, 4);
         Check("1,0,0,0,0,0", 0, 4);
+    }
+
+    // PrKit/Ff6/PartyPlan.cs (the SNES's 3F and 3C)
+    static void PartyPlans()
+    {
+        var stay = new List<int>();
+        List<int>[] P(string text)
+        {
+            var out_ = new List<int>[3];
+            var parts = text.Split('/');
+            for (int k = 0; k < 3; k++)
+            {
+                out_[k] = new List<int>();
+                foreach (var id in parts[k].Split(',', StringSplitOptions.RemoveEmptyEntries)) out_[k].Add(int.Parse(id));
+            }
+            return out_;
+        }
+        string S(List<int>[] parties) => string.Join("/", new[] { string.Join(",", parties[0]), string.Join(",", parties[1]), string.Join(",", parties[2]) });
+        string Go(string from, int active, params (int, int)[] changes) => S(PrKit.Ff6.PartyPlan.Assign(P(from), active, changes, stay));
+
+        Eq("1,2,3//", Go("1,2//", 0, (3, 1)), "a new member goes last");
+        Eq("1,2//", Go("1,2//", 0, (2, 1)), "one already there keeps the place");
+        Eq("1,2,3,4//", Go("1,2,3,4//", 0, (5, 1)), "a full party takes nobody");
+        Eq("1/2/", Go("1,2//", 0, (2, 2)), "to party 2");
+        Eq("1//", Go("1,2//", 0, (2, 7)), "SNES party 7: out of the parties");
+        Eq("10//", Go("1,2,3,4//", 0, (1, 0), (2, 0), (3, 0), (4, 0), (10, 1)), "everybody out, one in, in one run");
+        Eq("", string.Join(",", stay), "nobody left over");
+
+        Eq("1,2//", Go("1,2//", 0, (1, 0), (2, 0)), "a run that empties the party keeps it");
+        Eq("1,2", string.Join(",", stay), "as leftovers");
+        Eq("7//", Go("1,2//", 0, (7, 1)), "the next one in replaces them");
+        Go("1,2//", 0, (1, 0), (2, 0));
+        Eq("9,2//", Go("1,2,9//", 0, (9, 1), (2, 1)), "one the game's own join added meanwhile stays, a leftover can come back");
+        Go("1,2//", 0, (1, 0), (2, 0));
+        Eq("3,4,5//", Go("3,4//", 0, (5, 1)), "a lineup changed by something else has no leftovers");
+        Eq("1/2/", Go("1,2//", 0, (1, 2), (2, 2)), "the party on the field never empties by a split either");
+
+        Eq("3,1,2//", S(PrKit.Ff6.PartyPlan.Order(P("1,2,3//"), 0, new[] { 3, 9 })), "3C: those shown first, nobody in or out");
     }
 
     // PrKit/Ff6/SnesSuplexRules.cs (tests/test_snes_rules.py checks the list against the US ROM)

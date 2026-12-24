@@ -81,6 +81,11 @@ PARTY_SLOT = -1001          # PR entity of party slot 1 (-1001..-1004)
 # SNES character -> the PR's id in party ops (OrganizePartySlot): the 14 playable ones SNES + 1, the guests Banon (0E)
 # and Leo (0F) 31 and 32 (vanilla's paired scenes: CC/9F6D 3C 00 0E 0F FF = [1, 1, 31, 32, -2, 0])
 PARTY_IDS = {**{c: c + 1 for c in range(14)}, 0x0E: 31, 0x0F: 32}
+# the characters behind the SNES's two guest slots (0E, 0F) are whoever an event gave them the properties of (40 c <props>)
+# -> the PR's character status ids: Banon, Leo, the two ghosts, the ten moogles, Mog and Maduin where they are guests,
+# Wedge and Biggs, Kefka, Gestahl
+GUEST_IDS = {0x0E: 15, 0x0F: 16, 0x10: 17, 0x11: 18, **{0x12 + k: 19 + k for k in range(10)}, 0x1C: 29, 0x1D: 30,
+             0x20: 31, 0x21: 32, 0x29: 33, 0x2A: 34}
 # SNES event bits that aren't story flags: the case word (1A0-1AF: party checks, word compares,
 # loaded by DE-E4/EB), bits the field code keeps (1B0-1CF: character availability, menus), and the
 # scratch bits 1F0-1FF, cleared on every map load (C0/BFB2): those are the PR's map-local variables
@@ -110,10 +115,14 @@ WORD_VARIABLES = {0: 2, 7: 7, 1: 11, 5: 12, 6: 13}
 # facing when an event starts, C0/BA80) into the case bits 1A0-1A3 (US CA/CA64); a mod's copies keep the bytes
 FACING_PATTERN = bytes.fromhex("D3A0D3A1D3A2D3A3C0B001")
 FACING_BITS = range(0x1B0, 0x1B4)
+# vanilla's routine counting the party (US CA/C5C1, JP CA/C5B7): DE, then the case bits 1A0-1A3 = one / two / three / four
+# members, its count kept in bits 124-126 on the way. Its start, clearing those three before the DE load and the first test
+COUNT_PATTERN = bytes.fromhex("D324D325D326DEC0A001")
+COUNT_BITS = range(0x1A0, 0x1A4)
 CASE_BITS = range(0x1A0, 0x1AE)       # after a party load: bit 1A0 + c = character c (0-13)
 COMPARE_BITS = {0x1A0: ("＝", "≠"), 0x1A1: ("＞", "≦"), 0x1A2: ("＜", "≧")}   # a word compare's result (EB)
 FLIP = {"＝": "≠", "≠": "＝", "＞": "≦", "≦": "＞", "＜": "≧", "≧": "＜"}
-_facing_routines = {}
+_routines = {}
 
 
 _vanilla_shop_groups = None
@@ -140,13 +149,24 @@ def vanilla_shop_groups():
     return _vanilla_shop_groups
 
 
-def facing_routines(rom):
-    """Event offsets of the ROM's copies of the facing routine (FACING_PATTERN) in its event banks."""
-    if id(rom) not in _facing_routines:
+def routines(rom, pattern):
+    """Event offsets of the ROM's copies of the routine that starts with the bytes `pattern`, in its event banks."""
+    key = (id(rom), pattern)
+    if key not in _routines:
         data = getattr(rom, "data", b"")
-        _facing_routines[id(rom)] = {m.start() - 0x0A0000 for m in re.finditer(re.escape(FACING_PATTERN), data)
-                                     if 0x0A0000 <= m.start() < 0x0D0000}
-    return _facing_routines[id(rom)]
+        _routines[key] = {m.start() - 0x0A0000 for m in re.finditer(re.escape(pattern), data)
+                          if 0x0A0000 <= m.start() < 0x0D0000}
+    return _routines[key]
+
+
+def facing_routines(rom):
+    """The ROM's copies of the facing routine (FACING_PATTERN)."""
+    return routines(rom, FACING_PATTERN)
+
+
+def count_routines(rom):
+    """The ROM's copies of the party-counting routine (COUNT_PATTERN)."""
+    return routines(rom, COUNT_PATTERN)
 
 
 def in_facing_routine(rom, off):
@@ -569,11 +589,13 @@ def maps():
                  "bgm": {int(k): v[0] for k, v in d["bgm"].items()},
                  "se": {int(k): v[0] for k, v in d["se"].items()},
                  "arrivals": {tuple(int(x) for x in k.split(",")): tuple(v[0]) for k, v in d.get("arrivals", {}).items()},
-                 "maps": {int(k): v[0] for k, v in d.get("maps", {}).items()}}
+                 "maps": {int(k): v[0] for k, v in d.get("maps", {}).items()},
+                 "either": {}}                      # bit -> the PR flags that mean it is set when any of them is
         if os.path.exists(OVERRIDES_FILE):          # ties confirmed by hand win
             o = _json(OVERRIDES_FILE)
             for k, v in o.get("flags", {}).items():
                 _maps["flags"][int(k, 16)] = (v[0], v[1])
+            _maps["either"] = {int(k, 16): [tuple(x) for x in v[:-1]] for k, v in o.get("either", {}).items()}
             for k, v in o.get("se", {}).items():         # SNES sound (decimal) -> PR SE id
                 if not k.startswith("_"):
                     _maps["se"].setdefault(int(k), v)
@@ -758,6 +780,10 @@ class Translator:
         self.grafted = {}                        # PR script name -> its Main label here
         self.extra_locals, self.extra_anims = [], []
         self._dk = None
+        self.bit_use = collections.defaultdict(set)   # own flags: (bit, "set" / "clear" / "test") -> addresses
+        self.sub_case = {}                       # called routine -> the case word it leaves (None: the caller's)
+        self._exits = None                       # the case word at each return of the routine being translated
+        self.guests = {}                         # guest slot (0E, 0F) -> the properties this script gave it (40)
 
     # --- hooks ----------------------------------------------------------------------------------
     pressed_a = None                  # set per entry once its trigger is known
@@ -777,9 +803,14 @@ class Translator:
     # field timers (A0 / A1): PrKit's KIT:timer_start / KIT:timer_reset (plugin/PrKit/Ff6/FieldTimers.cs;
     # FieldTimers.Enable plus its Update / OnGUI each frame); None: stubs
     timer_command = "KIT:timer"
+    # who is in the parties (3F, 3C, and the choice made in a party menu): PrKit's KIT:party / KIT:party_order, and a
+    # character raised to the party's average level (77): KIT:level_avg (plugin/PrKit/Ff6/FieldParty.cs and
+    # SnesRecruitLevels.cs; FieldParty.EnableEventCommands, SnesRecruitLevels.EnableLevelAverage); None: stubs
+    party_command = "KIT:party"
+    level_command = "KIT:level_avg"
     shop_groups = None
-    # the case word (1A0-1AF) as the last load left it: "facing", "cmp" (cmp_state = (category, index, value) the
-    # result tests compare), or the DE-E3 load's name; tests and switches of the case bits read it (cond, switch)
+    # the case word (1A0-1AF) as the last load left it: "facing", "count" (the party's size), "cmp" (cmp_state =
+    # (category, index, value) the result tests compare), or the DE-E3 load's name; tests and switches of the case bits read it (cond, switch)
     case_kind = None
     cmp_state = None
     # the case word's loads the PR can test per character: DE (the active party) -> BranchByCharacter scope 0; the
@@ -792,6 +823,19 @@ class Translator:
         return (bit not in self.own_bits and maps()["flags"].get(bit) is None and bit not in SCRATCH
                 and bit not in ENGINE_BITS and bit not in CHAR_BITS
                 and bit not in (self.alloc.table if self.alloc is not None else ()))
+
+    def decided(self, bit):
+        """The value of an untied story or NPC bit that nothing in the game changes (snes_events.Program.constant_bit), or
+        None. Leftovers of the SNES game's making: scenes test them, no event and no code sets them."""
+        if bit in self.own_bits or bit in SCRATCH or bit in CHAR_BITS or maps()["flags"].get(bit) or bit in maps()["either"] \
+                or bit in (self.alloc.table if self.alloc is not None else ()):
+            return None
+        return self.prog.constant_bit(bit)
+
+    def known_bit(self, bit):
+        """The value a condition can take a bit to have: an engine bit's as the party walks in, or a decided one's."""
+        known = STATIC_ENGINE_BITS.get(bit)
+        return self.decided(bit) if known is None else known
 
     def npc_absent(self, obj):
         """Whether SNES object `obj` is an NPC of this map (its record exists) that the PR room the scene runs in has
@@ -984,11 +1028,13 @@ class Translator:
         first_run = (entry, mode, returns)
         runs, todo, emitted = {}, [first_run], set()
         targets = self._targets(entry, mode)
+        case_at = {first_run: (self.case_kind, self.cmp_state)}    # the case word where each run starts
         resumable = self.battle_continuations is not None and not sub and mode == "field"
         while todo:
             off, md, stack = run = todo.pop(0)
             if run in emitted:
                 continue
+            self.case_kind, self.cmp_state = case_at[run]
             out = runs[run] = [lab(self.flow_label(off, stack))]
             last = None
             while True:
@@ -1034,6 +1080,7 @@ class Translator:
                 for kind, t in ins.targets:
                     if kind in ("cond", "choice", "switch", "random"):
                         todo.append((t, md, stack))
+                        case_at.setdefault((t, md, stack), (self.case_kind, self.cmp_state))
                 if not cont or ins.flow in ("end", "choice") or off in prog.dead or off in prog.map_ends:
                     if off in prog.dead or (off in prog.map_ends and ins.flow != "end"):
                         out.append(op("Exit" if not sub else "Return"))
@@ -1103,8 +1150,7 @@ class Translator:
             script = t.translate(event)
             self.after.append((after, script, self.pr_map))
             self.after.extend(t.after)
-            for k in ("report", "stubs", "done", "stub_at", "needs_formations", "needs_npcs"):
-                getattr(self, k).update(getattr(t, k))
+            self.take_counts(t)
         return after
 
     def graft(self, pr_sc, callable_=False):
@@ -1163,13 +1209,18 @@ class Translator:
         return self.grafted[key]
 
     def sub_label(self, t, mode="field"):
+        before = (self.case_kind, self.cmp_state)
         if t not in self.subs:
             label = f"S_{t:06X}"
             self.subs[t] = label
+            outer, self._exits = self._exits, []
             block = self.body(t, mode, sub=True)
+            loaded = [case for case in self._exits if case != before]
+            self.sub_case[t], self._exits = loaded[-1] if loaded else None, outer
             # the block keeps its entry's L_ label after the S_ one: code that jumps (not calls) to the routine's
             # start, such as a menu looping back to itself, lands there too (it was a missing target, ending the script)
             self.blocks.append((label, [lab(label)] + block + [op("Return")]))
+        self.case_kind, self.cmp_state = self.sub_case.get(t) or before
         return f"@{self.subs[t]}"
 
     # --- one instruction -------------------------------------------------------------------------
@@ -1224,6 +1275,8 @@ class Translator:
                           comment=f"SNES scratch bit {a['bit'][0]:03X}")], "scratch")
         if n in ("bit_set", "bit_clear") and a["bit"][0] in CHAR_BITS:
             return ok(self.char_bit(*a["bit"]), "character")
+        if n in ("bit_set", "bit_clear") and self.decided(a["bit"][0]) is not None:
+            return ok([], "a bit that never changes")
         if n in ("bit_set", "bit_clear") and a["bit"][0] in NPC_BITS and self.snes_map is not None \
                 and self.untied(a["bit"][0]):
             return self.npc_show_bit(ins)
@@ -1234,8 +1287,15 @@ class Translator:
             return [], True
         if n in ("bit_set", "bit_clear") and a["bit"][0] in ENGINE_BITS and a["bit"][0] not in self.story_engine_bits:
             return self.left(ins, "engine bit")
+        if n in ("bit_set", "bit_clear") and a["bit"][0] not in NPC_BITS and self.untied(a["bit"][0]) \
+                and self.prog.entries and not self.prog.bit_uses()[a["bit"][0]].get("test"):
+            return ok([], "a bit no event tests")
         if n in ("bit_set", "bit_clear"):
             cat, idx = self.flag(a["bit"][0])
+            self.note_use(a["bit"][0], "set" if a["bit"][1] else "clear", ins.off)
+            if cat.endswith("Variable"):               # the PR keeps it while the party stays in the room or the area
+                return ok([op("Calc", i=[idx, 1 if a["bit"][1] else 0], s=[cat, "←", "imm"],
+                              comment=f"SNES bit {a['bit'][0]:03X}")])
             return ok([op("SetFlag" if a["bit"][1] else "ResetFlag", i=[idx], s=[cat],
                           comment=f"SNES bit {a['bit'][0]:03X}")])
         if 0xC0 <= ins.op <= 0xCF:
@@ -1245,6 +1305,9 @@ class Translator:
             # switch after it read the facing (cond, switch)
             self.case_kind = "facing"
             return ok([], "facing -> case bits")
+        if n == "call" and a["event"] in count_routines(self.rom):
+            self.case_kind = "count"             # how many are in the party: the tests after it ask the PR (case_cond)
+            return ok([], "party size -> case bits")
         if n in self.CASE_SCOPE or n == "case_leader":
             # DE-E3 load the case word (who's in the party, recruited, available, the leader): the tests after it
             # become the PR's per-character branches (cond)
@@ -1286,6 +1349,8 @@ class Translator:
             t = self.sub_label(a["event"])
             return ok([op("Call", i=[t]) for _ in range(a["count"])])
         if n in ("return", "end"):
+            if sub and self._exits is not None:
+                self._exits.append((self.case_kind, self.cmp_state))
             return ok([op("Return" if sub else "Exit")])
         if n == "repeat":
             return self.repeat(ins, sub)
@@ -1354,15 +1419,8 @@ class Translator:
             if command is not None:
                 return ok([op("SysCall", s=[f"{command} {a['gil']}"], comment="SNES 85")], f"gil -> {command}")
             return ok([op("RemoveGil", i=[a["gil"]])])
-        if n == "party_char":
-            # 3F puts a character in party n (1-3) or out of the parties (0): the PR's join SysCall
-            # (from the recruit bits) already puts a new member in; out of the parties = reserve
-            c = a["char"]
-            if a["party"]:
-                return ok([], "party slot")
-            if c >= 14:
-                return ok([], "guest out")
-            return ok([op("SysCall", s=[RESERVE + PR_NAMES[c]], comment=f"SNES 3F {c:02X} 00")])
+        if n == "party_char" and self.party_command:
+            return self.party_change(ins)
         if n in ("tint_bg", "tint_sprites", "tint_bg_range", "tint_sprite_range", "color_add", "color_sub",
                  "color_range"):
             v = a.get("tint", a.get("v", a.get("color", 0)))
@@ -1373,17 +1431,21 @@ class Translator:
             return ok([op("ColorFade", r=[0.35])], "approx")
         if n == "name_menu" and a["char"] < len(PR_NAMES):
             return ok([op("SysCall", s=[NAMING + PR_NAMES[a["char"]]])])
-        if n == "party_set" and all(a[k] in PARTY_IDS or a[k] == 0xFF for k in ("c1", "c2", "c3", "c4")):
-            # 3C c1-c4: the party is these characters (FF none) -> the PR's OrganizePartySlot [party 1, four members
-            # (PARTY_IDS, -2 none), 0], its form in vanilla's paired scenes (CA/9FBF 3C 01 09 FF FF = [1, 2, 10, -2, -2, 0])
-            ids = [PARTY_IDS[a[k]] if a[k] != 0xFF else -2 for k in ("c1", "c2", "c3", "c4")]
-            return ok([op("OrganizePartySlot", i=[1] + ids + [0],
-                          comment="SNES 3C %s" % " ".join("%02X" % a[k] for k in ("c1", "c2", "c3", "c4")))])
+        if n == "party_set" and self.party_command:
+            # 3C c1-c4 picks whom the party's four slots show (C0/A0D8 fills $07FB only): nobody enters or leaves (that is
+            # 3F's work), the first is who walks -> `party_command`_order
+            chars = [a[k] for k in ("c1", "c2", "c3", "c4") if a[k] != 0xFF]
+            ids = [self.party_id(c, ins.off) for c in chars]
+            if ids and None not in ids:
+                return ok([op("SysCall", s=[f"{self.party_command}_order " + " ".join(map(str, ids))],
+                              comment="SNES 3C %s" % " ".join("%02X" % a[k] for k in ("c1", "c2", "c3", "c4")))], "party order")
         if n == "party_menu" and 1 <= a["parties"] & 0x7F <= 3:
             # bit 7 of the count is a mode bit (vanilla's own 99 81/82/83: the WoR party change CA/CB95, the final
             # dungeon's split): the PR's party menu for that many parties either way
+            # (the bare `party_command` after it: the party chosen there is what the scene goes on with)
             return ok([op("SysCall", s=[PARTY_MENU.format("１２３"[(a["parties"] & 0x7F) - 1])],
-                          comment="SNES 99 %02X" % a["parties"] if a["parties"] > 0x80 else "")])
+                          comment="SNES 99 %02X" % a["parties"] if a["parties"] > 0x80 else "")]
+                      + ([op("SysCall", s=[self.party_command])] if self.party_command else []))
         if n == "timer_start" and self.timer_command:
             # A0: field timer n (0-3) running `frames`, then its event -> `timer_command`_start <n> <frames> <flags>
             # <script>: the event as a script of this room; flags = zz & F0 (bits 4-6 show a countdown)
@@ -1430,10 +1492,19 @@ class Translator:
                 # one character: PrKit's KIT:unequip (plugin/PrKit/Ff6/FieldEquip.cs), the PR character id
                 return ok([op("SysCall", s=[f"{self.unequip_command} {a['char'] + 1}"],
                               comment=f"SNES 8D: character {a['char']} unequipped")], "unequip one character")
+        if n == "char_props" and a["char"] < 0x10 and (a["props"] < 14 or a["props"] in GUEST_IDS):
+            self.guests[a["char"]] = a["props"]      # who the character's slot is from here on (party_id)
         if n in ("char_props", "char_name") and a["char"] < 14 and a["char"] == a.get("props", a.get("name")):
             # 40 c c / 7F c c: character c gets its own properties / name back, which the PR's join (and its naming)
             # gives a character: nothing to do
             return ok([], "own properties: the PR's join")
+        if n in ("char_props", "char_name") and a["char"] < 0x10 and a.get("props", a.get("name")) in \
+                {p for _, p in self.props_given(a["char"], ins.off - 0x40, ins.off + 0x40)} & set(GUEST_IDS):
+            # 40 c p / 7F c p: the slot is a guest from here on (Banon, a ghost, a moogle...); the PR's guests are
+            # characters of their own, with their own properties and names (GUEST_IDS, party_id)
+            return ok([], "a guest: the PR's own character")
+        if n == "char_level_avg" and a["char"] < 14 and self.level_command:
+            return ok([op("SysCall", s=[f"{self.level_command} {a['char'] + 1}"], comment="SNES 77 %02X" % a["char"])], "level")
         if n == "if_battle_bit_clear" and a.get("bit") == 0x40:
             prev = self.prog.code.get((ins.off - 3, ins.mode))
             if prev is not None and prev.name == "battle":
@@ -1449,6 +1520,53 @@ class Translator:
                  "obj_touch_on", "obj_touch_off"):
             return ok([], "no-op")
         return self.left(ins)
+
+    def note_use(self, bit, how, off):
+        """Notes a set, clear or test of a bit kept in a flag of the mod's own (half_tied)."""
+        if not maps()["flags"].get(bit):
+            self.bit_use[(bit, how)].add(off)
+
+    def props_given(self, c, first, end):
+        """[(address, properties)] of the 40s that give SNES character c properties in the code from `first` to `end`."""
+        return [(o, i.args["props"]) for o in range(first, end) if (i := self.prog.code.get((o, "field"))) is not None
+                and i.name == "char_props" and i.args["char"] == c]
+
+    def party_id(self, c, off):
+        """The PR's character status id for SNES character c in a party command at `off`: the fourteen SNES + 1; a guest
+        slot (0E, 0F), or one of the fourteen's played by somebody else (the ghosts and the moogles take them over), by the
+        properties this script gave it, else the last ones given in the code before the command, else the opening's
+        soldiers (PARTY_IDS). None: a guest the PR has no character for."""
+        props = self.guests.get(c)
+        if props is None:
+            props = next((p for _, p in reversed(self.props_given(c, off - 0x100, off))), None)
+        if props is None:
+            return PARTY_IDS.get(c)
+        return props + 1 if props < 14 else GUEST_IDS.get(props)
+
+    def party_change(self, ins):
+        """3F c n: character c goes to party n (1-3), or out of every party (0) -> `party_command` <PR id>:<party>, one
+        command for a run of them (the party changes once, and never stands empty in between)."""
+        start, run = party_run(self.prog, ins.off, ins.mode)
+        moves = []
+        for i in run:
+            c, party = i.args["char"], i.args["party"] & 7
+            party = party if party <= 3 else 0       # 4-7: no party of the PR's (nor one the party menu shows)
+            if c >= 0x10:
+                continue                             # an NPC object: its party number shows nowhere, no character moves
+            who = self.party_id(c, i.off)
+            if who is None and not party:
+                continue                             # a guest the PR has no character for never joined
+            if who is None:
+                return self.left(ins, "a guest the PR has no character for") if ins.off == i.off else ([], True)
+            moves.append(f"{who}:{party}")
+        self.done[ins.cls] += 1
+        if ins.off != start:
+            return [], True
+        self.report[("party", "3F -> " + self.party_command)] += 1
+        if not moves:
+            return [], True
+        return [op("SysCall", s=[f"{self.party_command} " + " ".join(moves)],
+                   comment="SNES 3F " + ", ".join("%02X:%d" % (i.args["char"], i.args["party"]) for i in run))], True
 
     def switch(self, ins):
         """BE (jump to the first case whose case bit is set) after a compare, a facing copy or a party load -> the
@@ -1470,6 +1588,9 @@ class Translator:
             scope = self.CASE_SCOPE[self.case_kind]
             return [op("BranchByCharacter", i=[k + 1, 0, scope, f"@L_{tgt:06X}"], comment=f"SNES BE case {k}")
                     for k, tgt in cases if k < 14]
+        if self.case_kind == "count":
+            return [op("BranchByNumOfMember", i=[0, k + 1, f"@L_{tgt:06X}"], s=[EQ], comment=f"SNES BE case {k}")
+                    for k, tgt in cases if k < 4]
         return None
 
     def case_cond(self, ins, any_of):
@@ -1535,6 +1656,16 @@ class Translator:
                     return [op("Branch", i=[idx, val, to], s=[cat, FLIP[sym] if negate else sym, "imm"],
                                comment=f"SNES compare bit {b:03X}")]
                 return split(terms, None, per)
+        if self.case_kind == "count":
+            size = [(b, w) for b, w in bits if b in COUNT_BITS]
+            if size:
+                # "the party has n members" -> BranchByNumOfMember [0, n, target]
+                self.report[("flow", "party size")] += 1
+
+                def per(b, w, to, negate):
+                    return [op("BranchByNumOfMember", i=[0, b - 0x1A0 + 1, to], s=[EQ if w != negate else FLIP[EQ]],
+                               comment=f"SNES case bit {b:03X}: party size")]
+                return split(size, None, per)
         if self.case_kind in self.CASE_SCOPE:
             case = [(b, w) for b, w in bits if b in CASE_BITS]
             if case:
@@ -1716,7 +1847,7 @@ class Translator:
         return out
 
     def condition_matches_any(self, ins):
-        return ins.op >= 0xC8
+        return E.matches_any(ins.op)
 
     def cond(self, ins):
         """Branch chains on mapped flags. A bit of the case word (1A0-1AF: party checks
@@ -1746,14 +1877,16 @@ class Translator:
         cased = self.case_cond(ins, any_of)
         if cased is not None:
             return cased
-        static = [(b, w) for b, w in bits if b in STATIC_ENGINE_BITS]
+        known = {b: self.known_bit(b) for b, _ in bits}
+        static = [(b, w) for b, w in bits if known[b] is not None]
         if static:
-            # engine bits with a known value when the party walks in (STATIC_ENGINE_BITS): the condition is decided,
-            # or loses those terms
-            self.report[("flow", "engine bit (as on a walk-in)")] += 1
-            met = [STATIC_ENGINE_BITS[b] == w for b, w in static]
-            rest = [(b, w) for b, w in bits if b not in STATIC_ENGINE_BITS]
-            jump = [op("Jump", i=[t], comment="SNES bits %s as on a walk-in" % " ".join("%03X" % b for b, _ in static))]
+            # bits with a known value (engine bits when the party walks in, bits nothing ever changes): the condition is
+            # decided, or loses those terms
+            for b, _ in static:
+                self.report[("flow", "engine bit (as on a walk-in)" if b in STATIC_ENGINE_BITS else "a bit that never changes")] += 1
+            met = [known[b] == w for b, w in static]
+            rest = [(b, w) for b, w in bits if known[b] is None]
+            jump = [op("Jump", i=[t], comment="SNES bits always as here: %s" % " ".join("%s%03X" % ("-+"[known[b]], b) for b, _ in static))]
             if any_of:
                 if any(met):
                     return jump
@@ -1768,41 +1901,51 @@ class Translator:
             ins2.args = dict(a, bits=rest)
             return self.cond(ins2)
         out = []
-        tests = []
+        tests = []                      # ([PR flags or variables], wanted): a term holds when "any of them is 1" is wanted
         for b, want in bits:
             if b == GIL_SHORT:
-                tests.append(("MapLocalVariable", 0, 0 if want else 1))
-                continue
-            if b in ENGINE_BITS and b not in self.story_engine_bits:
+                tests.append(([("MapLocalVariable", 0)], not want))
+            elif b in ENGINE_BITS and b not in self.story_engine_bits:
                 self.stubs["flow"] += 1
                 self.report[("flow", "stub:case_bit" if b < 0x1B0 else "stub:engine_bit")] += 1
                 tests.append(None)
-                continue
-            if b in SCRATCH:
+            elif b in SCRATCH:
                 k = b - SCRATCH.start
-                tests.append(("MapLocalVariable" if k < 8 else "AreaLocalVariable", k & 7, 1 if want else 0))
-                continue
-            cat, idx = self.flag(b)
-            tests.append((cat, idx, 1 if want else 0))
+                tests.append(([("MapLocalVariable" if k < 8 else "AreaLocalVariable", k & 7)], want))
+            elif b in NPC_BITS and self.untied(b):
+                # whether an NPC shows: the PR keeps that in its entity layers (npc_show_bit sets it there), no flag has it
+                self.stubs["flow"] += 1
+                self.report[("flow", "stub:npc_bit")] += 1
+                tests.append(None)
+            elif b in maps()["either"] and b not in self.own_bits:
+                tests.append((maps()["either"][b], want))
+            else:
+                self.note_use(b, "test", ins.off)
+                tests.append(([self.flag(b)], want))
         if any(x is None for x in tests):
             # a test of the engine's bits (the case word after DE-E4 or a word compare; the field
-            # code's own bits): dropped from the condition (an "all" takes it as met, an "any" as
+            # code's own bits) or an NPC's: dropped from the condition (an "all" takes it as met, an "any" as
             # not met), noted
             out.append(op("SysCall", s=["SNES:case_test"], comment=f"{E.fmt(ins.off)} {ins.raw.hex(' ').upper()}"))
             tests = [x for x in tests if x is not None]
             if not tests:
                 return out
+
+        def term(n, holds, to):
+            # jump to `to` when term n holds (or, `holds` False, when it doesn't)
+            flags, want = tests[n]
+            if len(flags) == 1:
+                return [op("Branch", i=[flags[0][1], int(want == holds), to], s=[flags[0][0], EQ, "imm"])]
+            some = f"some_{ins.off:06X}_{n}"
+            ops = [op("Branch", i=[idx, 1, to if want == holds else "@" + some], s=[cat, EQ, "imm"]) for cat, idx in flags]
+            return ops if want == holds else ops + [op("Jump", i=[to]), lab(some)]
+
         if any_of or len(tests) == 1:
-            for cat, idx, v in tests:
-                out.append(op("Branch", i=[idx, v, t], s=[cat, EQ, "imm"]))
-            return out
+            return out + [o for n in range(len(tests)) for o in term(n, True, t)]
         # all of n: any test failing skips the jump
         skip = f"skip_{ins.off:06X}"
-        for cat, idx, v in tests:
-            out.append(op("Branch", i=[idx, 1 - v, f"@{skip}"], s=[cat, EQ, "imm"]))
-        out.append(op("Jump", i=[t]))
-        out.append(lab(skip))
-        return out
+        out += [o for n in range(len(tests)) for o in term(n, False, "@" + skip)]
+        return out + [op("Jump", i=[t]), lab(skip)]
 
     def repeat(self, ins, sub):
         """B0 n ... B1: the loop body (straight-line, up to the B1) unrolled n times (up to 32)."""
@@ -1868,8 +2011,14 @@ class Translator:
         script = t.translate(entry, returns=returns)
         self.after.append((name, script, self.pr_map))
         self.after.extend(t.after)
+        self.take_counts(t)
+
+    def take_counts(self, t):
+        """Adds a continuation script's counts and needs to this script's."""
         for k in ("report", "stubs", "done", "stub_at", "needs_formations", "needs_npcs"):
             getattr(self, k).update(getattr(t, k))
+        for use, at in t.bit_use.items():
+            self.bit_use[use] |= at
 
     def game_over_check(self, t):
         """True when the routine at `t` is the battle loss check: `if_battle_bit_clear 40 -> R;
@@ -1968,8 +2117,7 @@ class Translator:
             script = t.translate(cont)
             self.after.append((after, script, pr_name))
             self.after.extend(t.after)
-            for k in ("report", "stubs", "done", "stub_at", "needs_formations", "needs_npcs"):
-                getattr(self, k).update(getattr(t, k))
+            self.take_counts(t)
         iv = [pr_id, point] + ([0, 0, 1 if ins.op == 0x6B else 0, 0] if after else [])
         return [op("ChangeMap", i=iv, s=[after] if after else [],
                    comment=f"SNES map {a['map']} ({a['x']},{a['y']}) -> {pr_name} ({x},{y}), point {point} at ({px},{py})"),
@@ -2084,6 +2232,36 @@ def _event_ways_in(prog, shared=3):
 
 
 # --- tile changes (73/74) ------------------------------------------------------------------------------------------
+def party_run(prog, off, mode="field"):
+    """(its start, its instructions) of the run of consecutive 3F (party_char) commands holding `off`; one that something
+    jumps to starts a run of its own."""
+    at = lambda o: i if (i := prog.code.get((o, mode))) is not None and i.name == "party_char" else None
+    start = off
+    while start not in prog.callers and at(start - 3) is not None:
+        start -= 3
+    run = [at(start)]
+    while (i := at(run[-1].off + 3)) is not None and i.off not in prog.callers:
+        run.append(i)
+    return start, run
+
+
+def half_tied(prog, uses):
+    """What stays open about the story bits kept in flags of a mod's own: {bit: (the tests, the events that set or clear it
+    but weren't translated)}, for bits the translated scripts test and none of them changes. Such a test always sees the
+    flag as it starts: vanilla's PR scenes don't know the flag (the bit wants a tie, or its event a translation).
+    `uses`: the translators' bit_use tables."""
+    seen = collections.defaultdict(set)
+    for table in uses:
+        for use, at in table.items():
+            seen[use] |= at
+    out = {}
+    for bit in sorted({bit for bit, how in seen if how == "test"}):
+        if (bit, "set") not in seen and (bit, "clear") not in seen:
+            where = prog.bit_uses().get(bit, {})
+            out[bit] = (sorted(seen[(bit, "test")]), sorted(where.get("set", []) + where.get("clear", [])))
+    return out
+
+
 def unequip_run(prog, off, mode="field"):
     """The start of the run of consecutive 8D (char_unequip) holding `off` when that run unequips all 14 characters
     (0-13), else None."""

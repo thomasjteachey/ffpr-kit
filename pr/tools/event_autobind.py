@@ -286,7 +286,6 @@ def _removal_targets(rows, index, rooms, vanilla_prog):
 
 
 # --- entities the PR room lacks --------------------------------------------------------------------------------------
-NPC_INIT_TABLE = 0x00E0A0    # C0/E0A0: the NPC show bits (300-6FF) the field code sets for a new game (128 bytes)
 STANDIN_LOOK = 51            # a PR townsperson (the guard) for an SNES sprite the PR has no look for
 FIRST_ENTITY_ID = 5000       # entity / Tiled object ids of added objects (the PR's own stay far below)
 SPAWN_NPC, SPAWN_TILE = "KitNPC_%d_%d", "KitTile_%d_%d_%d"
@@ -307,7 +306,7 @@ def npc_records(rom, m):
 
 def show_bits(rom, prog):
     """(bits on at a new game, bits some reachable event sets, bits some reachable event clears) of the NPC range."""
-    init = {0x300 + 8 * i + k for i in range(0x80) for k in range(8) if rom.data[NPC_INIT_TABLE + i] >> k & 1}
+    init = {0x300 + 8 * i + k for i in range(0x80) for k in range(8) if rom.data[E.NPC_INIT_TABLE + i] >> k & 1}
     sets, clears = set(), set()
     for ins in prog.code.values():
         if ins.name in ("bit_set", "bit_clear") and isinstance(ins.args.get("bit"), tuple):
