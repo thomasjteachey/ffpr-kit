@@ -645,7 +645,7 @@ class LoadsAs(unittest.TestCase):
         rom = object.__new__(EV.Rom)
         rom.data = bytes(data)
         rom.at = {k: (v[0], v[1], maps) for k, v in EV.TABLES.items() if isinstance(v, tuple)}
-        rom.cond_overrides = lambda: ({}, [])
+        rom.vanilla = None                       # no hooks of a mod to look for
         return rom
 
     def test_triggers_and_npcs_are_the_ids_and_exits_its_own(self):

@@ -454,7 +454,7 @@ class RoomPairsTest(unittest.TestCase):
     def test_file(self):
         import ff5_events as EV
         doc = EV.room_pairs()
-        for m, rows in doc["pairs"].items():
+        for m, rows in (r for pairs in (doc["pairs"], doc["after"]["pairs"]) for r in pairs.items()):
             by = {}
             for r in rows:
                 self.assertIn(len(r), (3, 4), m)
@@ -463,6 +463,8 @@ class RoomPairsTest(unittest.TestCase):
                 self.assertTrue(len(parts) == 1 or all(len(r) == 4 for r in parts), f"{m} {room}: each part says its cells")
         self.assertEqual(EV.part_area(315, "Map_30230", -32, 52), (32, 0, 63, 63))
         self.assertIsNone(EV.part_area(221, "Map_30190", 9, 7))
+        # a room across the edge the SNES map wraps at, among the pairs taken after the twins
+        self.assertEqual(EV.part_area(463, "Map_30540", 1, -49), (0, 49, 63, 63))
 
     def test_rooms_in_use(self):
         import ff5_events as EV
@@ -481,6 +483,55 @@ class RoomPairsTest(unittest.TestCase):
         with unittest.mock.patch.object(EV, "room_size", lambda name: (20, 20)):
             got = EV.rooms_in_use(Rom, {10: [shared], 11: [shared, alone], 12: []})
         self.assertEqual(got, {10: [shared], 11: [alone], 12: []})     # 11 has nothing in A, 10 has; B is nobody else's
+
+
+class SpotListsTest(unittest.TestCase):
+    """The case lists a mod's own code swaps in at set spots (ff5_mod_code): a trigger's cell, the cell a talk is from."""
+
+    HOOK, LIST, TABLE = 0xC0F000, 0x22A0, 0xCE0000
+
+    def roms(self, site, blocks):
+        """(mod, vanilla): a hook at `site` to code that has `blocks` [(map, x, y, start, end)]."""
+        van = bytearray(b"\xEA" * 0x200000)
+        mod = bytearray(van)
+        mod[site & 0x3FFFFF:(site & 0x3FFFFF) + 4] = b"\x5C" + self.HOOK.to_bytes(3, "little")
+        code = b""
+        for m, x, y, start, end in blocks:
+            def word(v):
+                return v.to_bytes(2, "little")
+            code += (b"\xAD\xD6\x0A\xC9" + word(m) + b"\xD0\x12"             # LDA $0AD6 / CMP #map / BNE
+                     + b"\xAD\xD8\x0A\xC9" + word(y << 8 | x) + b"\xD0\x0A"    # LDA $0AD8 / CMP #yx / BNE
+                     + b"\xA9" + word(start) + b"\x85\x23\xA9" + word(end) + b"\x85\x26"
+                     + b"\x4C\x00\xF8")                                      # JMP
+        code += b"\xBF" + self.TABLE.to_bytes(3, "little") + b"\x85\x23\x6B"     # the game's own: LDA table,X
+        at = self.HOOK & 0x3FFFFF
+        mod[at:at + len(code)] = code
+        return bytes(mod), bytes(van)
+
+    def test_each_reads_its_own_hook(self):
+        import ff5_mod_code as MC
+        want = [{"map": 280, "x": 8, "y": 7, "start": 0x22A0, "end": 0x22A9, "base": self.TABLE}]
+        for site, mine, other in ((MC.TRIGGER_CONDS, MC.cond_overrides, MC.npc_overrides),
+                                  (MC.NPC_CONDS, MC.npc_overrides, MC.cond_overrides)):
+            mod, van = self.roms(site, [(280, 8, 7, 0x22A0, 0x22A9)])
+            self.assertEqual(list(mine(mod, van)), want)
+            self.assertEqual(list(other(mod, van)), [])
+            self.assertEqual(list(mine(van, van)), [])
+
+    def test_the_npc_beside_the_cell_talks_by_it(self):
+        import ff5_events as EV
+        import ff5_mod_code as MC
+        rom = object.__new__(EV.Rom)
+        rom.data, rom.vanilla = b"mod", b"vanilla"
+        rom.at = {"npcScript": (0, 0, 900)}
+        rom._npcs = lambda: {280: [(0, 5, 8, 6), (1, 6, 20, 20)], 281: [(0, 5, 8, 6)]}
+        rom.loads_as = lambda: {}
+        with unittest.mock.patch.object(MC, "npc_overrides", lambda mod, van: [
+                {"map": 280, "x": 8, "y": 7, "start": 0x10, "end": 0x19, "base": self.TABLE}]):
+            slots, spans = rom.npc_overrides()
+            self.assertEqual(slots, {(280, 0): 900})
+            self.assertEqual(spans, [(EV.hirom(self.TABLE) + 0x10, EV.hirom(self.TABLE) + 0x19)])
+            self.assertEqual(rom.npcs(), {280: [(0, 900, 8, 6), (1, 6, 20, 20)], 281: [(0, 5, 8, 6)]})
 
 
 class ScriptWeightsTest(unittest.TestCase):

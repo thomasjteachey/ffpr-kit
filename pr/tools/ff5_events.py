@@ -568,6 +568,24 @@ class Rom:
         return spots, spans
 
     @lru_cache(maxsize=None)
+    def npc_overrides(self):
+        """({(map, slot): NPC script index}, [(start, end) file offsets of the extra lists]): cond_overrides for talking:
+        the NPCs beside a cell from which the mod's own code gives the talk a case list of its own
+        (ff5_mod_code.npc_overrides: Career Day's Odin, who waits for a flag). The extra lists follow the table's own."""
+        if self.vanilla is None:
+            return {}, []
+        import ff5_mod_code as MC
+        count, rows = self.at["npcScript"][2], self._npcs()
+        slots, spans = {}, []
+        for o in MC.npc_overrides(self.data, self.vanilla):
+            beside = [k for k, _sc, x, y in rows.get(o["map"], ()) if abs(x - o["x"]) + abs(y - o["y"]) == 1]
+            if beside:
+                b = hirom(o["base"])
+                spans.append((b + o["start"], b + max(o["start"], o["end"])))
+                slots.update({(o["map"], k): count + len(spans) - 1 for k in beside})
+        return slots, spans
+
+    @lru_cache(maxsize=None)
     def cond_lists(self):
         return [cases(self.data[s:e]) for s, e in self.records("eventCond") + self.cond_overrides()[1]]
 
@@ -575,7 +593,7 @@ class Rom:
     def npc_scripts(self):
         """[(cases, notes, the NPC's own line ids)]: the case list runs to F0, the lines (words) follow it."""
         out = []
-        for s, e in self.records("npcScript"):
+        for s, e in self.records("npcScript") + self.npc_overrides()[1]:
             raw = bytes(self.data[s:e])
             i = 0
             while i < len(raw) and raw[i] != 0xF0:
@@ -602,15 +620,19 @@ class Rom:
                 out[m] = k
         return out
 
-    @lru_cache(maxsize=None)
-    def npcs(self):
-        """{map: [(slot, NPC script, x, y)]} (NPC properties: 7-byte records), a map that loads under another's id
-        with that one's."""
-        rows = {m: [(k, (self.data[j] | self.data[j + 1] << 8) & 0x3FFF, self.data[j + 3] & 0x3F,
+    def _npcs(self):
+        """{map: [(slot, NPC script, x, y)]} (NPC properties: 7-byte records), by the id a map loads under."""
+        return {m: [(k, (self.data[j] | self.data[j + 1] << 8) & 0x3FFF, self.data[j + 3] & 0x3F,
                      self.data[j + 4] & 0x3F) for k, j in enumerate(range(s, e - 6, 7))]
                 for m, (s, e) in enumerate(self.records("npcProp"))}
-        ids = self.loads_as()
-        return {m: rows.get(ids.get(m, m), []) for m in rows}
+
+    @lru_cache(maxsize=None)
+    def npcs(self):
+        """_npcs, a map that loads under another's id with that one's; an NPC the mod's code gives its own case list
+        (npc_overrides) has that script."""
+        rows, ids, own = self._npcs(), self.loads_as(), self.npc_overrides()[0]
+        return {m: [(k, own.get((ids.get(m, m), k), sc), x, y) for k, sc, x, y in rows.get(ids.get(m, m), [])]
+                for m in rows}
 
     @lru_cache(maxsize=None)
     def npc_sprites(self):
@@ -709,8 +731,9 @@ def room_pairs():
 
 def part_area(m, rname, dx, dy):
     """(x0, y0, x1, y1): the SNES cells a part of a map takes in a PR room that holds several, or None (all)."""
-    return next((tuple(r[3]) for r in room_pairs()["pairs"].get(str(m), ()) if r[:3] == [rname, dx, dy] and len(r) > 3),
-                None)
+    fix = room_pairs()
+    return next((tuple(r[3]) for pairs in (fix["pairs"], fix["after"]["pairs"]) for r in pairs.get(str(m), ())
+                 if r[:3] == [rname, dx, dy] and len(r) > 3), None)
 
 
 @lru_cache(maxsize=None)
@@ -1190,6 +1213,10 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         # the mod's own condition lists for set trigger spots (its key item locks): SNES map, cell, the entry used
         extra["cond_overrides"] = [{"snes_map": m, "x": x, "y": y, "entry": TRIGGER_BASE + k}
                                    for (m, x, y), k in sorted(spots.items())]
+    talks = rom.npc_overrides()[0]
+    if talks:
+        # the same for its NPCs: SNES map, NPC slot, the entry used
+        extra["npc_overrides"] = [{"snes_map": m, "npc": s, "entry": NPC_BASE + k} for (m, s), k in sorted(talks.items())]
     # the NPC switches a new game starts with (the game copies the table into its NPC flags): the VM starts from them, so
     # NPCs the mod shows from the start (its warp area's stars) aren't hidden
     a, n = INIT_NPC_SWITCH
