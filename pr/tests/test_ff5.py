@@ -410,6 +410,26 @@ class LineMapTest(unittest.TestCase):
         self.assertEqual(SL.place(mod, van, lmap), {"K2": "B!", "K4a": "D", "K4b": "E"})
         self.assertEqual(SL.place(mod, van, lmap, owned_lines={2}), {"K4a": "D", "K4b": "E"})
 
+    def test_every_line_has_text(self):
+        """The saved map: each of FF V's 2160 lines is told, by PR keys or in our words, and none in RPGe's."""
+        import ff5_line_map as LM
+        import snes_wording as W
+        keys, own = LM.load(min_score=0, max_keys=99), LM.load_own()
+        self.assertEqual(set(range(2160)) - set(keys) - set(own), set())
+        self.assertEqual(keys[412], ["N101_C00_055_01_02"])           # Walse's guard ("I'll never let anyone near...")
+        index = W.load(W.path("ff5"))
+        self.assertEqual({i: t for i, t in own.items() if W.share(t, index) >= W.COPIED}, {})
+        with open(os.path.join(HERE, "..", "data", "ff5_line_choices.json"), encoding="utf-8") as f:
+            hand = json.load(f)
+        self.assertEqual({int(i): t for i, t in hand["text"].items()}, own)
+        self.assertEqual({int(i): k for i, k in hand["keys"].items()}, {int(i): keys[int(i)] for i in hand["keys"]})
+
+    @unittest.skipUnless(HAVE_ROM and HAVE_DISASM, "needs the RPGe ROM and the disassembly's tables")
+    def test_the_wording_index_is_the_scripts(self):
+        import ff5_line_map as LM
+        import snes_wording as W
+        self.assertEqual(LM.wording(), W.load(W.path("ff5")))
+
     @unittest.skipUnless(HAVE_ROM and os.path.exists(os.path.join(HERE, "..", "data", "ff5_line_map.json")),
                          "needs the RPGe ROM and data/ff5_line_map.json")
     def test_vanilla(self):
