@@ -488,8 +488,11 @@ def run_batch(workshop, path, machine, wait=180):
     r = subprocess.run(cmd, cwd=workshop, capture_output=True, text=True, encoding="utf-8", errors="replace")
     tail = (r.stdout + r.stderr)[-1200:]
     out = []
+    with open(path, encoding="utf-8") as f:
+        runs = [r["name"] for r in json.load(f)["runs"]]
     for f in sorted(set(os.listdir(logs)) - before):
-        if f.endswith(".log"):
+        # this batch's own runs: other batches write their logs here while it waits its turn
+        if f.endswith(".log") and any(f"_{r}@" in f or f"_{r}." in f for r in runs):
             out.append(os.path.join(logs, f))
     return out, tail
 
@@ -607,7 +610,8 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
             records, marker = compare.snes_records(port, image, need, cache, say=say)
         bits = {c["id"]: start_bits(records, marker, c["events"]) for c in todo if c["events"]}
         # the port under the name its files carry (a Magicite folder's name is the port's)
-        name = f"walk-{port.name}"
+        # (and a mark of this checkout: another checkout's walk of the same port can be in the same machine's queue)
+        name = f"walk-{port.name}-{hashlib.sha256(os.path.abspath(work).lower().encode()).hexdigest()[:4]}"
         dest = os.path.join(work, "ports", port.name, "CdAudit")
         shutil.rmtree(os.path.dirname(dest), ignore_errors=True)
         shutil.copytree(port.port, dest)
