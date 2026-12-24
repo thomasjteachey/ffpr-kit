@@ -68,8 +68,9 @@ namespace PrKit.Events
                 }
                 return (x - Dx, y - Dy);
             }
-            // the SNES map's step triggers no PR object stands for (the room's "steps"): SNES cell -> its entry. The
-            // router starts one when the party steps on the cell (SnesEventRouter.Stepped)
+            // the SNES map's step triggers no PR object stands for, or only one that can be missing (the room's
+            // "steps"): SNES cell -> its entry. The router starts one when the party steps on the cell
+            // (SnesEventRouter.Stepped)
             public readonly Dictionary<(int X, int Y), int> Steps = new Dictionary<(int, int), int>();
         }
         // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties).
@@ -81,7 +82,9 @@ namespace PrKit.Events
         //            remaster's own action otherwise
         //   StandIn  a scripted object in an SNES NPC's place: the entry while that NPC's switch is set, nothing once
         //            it is off (the object's own script never runs)
-        public enum TriggerRole { Plain = 0, Pass = 1, Gated = 2, StandIn = 3 }
+        //   Beside   next to a step trigger's cell: it shows the entry's change of the room. An action on it starts the
+        //            entry, and so does the cell itself (the room's Steps)
+        public enum TriggerRole { Plain = 0, Pass = 1, Gated = 2, StandIn = 3, Beside = 4 }
         public sealed class Trigger
         {
             public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1;

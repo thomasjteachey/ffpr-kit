@@ -650,7 +650,7 @@ class OwnedMapsTest(unittest.TestCase):
         self.assertEqual(EV.NS.room_changes(Rom, {"30": {"rooms": [room]}}, {30}, entries), 2)
         # the wall's own script; the stairs beside the moved trigger, without their fight; not the ones two cells off
         self.assertEqual(room["shows"], {"1": ["sc_wall", [5]], "2": ["sc_stairs_1", [5]]})
-        self.assertEqual(room["triggers"][-1], ["tile", 10, 10, 101, -1, -1, 2])
+        self.assertEqual(room["triggers"][-1], ["tile", 10, 10, 101, -1, -1, 2, 4])
         self.assertEqual(room["cut"], [3])
 
 

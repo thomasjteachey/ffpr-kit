@@ -44,7 +44,7 @@ def jobs(seed):
         if int(m) not in seed.owned:
             continue
         for r in d.get("rooms", []):
-            for kind, x, y, entry in answered(r):
+            for kind, x, y, entry in answered(seed, r):
                 for e in ev.entry_events(entry):
                     out.setdefault(e, (int(m), x, y, f"{kind} at ({x},{y}) of {seed.place(int(m))}"))
     return out

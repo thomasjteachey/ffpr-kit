@@ -115,12 +115,14 @@ def _hide_guard(ms, pc):
     return None
 
 
-def walk(script, goal_layer=None, goal_entity=None, fixed=None, limit=400, max_states=60000, fails=False):
+def walk(script, goal_layer=None, goal_entity=None, fixed=None, limit=400, max_states=60000, fails=False, guards=True):
     """Ways from the Main entry to the script's end that add `goal_layer` (None: any) and leave
     `goal_entity` not hidden (None: any). Each: {"flags": {(cat, index): value}, "party": {character:
     present}} with what the way assumed (values the script set itself aren't in it). `fixed` values
-    are taken as known instead of forked on. fails=True: every way to the end, each with "ok", and
-    None when there were more than `limit` (or the walk stopped early)."""
+    are taken as known instead of forked on. fails=True: every way to the end, each with "ok", the "layers"
+    it added and the entities it left "hidden", and None when there were more than `limit` (or the walk
+    stopped early). guards=False: a guard that hides another entity than the goal is followed like any
+    branch (endings: every entity's own answer)."""
     ms = script.get("Mnemonics") or []
     start, end = _main_entry(script)
     fixed = dict(fixed or {})
@@ -147,7 +149,8 @@ def walk(script, goal_layer=None, goal_entity=None, fixed=None, limit=400, max_s
                 hid = dict(hidden)
                 ok = (goal_layer in (None, DEFAULT_LAYER) or goal_layer in layers) and not hid.get(goal_entity, False)
                 if ok or fails:
-                    found.append({"flags": {k: _pick(k[0], v) for k, v in assumed.items()}, "party": dict(party), "ok": ok})
+                    found.append({"flags": {k: _pick(k[0], v) for k, v in assumed.items()}, "party": dict(party), "ok": ok,
+                                  "layers": layers, "hidden": frozenset(e for e, h in hid.items() if h)})
                 break
             if mn in ("Exit", "Return"):
                 if not calls:
@@ -187,7 +190,7 @@ def walk(script, goal_layer=None, goal_entity=None, fixed=None, limit=400, max_s
                 if isinstance(cur, int):
                     pc = tgt if test(cur, val) else pc + 1
                     continue
-                guard = _hide_guard(ms, pc)
+                guard = _hide_guard(ms, pc) if guards else None
                 if guard is not None and goal_entity not in guard:
                     pc = tgt            # hides someone else: no effect on the way, no assumption
                     continue
@@ -221,6 +224,58 @@ def walk(script, goal_layer=None, goal_entity=None, fixed=None, limit=400, max_s
     if fails and (stack or states >= max_states):
         return None
     return found
+
+
+def endings(script, fixed):
+    """{(layers added, entities hidden)}: every state the load script can leave the room in when the flags in
+    `fixed` have those values, or None when there are too many ways to tell."""
+    ways = walk(script, fixed=fixed, fails=True, guards=False)
+    return None if ways is None else {(w["layers"], w["hidden"]) for w in ways}
+
+
+class Layouts:
+    """Which of a room's objects a port's player can meet. A port's story runs on its own state, so the remaster's
+    story flags stay as a new game has them (0), but for the ones the port maps to that state (`native_flags`, a
+    package's rows [segment, index, bit(, 1: always set)]); an object on a story layout that waits for any other
+    flag never comes, and one the room's script hides without it never shows.
+    objects(room) -> [(file, type, x, y, properties)]; script(room) -> the room's load script or None."""
+
+    def __init__(self, objects, script, native_flags):
+        self.objects, self.script = objects, script
+        self.mapped = {(f"ScenarioFlag{r[0] + 1}", r[1]): 1 if len(r) > 3 and r[3] else None for r in native_flags or ()}
+        self._rooms = {}
+
+    def _room(self, room):
+        """({entity id: {layer}}, the room's endings or None: anything goes)."""
+        if room not in self._rooms:
+            layers = {}
+            for fn, _t, _x, _y, p in self.objects(room):
+                if "entity_id" in p:
+                    layers.setdefault(p["entity_id"], set()).add(fn.removesuffix(".json"))
+            script = self.script(room)
+            ends = {(frozenset(), frozenset())} if script is None else endings(script, self._fixed(script))
+            self._rooms[room] = layers, ends
+        return self._rooms[room]
+
+    def _fixed(self, script):
+        out = {}
+        for m in script.get("Mnemonics") or []:
+            iv, sv = _ops(m)
+            if m.get("mnemonic") == "Branch" and sv and iv and sv[0].startswith("ScenarioFlag"):
+                v = self.mapped.get((sv[0], iv[0]), 0)
+                if v is not None:
+                    out[sv[0], iv[0]] = v
+        return out
+
+    def __call__(self, room, entity):
+        """{True, False}: whether the object can be on the field, and whether it can be missing. An entity the room's
+        files don't have (one the port adds) counts as there."""
+        layers, ends = self._room(room)
+        if entity not in layers:
+            return {True}
+        if ends is None:
+            return {True, False}
+        return {entity not in hidden and bool(layers[entity] & (added | {DEFAULT_LAYER})) for added, hidden in ends}
 
 
 def _pick(cat, v):

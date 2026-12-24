@@ -75,7 +75,8 @@ def _tied(seed, m, x, y, entry=None, event=None):
     event: of several triggers on the cell (two NPCs, one shown at a time), the one whose case list holds it."""
     rooms = seed.pkg["maps"].get(str(m), {}).get("rooms", [])
     hits = [(r, f"e{t[6]}", t[3]) for r in rooms for t in r.get("triggers", [])
-            if (t[1], t[2]) == (x, y) and (entry is None or t[3] == entry) and t[6] and t[6] > 0]
+            if (t[1], t[2]) == (x, y) and (entry is None or t[3] == entry) and t[6] and t[6] > 0
+            and True in seed.met(r["name"], t[6])]
     hits += [(r, "c%d,%d" % C.row_cell(r, x, y, anyway=True), t[2]) for r in rooms for t in r.get("steps", [])
              if (t[0], t[1]) == (x, y) and (entry is None or t[2] == entry)]
     holds = [h for h in hits if any(e == event for _c, e in (seed.pkg["entries"].get(str(h[2])) or {}).get("cases", []))]
@@ -543,7 +544,7 @@ def asked_triggers(seed, triggers):
     ev = Events(seed)
     out = []
     for m, x, y in triggers:
-        rows = [row for r in seed.pkg["maps"].get(str(m), {}).get("rooms", []) for row in answered(r) if row[1:3] == (x, y)]
+        rows = [row for r in seed.pkg["maps"].get(str(m), {}).get("rooms", []) for row in answered(seed, r) if row[1:3] == (x, y)]
         for entry in sorted({row[3] for row in rows}):
             for e in (target_event(seed, ev, entry) or sorted(ev.entry_events(entry))[:1]):
                 out.append(finding("snes", "asked", f"trigger:{m}:{x},{y}:{e}", "high",

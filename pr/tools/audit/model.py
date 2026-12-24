@@ -224,6 +224,22 @@ class Port:
         return out
 
     @lru_cache(maxsize=None)
+    def _layouts(self):
+        from story_layers import Layouts
+
+        def script(room):
+            name = self.map_script(room)
+            fn = next((f for f in self.room_files(room) if name and f.lower() == name.lower() + ".json"), None)
+            return self.json_file(*self.room_rel(room), fn) if fn else None
+        return Layouts(lambda room: [(o["layer"], o["type"], o["x"], o["y"], o["props"]) for o in self.room_objects(room)],
+                       script, self.pkg.get("native_flags"))
+
+    def met(self, room, entity):
+        """{True, False}: whether a room's object can be on the field in this port, and whether it can be missing
+        (story_layers.Layouts, as the package's writer goes by it)."""
+        return self._layouts()(room, entity)
+
+    @lru_cache(maxsize=None)
     def rooms(self):
         """{PR map id: room name} (map.csv)."""
         return {i: r["map_name"] for i, r in self.table("map").items()}

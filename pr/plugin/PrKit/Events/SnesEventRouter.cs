@@ -100,7 +100,8 @@ namespace PrKit.Events
 
         // The party stands on a cell it just stepped onto, and the game's own checks of the cell are done: the SNES
         // map's step trigger there that no PR object stands for, if its case list runs an event. Not while anything
-        // else runs (an event, a script or a map change the game's own checks started: those took the step).
+        // else runs (an event, a script or a map change the game's own checks started: those took the step), and not
+        // where the trigger's own object, one only some story layouts have, is on the field: that one answers the step.
         // -> whether an event started. how: "step" (the game's report), "poll", or a test's own word.
         public static bool Stepped(string how)
         {
@@ -115,6 +116,12 @@ namespace PrKit.Events
                 if (cell == null) return false;
                 var (x, y) = here.Value.Pr.SnesCell(cell.Value.X, cell.Value.Y);
                 if (!here.Value.Pr.Steps.TryGetValue((x, y), out int entry)) return false;
+                var own = here.Value.Pr.Triggers.FindAll(t => t.Role == SnesEventPackage.TriggerRole.Plain && t.Kind == "tile" && (t.X, t.Y) == (x, y) && t.Event == entry);
+                if (own.Count > 0 && OnField(true) is { } there && own.Exists(t => there.Contains(t.EntityId)))
+                {
+                    LastRoute = $"map {MapScripts.MapId}: {how} on ({x},{y}): the trigger's own object is on the field";
+                    return false;
+                }
                 int ev = EventOf(entry, here.Value.SnesMap);
                 if (ev == 0)
                 {
@@ -224,8 +231,18 @@ namespace PrKit.Events
             return best.c;
         }
 
-        // the port's added NPC objects in this room: shown while the room stands for their SNES map and their show bit
-        // is set (the VM's state), hidden otherwise; checked every few frames
+        // whether one of these objects (`there`) is the remaster's own for an added NPC's SNES NPC, one only some story
+        // layouts have: that one is the NPC then
+        static bool Doubled(SnesEventPackage p, int prMap, SnesEventPackage.AddedNpc a, HashSet<int> there)
+        {
+            if (there == null || Current() is not { } now) return false;
+            var mine = now.Pr.Triggers.Find(t => t.Kind == "npc" && t.EntityId == a.Entity);
+            return mine != null && now.Pr.Triggers.Exists(t => t.Kind == "npc" && (t.X, t.Y, t.Event) == (mine.X, mine.Y, mine.Event) &&
+                                                               there.Contains(t.EntityId) && !p.IsAdded(prMap, t.EntityId));
+        }
+
+        // the port's added NPC objects in this room: shown while the room stands for their SNES map, their show bit is
+        // set (the VM's state) and no object of the remaster's is the NPC, hidden otherwise; checked every few frames
         static int addedFrame;
         static void ShowAdded(int prMap)
         {
@@ -236,19 +253,20 @@ namespace PrKit.Events
             var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
             if (fc?.entityList == null) return;
             int snes = Current()?.SnesMap ?? -1;
+            var there = OnField(true);
             foreach (var e in fc.entityList)
             {
                 var id = e?.Property?.EntityId ?? 0;
                 var a = list.Find(x => x.Entity == id);
                 if (a == null || a.ShowBit < 0) continue;   // cutscene actors are shown and hidden by the event
-                bool show = a.SnesMap == snes && (SnesEventRunner.State == null || SnesEventRunner.State.Bit(a.ShowBit));
+                bool show = a.SnesMap == snes && (SnesEventRunner.State == null || SnesEventRunner.State.Bit(a.ShowBit)) && !Doubled(p, prMap, a, there);
                 var go = e.gameObject;
                 if (go != null && go.activeSelf != show) go.SetActive(show);
             }
         }
 
-        // the PR entity ids of the objects on the field now, or null off the field
-        public static HashSet<int> OnField()
+        // the PR entity ids of the objects on the field now (shown: without the hidden ones), or null off the field
+        public static HashSet<int> OnField(bool shown = false)
         {
             var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
             if (fc?.entityList == null) return null;
@@ -256,7 +274,7 @@ namespace PrKit.Events
             foreach (var e in fc.entityList)
             {
                 var prop = e?.Property;
-                if (prop != null) ids.Add(prop.EntityId);
+                if (prop != null && (!shown || e.gameObject != null && e.gameObject.activeInHierarchy)) ids.Add(prop.EntityId);
             }
             return ids;
         }

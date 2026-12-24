@@ -410,6 +410,7 @@ class Walker(Gate):
                                   "rooms": [{"name": "R", "triggers": [["npc", 5, 6, 0x200080, -1, -1, 27],
                                                                        ["npc", 5, 6, 0x200385, -1, -1, 27]]}]}},
                    "entries": {str(0x200080): {"cases": [[[], 0]]}, str(0x200385): {"cases": [[[], 1677]]}}}
+            met = staticmethod(lambda room, entity: {True})
         self.assertEqual(walker._tied(Seed, 9, 5, 6)[2], 0x200080)
         self.assertEqual(walker._tied(Seed, 9, 5, 6, event=1677)[2], 0x200385)
         self.assertEqual(walker.shown(Seed, 9, 0x200385), ["+1413", "-640"])
@@ -563,6 +564,7 @@ class NeverShown(unittest.TestCase):
                                                                       [2, 3, 3, 100, 0x203], [3, 4, 4, 100, 0x204]]}}}
             place = staticmethod(lambda m: f"map {m}")
             script_names = staticmethod(dict)
+            met = staticmethod(lambda room, entity: {True})
         seed = Seed()
         ev = Events(seed)
         ev.effects = lambda e: fx((0x202, 1)) if e == 1 else fx((0x203, 0))        # one event sets 202, one clears 203
@@ -624,7 +626,7 @@ class Unanswered(unittest.TestCase):
             return True
         try:
             maps = self.maps()
-            tally = EV._answer_untied(Rom(), None, maps, {5}, self.ENTRIES, b"", [0], add_npc)
+            tally = EV._answer_untied(Rom(), None, maps, {5}, self.ENTRIES, b"", [0], add_npc, [])
         finally:
             EV.vanilla_triggers, EV.room_size, EV.room_objects = keep
         r, s2 = maps["5"]["rooms"]
@@ -641,13 +643,90 @@ class Unanswered(unittest.TestCase):
 
     def test_the_audit_and_the_walker_read_a_step_cell_as_answered(self):
         from audit import events
-        room = {"name": "R", "dx": 2, "dy": 1, "triggers": [["npc", 5, 6, 200, -1, -1, 27]], "steps": [[3, 4, 100]]}
-        self.assertEqual(events.answered(room), [("npc", 5, 6, 200), ("tile", 3, 4, 100)])
+        room = {"name": "R", "dx": 2, "dy": 1, "triggers": [["npc", 5, 6, 200, -1, -1, 27], ["npc", 7, 7, 201, -1, -1, 28]],
+                "steps": [[3, 4, 100]]}
 
         class Seed:
             pkg = {"maps": {"9": {"npcs": [], "rooms": [room]}}, "entries": self.ENTRIES}
+            met = staticmethod(lambda room, entity: {entity != 28})                 # (28 waits for a story never told)
+        self.assertEqual(events.answered(Seed, room), [("npc", 5, 6, 200), ("tile", 3, 4, 100)])
+        self.assertIsNone(walker._tied(Seed, 9, 7, 7))
         self.assertEqual(walker._tied(Seed, 9, 3, 4)[1:], ("c5,5", 100))            # the PR cell the party steps onto
         self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("e27", 200))
+
+
+class StoryLayouts(unittest.TestCase):
+    """Objects of the remaster's that wait for a story a port doesn't tell: which ones a player can meet, and the triggers
+    tied to the others answered by the port itself."""
+
+    ENTRIES = Unanswered.ENTRIES
+
+    @staticmethod
+    def script():
+        # ScenarioFlag1 7 adds layer ev_a, ScenarioFlag1 8 adds ev_b; without ScenarioFlag2 3 the script hides entity 6
+        return {"Mnemonics": [op("Branch", i=[7, 0, 2], s=["ScenarioFlag1", "＝", "imm"]), op("SetEntities", s=["ev_a"]),
+                              op("Branch", i=[8, 0, 4], s=["ScenarioFlag1", "＝", "imm"]), op("SetEntities", s=["ev_b"]),
+                              op("Branch", i=[3, 1, 6], s=["ScenarioFlag2", "＝", "imm"]), op("SetPuppet", i=[0, 6, 7]),
+                              op("Exit"), op("Hide"), op("Exit")]}
+
+    OBJS = [("entity_default.json", 6, 1, 1, {"entity_id": 5}), ("entity_default.json", 6, 2, 2, {"entity_id": 6}),
+            ("ev_a.json", 4, 3, 4, {"entity_id": 7, "script_id": 1}), ("ev_b.json", 6, 10, 10, {"entity_id": 8, "asset_id": 44}),
+            ("ev_c.json", 6, 4, 4, {"entity_id": 9})]
+
+    def layouts(self, flags, script=None):
+        from story_layers import Layouts
+        return Layouts(lambda room: self.OBJS, lambda room: script or self.script(), flags)
+
+    def test_what_a_player_can_meet(self):
+        met = self.layouts([])
+        self.assertEqual({e: met("R", e) for e in range(5, 10)}, {5: {True}, 6: {False}, 7: {False}, 8: {False}, 9: {False}})
+        self.assertEqual(met("R", 9000), {True})                             # (one the port adds: not in the game's files)
+        met = self.layouts([[0, 7, 0x40], [1, 3, 0x41, 1]])                  # one flag mapped to the mod's bit, one always set
+        self.assertEqual((met("R", 7), met("R", 6), met("R", 8)), ({True, False}, {True}, {False}))
+
+    def test_no_script_and_too_many_ways(self):
+        from story_layers import Layouts
+        met = Layouts(lambda room: self.OBJS, lambda room: None, [])
+        self.assertEqual((met("R", 6), met("R", 7)), ({True}, {False}))
+        with mock.patch("story_layers.endings", return_value=None):
+            self.assertEqual(self.layouts([])("R", 7), {True, False})        # (can't tell: both)
+
+    def room(self):
+        return {"5": {"tiles": [[3, 4, 101]], "npcs": [[2, 1, 1, 200, 0x280], [3, 10, 10, 201, 0x281], [4, 2, 2, 202, 0x282]],
+                      "rooms": [{"id": 31, "name": "R", "dx": 0, "dy": 0, "entities": {"02": 5, "03": 8, "04": -3},
+                                 "triggers": [["tile", 3, 4, 101, -1, -1, 7], ["npc", 1, 1, 200, -1, -1, 5],
+                                              ["npc", 10, 10, 201, -1, -1, 8], ["npc", 2, 2, 202, -1, -1, 6]]}]}}
+
+    def test_answered_whoever_the_trigger_is(self):
+        import snes_event_common as C
+        maps, met = self.room(), self.layouts([])
+        same = {5: {("tile", 3, 4, 101), ("npc", 10, 10, 201)}}              # the original game's own: tied to nothing met
+        left = C.FrontEnd.unanswered(maps, {5}, self.ENTRIES, same, lambda entry: set(), met)
+        self.assertEqual(left, {5: {0: [("tile", 3, 4, 101, -1), ("npc", 10, 10, 201, 3), ("npc", 2, 2, 202, 4)]}})
+        made = []
+
+        def add(m, slot, entry, x, y, r, at, look):
+            made.append((slot, look))
+            r["entities"][f"{slot:02X}"] = 9000 + len(made)
+            return True
+        C.FrontEnd.answer(maps, left, lambda m, r: (64, 64), lambda name: self.OBJS, add, lambda m, slot: slot == 4, met)
+        r = maps["5"]["rooms"][0]
+        self.assertEqual(r["steps"], [[3, 4, 101]])
+        self.assertEqual(made, [(3, 44), (4, None)])                         # the missing object's look; a party member with one
+        self.assertEqual(r["entities"], {"02": 5, "03": 9001, "04": -3})     # scenes still move the party's character
+
+    def test_one_that_comes_and_goes_keeps_its_scenes(self):
+        import snes_event_common as C
+        maps, met = self.room(), self.layouts([[0, 8, 0x40]])                # e8 is there while the mod's bit is set
+        left = C.FrontEnd.unanswered(maps, {5}, self.ENTRIES, {}, lambda entry: set(), met)
+
+        def add(m, slot, entry, x, y, r, at, look):
+            r["entities"][f"{slot:02X}"] = 9001
+            return True
+        C.FrontEnd.answer(maps, left, lambda m, r: (64, 64), lambda name: self.OBJS, add, met=met)
+        r = maps["5"]["rooms"][0]
+        self.assertEqual(r["entities"]["03"], 8)
+        self.assertEqual([t for t in r["triggers"] if t[6] == 8], [["npc", 10, 10, 201, -1, -1, 8]])    # (tied once)
 
 
 class FightsCompared(unittest.TestCase):

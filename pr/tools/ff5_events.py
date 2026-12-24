@@ -1035,11 +1035,12 @@ def scene_cells(rom, m):
 NO_SPRITE = 0     # the SNES sprite of an NPC with no picture (a spot that is talked to): its PR look draws nothing
 
 
-def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, landed={}):
+def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed={}):
     """The mod's triggers and NPCs that no PR object stands for, answered by the port itself (FrontEnd.unanswered and
     FrontEnd.answer: step cells, pass doors, stand-ins, gated actors, NPC objects of the port's own); -> a tally. FF V's
     part: the original game's own triggers (vanilla_triggers), the flags an entry's events write, a room's size, the
     party members' sprites (no object: the party's own characters stand for those) and the look of an added NPC.
+    flags: the package's native_flags (which of the remaster's story layouts a port can show).
     landed: {map: {(x, y)}}, step triggers answered whether the mod changed them or not (NativeScripts.landed_on)."""
     from types import SimpleNamespace
     from audit.events import Events
@@ -1047,15 +1048,17 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, lande
     same = {m: {tuple(r) for r in rows} for m, rows in vanilla_triggers(rom, vrom).items()}
     for m, cells in landed.items():
         same[m] = {row for row in same.get(m, ()) if row[0] != "tile" or row[1:3] not in cells}
-    left = FE.unanswered(maps, owned, entries, same, lambda entry: {b for b, _v in ev.entry_effects(entry).bits})
+    met = FE.layouts(flags)
+    left = FE.unanswered(maps, owned, entries, same, lambda entry: {b for b, _v in ev.entry_effects(entry).bits}, met)
     sprites = rom.npc_sprites()
 
-    def add(m, slot, entry, x, y, r, at):
-        # (a sprite with no PR look: the look of the SNES's own unseen NPCs, so the spot is talked to)
+    def add(m, slot, entry, x, y, r, at, look):
+        # (a sprite with no PR look: the remaster's own object's, else that of the SNES's unseen NPCs, so the spot is
+        # talked to)
         return add_npc(m, slot, entry - NPC_BASE, x, y, r["id"], r["name"], at[0] - x, at[1] - y, r["entities"],
-                       r["triggers"], look=npc_looks().get(NO_SPRITE))
+                       r["triggers"], look=look or npc_looks().get(NO_SPRITE))
     return FE.answer(maps, left, lambda m, r: HOST_SIZE.get(m) or room_size(r["name"]), room_objects, add,
-                     no_object=lambda m, slot: sprites.get(m, {}).get(slot) in CHARACTER_SPRITES)
+                     no_object=lambda m, slot: sprites.get(m, {}).get(slot) in CHARACTER_SPRITES, met=met)
 
 
 def _cond(c):
@@ -1158,8 +1161,10 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     owned = FE.owned(own, maps, rom, vanilla)
     landed = NS.claim(rom, maps, owned, entries, grow=own == "changed" and vanilla is not None)
     vrom = Rom(vanilla) if vanilla is not None else None
+    # the PR scenario flags the remaster's own scripts check for scenes the VM plays (data/snes_native_flags.json)
+    flags = native_flags(rom=rom)
     if vrom is not None:
-        tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, landed))
+        tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed))
     tally["room_changes"] = NS.room_changes(rom, maps, owned, entries)
     # warps and PR ops, per command
     warps, ops = {}, {}
@@ -1229,8 +1234,6 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     # NPCs the mod shows from the start (its warp area's stars) aren't hidden
     a, n = INIT_NPC_SWITCH
     extra["init_bits"] = {"first": NPC_BIT, "hex": bytes(rom.data[hirom(a):hirom(a) + n]).hex()}
-    # the PR scenario flags the remaster's own scripts check for scenes the VM plays (data/snes_native_flags.json)
-    flags = native_flags(rom=rom)
     if flags:
         extra["native_flags"] = flags
     if added_points:

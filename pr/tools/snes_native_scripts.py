@@ -166,7 +166,7 @@ class NativeScripts:
                                      if "entity_id" in p and p["entity_id"] not in tied
                                      and shows.get(script[p["entity_id"]]) is not None
                                      and max(abs(ox - at[0]), abs(oy - at[1])) <= 1}):
-                        r["triggers"].append(["tile", x, y, entry, -1, -1, e])
+                        r["triggers"].append(["tile", x, y, entry, -1, -1, e, C.BESIDE])
                         tied.add(e)
                         if e in r.get("cut", ()):
                             r["cut"].remove(e)

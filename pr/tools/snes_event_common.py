@@ -93,8 +93,9 @@ CHEST_TYPE = 7                    # ... a treasure chest
 # tied to. None: the object is the trigger. PASS: a door on a step trigger's cell, which gives way to the trigger's
 # event and opens when the case list runs none. GATED: a scene actor's stand-in for an SNES NPC, which takes the talk
 # only while that NPC's own switch is set (the remaster's own action otherwise). STAND_IN: a scripted object in an SNES
-# NPC's place: the mod's event while the NPC's switch is set, nothing once it is off.
-PASS, GATED, STAND_IN = 1, 2, 3
+# NPC's place: the mod's event while the NPC's switch is set, nothing once it is off. BESIDE: an object next to a step
+# trigger's cell that shows its event's change of the room; the cell itself is the router's (the room's "steps").
+PASS, GATED, STAND_IN, BESIDE = 1, 2, 3, 4
 STEP_TYPES = {2, 4, 8, 9, 21}     # event and save points, layer changes, open triggers, story triggers
 PARTY_ENTITY = -1001              # the package's entity for the party (the field's player)
 # a PR field NPC object's properties (Tiled), with the defaults the game's own NPCs have (FF IV-VI share the format)
@@ -431,6 +432,25 @@ class FrontEnd:
                     out.append((fn, p.get("object_type"), x, y, p))
         return out
 
+    def room_script(self, name):
+        """A PR room's load script, or None."""
+        d, want = self.room_dir(name), f"sc_map_{name[4:]}.json".lower()
+        for fn in os.listdir(d) if os.path.isdir(d) else ():
+            if fn.lower() == want:
+                with open(os.path.join(d, fn), encoding="utf-8-sig") as f:
+                    return json.load(f)
+        return None
+
+    def layouts(self, native_flags):
+        """story_layers.Layouts of the game's rooms: met(room, entity) -> {True, False}, whether an object can be on the
+        field and whether it can be missing. native_flags: the package's."""
+        from story_layers import Layouts
+        # every room's script, wanted or not: a player's port has the files that the ports of a few seeds opened
+        # (the bundle's traced_inputs), and which rooms matter is the seed's
+        scripts = {r[1]: self.room_script(r[1]) for rows in self.g.alignment().values() for r in rows}
+        return Layouts(self.room_objects, lambda room: scripts[room] if room in scripts else self.room_script(room),
+                       native_flags)
+
     def _points(self, name):
         """[(point id, x, y)] of a PR room's arrival points (PointIn objects)."""
         return [(p.get("object_id", 0), x, y) for fn, t, x, y, p in self.room_objects(name)
@@ -539,10 +559,12 @@ class FrontEnd:
         return out
 
     @staticmethod
-    def unanswered(maps, owned, entries, same, writes):
+    def unanswered(maps, owned, entries, same, writes, met=lambda room, entity: {True}):
         """{SNES map: {room index: [(kind, x, y, entry, slot)]}}: the triggers ("tile", slot -1) and NPCs ("npc") of the
         owned maps that no PR object stands for in that room of the map, and that the port has to answer itself: the
         mod's own, or the original game's with an event that writes a flag one of the mod's own case lists goes by.
+        A trigger whose every PR object can be missing (met: FrontEnd.layouts) is answered too, whoever's it is: those
+        objects wait for a story of the remaster's that a port doesn't tell.
         same: {map: {(kind, x, y, entry)}}, the triggers the mod left exactly as the original game has them (the
         remaster plays its own version of those, as in a map the mod didn't change); writes(entry) -> {bit}.
         The port audit's `native/unfired` is the same rule read from the finished package (audit/native.py)."""
@@ -560,31 +582,35 @@ class FrontEnd:
         for m in sorted(owned):
             d = maps.get(str(m)) or {}
             for k, r in enumerate(d.get("rooms", [])):
-                tied = {(t[0], t[1], t[2], t[3]) for t in r.get("triggers", [])}
+                tied = {}           # row -> whether one of its objects is always there
+                for t in r.get("triggers", []):
+                    tied[tuple(t[:4])] = tied.get(tuple(t[:4]), False) or False not in met(r["name"], t[6])
                 for row in rows_of(d):
                     kind, x, y, entry, _slot = row
-                    if row[:4] in tied or not any(ev for _c, ev in (entries.get(str(entry)) or {}).get("cases", [])):
+                    if tied.get(row[:4]) or not any(ev for _c, ev in (entries.get(str(entry)) or {}).get("cases", [])):
                         continue
-                    if row[:4] in same.get(m, ()) and not (writes(entry) & reads):
+                    if row[:4] not in tied and row[:4] in same.get(m, ()) and not (writes(entry) & reads):
                         continue
                     out.setdefault(m, {}).setdefault(k, []).append(row)
         return out
 
     @staticmethod
-    def answer(maps, left, size, objects, add_npc, no_object=lambda m, slot: False):
+    def answer(maps, left, size, objects, add_npc, no_object=lambda m, slot: False, met=lambda room, entity: {True}):
         """The triggers and NPCs no PR object stands for (`left`: unanswered's), answered by the port itself, room by
-        room; -> a tally (Counter).
+        room; -> a tally (Counter). An object that can never be on the field (met) stands for nothing.
           - a step trigger: the room's "steps" row [x, y, entry]: the kit's router starts it when the party steps on
-            the cell (PrKit SnesEventRouter). A door of the remaster's on the cell is tied to it as a PASS trigger.
+            the cell (PrKit SnesEventRouter), but for an object tied to it that is on the field then. A door of the
+            remaster's on the cell is tied to it as a PASS trigger.
           - an NPC a scene actor match already gave a PR object (the room's "entities"): that object, GATED.
           - an NPC with a scripted object of the remaster's on its cell or beside it (stand_ins): that object, STAND_IN
             (its own script, which a port may have edited to give the mod's reward, never runs).
-          - any other NPC: an NPC object of the port's own, add_npc(m, slot, entry, x, y, room, (PR x, PR y))
-            -> whether it made one.
+          - any other NPC: an NPC object of the port's own, add_npc(m, slot, entry, x, y, room, (PR x, PR y),
+            look) -> whether it made one. look: the asset of the remaster's object tied to the NPC, which can be missing,
+            or None. (The router hides the port's while that one is there.)
         size(m, room) -> the room's (width, height) in cells; a cell no room of the map draws stays unanswered (an
         object put there would count as one the player can reach). objects(room name) -> the room's
-        PR objects [(file, type, x, y, properties)]. no_object(m, slot): an NPC the port gives no object (a game's
-        party members)."""
+        PR objects [(file, type, x, y, properties)]. no_object(m, slot): an NPC the port gives no object where the
+        remaster has none (a game's party members)."""
         tally = Counter()
         for m, by_room in left.items():
             d = maps[str(m)]
@@ -597,18 +623,23 @@ class FrontEnd:
                 r, objs = d["rooms"][k], None
                 for kind, x, y, entry, slot in rows:
                     actor = r["entities"].get(f"{slot:02X}", 0) if kind == "npc" else 0
-                    if kind == "npc" and no_object(m, slot):
+                    tied = {t[6] for t in r["triggers"] if tuple(t[:4]) == (kind, x, y, entry)}
+                    if kind == "npc" and not tied and no_object(m, slot):
                         tally["unanswered"] += 1
                         continue
-                    if actor > 0:       # (wherever the remaster stands it: the object is in the room)
+                    there = met(r["name"], actor) if actor > 0 else {False}
+                    if True in there and actor not in tied:
+                        # (wherever the remaster stands it: the object is in the room)
                         r["triggers"].append(["npc", x, y, entry, -1, -1, actor, GATED])
                         tally["actor_talks"] += 1
+                    if False not in there:
                         continue
                     at = held(k, x, y)
                     if at is None:
                         tally["unanswered"] += not any(held(j, x, y) for j in range(len(sizes)))
                         continue
-                    objs = objects(r["name"]) if objs is None else objs
+                    if objs is None:
+                        objs = [o for o in objects(r["name"]) if True in met(r["name"], o[4].get("entity_id"))]
                     if kind == "tile":
                         r.setdefault("steps", []).append([x, y, entry])
                         tally["step_cells"] += 1
@@ -620,8 +651,12 @@ class FrontEnd:
                         for eid in eids:
                             r["triggers"].append(["npc", x, y, entry, -1, -1, eid, STAND_IN])
                         tally["stand_ins"] += 1
-                    elif not add_npc(m, slot, entry, x, y, r, at):
-                        tally["unanswered"] += 1
+                    else:
+                        look = next((p.get("asset_id") for *_o, p in objects(r["name"]) if p.get("entity_id") in tied), None)
+                        if not add_npc(m, slot, entry, x, y, r, at, look):
+                            tally["unanswered"] += 1
+                        elif actor < 0 or True in there:
+                            r["entities"][f"{slot:02X}"] = actor    # (scenes move the party's character, or the remaster's)
         return tally
 
     def owned(self, own, maps, rom, vanilla):

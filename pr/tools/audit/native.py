@@ -258,7 +258,7 @@ def unfired(seed, rooms=None):
             continue
         if ids.get(m) in seed.owned and spots(d) == spots(seed.pkg["maps"].get(str(ids[m]))):
             continue        # it loads under another map's id, in the same rooms: that map's triggers, that map's findings
-        tied = {row for r in d.get("rooms", []) for row in answered(r)}
+        tied = {row for r in d.get("rooms", []) for row in answered(seed, r)}
         # (an NPC whose show switch a new game leaves clear and no event sets is never seen on the SNES either)
         rows = [("tile", t[0], t[1], t[2]) for t in d.get("tiles", [])] + \
                [("npc", n[1], n[2], n[3]) for n in d.get("npcs", []) if settable is None or n[4] in settable]
@@ -283,7 +283,10 @@ def unfired(seed, rooms=None):
             elsewhere = bool(fx.events) and fx.events <= reach
             heavy = fx.rewards or fx.battles or fx.warps or fx.shops or fx.party or fx.items or fx.vehicles
             sev = "low" if elsewhere else "high" if heavy else "medium"
-            why = "no PR room stands for this map" if not d.get("rooms") else "no PR object stands on its cell"
+            why = "no PR room stands for this map" if not d.get("rooms") else \
+                "its PR object waits for a story of the remaster's that the port never tells" \
+                if any(tuple(t[:4]) == (kind, x, y, entry) for r in d["rooms"] for t in r["triggers"]) else \
+                "no PR object stands on its cell"
             out.append(finding(AUDIT, "unfired", f"m{m}:{kind}:{x},{y}", sev,
                                f"{seed.place(m)}: the mod's {kind} at ({x},{y}) can never fire ({why}): {fx.summary()}"
                                + ("; another trigger can still start the same events" if elsewhere else "")
