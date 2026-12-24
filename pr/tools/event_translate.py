@@ -773,10 +773,13 @@ def trigger_uses_action(kind, object_type=None):
     return kind == "npc" or (kind == "tile" and object_type in EXAMINE_OBJECT_TYPES)
 
 
-def needs_action(prog, entry, mode="field"):
-    """Whether the event at `entry` does nothing unless the action button starts it (it tests the button and leaves).
-    Its place is then a thing to examine (EXAMINE_OBJECT_TYPES), not a tile to step on."""
-    def acts(pressed):
+FACING_STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))     # the tile in front of the party facing up, right, down, left (1B0-1B3)
+
+
+def action_facings(prog, entry, mode="field"):
+    """The directions (0 up, 1 right, 2 down, 3 left) in which the event at `entry` answers the action button, when it
+    does nothing without it (it tests the button and leaves); None for an event that a step on its tile starts."""
+    def acts(pressed, facing):
         seen, todo = set(), [(entry, mode)]
         while todo:
             key = todo.pop()
@@ -788,16 +791,31 @@ def needs_action(prog, entry, mode="field"):
                 return True
             ways = [(t, key[1]) for kind, t in ins.targets if kind != "timer"]
             onward = ins.flow not in ("end", "choice") and ins.name != "return" and key[0] not in prog.dead
-            met = [w == pressed for b, w in ins.args.get("bits", ()) if b == ACTION_BUTTON_BIT]
-            if met:                                # the button's terms decide the branch, alone or with the rest
-                any_of, alone = E.matches_any(ins.op), len(met) == len(ins.args["bits"])
+            bits = ins.args.get("bits", ())
+            met = [w == (pressed if b == ACTION_BUTTON_BIT else b == FACING_BITS[facing]) for b, w in bits
+                   if b == ACTION_BUTTON_BIT or b in FACING_BITS]
+            if met:                                # these terms decide the branch, alone or with the rest
+                any_of, alone = E.matches_any(ins.op), len(met) == len(bits)
                 if any(met) if any_of else alone and all(met):
                     onward = False
                 elif alone if any_of else not all(met):
                     ways = []
             todo += ways + ([(key[0] + ins.size, key[1])] if onward else [])
         return False
-    return not acts(False) and acts(True)
+    if any(acts(False, facing) for facing in range(4)):
+        return None
+    return tuple(facing for facing in range(4) if acts(True, facing)) or None
+
+
+def examined_spot(prog, entry, x, y, mode="field"):
+    """Where the PR has the thing to examine (EXAMINE_OBJECT_TYPES) for an event of the SNES tile (x, y) that only
+    answers the action button: the tile it makes the party face (its own when any direction will do; so do all but a
+    few of vanilla's 177 such tiles). None: a tile to step on."""
+    facings = action_facings(prog, entry, mode)
+    if facings is None:
+        return None
+    dx, dy = FACING_STEP[facings[0]] if len(facings) == 1 else (0, 0)
+    return x + dx, y + dy
 
 
 class BattleContinuations:

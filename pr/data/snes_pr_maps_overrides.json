@@ -361,6 +361,14 @@
     "note": "Lonely Island fishing shore: both exits return to the island exterior, with 97% agreeing walkable cells at (+6,0)."
    }
   ],
+  "399": [
+   {
+    "pr": "Map_20310",
+    "dx": 22,
+    "dy": 0,
+    "note": "Lonely Island's northern cliff (CA/54BA and the PR's sc_e_0628): the three exit tiles (5-7,31) are the PR's (27-29,31), the walk-in (8,29) its one point (30,29); the PR drew more sea to the west"
+   }
+  ],
   "400": [
    {
     "pr": "Map_20300",

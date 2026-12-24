@@ -415,13 +415,24 @@ class EventPorting(unittest.TestCase):
     def test_an_event_that_only_answers_the_button(self):
         import event_translate as T
 
-        def needs(raw):
-            return T.needs_action(self.program({0x10: raw}), 0x10)
-        # C1 (any): the button is clear, or bit 1B2 (faces up) is clear -> to the return at 1A; else a gift
-        self.assertTrue(needs("C1 B4 01 B2 01 1A 00 00 80 E8 FE"))
-        self.assertFalse(needs("C1 B4 81 B2 01 1A 00 00 80 E8 FE"))       # leaves when the button is pressed
-        self.assertFalse(needs("C0 12 00 1A 00 00 80 E8 80 E9 FE"))       # no test of the button
-        self.assertFalse(needs("FE"))
+        def answers(raw):
+            program = self.program({0x10: raw})
+            return T.action_facings(program, 0x10), T.examined_spot(program, 0x10, 5, 6)
+        # C1 (any): the button is clear, or bit 1B2 (faces down) is clear -> to the return at 1A; else a gift
+        self.assertEqual(answers("C1 B4 01 B2 01 1A 00 00 80 E8 FE"), ((2,), (5, 7)))
+        import event_bindings as B
+
+        def placed(raw):
+            o = B.tile_object(self.program({0x10: raw}), 0x10, 5, 6, 25, 36, 9, 100, "x")
+            p = {q["name"]: q["value"] for q in o["properties"]}
+            return p["object_type"], o["x"] // 16, o["y"] // 16 - 1, p.get("collision")
+        self.assertEqual(placed("C1 B4 01 B2 01 1A 00 00 80 E8 FE"), (5, 25, 37, True))
+        self.assertEqual(placed("C0 B4 01 1A 00 00 80 E8 80 E9 FE"), (5, 25, 36, False))
+        self.assertEqual(placed("80 E8 FE"), (2, 25, 36, None))
+        self.assertEqual(answers("C0 B4 01 1A 00 00 80 E8 80 E9 FE"), ((0, 1, 2, 3), (5, 6)))      # any direction
+        self.assertEqual(answers("C1 B4 81 B2 01 1A 00 00 80 E8 FE"), (None, None))       # leaves when the button is pressed
+        self.assertEqual(answers("C0 12 00 1A 00 00 80 E8 80 E9 FE"), (None, None))       # no test of the button
+        self.assertEqual(answers("FE"), (None, None))
 
     def test_sounds_that_loop(self):
         import event_translate as T

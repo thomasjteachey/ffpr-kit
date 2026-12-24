@@ -655,6 +655,30 @@ def trigger_object(px, py, eid, script_id, name):
             "properties": [{"name": k, "type": types[type(v)], "value": v} for k, v in vals.items()]}
 
 
+def examine_object(px, py, eid, script_id, name, underfoot=False):
+    """A PR thing to examine (object_type 5) at PR tile (px, py) running `script_id`: something the party faces, from
+    any side (the script asks for the direction itself), or with `underfoot` a spot of the floor they stand on."""
+    vals = {"accept_action_direction": 0 if underfoot else 15, "action_id": 2 if script_id else 0, "affected": True, "asset_id": 0,
+            "birdview_puppet": False, "collision": not underfoot, "confirm_landing": False, "direction": 0, "entity_id": eid,
+            "flight_altitude_ratio": 1, "front": False, "gimmick": underfoot, "interactive_icon_h_offset": 0,
+            "interactive_icon_type": 4, "interactive_icon_v_offset": -4 if underfoot else 0, "link_object_id": 0, "message_key": "",
+            "object_id": 0, "object_type": 5, "script_id": script_id, "se_id": 0, "talk_target_transportation_ids": "",
+            "target_transportation_ids": "", "visible_minimap": False}
+    types = {bool: "bool", int: "int", str: "string"}
+    return {"gid": 1001, "height": 16, "id": eid, "name": name, "rotation": 0, "type": "", "visible": True,
+            "width": 16, "x": px * 16, "y": (py + 1) * 16,
+            "properties": [{"name": k, "type": types[type(v)], "value": v} for k, v in vals.items()]}
+
+
+def tile_object(prog, entry, x, y, px, py, eid, script_id, name, mode="field"):
+    """The PR object for the event at `entry` of an SNES tile (x, y) drawn at PR tile (px, py): one to step on, or one
+    to examine where the event only answers the action button (event_translate.examined_spot)."""
+    spot = T.examined_spot(prog, entry, x, y, mode)
+    if spot is None:
+        return trigger_object(px, py, eid, script_id, name)
+    return examine_object(px + spot[0] - x, py + spot[1] - y, eid, script_id, name, underfoot=spot == (x, y))
+
+
 def visibility_ops(t, items, always=(), untied_shown=True):
     """Room load-script ops hiding added NPCs: `items` = [(SNES map, NPC, show bit or None, entity id)]. A None bit:
     an actor its scene shows (always hidden at first); else hidden while the bit's PR flag is clear. A bit of
@@ -711,10 +735,6 @@ class Routes:
         return {E.parse_addr(r["source"]["entry"]): r["decision"]["target"]["room"]
                 for r in self.entries if "room" in r["decision"].get("target", {})
                 and kind in (None, r["source"].get("kind"))}
-
-    def examine(self):
-        """Tile entries started with the action button (an examined spot, not a step-on)."""
-        return {r["source"]["entry"] for r in self.entries if r["decision"].get("trigger") == "examine"}
 
     def retired(self):
         """Script-name prefixes earlier builds used for these entries (their registrations are removed)."""
