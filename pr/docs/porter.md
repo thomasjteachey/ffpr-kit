@@ -150,8 +150,10 @@ the routine builds.
 
 - An unchanged dialogue keeps the PR's translation.
 - A changed dialogue that is still its vanilla scene (same speakers, or a word overlap of at least 0.3)
-  goes onto the PR lines `dialog_map` places on that number. It uses the same placement as BNW
-  (`bnw_dialog.Placement`, split out of `bnw_dialog.build` with BNW's output byte-identical).
+  goes onto the PR lines `dialog_map` places on that number, through `tools/dialog_place.py`
+  (`Placement`): the module that turns SNES captions into the PR's text and places them, for this step and
+  for a mod with its own script files. A mod's exceptions are arguments (`dialogues`, `turn_overrides`,
+  `centered_widths`), kept in the mod's own repository.
   Each line keeps the PR line's own timing tags (`compose`, the port-time twin of BNW's
   `DialogText.Compose`).
 - Everything else gets keys of its own, `<Mod>_D<number>_<turn>`, with speakers, choices as
@@ -164,7 +166,7 @@ scripts), T-Edition (`ted_dialog`), BC and WC turn it off.
 `snes_events.dialog_choices` uses the same reader, so event decoding counts a mod's choices (B6)
 right. Event-layout scaffolds use it.
 
-`tests/test_rom_dialog.py` covers both modules.
+`tests/test_rom_dialog.py` covers the reader, the conversion and the placement.
 
 ### Dialogue check (`tools/dialog_lint.py`, 2026-12-17)
 

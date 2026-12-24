@@ -60,8 +60,8 @@ import pr_script as S  # noqa: E402
 import snes_events as E  # noqa: E402
 
 DATA = os.path.join(P.ROOT, "data")
-MAPS_FILE = os.path.join(DATA, "snes_event_maps.json")
-OVERRIDES_FILE = os.path.join(DATA, "snes_event_overrides.json")
+MAPS_FILE = P.data_file("snes_event_maps.json")
+OVERRIDES_FILE = P.data_file("snes_event_overrides.json")
 DIALOG_MAP = os.path.join(P.ROOT, "build", "dialog", "dialog_map.json")
 EQ = "＝"
 JOIN = "メンバー加入："        # メンバー加入：

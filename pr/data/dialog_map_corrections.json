@@ -1,5 +1,5 @@
 {
- "_doc": "Corrections to tools/dialog_map.py's line map (PR story key -> SNES dialogue), for every port that places SNES dialogue on PR lines (tools/rom_dialog.py, BNW's scripts). place: {key: [dialogue, first turn, last turn]} in the Japanese ROM's turns (build/dialog/jp_turns.json). keep_pr: {key: why}: no SNES dialogue says this line, so the PR's text stays. reviewed_scene: {key: why}: weak matches tools/dialog_lint.py flags as out of their scene that are right (the PR moved or merged the line). Found with tools/dialog_lint.py, 2026-12-17.",
+ "_doc": "Corrections to tools/dialog_map.py's line map (PR story key -> SNES dialogue), for every port that places SNES dialogue on PR lines (tools/dialog_place.py). place: {key: [dialogue, first turn, last turn]} in the Japanese ROM's turns (build/dialog/jp_turns.json). keep_pr: {key: why}: no SNES dialogue says this line, so the PR's text stays. reviewed_scene: {key: why}: weak matches tools/dialog_lint.py flags as out of their scene that are right (the PR moved or merged the line). Found with tools/dialog_lint.py, 2026-12-17; E0036_01_021_b_*: the Figaro scene where Edgar and Locke see Terra's magic, battle dialogues 189-197 (3084 + n), which the map leaves unplaced.",
  "place": {
   "N006_C00_180_04_05": [
    1944,
@@ -25,6 +25,41 @@
    888,
    1,
    1
+  ],
+  "E0036_01_021_b_06": [
+   3273,
+   0,
+   0
+  ],
+  "E0036_01_021_b_07": [
+   3274,
+   0,
+   0
+  ],
+  "E0036_01_021_b_08": [
+   3275,
+   0,
+   0
+  ],
+  "E0036_01_021_b_11": [
+   3278,
+   0,
+   0
+  ],
+  "E0036_01_021_b_12": [
+   3279,
+   0,
+   0
+  ],
+  "E0036_01_021_b_13": [
+   3280,
+   0,
+   0
+  ],
+  "E0036_01_021_b_14": [
+   3281,
+   0,
+   0
   ]
  },
  "keep_pr": {
