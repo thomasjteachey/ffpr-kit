@@ -146,6 +146,12 @@ class Mod(Case):
     def test_a_copy_that_hides_the_kits(self):
         self.breach(self.mod, {"pr/tools/port_spells.py": "import snes_asm\n"}, "copies-kit", "pr/tools/port_spells.py")
 
+    def test_a_copy_the_pin_keeps_equal_is_no_breach(self):
+        write(self.mod, {"kit.json": json.dumps({"path": "pr/plugin/PrKit", "tools": {"tools/port_spells.py": "pr/tools/port_spells.py"}}),
+                         "tools/port_spells.py": "import snes_asm\n"})
+        self.clean(self.mod)
+        self.breach(self.mod, {"tools/ff4_rom.py": "import snes_asm\n"}, "copies-kit", "tools/ff4_rom.py")
+
     def test_a_function_copied_from_the_kit(self):
         self.breach(self.mod, {"pr/tools/bc_power.py": KIT["pr/tools/port_spells.py"].replace("def power", "def strength")},
                     "copies-kit", "strength()", "power()")
