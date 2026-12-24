@@ -54,7 +54,7 @@ namespace PrKit.Ff6
             // a multiplier on Fight and Throw results (BattleCalcs): it composes with other mods' factors
             BattleCalcs.RegisterMultiplier(h, "snes relic penalties", ResultFactor);
             Kit.Info($"[relics] {m.Name}: Offering {(m.Offering ? "x0.5 on every physical hit by a character (SNES)" : "the PR's (Attack only)")}; " +
-                     $"Genji Glove {(m.Genji == GenjiRule.SnesBug ? "-25% unless dual wielding (the SNES's own bug)" : m.Genji == GenjiRule.SnesBugPlainFight ? "-25% unless dual wielding, on Attack only (T-Edition)" : m.Genji == GenjiRule.Pr ? "the PR's (-25% on Attack while dual wielding)" : "no penalty")}");
+                     $"Genji Glove {(m.Genji == GenjiRule.SnesBug ? "-25% unless dual wielding (the SNES's own bug)" : m.Genji == GenjiRule.SnesBugPlainFight ? "-25% unless dual wielding, on Attack only" : m.Genji == GenjiRule.Pr ? "the PR's (-25% on Attack while dual wielding)" : "no penalty")}");
         }
 
         static bool On => mod != null && mod.Enabled();

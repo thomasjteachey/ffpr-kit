@@ -26,15 +26,20 @@ namespace PrKit
         static bool registered, portRead;
         static bool? portRule;
         static string portFolder;
-        static readonly System.Collections.Generic.Dictionary<string, string> portValues =
-            new System.Collections.Generic.Dictionary<string, string>();
+        static JsonElement portDocument;
 
         // Another of the port's battle choices in its combat.json (a string value, lower case), or null: what the port
         // says for a kit feature that has a switch of its own (FF V's SNES ATB: "atb").
         public static string PortValue(string key)
         {
+            return PortSetting(key) is { ValueKind: JsonValueKind.String } v ? v.GetString().Trim().ToLowerInvariant() : null;
+        }
+
+        // ... and any of them as written (a number, an object with a rule's own numbers), or null
+        public static JsonElement? PortSetting(string key)
+        {
             ReadPort();
-            return portValues.TryGetValue(key, out var v) ? v : null;
+            return portDocument.ValueKind == JsonValueKind.Object && portDocument.TryGetProperty(key, out var v) ? v : null;
         }
 
         // the folder of the port whose combat.json was read, or null
@@ -106,7 +111,7 @@ namespace PrKit
             portRead = false;
             portRule = null;
             portFolder = null;
-            portValues.Clear();
+            portDocument = default;
         }
 
         // the one port folder with a combat.json (several: none counts, like the AI and engine hosts)
@@ -125,8 +130,7 @@ namespace PrKit
                     return;
                 }
                 using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(found[0], PackageFile)));
-                foreach (var p in doc.RootElement.EnumerateObject())
-                    if (p.Value.ValueKind == JsonValueKind.String) portValues[p.Name] = p.Value.GetString().Trim().ToLowerInvariant();
+                portDocument = doc.RootElement.Clone();
                 string rules = doc.RootElement.TryGetProperty("rules", out var r) ? Normal(r.GetString()) : null;
                 if (rules == null) { Kit.Warn($"[combat] {found[0]}: no \"rules\": snes or pr"); return; }
                 portFolder = found[0];

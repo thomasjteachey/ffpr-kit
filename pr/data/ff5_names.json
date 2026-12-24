@@ -14,7 +14,16 @@
     "X-Fight": "Rapid Fire",
     "Terrain": "Gaia",
     "GilToss": "Gil Toss",
-    "Klr": "Killer"
+    "Klr": "Killer",
+    "DnceODed": "Danse Macabre",
+    "EMField": "Gamma Ray",
+    "EShock": "Electrocute",
+    "MiniBlaz": "Frostbite",
+    "SncWave": "Dischord",
+    "Snowstrm": "Ice Storm",
+    "StmcAcid": "Digestive Acid",
+    "StrngDnc": "Dancehall Daze",
+    "SurgBeam": "Wave Cannon"
   },
   "nouns": {
     "Knightsword": "Knight Sword",

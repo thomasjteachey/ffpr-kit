@@ -20,8 +20,8 @@ namespace PrKit
 
     // A mod's On/Off rows in the game's Config menu: a copy of one of the game's On/Off rows with a command
     // type of the mod's own, after the battle rows (and after rows other mods put there). The way Battle
-    // Options adds its Cast Bars and Enemy ATB rows (BattleOptionsPlugin/ConfigMenu.cs, decompiled
-    // 2026-11-18, tools/decomp/battle_options): the menu's rows are ConfigCommandControllers in its
+    // Options adds its Cast Bars and Enemy ATB rows (its ConfigMenu.cs, decompiled
+    // 2026-11-18): the menu's rows are ConfigCommandControllers in its
     // commandList; InitializeCommandList sets each up (SetCommandUseType: its name and kind;
     // SetCommandNameList: its choices and the current one, targetIndex); Left/Right
     // (SwitchArrowSelectTypeProcess) steps targetIndex and the game's own class applies a type it knows

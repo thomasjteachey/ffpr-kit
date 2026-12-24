@@ -1,4 +1,4 @@
-# Battle Options Enemy ATB: which checks mark an enemy gone, and when
+# Enemy ATB bars: which checks mark an enemy gone, and when
 BattleConditionController\$\$IsWithdrawalCondition$
 BattleConditionController\$\$IsCombatIneffectiveCondition$
 BattleUtility\$\$IsEscape$

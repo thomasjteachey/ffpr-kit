@@ -81,7 +81,7 @@ namespace PrKit
                         if (kv.Value != null) ids.Add(kv.Value.ContentId);
                 var eq = string.Join(",", ids);
                 return $"{c.characterStatusId} {c.Name} Lv{p?.ConfirmedLevel()} job {c.JobId} HP {p?.CurrentHP}/{p?.ConfirmedMaxHp()} " +
-                       $"MP {p?.CurrentMP}/{p?.ConfirmedMaxMp()} equip [{eq}]";
+                       $"MP {p?.CurrentMP}/{p?.ConfirmedMaxMp()} equip [{eq}] exp {c.CurrentExp}";
             }));
         }
 

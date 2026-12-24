@@ -90,6 +90,8 @@ NEW_GAME_EVENT = 0x10        # field-main.asm NewGame: `ldx #$0010` (the intro) 
 # once its new-game event has run, and that event's `AF 32` gives 500 by itself. The remaster starts a new game with
 # INIT_GIL 500 and its opening grants none: a port that runs the mod's event on top of that started with 1000.
 NEW_GAME_GIL = 0
+# and its inventory ($0640), measured the same way: empty, so after the event it holds what the event gave.
+NEW_GAME_ITEMS = ()
 
 
 def hirom(addr):
@@ -1226,6 +1228,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                              lambda b, pos, op, n: b[pos + 1] | b[pos + 2] << 8 if op == 0xCD and n == 3 else None)
             if start:
                 start["gil"] = NEW_GAME_GIL   # (snes_port.set_start: the event's own grant is the whole of it)
+                start["items"] = [list(i) for i in NEW_GAME_ITEMS]
     extra = {"start": start} if start else {}
     if ambience:
         extra["ambience"] = {str(k): v for k, v in ambience.items()}

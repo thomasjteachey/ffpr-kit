@@ -1,5 +1,5 @@
 """The porter's FF VI targeting byte -> PR range: a mod's targeting byte no vanilla spell uses takes the range of the
-nearest byte vanilla does (port_spells.nearest_target_range), not the template's. BNW's RegenX ($2A, the whole party)
+nearest byte vanilla does (port_spells.nearest_target_range), not the template's. A mod's RegenX ($2A, the whole party)
 had kept vanilla Regen's single target (2026-12-18). Offline, seconds; the check against vanilla's learned table
 skips without the US ROM in rom/vanilla and the PR's tables in vanilla/.
 
