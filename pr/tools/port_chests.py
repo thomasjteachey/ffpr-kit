@@ -632,7 +632,7 @@ def match_flags(vanilla, tol=8, changed=None):
                 continue
             hand_over(holder, bit, fl, e["file"])
             taken += 1
-        # The SNES keeps a room's copy in a second map (Nikeah's back room: its door leads into map 124, and map 123
+        # The SNES keeps a room's copy in a second map (a Doma Castle room: its door leads into map 124, and map 123
         # holds the same room with no way in): one treasure bit, one spot. The copy holding the PR's chest is as it was,
         # so the changed one is the chest the mod means.
         for bit in sorted(changed):
