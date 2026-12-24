@@ -193,6 +193,10 @@ def differences(seed, e, rec, vm, slots):
     out = []
     ev = Events(seed)
     s, v = shape(rec["trace"], False), shape(vm["trace"], True, seed.pkg.get("pr_ops"))
+    # the SNES names a map by the id it loads under (the package's loads_as: a few maps load under another's)
+    ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
+    v["map"] = ids.get(v["map"], v["map"])
+    rec = dict(rec, map=ids.get(rec.get("map"), rec.get("map")))
     if s["map"] == rec.get("map"):
         s["map"] = None             # the same map, another cell: the event moved the party, it didn't warp
     if s["stuck"]:

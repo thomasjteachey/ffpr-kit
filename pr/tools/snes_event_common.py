@@ -357,6 +357,44 @@ class FrontEnd:
         return out
 
     @staticmethod
+    def same_triggers(mod, van, cases, npc_scripts, calls, body, case_key=None, npc_key=None):
+        """{SNES map: [("tile" | "npc", x, y, list index)]}: the event triggers and NPCs the mod left exactly as the
+        original has them: the same cell (an NPC: the same slot too), the same case list, and every event the list can
+        run (calls(rom, e): with the events it calls) byte for byte the original's. changed_maps says which maps hold
+        anything else; this says which of a changed map's triggers are still the original's."""
+        ck = case_key or (lambda c: c)
+        nk = npc_key or (lambda c: c)
+        mt, vt = mod.map_triggers(), van.map_triggers()
+        mn, vn = mod.npcs(), van.npcs()
+        mc, vc = cases(mod), cases(van)
+        ms, vs = npc_scripts(mod), npc_scripts(van)
+        same_event = {}
+
+        def events_same(case_list):
+            for _c, e in case_list:
+                if not e:
+                    continue
+                if e not in same_event:
+                    same_event[e] = all(x < len(van.events) and body(mod, x) == body(van, x) for x in calls(mod, e))
+                if not same_event[e]:
+                    return False
+            return True
+        out = {}
+        for m in set(mt) | set(mn):
+            theirs = set(vt.get(m, []))
+            for row in mt.get(m, []):
+                x, y, k, a = row[:4]
+                if k == "event" and row in theirs and a < len(mc) and a < len(vc) and ck(mc[a]) == ck(vc[a]) \
+                        and events_same(mc[a][0]):
+                    out.setdefault(m, []).append(("tile", x, y, a))
+            theirs = set(vn.get(m, []))
+            for row in mn.get(m, []):
+                _slot, s, x, y = row
+                if row in theirs and s < len(ms) and s < len(vs) and nk(ms[s]) == nk(vs[s]) and events_same(ms[s][0]):
+                    out.setdefault(m, []).append(("npc", x, y, s))
+        return out
+
+    @staticmethod
     def map_events(rom, cases, npc_scripts):
         """{SNES map: {event ids its triggers and NPCs can run}}."""
         trig, npcs = cases(rom), npc_scripts(rom)
@@ -430,6 +468,11 @@ class FrontEnd:
                     if p:
                         ents[f"{slot:02X}"] = p["entity_id"]
                         trig.append(["npc", x, y, g.NPC_BASE + sc, -1, -1, p["entity_id"]])
+                    # (no NPC of the remaster's stands for it: a scripted object on its cell, a sealed weapon or a
+                    # piano, keeps the remaster's own script. Tying the trigger alone to it was tried 2026-12-24 and
+                    # taken out: the mod's event hides its NPC when it has given its reward, the object has no such
+                    # switch, and the router would run the event again on the next talk. The audit lists these with
+                    # the object (native/unfired `objects`) and the walker plays the object against the SNES.)
                 if room is not None:
                     room(m, objs, dx, dy, ents)
                 for x, y, a in [(t[0], t[1], t[2]) for t in tiles]:
