@@ -337,7 +337,8 @@ namespace PrKit.Events
                         from = FieldMaps.Active?.Revision ?? -1;
                         var ld = new LoadData();
                         ld.NextMapData(w.PrMap, w.Point, ViewType.Normal);
-                        ep.EventGotoMap(ld, false, SnesRoomSong.Leaving());     // (its third argument leaves the music alone)
+                        SnesRoomSong.Leaving(w.SnesMap);
+                        ep.EventGotoMap(ld, false, false);
                         Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}");
                         stage = 1; frame = 0;
                         return false;

@@ -1,4 +1,5 @@
 using System;
+using HarmonyLib;
 using Last.Management;
 using Last.Map;
 using Object = UnityEngine.Object;
@@ -35,12 +36,42 @@ namespace PrKit.Events
 
         static int Plays(AudioManager audio) => audio.IsPlaying(BgmChannel.Primary) ? audio.GetPlayingBgmId(BgmChannel.Primary) : 0;
 
-        // an event leaves the room -> whether the song that plays goes on in the next one
-        public static bool Leaving()
+        // the PR id of an SNES map's own song (-1: the PR's business), and the place's sound (0: none)
+        static int SongOf(int snesMap, out int place)
         {
-            if (!GoesOn) return false;
-            if (current < 0 && AudioManager.Instance is { } audio) current = Plays(audio);
-            return true;
+            var p = SnesEventRunner.Package;
+            place = 0;
+            if (p == null || !p.Maps.TryGetValue(snesMap, out var room) || !p.Songs.TryGetValue(room.Song, out int bgm)) return -1;
+            p.Ambience.TryGetValue(room.Song, out place);
+            return bgm;
+        }
+
+        // An event warps to an SNES map: the field starts the PR room's own song while it loads. It gets the right one
+        // instead, so a song that goes on isn't started again and another isn't heard for a moment.
+        public static void Leaving(int snesMap)
+        {
+            harmony ??= Hook();
+            if (GoesOn && current < 0 && AudioManager.Instance is { } audio) current = Plays(audio);
+            coming = GoesOn ? current : SongOf(snesMap, out _);
+        }
+
+        static int coming = -1;     // the song of the room an event's warp loads (-1: none, or the PR's business)
+        static Harmony harmony;
+
+        static Harmony Hook()
+        {
+            var h = new Harmony("prkit.roomsong");
+            Hooks.Patch(h, typeof(FieldController), nameof(FieldController.PlayBgm), typeof(SnesRoomSong), nameof(PlayBgm_Prefix),
+                args: new[] { typeof(int), typeof(bool) });
+            return h;
+        }
+
+        public static bool PlayBgm_Prefix(ref int __0, ref bool __result)
+        {
+            if (coming < 0 || !SnesEventRunner.Busy) return true;
+            if (coming > 0) { __0 = coming; return true; }
+            __result = true;        // silence: nothing to start
+            return false;
         }
 
         // the party walked into a room the VM doesn't own
@@ -60,13 +91,13 @@ namespace PrKit.Events
         // the party is on an SNES map, the room's own load script done: it walked there, or an event's warp put it there
         public static void Entered(int snesMap, bool byEvent)
         {
+            coming = -1;
             var p = SnesEventRunner.Package;
             if (p == null || !byEvent && !p.Owned.Contains(snesMap)) { Left(); return; }
             if (!GoesOn)
             {
-                int song = p.Maps.TryGetValue(snesMap, out var room) ? room.Song : -1;
-                if (song < 0 || !p.Songs.TryGetValue(song, out current)) current = -1;
-                Place(p.Ambience.TryGetValue(song, out var se) ? se : 0);
+                current = SongOf(snesMap, out int place);
+                Place(place);
             }
             wanted = current; tries = 0;
         }
