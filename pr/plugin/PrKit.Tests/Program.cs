@@ -271,7 +271,7 @@ static class Program
     {
         const string json = @"{""code"":"""",""entries"":{},""maps"":{""315"":{""tiles"":[],""npcs"":[],""rooms"":[
             {""id"":7,""name"":""Map_30230"",""dx"":-32,""dy"":52,""copy"":false,""entities"":{},""triggers"":[[""tile"",46,42,9,-1,-1,8]],
-             ""cut"":[5,6],""parts"":[[-32,52,32,0,63,63],[0,0,0,0,31,63]]},
+             ""cut"":[5,6],""shows"":{""8"":[""sc_wall"",[1327,1628]]},""parts"":[[-32,52,32,0,63,63],[0,0,0,0,31,63]]},
             {""id"":8,""name"":""Map_1"",""dx"":2,""dy"":-3,""copy"":false,""entities"":{},""triggers"":[]}]}}}";
         using var doc = System.Text.Json.JsonDocument.Parse(json);
         var rooms = PrKit.Events.SnesEventPackage.Parse(doc.RootElement).Maps[315].PrRooms;
@@ -283,6 +283,11 @@ static class Program
         Cell(rooms[0], 46, 42, 14, 94);     // the bridge's south half, drawn below the north
         Cell(rooms[0], 15, 46, 15, 46);     // the north half
         Cell(rooms[1], 10, 10, 12, 7);      // one part: the row's own offset
+        foreach (var (px, py, x, y) in new[] { (14, 94, 46, 42), (15, 46, 15, 46) })
+            if (rooms[0].SnesCell(px, py) != (x, y)) throw new Exception($"PR ({px},{py}): got {rooms[0].SnesCell(px, py)}");
+        if (rooms[1].SnesCell(12, 7) != (10, 10)) throw new Exception("one part backwards");
+        if (rooms[0].Shows[8].Script != "sc_wall" || !rooms[0].Shows[8].Events.SetEquals(new[] { 1327, 1628 }) || rooms[1].Shows.Count != 0)
+            throw new Exception("the scripts that show a room change");
         if (!rooms[0].Cut.SetEquals(new[] { 5, 6 }) || rooms[1].Cut.Count != 0) throw new Exception("cut objects");
     }
 

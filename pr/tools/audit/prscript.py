@@ -13,7 +13,7 @@ Everything else is an effect, kept as (command, integer operands, text operands)
 purpose: it follows every way a script can go that the flags don't rule out, so "can't" is a sure answer and "can" may
 need the story state it doesn't model (party, items, the player's choice).
 
-    python -m audit.prscript weights ff5      (from tools/) -> data/ff5_script_weights.json: {script: "reward" | "scene"},
+    python -m audit.prscript weights ff5 [extract]      (from tools/) -> data/ff5_script_weights.json: {script: "reward" | "scene"},
                                               every script of the game's that a port may have to keep from starting
 """
 import os
@@ -130,6 +130,22 @@ def weight(r):
     if r.lines() >= SCENE_LINES and r.sets():
         return "scene"
     return "remark" if r.lines() or r.sets() else None
+
+
+# commands of a script that only shows the room change: objects hide, slide or play an animation, flags remember it
+SHOWS = {"Nop", "Wait", "PlaySE", "StopSE", "Shake", "CueAnim", "PlayAnim", "ExecPuppet", "Hide", "Show", "Calc", "Lerp", "LookAt",
+         "SetPos", "SetFlag", "ResetFlag", "ColorFade", "Flash", "FadeIn", "FadeOut", "ChangeScript", "Encount"}
+
+
+def shows(scripts, name):
+    """The remaster's side of an SNES event that changes a room's tiles (a wall opens, a switch turns): whether the
+    script does nothing but show the room change, its fight apart. -> None (it does more, or changes nothing), else the
+    script its fight goes on to ("" without a fight). The party must not move in it: the SNES event moves it."""
+    r = scripts.run(name)
+    if r.syscalls() or r.names() - SHOWS or not r.names() & {"CueAnim", "Hide"} or r.missing:
+        return None
+    after = {(m["operands"].get("sValues") or [""])[0] for m in scripts.doc(name) or [] if m.get("mnemonic") == "Encount"}
+    return None if len(after) > 1 or after == {""} or (r.of("Encount") and not after) else next(iter(after), "")
 
 
 class GameFiles:
@@ -279,15 +295,22 @@ def weights(van):
 def main(argv):
     import json
     from prkit import games
-    if len(argv) != 2 or argv[0] != "weights":
+    if len(argv) not in (2, 3) or argv[0] != "weights":
         raise SystemExit(__doc__)
     path = os.path.join(os.path.dirname(__file__), "..", "..", "data", f"{argv[1]}_script_weights.json")
-    scripts, by_flags = weights(games.get(argv[1]).vanilla)
+    van = argv[2] if len(argv) > 2 else games.get(argv[1]).vanilla
+    scripts, by_flags = weights(van)
+    if not scripts:
+        raise SystemExit(f"no scripts in {van}: name the game's extract (weights {argv[1]} <folder>)")
+    game = Scripts(GameFiles(van))
+    walls = {n: a for n in sorted(game._all()) if (a := shows(game, n)) is not None}
     doc = {"_about": "What each of the remaster's own field scripts does to a player who meets it where a mod has its "
                      "own events: \"reward\" (gives or takes something, changes the party, starts a fight) or \"scene\" "
                      "(lines and story flags). Written by tools/audit/prscript.py; read by the porter (the package's "
                      "\"cut\"). \"by_flags\": the ones that go by a story flag, which no port sets as the remaster "
-                     "does (ff5_events.flag_driven).", "scripts": scripts, "by_flags": by_flags}
+                     "does (ff5_events.flag_driven). \"shows\": the ones that only show a change of the room (a "
+                     "wall opens), with the script their fight goes on to (ff5_events.room_changes).",
+           "scripts": scripts, "by_flags": by_flags, "shows": walls}
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(doc, f, indent=0, ensure_ascii=False)
         f.write("\n")

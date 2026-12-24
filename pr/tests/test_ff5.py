@@ -508,6 +508,70 @@ class ScriptWeightsTest(unittest.TestCase):
         self.assertEqual(cut(0, "World", objs, trig, cell), [])
 
 
+class OwnedMapsTest(unittest.TestCase):
+    """What makes the port own a map the mod left alone, and the room changes the PR's scripts show for an event."""
+    NAMES = {1: "sc_team", 2: "sc_wall", 3: "sc_stairs", 4: "sc_talk"}
+    WEIGHTS = {"scripts": {"sc_team": "reward"}, "by_flags": ["sc_team"], "shows": {"sc_wall": "", "sc_stairs": "sc_stairs_1"}}
+
+    @staticmethod
+    def objs(*rows):
+        return lambda name: [("f", 2, x, y, {"entity_id": e, "script_id": s}) for e, x, y, s in rows]
+
+    def patched(self, **more):
+        import ff5_events as EV
+        stack = [unittest.mock.patch.object(EV, "_script_weights", lambda: self.WEIGHTS),
+                 unittest.mock.patch.object(EV, "object_scripts", lambda: self.NAMES)]
+        stack += [unittest.mock.patch.object(EV, k, v) for k, v in more.items()]
+        for p in stack:
+            p.start()
+            self.addCleanup(p.stop)
+        return EV
+
+    def test_a_script_that_goes_by_the_remasters_flags(self):
+        EV = self.patched(room_objects=self.objs((1, 5, 5, 1), (2, 6, 6, 4)))
+        room = lambda e: {"rooms": [{"name": "R", "triggers": [["tile", 5, 5, 9, -1, -1, e]]}]}      # noqa: E731
+        maps = {"30": room(1), "31": room(2), "32": room(1), "2": room(1)}
+        self.assertEqual(EV.flag_driven(maps, {32}), {30})      # a harmless script, an owned map, a world map: no
+
+    def test_a_trigger_under_a_landing(self):
+        def rom_class(events, triggers):
+            class Rom:
+                dl = {"ops": {}}
+                map_triggers = staticmethod(lambda: triggers)
+            Rom.events = events
+            return Rom
+        # event 1 warps to map 40 (7, 8), event 2 to map 41 (7, 8), event 3 (nobody plays it) to map 42 (7, 8)
+        warp = lambda m: bytes([0xE1, m, 0, 7, 8, 0, 0xFF])        # noqa: E731
+        bodies = {1: warp(40), 2: warp(41), 3: warp(42)}
+        EV = self.patched(_body_bytes=lambda rom, a: bodies.get(a, b"\xff"),
+                          walk=lambda b, pos, dl: iter([(0, b[0], 6)] if b[0] == 0xE1 else []))
+        rom = rom_class([0, 1, 2, 3, 4], {m: [(7, 8, "event", k, 0, 0)] for m, k in ((40, 0), (41, 1), (42, 0))})
+        base = EV.TRIGGER_BASE
+        entries = {str(base): {"cases": [[[[342, 1]], 4]]}, str(base + 1): {"cases": [[[[509, 0]], 4]]},
+                   "9": {"cases": [[[], 1], [[], 2]]}}
+        maps = {"30": {"tiles": [[1, 1, 9]], "npcs": [], "rooms": [{}]}, **{str(m): {"rooms": [{}]} for m in (40, 41, 42)}}
+        # 41's trigger is kept quiet after a warp (flag 509)
+        self.assertEqual(EV.landed_on(rom, maps, {30}, entries), {40: {(7, 8)}})
+
+    def test_room_changes(self):
+        tiles = {5}
+        EV = self.patched(room_objects=self.objs((1, 5, 5, 2), (2, 9, 9, 3), (3, 12, 9, 3), (4, 5, 6, 4)),
+                          calls=lambda rom, e: {e}, _body_bytes=lambda rom, a: bytes([0xF3 if a in tiles else 0x70]),
+                          walk=lambda b, pos, dl: iter([(0, b[0], 1)]))
+
+        class Rom:
+            dl = {"ops": {"F3": {"prim": "tiles"}, "70": {"prim": "wait"}}}
+            events = list(range(10))
+        room = {"name": "R", "dx": 0, "dy": 0, "steps": [[10, 10, 101]], "cut": [2, 3],
+                "triggers": [["tile", 5, 5, 100, -1, -1, 1], ["npc", 5, 6, 100, -1, -1, 4]]}
+        entries = {"100": {"cases": [[[], 5], [[], 6]]}, "101": {"cases": [[[], 5]]}}
+        self.assertEqual(EV.room_changes(Rom, {"30": {"rooms": [room]}}, {30}, entries), 2)
+        # the wall's own script; the stairs beside the moved trigger, without their fight; not the ones two cells off
+        self.assertEqual(room["shows"], {"1": ["sc_wall", [5]], "2": ["sc_stairs_1", [5]]})
+        self.assertEqual(room["triggers"][-1], ["tile", 10, 10, 101, -1, -1, 2])
+        self.assertEqual(room["cut"], [3])
+
+
 class SongsTest(unittest.TestCase):
     """The bard's songs, which the two games name differently, are the PR's 195-202 in the same order."""
 

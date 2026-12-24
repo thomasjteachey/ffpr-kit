@@ -473,6 +473,20 @@ class Weight(Tmp):
         self.assertEqual(self.weigh(op("Msg", s=["L1"]), flag), "remark")
         self.assertIsNone(self.weigh(op("PlaySE", i=[3])))
 
+    def test_scripts_that_only_show_a_room_change(self):
+        def shows(*ms):
+            self.n = getattr(self, "n", 0) + 1
+            script(self.van, "Map_1_1", f"sc_w{self.n}", list(ms) + [op("Exit")])
+            return prscript.shows(prscript.Scripts(model.Port(self.port, self.van)), f"sc_w{self.n}")
+        script(self.van, "Map_1_1", "sc_w_after", [op("FadeIn"), op("Hide"), op("Exit")])
+        flag = op("SetFlag", i=[9], s=["ScenarioFlag2"])
+        self.assertEqual(shows(op("Shake"), op("Hide"), flag), "")
+        self.assertEqual(shows(op("Encount", i=[491], s=["sc_w_after"])), "sc_w_after")     # the wall opens after the fight
+        self.assertIsNone(shows(op("Hide"), op("Msg", s=["L1"])))
+        self.assertIsNone(shows(op("Hide"), op("Move", i=[1])))                              # the SNES event moves the party
+        self.assertIsNone(shows(op("Hide"), op("GetItem", i=[2, 1])))
+        self.assertIsNone(shows(op("PlaySE", i=[3]), flag))                                  # nothing changes in the room
+
 
 class Unanswered(unittest.TestCase):
     """The mod's triggers and NPCs no PR object stands for: which ones the port answers itself, and how."""

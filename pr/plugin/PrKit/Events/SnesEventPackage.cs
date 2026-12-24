@@ -46,6 +46,9 @@ namespace PrKit.Events
             public readonly List<Trigger> Triggers = new List<Trigger>();
             // the PR objects (entity ids) whose own script must not run here: the SNES map has nothing on their cell
             public readonly HashSet<int> Cut = new HashSet<int>();
+            // the PR objects whose SNES event changes the map's tiles (a wall opens, a switch turns), which the PR's room
+            // shows with a script of its own: entity id -> the script, and the events that make the change
+            public readonly Dictionary<int, (string Script, HashSet<int> Events)> Shows = new Dictionary<int, (string, HashSet<int>)>();
             // a room that holds several parts of the SNES map moved apart: the SNES cells each takes (inclusive) and its offset
             public readonly List<(int Dx, int Dy, int X0, int Y0, int X1, int Y1)> Parts = new List<(int, int, int, int, int, int)>();
             // the PR cell of an SNES cell of the map
@@ -300,6 +303,9 @@ namespace PrKit.Events
                                     });
                             if (r.TryGetProperty("cut", out var cu))
                                 foreach (var v in cu.EnumerateArray()) pr2.Cut.Add(v.GetInt32());
+                            if (r.TryGetProperty("shows", out var sh))
+                                foreach (var v in sh.EnumerateObject())
+                                    pr2.Shows[int.Parse(v.Name)] = (v.Value[0].GetString(), v.Value[1].EnumerateArray().Select(n => n.GetInt32()).ToHashSet());
                             if (r.TryGetProperty("parts", out var pts))
                                 foreach (var t in pts.EnumerateArray())
                                     pr2.Parts.Add((t[0].GetInt32(), t[1].GetInt32(), t[2].GetInt32(), t[3].GetInt32(), t[4].GetInt32(), t[5].GetInt32()));

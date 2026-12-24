@@ -66,6 +66,35 @@ namespace PrKit.Events
             return new SnesEventVm(SnesEventRunner.Dialect, SnesEventRunner.Package, SnesEventRunner.State, SnesEventRunner.Host) { SnesMap = snesMap }.EventOf(addr);
         }
 
+        // The events run so far since the player last had the party, each the trigger under the last one's landing
+        static readonly HashSet<int> landed = new HashSet<int>();
+
+        // An event ended whose warp put the party on a step trigger, and it still stands there: the SNES checks the cell
+        // it arrives on as any other, so the trigger's event goes on with the scene (the Fork Tower's: each half of the
+        // party is set up on arrival, and the screen fades in there). Not one that goes by the way the party faces: those
+        // answer walking into something, and the SNES warp names the facing it leaves the party with. No event twice in
+        // one such chain.
+        public static void EventDone((int SnesMap, int X, int Y, (int X, int Y) Cell)? at)
+        {
+            if (!On || at == null) { landed.Clear(); return; }
+            try
+            {
+                var here = Here();
+                int entry = here == null || here.Value.SnesMap != at.Value.SnesMap || SnesEventRunner.PlayerCell() != at.Value.Cell ? 0
+                    : here.Value.Pr.Steps.TryGetValue((at.Value.X, at.Value.Y), out int step) ? step
+                    : here.Value.Pr.Triggers.Find(t => t.Kind == "tile" && t.X == at.Value.X && t.Y == at.Value.Y)?.Event ?? 0;
+                if (entry <= 0 || !SnesEventRunner.Package.Entries.TryGetValue(entry, out var en) ||
+                    en.Compares.Any(c => c.Any(q => q.Quantity == "facing"))) { landed.Clear(); return; }
+                int ev = EventOf(entry, here.Value.SnesMap);
+                if (ev <= 0 || !landed.Add(ev)) { landed.Clear(); return; }
+                Routed++;
+                LastRoute = $"map {MapScripts.MapId}: landed on ({at.Value.X},{at.Value.Y}) -> SNES map {here.Value.SnesMap} event {entry:X6}";
+                Kit.Info("[snesev] route " + LastRoute);
+                SnesEventRunner.Run(entry, here.Value.SnesMap, here.Value.Pr);
+            }
+            catch (Exception e) { Hooks.WarnOnce("snesev-landing", e); }
+        }
+
         // The party stands on a cell it just stepped onto, and the game's own checks of the cell are done: the SNES
         // map's step trigger there that no PR object stands for, if its case list runs an event. Not while anything
         // else runs (an event, a script or a map change the game's own checks started: those took the step).
@@ -89,6 +118,8 @@ namespace PrKit.Events
                     return false;
                 }
                 Routed++; Steps++;
+                // (objects beside the cell that show the event's change of the room are tied to it: the first one's)
+                WaitToShow(here.Value.Pr, here.Value.Pr.Triggers.Find(t => t.Kind == "tile" && t.X == x && t.Y == y && !t.Pass)?.EntityId ?? -1, ev);
                 LastRoute = $"map {MapScripts.MapId}: {how} on ({x},{y}) -> SNES map {here.Value.SnesMap} event {entry:X6}";
                 Kit.Info("[snesev] route " + LastRoute);
                 SnesEventRunner.Run(entry, here.Value.SnesMap, here.Value.Pr);
@@ -267,10 +298,30 @@ namespace PrKit.Events
                 LastRoute = $"map {MapScripts.MapId}: {pick.Kind} ({pick.X},{pick.Y}) object {oid} entity {eid} -> SNES map {here.Value.SnesMap} event {ev:X6}" +
                             (ev != pick.Event ? $" (changed from {pick.Event:X6})" : "");
                 Kit.Info("[snesev] route " + LastRoute);
+                // the event changes the map's tiles: the room shows it with the PR's own script, once the event is over
+                WaitToShow(here.Value.Pr, eid, EventOf(ev, here.Value.SnesMap));
                 SnesEventRunner.Run(ev, here.Value.SnesMap, here.Value.Pr);
                 return false;
             }
             catch (Exception e) { Hooks.WarnOnce("snesev-route", e); return true; }
+        }
+
+        // the room change the running event waits to show (the room visit it belongs to, the PR's script)
+        static (int Revision, string Script)? roomChange;
+        // that script has the change's shaking and sounds: the event's own are left out (SnesEventPrHost)
+        public static bool ShowsRoomChange => roomChange != null;
+
+        static void WaitToShow(SnesEventPackage.PrRoom room, int entity, int ev) =>
+            roomChange = room.Shows.TryGetValue(entity, out var show) && show.Events.Contains(ev) ? (lastRevision, show.Script) : null;
+
+        static void ShowRoomChange(int revision)
+        {
+            if (roomChange == null || SnesEventRunner.Busy || MapScripts.Busy) return;
+            var (visit, script) = roomChange.Value;
+            roomChange = null;
+            if (visit != revision) return;      // the event went on to another room
+            string why = MapScripts.Start(script);
+            Kit.Info($"[snesev] room change: {script}" + (why == null ? "" : ": " + why));
         }
 
         static bool Shown(SnesEventPackage.Room room, SnesEventPackage.Trigger t)
@@ -293,6 +344,7 @@ namespace PrKit.Events
             var f = FieldMaps.Active;
             if (f == null) return;
             ShowAdded(f.Value.MapId);
+            ShowRoomChange(f.Value.Revision);
             if (stepPoll) PollStep(f.Value.Revision);
             if (f.Value.Revision != lastRevision)
             {

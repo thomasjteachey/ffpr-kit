@@ -168,6 +168,17 @@ reward or start a fight or scene the mod took out. The porter settles each such 
    `cut`, and the router starts nothing for it. Left alone: chests (the chest tables decide those), an object on one
    of the map's exits, one parked off the room, and the world maps.
 
+5. **Maps the mod left alone can still be the port's.** One whose own objects give, fight or play a scene by the
+   remaster's story flags (`flag_driven`: a port sets those only where the mod's bits say so), and one an event of an
+   owned map warps the party onto a step trigger of (`landed_on`: the Fork Tower sets each half of the party up
+   there). On the SNES the trigger under an arriving party runs; `SnesEventRouter.EventDone` runs it when the event
+   that warped is over and the party still stands on the cell.
+6. **Walls and switches.** An event that changes the map's tiles can't show it in a PR room, whose walls are objects
+   with scripts of their own. Where the tied object's script only shows such a change, its fight apart (`"shows"` in
+   the weights file), the room row's `shows` names it for those events and the router starts it once the event is
+   over. A script whose fight the mod took out runs from after the fight. Scripts that also move the party (the
+   Pyramid's sliding floors) are left out: the event moves the party already.
+
 `native` judges each SNES map of a room by its own ties and cuts, so a finding means the package leaves a script
 running. After a remaster update, or when `prscript.weight` changes, write the weights again.
 

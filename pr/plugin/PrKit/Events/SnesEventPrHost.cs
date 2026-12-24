@@ -72,6 +72,7 @@ namespace PrKit.Events
             script.Clear();
             OpeningMap = null;
             afterWarp.Clear();
+            Landing = null;
             playing = false;
             battleError = null;
         }
@@ -203,6 +204,7 @@ namespace PrKit.Events
                     Note(ins.Prim);
                     return null;
                 case "sound":
+                    if (SnesEventRouter.ShowsRoomChange) return null;
                     if (p.Sounds.TryGetValue(ins.Arg("sound"), out var se)) script.Add("PlaySE", new object[] { se, 1 }, comment: $"SNES sound {ins.Arg("sound"):X2}");
                     else Note($"sound {ins.Arg("sound"):X2} (no PR sound)");
                     return null;
@@ -211,7 +213,9 @@ namespace PrKit.Events
                     else if (n == "mp_restore") script.Add("RecoveryMP", new object[] { 9999, 1, 1, 1 });
                     else Note(n);
                     return null;
-                case "shake": script.Add("Shake", new object[] { (ins.Arg("mode") & 3) != 0 ? 1 : 0, 1 }); return null;
+                case "shake":
+                    if (SnesEventRouter.ShowsRoomChange) return null;
+                    script.Add("Shake", new object[] { (ins.Arg("mode") & 3) != 0 ? 1 : 0, 1 }); return null;
                 case "flash": script.Add("Flash", new object[] { 255, 255, 255, 255 }, r: new[] { 0.2 }); return null;
                 case "actor_event":
                     // an object's talk event changes until the room loads again (the SNES keeps it in the map's RAM copy):
@@ -270,10 +274,14 @@ namespace PrKit.Events
             return true;
         }
 
+        // where the event's last warp put the party: the SNES map and cell it names, and the cell of the PR room
+        public (int SnesMap, int X, int Y, (int X, int Y) Cell)? Landing { get; private set; }
+
         void Arrive(SnesEventVm vm, SnesEventInstr ins, (int PrMap, int Point, int SnesMap) warp)
         {
             Room = vm.Package.ByPrMap(warp.PrMap, warp.SnesMap)?.Pr;
             SnesEventRouter.Arrived(warp.PrMap, warp.SnesMap);
+            Landing = SnesEventRunner.PlayerCell() is { } cell ? (warp.SnesMap, ins.Arg("x"), ins.Arg("y"), cell) : null;
             if (afterWarp.Remove(ins.Addr, out var ops))
                 script.AddRaw(ops.Main, ops.Blocks, $"SNES arrival {ins.Addr:X6}");
         }
