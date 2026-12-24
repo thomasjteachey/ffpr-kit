@@ -95,6 +95,9 @@ namespace PrKit
 #if PRKIT_PORTS
             if (PortData.Present) CombatRules.Bind(config);
 #endif
+            // the battle ledger and the bug report key: every kit plugin has their config keys, one copy runs them
+            BattleLedger.Bind(config);
+            BugReport.Bind(config);
         }
 
         public T Add<T>(T feature) where T : Feature
@@ -144,6 +147,10 @@ namespace PrKit
             try { Events.RoomOverlays.Start(); }
             catch (Exception e) { Kit.Error($"[overlay] start: {e}"); }
 #endif
+            try { BattleLedger.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[ledger] start: {e}"); }
+            try { BugReport.Start(Harmony); }
+            catch (Exception e) { Kit.Error($"[bugreport] start: {e}"); }
             if (TestRuns)
             {
                 try { TestRun.StartIfRequested(Harmony); }
@@ -243,6 +250,8 @@ namespace PrKit
             frame++;
             if (!padApplied) padApplied = PadFocus.Apply(padWithoutFocus);
             if (TestRuns || TestRun.Running) Safe("test run", TestRun.Update);
+            Safe("battle ledger", BattleLedger.Update);
+            Safe("bug report", BugReport.Update);
 #if PRKIT_PORTS
             Safe("port claims", PortClaim.Update);   // the first frame: hosts that waited for every plugin start
             if (PortData.Present)
@@ -266,6 +275,8 @@ namespace PrKit
 
         public void OnGUI()
         {
+            try { BugReport.OnGUI(); }
+            catch (Exception e) { Hooks.WarnOnce("bug report gui", e); }
             foreach (var f in features)
             {
                 if (!f.Enabled) continue;
