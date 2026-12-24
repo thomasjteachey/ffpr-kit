@@ -34,7 +34,7 @@ namespace PrKit.Ff6
             EveryFrame,    // +1 every frame (the fast patch, moved-code hacks)
             TwoEveryFrame, // +2 every frame (a randomizer's swdtechspeed:faster)
             FourEveryFrame,// +4 every frame (a randomizer's swdtechspeed:fastest)
-            Bnw,           // every 4 frames +known + 2, eight known +7 (a mod's technique-count gauge), and its wait timer
+            ByTechsKnown,  // every 4 frames +known + 2, eight known +7 (a mod's technique-count gauge), and its wait timer
         }
 
         // the counter's add and how many frames apart, with `known` techniques (1-8)
@@ -46,12 +46,12 @@ namespace PrKit.Ff6
                 case Gauge.EveryFrame: return (1, 1);
                 case Gauge.TwoEveryFrame: return (2, 1);
                 case Gauge.FourEveryFrame: return (4, 1);
-                case Gauge.Bnw: return (known >= 8 ? 7 : known + 2, 4);
+                case Gauge.ByTechsKnown: return (known >= 8 ? 7 : known + 2, 4);
                 default: return (1, 4);
             }
         }
 
-        public const int BnwOpenFrames = 19, BnwWaitStill = 24;
+        public const int KnownOpenFrames = 19, KnownWaitStill = 24;
         // vanilla's wait timer after a pick: the SNES's act was ready 48-51 frames after a $10 wait was set at Speed 33 and
         // 204-205 after $40 (the harness), where SnesAtbRules.WaitSeconds counts 52 and 208 (2 frames a move): 3 sooner
         public const int WaitEarly = 3;
@@ -62,7 +62,7 @@ namespace PrKit.Ff6
         {
             var (add, every) = Step(g, known);
             int steps = n <= 0 ? 0 : (32 * n + add - 1) / add;
-            return (g == Gauge.Bnw ? BnwOpenFrames : OpenFrames) + (steps <= 0 ? 0 : (steps - 1) * every) + PickFrames;
+            return (g == Gauge.ByTechsKnown ? KnownOpenFrames : OpenFrames) + (steps <= 0 ? 0 : (steps - 1) * every) + PickFrames;
         }
 
         public const double Fps = SnesAtbRules.TicksPerSecond * 2;
@@ -72,7 +72,7 @@ namespace PrKit.Ff6
         // the part of the charge that runs on real frames: the gauge (menu code), and a technique-count mod's still frames before its wait
         // timer moves (the same with Quickfill on or off: the harness, 2026-12-03)
         public static double RealSeconds(int n, Gauge g, int known) =>
-            (GaugeFrames(n, g, known) + (g == Gauge.Bnw ? BnwWaitStill : 0)) / Fps;
+            (GaugeFrames(n, g, known) + (g == Gauge.ByTechsKnown ? KnownWaitStill : 0)) / Fps;
 
         // the command's wait (`wait`: its $322C) on the battle clock: SnesAtbRules.WaitSeconds (a move every other
         // frame; SnesAtbRules holds such a mod's numbers), less WaitEarly but not for it, since its last move lands on the 2 N'th
@@ -81,7 +81,7 @@ namespace PrKit.Ff6
         {
             if (wait <= 0) return 0;
             double s = SnesAtbRules.WaitSeconds(wait, speed, false, 0, haste, slow);
-            return g == Gauge.Bnw ? s : s - WaitEarly / Fps;
+            return g == Gauge.ByTechsKnown ? s : s - WaitEarly / Fps;
         }
 
         // the whole charge: the gauge to technique n, then the command's wait; `quickfill`: a mod's battle clock at x2
