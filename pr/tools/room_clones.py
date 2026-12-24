@@ -62,6 +62,36 @@ def apart(a, b):
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
+MAP_PROPS, PROPS_SIZE, FLAGS, SONG = 0x2D8F00, 33, 1, 28      # a SNES map's settings; the bytes of its flags and song
+WARP = 2                      # flags: Warp and a Warp Stone work here
+
+
+def map_props(rom, m):
+    return rom[MAP_PROPS + PROPS_SIZE * m:MAP_PROPS + PROPS_SIZE * (m + 1)]
+
+
+def settings(vanilla, rom, m):
+    """What a map's SNES settings say in a map.csv row: its song (the PR's for it, from the game's own maps with that
+    song; "0", the song that plays goes on, where none has it) and whether one can warp out. Not in the settings: the
+    area name on the menu and in saves (area_id), which the caller takes from a room of the same place."""
+    songs = collections.Counter()
+    rows = {r["map_name"]: r for r in reversed(list(P.Table("map")))}
+    for other in D.index():
+        if map_props(vanilla, other)[SONG] == map_props(rom, m)[SONG]:
+            songs.update(rows[r["pr"]]["bgm_id"] for r in D.own_rooms(other))
+    warp = "1" if map_props(rom, m)[FLAGS] & WARP else "0"
+    return {"bgm_id": songs.most_common(1)[0][0] if songs else "0", "moving_availability": warp, "floor": warp}
+
+
+def battles(row, monster_set):
+    """A map.csv row's columns for a room with this monster set (0: none). subtract_steps, what a step adds to the
+    danger, is 0 in the game's rooms without battles: those take the most common value of the rooms with some."""
+    steps = row["subtract_steps"]
+    if monster_set and steps == "0":
+        steps = collections.Counter(r["subtract_steps"] for r in P.Table("map") if int(r["monster_set_id"]) > 0).most_common(1)[0][0]
+    return {"monster_set_id": str(monster_set or 0), "subtract_steps": steps if monster_set else "0"}
+
+
 def root(copies, m):
     """The game's own map a copy goes back to (a copy may be made from a copy)."""
     seen = set()
@@ -289,7 +319,7 @@ class Cloner:
         if monster_sets is not None:
             for r in P.Table("map"):
                 if r["map_name"] in self.freed.values() and int(r["monster_set_id"]) != sets.get(int(r["id"]), 0):
-                    self.map_rows.append(dict(r, monster_set_id=str(sets.get(int(r["id"]), 0))))
+                    self.map_rows.append(dict(r, **battles(r, sets.get(int(r["id"]), 0))))
         for pr, todo in sorted(edits.items()):
             self._rewire(pr, todo)
         for pr in sorted(self.added):
@@ -362,7 +392,7 @@ class Cloner:
                 return not p.get("script_id") and not p.get("action_id") and not p.get("collision") and \
                     p.get("play_on_awake") and o.get("name") != "savepoint"
             return kind in KEPT and not p.get("script_id")
-        row = {"monster_set_id": monster_set or 0}
+        row = battles(P.Table("map")[self.ids[c.pr]], monster_set)
         row.update(self.map_row(c))
         rows = {}
         assets = R.clone_map(self.out, c.pr, c.name, c.map_id, c.script_id, new + c.points, map_row=row, keep=keep, rows=rows)
