@@ -192,7 +192,7 @@ running. After a remaster update, or when `prscript.weight` changes, write the w
 
 `native/unfired` was Career Day's largest class: the router starts an SNES event only from a PR object tied to its
 trigger, and a mod puts triggers and NPCs where the remaster has nothing. The FF V package now answers them
-(`ff5_events._answer_untied`, by the rule `FrontEnd.unanswered` shares with the audit: the mod's own, or the
+(`snes_event_common.FrontEnd.answer`, any game's; FF V's wiring is `ff5_events._answer_untied`; by the rule `FrontEnd.unanswered` shares with the audit: the mod's own, or the
 original game's with an event that writes a flag the mod's case lists go by), room by room:
 
 | What | In the package | In the game |
