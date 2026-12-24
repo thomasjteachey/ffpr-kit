@@ -166,25 +166,6 @@ def match_object(objs, kind, x, y):
     return best[1] if best else None
 
 
-def scripted_on(objs, x, y):
-    """The PR objects at cell (x, y) that run a script when the player acts on them and are neither NPCs nor doors
-    (the remaster's event objects: a pedestal, a sealed weapon, a piano, a boss's spot), the room's own layout first:
-    those on the cell, else those one cell from it (the remaster puts a piano's object on the piano, the SNES its NPC
-    on the stool). Where an SNES NPC has no PR NPC, these are what the player talks to in its place."""
-    out = []
-    for fn, t, ox, oy, p in objs:
-        dist = abs(ox - x) + abs(oy - y)
-        if dist <= 1 and t not in (NPC_TYPE, 3) and (p.get("script_id") or 0) > 0 and "entity_id" in p:
-            out.append((dist, fn != "entity_default.json", p["entity_id"], p))
-    near = min((r[0] for r in out), default=0)
-    seen, rows = set(), []
-    for _dist, _late, eid, p in sorted((r for r in out if r[0] == near), key=lambda r: r[:3]):
-        if eid not in seen:
-            seen.add(eid)
-            rows.append(p)
-    return rows
-
-
 WHOLE_MAP = (0, 0, 63, 63)      # an SNES map's cells, first and last
 
 
@@ -609,11 +590,11 @@ class FrontEnd:
                     if p:
                         ents[f"{slot:02X}"] = p["entity_id"]
                         trig.append(["npc", x, y, g.NPC_BASE + sc, -1, -1, p["entity_id"]])
-                    else:
-                        # no NPC of the remaster's stands for it: the scripted object(s) on its cell take the talk
-                        # (the trigger only: the scene's actor commands have no NPC to move)
-                        for q in scripted_on(objs, *cell(x, y)):
-                            trig.append(["npc", x, y, g.NPC_BASE + sc, -1, -1, q["entity_id"]])
+                    # (no NPC of the remaster's stands for it: a scripted object on its cell, a sealed weapon or a
+                    # piano, keeps the remaster's own script. Tying the trigger alone to it was tried 2026-12-24 and
+                    # taken out: the mod's event hides its NPC when it has given its reward, the object has no such
+                    # switch, and the router would run the event again on the next talk. The audit lists these with
+                    # the object (native/unfired `objects`) and the walker plays the object against the SNES.)
                 if room is not None:
                     room(m, objs, dx, dy, ents)
                 for x, y, a in [(t[0], t[1], t[2]) for t in tiles]:

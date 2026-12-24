@@ -355,6 +355,21 @@ class Walker(Gate):
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, got["c0007"], {}, set())[0], "confirmed")
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, ["absent", "seconds 1.0"], {}, set())[0], "harmless")
 
+    def test_two_ports_wording_one_finding_two_ways_both_keep_their_evidence(self):
+        a = {"key": "a/r/k", "text": "as the website's seeds word it", "detail": {"events": [1]}}
+        b = {"key": "a/r/k", "text": "as a legacy seed words it", "detail": {"events": [2]}}
+        ev = {}
+        for f, port, verdict in ((a, "web", "harmless"), (b, "legacy", "confirmed")):
+            walker.record(ev, [({"key": f["key"], "content": walker.content(f), "kind": "look"}, ["near"], verdict, "w")],
+                          port, "t")
+        self.assertEqual(walker.valid(ev, a)["port"], "web")
+        self.assertEqual(walker.valid(ev, b)["port"], "legacy")
+        self.assertIsNone(walker.valid(ev, dict(a, text="worded a third way")))
+        walker.record(ev, [({"key": "a/r/k", "content": walker.content(a), "kind": "look"}, ["near"], "confirmed", "w")],
+                      "web", "t")
+        self.assertEqual((walker.valid(ev, a)["verdict"], walker.valid(ev, b)["verdict"], len(ev["a/r/k"]["others"])),
+                         ("confirmed", "confirmed", 1))
+
     def test_two_npcs_on_a_cell_the_one_whose_list_holds_the_event_shown_alone(self):
         class Seed:
             pkg = {"maps": {"9": {"npcs": [[0, 5, 6, 0x200080, 0x280], [1, 5, 6, 0x200385, 0x585], [2, 7, 7, 0x200011, 0x211]],
@@ -530,7 +545,9 @@ class Unanswered(unittest.TestCase):
         EV.vanilla_triggers = lambda rom, vrom: {}
         EV.room_size = lambda name: (32, 32)
         # a door of the remaster's on the first trigger's cell in room R (PR cell = SNES cell + (2, 1))
-        EV.room_objects = lambda name: [("entity_default.json", 3, 5, 5, {"entity_id": 9})] if name == "R" else []
+        # and in room S a scripted object of the remaster's one cell from NPC 0
+        EV.room_objects = lambda name: ([("entity_default.json", 3, 5, 5, {"entity_id": 9})] if name == "R" else
+                                        [("entity_default.json", 5, 10, 11, {"entity_id": 21, "script_id": 77})])
         added = []
 
         def add_npc(m, slot, sc, x, y, pid, rname, dx, dy, ents, trig, scene_actor=False, look=None):
@@ -548,6 +565,8 @@ class Unanswered(unittest.TestCase):
         self.assertIn(["tile", 3, 4, 100, -1, -1, 9, 1], r["triggers"])           # the door gives way: a pass trigger
         self.assertIn(["npc", 11, 11, 201, -1, -1, 17, 2], r["triggers"])         # slot 1 has a PR entity already: gated
         self.assertIn((5, 0, "R", 12, 11), added)                                  # slot 0 gets an object of the port's
+        self.assertIn(["npc", 10, 10, 200, -1, -1, 21, 3], s2["triggers"])        # the scripted object stands in for it
+        self.assertNotIn((5, 0, "S", 10, 10), added)
         self.assertNotIn(2, [a[1] for a in added])                                 # a party character's sprite: none
         self.assertEqual((tally["step_cells"], tally["door_triggers"], tally["actor_talks"]), (7, 1, 1))
 

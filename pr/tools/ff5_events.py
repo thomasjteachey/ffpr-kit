@@ -1142,6 +1142,24 @@ DOOR_TYPE = 3     # PR map object type: a door (GotoMap)
 NO_SPRITE = 0     # the SNES sprite of an NPC with no picture (a spot that is talked to): its PR look draws nothing
 
 
+def _stand_ins(objs, x, y):
+    """[entity id] of the PR objects at cell (x, y) that run a script when the player acts on them and are neither NPCs
+    nor doors (the remaster's event objects: a pedestal, a sealed weapon, a piano, a boss's spot), the room's own layout
+    first: those on the cell, else those one cell from it (the remaster puts a piano's object on the piano, the SNES
+    its NPC on the stool)."""
+    out = []
+    for fn, t, ox, oy, p in objs:
+        dist = abs(ox - x) + abs(oy - y)
+        if dist <= 1 and t not in (C.NPC_TYPE, DOOR_TYPE) and (p.get("script_id") or 0) > 0 and "entity_id" in p:
+            out.append((dist, fn != "entity_default.json", p["entity_id"]))
+    near = min((r[0] for r in out), default=0)
+    seen = []
+    for _dist, _late, eid in sorted(r for r in out if r[0] == near):
+        if eid not in seen:
+            seen.append(eid)
+    return seen
+
+
 def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, landed={}):
     """The mod's triggers and NPCs that no PR object stands for (FrontEnd.unanswered), answered by the port itself, room
     by room; -> a tally.
@@ -1152,6 +1170,10 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, lande
       - an NPC a scene actor match already gave a PR object: that object takes the talk while the NPC's own switch
         is set (a "gated" trigger, the eighth column 2: the mod's event hides its NPC when it has given its reward,
         and the remaster's object has no such switch).
+      - an NPC with a scripted object of the remaster's on its cell or beside it (_stand_ins: a crystal shard, a
+        sealed weapon, a piano): the object stands in for it (a "stand-in" trigger, the eighth column 3): the mod's
+        event while the NPC's own switch is set, and nothing once it is off, as the SNES has nothing there then (the
+        object's own script, which the port may have edited to give the mod's reward, never runs).
       - any other NPC: an NPC object of the port's own (add_npc; the package's "added"), on its record's cell.
     landed: {map: {(x, y)}}, step triggers answered whether the mod changed them or not (landed_on).
     A cell outside every room of the map stays unanswered (the audit's finding), a step cell or an NPC's: no room
@@ -1197,6 +1219,11 @@ def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, lande
                     tally["actor_talks"] += 1
                 elif not inside[k](x, y):
                     tally["unanswered"] += not any(f(x, y) for f in inside.values())
+                elif eids := _stand_ins(objs := room_objects(r["name"]) if objs is None else objs,
+                                        *(C.row_cell(r, x, y) or (x + r["dx"], y + r["dy"]))):
+                    for eid in eids:
+                        r["triggers"].append(["npc", x, y, entry, -1, -1, eid, 3])
+                    tally["stand_ins"] += 1
                 else:
                     # (a sprite with no PR look: the look of the SNES's own unseen NPCs, so the spot is talked to)
                     px, py = C.row_cell(r, x, y) or (x + r["dx"], y + r["dy"])
