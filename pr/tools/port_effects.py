@@ -490,5 +490,6 @@ def port_rages(van, mod, tables, log, odds=(67, 33)):
             if new != row:
                 arg.rows[rid] = new
                 changed.add(rid)
-    log(f"rages: {len(changed)} rows changed ({odds_only} only their odds, to {odds[0]}/{odds[1]}); skipped {dict(skipped)}")
+    log(f"rages: {len(changed)} rows changed ({odds_only} only their odds, to {odds[0]}/{odds[1]})" +
+        (f"; skipped {dict(skipped)}" if skipped else ""))
     return {"ability_random_group": changed}

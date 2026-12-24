@@ -30,6 +30,7 @@ why).
 | `lint` | any | a script jump past the end, a script handed to that no file holds, a line key with no text, an object whose script id has no row |
 | `checks.*` | any | a mod's own tests and tools under the same gate: each failing test, each bad line of a generator's log (a step that failed while the run ended 0), a tool's report read by a parser |
 | `columns` | fixed FF VI ports | a spell, monster, item, weapon or armor row that kept its template's value where the mod's ROM record differs; which column follows which byte is learned from the vanilla game |
+| `effects` (`ff6.spell_effects`) | fixed FF VI ports whose profile names its effect routines | a spell whose ability row, with the plugin's rule for it, does something else than the mod's battle code does with its ROM record; a menu or Reflect bit that disagrees; a plugin rule that isn't the ROM's |
 | `native` | event-VM ports | a scene, reward or trigger of the remaster's that still runs beside the mod's events |
 | `rewards` | event-VM ports | a reward slot nothing gives, or that two things give |
 | `compare` (`snes`) | FF V event-VM ports | every event a player can start, run on the SNES and on the port's VM: flags, map, fights, gil and rewards that differ |
