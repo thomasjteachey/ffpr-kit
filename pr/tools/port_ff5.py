@@ -1309,7 +1309,8 @@ class Port(SnesPort):
             self.mm.write()
             self.report["start"] = pkg["start"]
             self.log(f"start: New Game on PR map {pkg['start']['map']} point {pkg['start']['point']}, then event "
-                     f"{pkg['start']['event']:#x} (SNES map {pkg['start']['snes_map']})")
+                     f"{pkg['start']['event']:#x} (SNES map {pkg['start']['snes_map']})"
+                     + (f", gil {pkg['start']['gil']} before it" if pkg['start'].get('gil') is not None else ""))
         os.makedirs(self.out, exist_ok=True)
         EV.write_json(os.path.join(self.out, "event_vm.json"), pkg)
         EV.write_json(os.path.join(self.out, "event_dialect.json"), EV.dialect(rom.ext))
