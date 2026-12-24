@@ -705,6 +705,18 @@ def visibility_ops(t, items, always=(), untied_shown=True):
     return ops, hidden
 
 
+def idle_actors(objects, scripts):
+    """The entity ids of added NPC objects nobody needs: they have no script of their own, and none of the room's played
+    `scripts` names them (the scene they were added for stayed the PR's, with the PR's people)."""
+    named = {v for sc in scripts for m in sc["Mnemonics"] for v in m["operands"]["iValues"] if isinstance(v, int)}
+    out = set()
+    for o in objects:
+        props = {q["name"]: q["value"] for q in o["properties"]}
+        if not props.get("script_id") and props["entity_id"] not in named:
+            out.add(props["entity_id"])
+    return out
+
+
 class Routes:
     """A mod's route manifest (data/<mod>_event_bindings.json): bindings that need more than a PR trigger, as data.
     Rows are `entries` ({"source": {"entry", "map", "npc", "kind"}, "decision": {...}}), top-level `patches` and

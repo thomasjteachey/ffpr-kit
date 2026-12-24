@@ -35,7 +35,7 @@ namespace PrKit
             registered = true;
             Harness.Register("pace", Pace, "pace [KEY1 KEY2 [frames [seconds]]]: walk back and forth (up/down, 24 frames each way) " +
                 "until the place's own random encounter starts or the time is up (90 s)");
-            Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | optimize ID|party | " +
+            Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | gil N | optimize ID|party | " +
                 "job ID JOB | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles]: put the game at a story point through its own calls " +
                 "(party, levels by experience, items, Optimize, jobs, flags); items: how many of each content the party holds, " +
                 "and its gil (read only); vehicles: the save's vehicles as the game stores them (read only); no argument: the party");
@@ -199,6 +199,14 @@ namespace PrKit
                         counts.Add($"{content}x{n}");
                     }
                     return "fixture items: " + string.Join(" ", counts);
+                }
+                case "gil":
+                {
+                    if (a.Length != 2 || !int.TryParse(a[1], out int want) || want < 0) return "error: fixture gil N";
+                    var udm = UserDataManager.Instance();
+                    var client = new Last.Management.OwnedItemClient();
+                    if (want > udm.OwendGil) client.AddGil(want - udm.OwendGil); else client.RemoveGil(udm.OwendGil - want);
+                    return $"fixture gil: {udm.OwendGil}";
                 }
                 case "give":
                 {

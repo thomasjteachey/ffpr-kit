@@ -111,6 +111,14 @@ class Table(unittest.TestCase):
         self.assertTrue(all(e["world"] in ("both", None) or not e["cross"] for m in range(0x3D, 0x43)
                             for e in doc.get(str(m), [])))
 
+    def test_a_room_of_another_map(self):
+        """Two towns' inns drawn alike: each keeps its own town's rooms, where tiles alone would pair all four."""
+        for m, own, others in ((206, {"Map_20151_5", "Map_20431_5"}, {"Map_20191_2", "Map_20331_2"}),
+                               (308, {"Map_20191_2", "Map_20331_2"}, {"Map_20151_5", "Map_20431_5"})):
+            self.assertLessEqual(own | others, {mt.pr for mt in SM.pr_maps(m)})
+            self.assertEqual({r[0] for r in SM.own_rooms(m, [(r, 1) for r in sorted(own | others)])}, own)
+            self.assertEqual(SM.own_rooms(m, [(r, 1) for r in sorted(others)]), [(r, 1) for r in sorted(others)])   # nowhere else
+
     def test_world_tag(self):
         self.assertEqual(SM.world_tag({"WoB"}, {"WoR"}), ("both", True))
         self.assertEqual(SM.world_tag({"WoR"}, {"WoR"}), ("WoR", False))
