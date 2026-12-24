@@ -168,10 +168,16 @@ class SnesPort:
 
     def set_start(self, start):
         """A port's own New Game start (its event package's "start"): the game's initialize_data rows put a new game on
-        that PR map and arrival point instead of the PR's opening (the kit's PortStart runs the start event there)."""
+        that PR map and arrival point instead of the PR's opening (the kit's PortStart runs the start event there).
+        start["gil"], when the game's module gives it: the gil the SNES game holds before that event runs. The PR's
+        own INIT_GIL can stand for a grant its opening no longer makes as an event (FF V: 500, the SNES intro's), and
+        the mod's start event makes its own grant, so a port that kept the PR's figure started with both."""
         t = self.mm.table("initialize_data")
         keys = {r["key_name"]: i for i, r in t.rows.items()}
-        for key, value in (("INT_START_MAP_ID", start["map"]), ("INT_MAP_POINTIN", start["point"])):
+        rows = [("INT_START_MAP_ID", start["map"]), ("INT_MAP_POINTIN", start["point"])]
+        if start.get("gil") is not None:
+            rows.append(("INIT_GIL", start["gil"]))
+        for key, value in rows:
             if key not in keys:
                 raise KeyError(f"initialize_data has no {key}")
             t.set(keys[key], "value1", value)

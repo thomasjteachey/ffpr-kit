@@ -85,6 +85,10 @@ PR_OP_PRIMS = ("unsupported", "shop", "sound_driver", "starting_jobs")
 WORLD_SNES = 32768             # the alignment's id of world map n (0-4)
 WORLDS = 5
 NEW_GAME_EVENT = 0x10        # field-main.asm NewGame: `ldx #$0010` (the intro) before the field loop
+# The party's gil when that event starts. Measured in the emulator (2026-12-24, Career Day seed 12345): $0947 reads 500
+# once its new-game event has run, and that event's `AF 32` gives 500 by itself. The remaster starts a new game with
+# INIT_GIL 500 and its opening grants none: a port that runs the mod's event on top of that started with 1000.
+NEW_GAME_GIL = 0
 
 
 def hirom(addr):
@@ -1047,6 +1051,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         if mine != theirs or any(_body_bytes(rom, rom.events[e]) != _body_bytes(vrom, vrom.events[e]) for e in mine):
             start = FE.start(code, events, dl, warps, NEW_GAME_EVENT,
                              lambda b, pos, op, n: b[pos + 1] | b[pos + 2] << 8 if op == 0xCD and n == 3 else None)
+            if start:
+                start["gil"] = NEW_GAME_GIL   # (snes_port.set_start: the event's own grant is the whole of it)
     extra = {"start": start} if start else {}
     if rom.loads_as():
         # the maps that load under another's id (their triggers and NPCs above are that map's): the SNES names them
