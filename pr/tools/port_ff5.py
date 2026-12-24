@@ -915,9 +915,7 @@ class Port(SnesPort):
         return EV.room_id(room)
 
     def snes_map_bgm(self, pkg, m):
-        import ff5_events as EV
-        prop = F5.Game(self.mod.data).records("map_prop", EV.PROP_SIZE)[m]
-        return pkg.get("songs", {}).get(str(prop[25]))   # byte 25: the map's song (field code: $1125)
+        return pkg.get("songs", {}).get(str(pkg["maps"].get(str(m), {}).get("song")))
 
     def added_points(self, added):
         """The arrival points the event package adds to host rooms (a warp into a hosted SNES map lands on its own
@@ -1210,6 +1208,8 @@ class Port(SnesPort):
         from ff5_mod_code import own_commands, vanilla_sizes
         commands = own_commands(mod, van, sizes=vanilla_sizes())
 
+        audio = self.audio()
+
         def pr_ops(rom, op, b):
             new = None
             kind_of = rom.ext.get(op)
@@ -1219,7 +1219,7 @@ class Port(SnesPort):
                     missing["party"] += 1
                 return got
             if op == 0xD0:
-                got = EV.spc_ops(b, script_op)
+                got = EV.spc_ops(b, script_op, audio["sounds"])
                 if got is None:
                     missing["sound_driver"] += 1
                 return got
@@ -1279,7 +1279,7 @@ class Port(SnesPort):
         hosts = {int(m): h for p in self.patches for m, h in p.get("data", {}).get("room_hosts", {}).items()}
         pkg = EV.package(mod, self.name, vanilla=van, own="changed", items=items, parties=parties,
                          battle_groups=EV.battle_groups(mod), pr_ops=pr_ops, hosts=hosts,
-                         dialog={str(i): r for i, r in self.dialog_rows().items()}, **self.audio())
+                         dialog={str(i): r for i, r in self.dialog_rows().items()}, **audio)
         rom = EV.Rom(mod, van)
         if not pkg["owned"]:
             self.report["events"] = {"owned_maps": 0}
@@ -1497,11 +1497,11 @@ class Port(SnesPort):
         return SL.rows(mt, vt, {**weak, **sure}, own=LM.load_own(), moved=self._moved)
 
     def audio(self):
-        """{"songs", "sounds"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
+        """{"songs", "sounds", "ambience"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
         import ff5_song_map as SM
         from kit_data import kit_data
         songs, sounds = SM.load(kit_data(SM.PATH, "the SNES songs and sounds the event VM plays as the PR's"))
-        return {"songs": songs, "sounds": sounds}
+        return {"songs": songs, "sounds": sounds, "ambience": SM.AMBIENCE}
 
     def report_dialog(self, rom, pkg):
         """How the lines the VM-owned maps show are told: the PR's keys, the mod's text, or no text yet."""

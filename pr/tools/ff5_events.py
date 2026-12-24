@@ -171,7 +171,8 @@ OPS = {
     # D3: object, ddxxxxxx (facing, x), y; D8: ddoooooo (facing, object), the step from the party (x, y nibbles, signed)
     0xD3: ("object_pos", "object_pos", [_a("obj", at=1, mask=0x7F), _a("x", at=2, mask=0x3F),
                                         _a("dir", at=2, mask=0xC0, shift=6), _a("y", at=3)], 4),
-    0xD4: ("song_volume", "song", [_a("song"), _a("mode"), _a("volume")], 4),
+    # the second byte's high digit x 16 frames: how long the song takes to come up (0: at once)
+    0xD4: ("song_volume", "song", [_a("song"), _a("fade_frames", at=2, mask=0xF0), _a("volume", at=3)], 4),
     0xD5: ("sound_volume", "sound", [_a("sound"), _a("pan"), _a("volume")], 4),
     0xD6: ("vehicle", "unsupported", [_a("map", "w"), _a("vehicle")], 4),
     0xD7: ("timer_music", "unsupported", [_a("time", "w"), _a("event")], 4),
@@ -256,6 +257,7 @@ def dialect(ext=None):
         "case_first_bit": -1, "word_count": 0, "battle_lost_bit": -1,
         "step_clears": list(STEP_CLEARS), "load_clears": list(LOAD_CLEARS),
         "frame_rate": FRAME_RATE,
+        "keep_song_bit": KEEP_SONG_BIT,
         "queue": {"first": -1, "last": -1, "party_first": PARTY, "camera": -1, "npc_first": 0},
         "actions": {"dirs": DIRS},
         "byte_actions": {"first": 0x00, "last": 0x6F, "obj_shift": 8, "action_mask": 0xFF, "obj_add": PARTY,
@@ -651,6 +653,7 @@ def snes_map_key(m):
     return WORLD_SNES + m if m < WORLDS else m
 
 
+KEEP_SONG_BIT = 510           # a map that loads plays its own song unless this flag is set (C0/57BD-57C9)
 PROP_SIZE = 26                 # map properties (MapProp): bg1 layout word at 12, bg2 at 13 (bits 2-11), tileset at 8
 
 
@@ -871,24 +874,25 @@ def party_ops(b, mn):
 FRAME_RATE = 60.0988   # the SNES's frames a second (NTSC)
 
 
-def spc_ops(b, mn):
-    """D0 <interrupt> <value> (the sound driver's interrupts, ff5-spc.asm IntPtrs) -> PR ops, or None:
-    80/81 ddddmmmm: fade the playing BGM to volume m/15 over d*16 frames -> {"ops": [], "bgm_fade": [volume 0-1,
-    seconds]}: the event host fades the channels that play, independent of the user's mixer setting;
-    F0/F1/F2: stop song and sounds / the song / the sounds -> StopBGM, StopSE. 82 (sounds alone), 83-8B (relative
-    volume, tempo, pitch) and F3-F5 (mono, mute) have no PR command yet."""
+def spc_ops(b, mn, sounds=None):
+    """D0 <command> <value> (the sound driver's own commands, each recorded in the emulator) -> PR ops, or None:
+    80/81/82 ddddmmmm: song and sounds / the song / the sounds to volume m/15 over d*16 frames -> "bgm_fade" and
+    "se_fade" [volume 0-1, seconds]: the event host fades what plays, whatever the player's mixer says;
+    F0/F1/F2: stop both / the song / the sounds -> StopBGM and a sound fade to nothing at once;
+    below 80: a sound of the driver's own -> PlaySE (sounds: {SNES sound: PR SE}, ff5_song_map's driver sounds).
+    83-8B (tempo, pitch, balance) and F3-F5 (mono, mute) have no PR command."""
     if len(b) < 2:
         return None
     cmd = b[0]
-    if cmd in (0x80, 0x81):
-        return {"ops": [], "bgm_fade": [round((b[1] & 15) / 15, 4), round((b[1] >> 4) * 16 / FRAME_RATE, 4)]}
+    if cmd < 0x80:
+        import ff5_song_map as SM
+        se = (sounds or {}).get(SM.DRIVER_SOUND + cmd)
+        return None if se is None else {"ops": [mn("PlaySE", i=[se, 1])]}
+    if cmd in (0x80, 0x81, 0x82):
+        to = [round((b[1] & 15) / 15, 4), round((b[1] >> 4) * 16 / FRAME_RATE, 4)]
+        return {"ops": [], **({"bgm_fade": to} if cmd != 0x82 else {}), **({"se_fade": to} if cmd != 0x81 else {})}
     if cmd in (0xF0, 0xF1, 0xF2):
-        out = []
-        if cmd != 0xF2:
-            out.append(mn("StopBGM", r=[0]))
-        if cmd != 0xF1:
-            out.append(mn("StopSE", i=[1]))
-        return out
+        return {"ops": [mn("StopBGM", r=[0])] if cmd != 0xF2 else [], **({"se_fade": [0.0, 0.0]} if cmd != 0xF1 else {})}
     return None
 
 
@@ -1042,13 +1046,14 @@ def _cond(c):
 
 
 def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None, parties=None, battle_groups=None,
-            pr_ops=None, dialog=None, songs=None, sounds=None, hosts=None):
+            pr_ops=None, dialog=None, songs=None, sounds=None, ambience=None, hosts=None):
     """The VM package (a dict) for FF V ROM bytes `data`.
     vanilla: RPGe's bytes (owned maps = those the mod changed; own="all" owns every map, a list owns those);
     items: {SNES item id: PR content id}; parties: the PR monster_party ids that exist; battle_groups: {event battle
     index: SNES formation} (the event battle table); pr_ops: fn(rom, op, operand bytes) -> [PR ops] or None, for the
     commands the port gives the PR's own commands (jobs, spells, rewards); dialog: {line id: row} (the text step's);
-    songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff5_song_map.py); hosts: {SNES map: {"room", "dx", "dy"}}, a
+    songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff5_song_map.py), ambience: {SNES song: the PR SE its
+    ambient channel plays for it}; hosts: {SNES map: {"room", "dx", "dy"}}, a
     PR room the mod's data gives a map no PR room stands for: the map's talking NPCs that fall inside it and have no PR
     object get new ones (added_npcs), shown only while the room stands for that map (the package's "added")."""
     global HOSTS, HOST_SIZE
@@ -1133,6 +1138,11 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                 ents[f"{slot:02X}"] = e
             tally["actors"] += len(got)
     maps = FE.maps(rom, npc, room, al=rooms_in_use(rom), cut=NS.cut_objects(rom))
+    # the song a map starts when it loads (the world maps choose theirs by the story: the PR's own do too)
+    import ff5_song_map as SM
+    for m, song in SM.map_songs(data).items():
+        if m >= WORLDS and str(m) in maps:
+            maps[str(m)]["song"] = song
     owned = FE.owned(own, maps, rom, vanilla)
     landed = NS.claim(rom, maps, owned, entries, grow=own == "changed" and vanilla is not None)
     vrom = Rom(vanilla) if vanilla is not None else None
@@ -1190,6 +1200,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             if start:
                 start["gil"] = NEW_GAME_GIL   # (snes_port.set_start: the event's own grant is the whole of it)
     extra = {"start": start} if start else {}
+    if ambience:
+        extra["ambience"] = {str(k): v for k, v in ambience.items()}
     if rom.loads_as():
         # the maps that load under another's id (their triggers and NPCs above are that map's): the SNES names them
         # by that id (the port audit's records)
