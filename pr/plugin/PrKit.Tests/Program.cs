@@ -36,6 +36,9 @@ static class Program
         Test("SNES ATB: BNW's Speed Balance, Quickfill, time held for actions", AtbBnw);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
+        Test("event package: a room's cut objects and moved parts", EventPackageRooms);
+        Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
+        Test("event package: a battle group's second formation", EventPackageRareBattle);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
@@ -294,6 +297,88 @@ static class Program
         Eq(177, PrKit.Ff6.SnesSuplexRules.VanillaWithCopies.Length, "regulars + copies");
         Eq(true, PrKit.Ff6.SnesSuplexRules.Misses(suplex, 500, new HashSet<int>(PrKit.Ff6.SnesSuplexRules.VanillaWithCopies)),
            "Suplex misses a flagged monster's Coliseum copy");
+    }
+
+    // the porter's room rows (tools/snes_event_common.py FrontEnd.maps): "cut" and "parts"
+    static void EventPackageRooms()
+    {
+        const string json = @"{""code"":"""",""entries"":{},""maps"":{""315"":{""tiles"":[],""npcs"":[],""rooms"":[
+            {""id"":7,""name"":""Map_30230"",""dx"":-32,""dy"":52,""copy"":false,""entities"":{},""triggers"":[[""tile"",46,42,9,-1,-1,8]],
+             ""cut"":[5,6],""shows"":{""8"":[""sc_wall"",[1327,1628]]},""parts"":[[-32,52,32,0,63,63],[0,0,0,0,31,63]]},
+            {""id"":8,""name"":""Map_1"",""dx"":2,""dy"":-3,""copy"":false,""entities"":{},""triggers"":[]}]}}}";
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var rooms = PrKit.Events.SnesEventPackage.Parse(doc.RootElement).Maps[315].PrRooms;
+        void Cell(PrKit.Events.SnesEventPackage.PrRoom r, int x, int y, int px, int py)
+        {
+            var got = r.Cell(x, y);
+            if (got.X != px || got.Y != py) throw new Exception($"SNES ({x},{y}): want ({px},{py}), got ({got.X},{got.Y})");
+        }
+        Cell(rooms[0], 46, 42, 14, 94);     // the bridge's south half, drawn below the north
+        Cell(rooms[0], 15, 46, 15, 46);     // the north half
+        Cell(rooms[1], 10, 10, 12, 7);      // one part: the row's own offset
+        foreach (var (px, py, x, y) in new[] { (14, 94, 46, 42), (15, 46, 15, 46) })
+            if (rooms[0].SnesCell(px, py) != (x, y)) throw new Exception($"PR ({px},{py}): got {rooms[0].SnesCell(px, py)}");
+        if (rooms[1].SnesCell(12, 7) != (10, 10)) throw new Exception("one part backwards");
+        if (rooms[0].Shows[8].Script != "sc_wall" || !rooms[0].Shows[8].Events.SetEquals(new[] { 1327, 1628 }) || rooms[1].Shows.Count != 0)
+            throw new Exception("the scripts that show a room change");
+        if (!rooms[0].Cut.SetEquals(new[] { 5, 6 }) || rooms[1].Cut.Count != 0) throw new Exception("cut objects");
+    }
+
+    sealed class QuietHost : PrKit.Events.ISnesEventHost
+    {
+        public PrKit.Events.SnesEventWait Run(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => null;
+        public int CaseWord(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => 0;
+    }
+
+    // a dialect's step_clears and load_clears (FF V's rows, as tools/ff5_events.py writes them): an event's own party
+    // step and its warp clear what the SNES clears there, and a bit set after them stays for the player's next step
+    static void EventPackageRareBattle()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "events": [], "entries": {}, "packs": {"12": {"formation": 449, "party": 450, "rare": {"formation": 450, "party": 451, "odds": 64}},
+                       "13": {"formation": 7, "party": 8}, "14": {"formation": 9, "party": null}}}
+            """);
+        var packs = PrKit.Events.SnesEventPackage.Parse(doc.RootElement).Packs;
+        var rng = new Random(5);
+        int rare = 0;
+        for (int i = 0; i < 4000; i++)
+        {
+            int party = packs[12].Choose(rng);
+            if (party == 451) rare++; else Eq("450", party.ToString(), "the first formation's party");
+        }
+        Eq("True", (rare > 850 && rare < 1150).ToString(), "one time in four: " + rare);
+        Eq("8 -1", $"{packs[13].Choose(rng)} {packs[14].Choose(rng)}", "one formation; no PR party");
+    }
+
+    static void EventVmOwnClears()
+    {
+        const string rows = @"""queue"":{""first"":-1,""last"":-1,""party_first"":32,""camera"":-1,""npc_first"":0},
+            ""byte_actions"":{""first"":0,""last"":111,""obj_shift"":8,""action_mask"":255,""obj_add"":32,
+                ""tables"":{""default"":[[],[""move"",0,1],[""move"",1,1],[""move"",2,1],[""move"",3,1],[""pose"",5]]}},
+            ""ops"":{""A4"":{""name"":""bit_hi_set"",""flow"":""next"",""cls"":"""",""prim"":""event_bit"",""size"":2,""args"":[[""bit"",""b"",{""add"":256}]]},
+                ""E1"":{""name"":""map_cut"",""flow"":""next"",""cls"":"""",""prim"":""warp"",""size"":6,
+                    ""args"":[[""map"",""w"",{""mask"":1023}],[""x"",""b"",{""at"":3,""mask"":63}],[""y"",""b"",{""at"":4}]]},
+                ""FF"":{""name"":""end"",""flow"":""end"",""cls"":"""",""prim"":""return"",""size"":1,""args"":[]}}}";
+        // set 1FC 1FD 1F1 188; the party: a pose, a step up; set 1FD; warp to map 40 (7,8); set 1FC; end
+        const string package = @"{""code"":""pPyk/aTxpIgMAaT94SgABwgApPz/"",""entries"":{},""maps"":{}}";
+        List<string> Run(string clears)
+        {
+            using var dd = System.Text.Json.JsonDocument.Parse(@"{""game"":""t"",""bit_count"":1536," + clears + rows);
+            using var pd = System.Text.Json.JsonDocument.Parse(package);
+            var dialect = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+            var state = new PrKit.Events.SnesEventState(dialect.BitCount, dialect.WordCount);
+            var vm = new PrKit.Events.SnesEventVm(dialect, PrKit.Events.SnesEventPackage.Parse(pd.RootElement), state, new QuietHost());
+            vm.Start(0);
+            for (int i = 0; i < 100 && vm.Running; i++) vm.Tick();
+            if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
+            var bits = vm.Trace.Lines.Where(l => l.StartsWith("bit ")).Select(l => l.Substring(4)).ToList();
+            bits.Add(string.Join(",", new[] { 0x188, 0x1F1, 0x1FC, 0x1FD }.Where(state.Bit).Select(b => b.ToString("X3"))));
+            return bits;
+        }
+        Eq("+1FC +1FD +1F1 +188 -1FC -1FD +1FD -1F1 -1FD +1FC 188,1FC",
+           string.Join(" ", Run(@"""step_clears"":[508,509],""load_clears"":[497,509],")), "FF V's clears");
+        // a game with none (FF IV, FF VI): every bit stays as the event left it
+        Eq("+1FC +1FD +1F1 +188 188,1F1,1FC,1FD", string.Join(" ", Run("")), "no clears");
     }
 
     static void GameNames()

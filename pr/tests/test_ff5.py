@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
@@ -413,6 +414,26 @@ class LineMapTest(unittest.TestCase):
         self.assertEqual(SL.place(mod, van, lmap), {"K2": "B!", "K4a": "D", "K4b": "E"})
         self.assertEqual(SL.place(mod, van, lmap, owned_lines={2}), {"K4a": "D", "K4b": "E"})
 
+    def test_every_line_has_text(self):
+        """The saved map: each of FF V's 2160 lines is told, by PR keys or in our words, and none in RPGe's."""
+        import ff5_line_map as LM
+        import snes_wording as W
+        keys, own = LM.load(min_score=0, max_keys=99), LM.load_own()
+        self.assertEqual(set(range(2160)) - set(keys) - set(own), set())
+        self.assertEqual(keys[412], ["N101_C00_055_01_02"])           # Walse's guard ("I'll never let anyone near...")
+        index = W.load(W.path("ff5"))
+        self.assertEqual({i: t for i, t in own.items() if W.share(t, index) >= W.COPIED}, {})
+        with open(os.path.join(HERE, "..", "data", "ff5_line_choices.json"), encoding="utf-8") as f:
+            hand = json.load(f)
+        self.assertEqual({int(i): t for i, t in hand["text"].items()}, own)
+        self.assertEqual({int(i): k for i, k in hand["keys"].items()}, {int(i): keys[int(i)] for i in hand["keys"]})
+
+    @unittest.skipUnless(HAVE_ROM and HAVE_DISASM, "needs the RPGe ROM and the disassembly's tables")
+    def test_the_wording_index_is_the_scripts(self):
+        import ff5_line_map as LM
+        import snes_wording as W
+        self.assertEqual(LM.wording(), W.load(W.path("ff5")))
+
     @unittest.skipUnless(HAVE_ROM and os.path.exists(os.path.join(HERE, "..", "data", "ff5_line_map.json")),
                          "needs the RPGe ROM and data/ff5_line_map.json")
     def test_vanilla(self):
@@ -448,6 +469,231 @@ class MapTwinsTest(unittest.TestCase):
         import ff5_events as EV
         self.assertGreater(len(EV.alignment()), len(EV.alignment(twins=False)) + 200)
         self.assertEqual([r[1] for r in EV.alignment()[265]], ["Map_20190"])    # a mod's map 265, a twin
+
+
+class RoomPairsTest(unittest.TestCase):
+    """data/ff5_room_pairs.json: the pairs of SNES map and PR room checked by what stands in them."""
+
+    def test_file(self):
+        import ff5_events as EV
+        doc = EV.room_pairs()
+        for m, rows in doc["pairs"].items():
+            by = {}
+            for r in rows:
+                self.assertIn(len(r), (3, 4), m)
+                by.setdefault(r[0], []).append(r)
+            for room, parts in by.items():
+                self.assertTrue(len(parts) == 1 or all(len(r) == 4 for r in parts), f"{m} {room}: each part says its cells")
+        self.assertEqual(EV.part_area(315, "Map_30230", -32, 52), (32, 0, 63, 63))
+        self.assertIsNone(EV.part_area(221, "Map_30190", 9, 7))
+
+    def test_a_dropped_room_stands_somewhere_else(self):
+        # taken from a lookalike map and given to none, a room would run the remaster's own scripts with nobody told
+        import ff5_events as EV
+        doc = EV.room_pairs()
+        docs = (doc, doc["after"]) if EV.twin_rooms()[0] else (doc,)       # "after" speaks of the twins' rooms (the ROM)
+        dropped = {r for d in docs for rooms in d["drop"].values() for r in rooms}
+        stands = {r[1] for rows in EV.alignment().values() for r in rows}
+        self.assertEqual(sorted(dropped - stands), [])
+        self.assertEqual([r[1:4] for r in EV.alignment()[199]], [("Map_30170", 0, 0)])     # not its twin's room (378)
+
+    def test_rooms_in_use(self):
+        import ff5_events as EV
+
+        class Rom:
+            dl, events = None, [0]
+
+            @staticmethod
+            def map_triggers():
+                return {10: [(5, 5, "event", 0, 0, 0)], 11: [(50, 50, "event", 0, 0, 0)], 12: [(50, 50, "event", 0, 0, 0)]}
+
+            @staticmethod
+            def npcs():
+                return {}
+        shared, alone = (1, "A", 0, 0, True), (2, "B", 0, 0, True)
+        with unittest.mock.patch.object(EV, "room_size", lambda name: (20, 20)):
+            got = EV.rooms_in_use(Rom, {10: [shared], 11: [shared, alone], 12: []})
+        self.assertEqual(got, {10: [shared], 11: [alone], 12: []})     # 11 has nothing in A, 10 has; B is nobody else's
+
+
+class ScriptWeightsTest(unittest.TestCase):
+    """Which of a room's objects the package cuts (snes_native_scripts.NativeScripts.cut_objects)."""
+
+    def test_cut_objects(self):
+        import ff5_events as EV
+        names = {1: "sc_gift", 2: "sc_door", 3: "sc_talk", 4: "sc_box"}
+        weights = {"sc_gift": "reward", "sc_door": "scene", "sc_box": "reward"}
+
+        class Rom:
+            @staticmethod
+            def map_triggers():
+                return {30: [(7, 7, "exit", 5, 1, 1)]}
+        obj = lambda eid, x, y, s, t=2: ("f", t, x, y, {"entity_id": eid, "script_id": s})     # noqa: E731
+        objs = [obj(1, 3, 3, 1), obj(2, 4, 4, 1), obj(3, 8, 8, 2), obj(4, 5, 5, 3), obj(5, 6, 6, 4, EV.C.CHEST_TYPE),
+                obj(6, -1, 3, 1)]
+        with unittest.mock.patch.object(EV.NS, "weights", lambda: weights), \
+                unittest.mock.patch.object(EV.NS, "names", lambda: names):
+            cut = EV.NS.cut_objects(Rom)
+        trig = [["tile", 2, 2, 9, -1, -1, 1]]
+        cell = lambda x, y: (x + 1, y + 1)                                                     # noqa: E731
+        # tied, no tie, on an exit, a remark, a chest, off the room
+        self.assertEqual(cut(30, "R", objs, trig, cell), [2])
+        self.assertEqual(cut(0, "World", objs, trig, cell), [])
+
+
+class RepairedPairsTest(unittest.TestCase):
+    def test_a_drop_and_a_pair(self):
+        import snes_event_common as C
+        al = {10: [(7, "A", 0, 0, True), (8, "B", 1, 1, True)], 11: [(9, "C", 0, 0, True)]}
+        got = C.repaired_alignment(al, {"drop": {"10": ["B"], "11": ["C"]}, "pairs": {"12": [["B", 2, -1]]}}, {"B": 8})
+        self.assertEqual(got, {10: [(7, "A", 0, 0, True)], 12: [(8, "B", 2, -1, True)]})
+        self.assertEqual(len(al[10]), 2)        # (the cached alignment stays as it was)
+
+
+class OwnedMapsTest(unittest.TestCase):
+    """What makes the port own a map the mod left alone, and the room changes the PR's scripts show for an event."""
+    NAMES = {1: "sc_team", 2: "sc_wall", 3: "sc_stairs", 4: "sc_talk"}
+    WEIGHTS = {"scripts": {"sc_team": "reward"}, "by_flags": ["sc_team"], "shows": {"sc_wall": "", "sc_stairs": "sc_stairs_1"}}
+
+    @staticmethod
+    def objs(*rows):
+        return lambda name: [("f", 2, x, y, {"entity_id": e, "script_id": s}) for e, x, y, s in rows]
+
+    def patched(self, **more):
+        import ff5_events as EV
+        stack = [unittest.mock.patch.object(EV.NS, "doc", lambda: self.WEIGHTS),
+                 unittest.mock.patch.object(EV.NS, "names", lambda: self.NAMES)]
+        # (the game's own part, and the front end's where the shared rules read it there)
+        stack += [unittest.mock.patch.object(o, k, v) for k, v in more.items() for o in (EV, EV.FE) if hasattr(o, k)]
+        for p in stack:
+            p.start()
+            self.addCleanup(p.stop)
+        return EV
+
+    def test_a_script_that_goes_by_the_remasters_flags(self):
+        EV = self.patched(room_objects=self.objs((1, 5, 5, 1), (2, 6, 6, 4)))
+        room = lambda e: {"rooms": [{"name": "R", "triggers": [["tile", 5, 5, 9, -1, -1, e]]}]}      # noqa: E731
+        maps = {"30": room(1), "31": room(2), "32": room(1), "2": room(1)}
+        self.assertEqual(EV.NS.flag_driven(maps, {32}), {30})      # a harmless script, an owned map, a world map: no
+
+    def test_a_trigger_under_a_landing(self):
+        def rom_class(events, triggers):
+            class Rom:
+                dl = {"ops": {}}
+                map_triggers = staticmethod(lambda: triggers)
+            Rom.events = events
+            return Rom
+        # event 1 warps to map 40 (7, 8), event 2 to map 41 (7, 8), event 3 (nobody plays it) to map 42 (7, 8)
+        warp = lambda m: bytes([0xE1, m, 0, 7, 8, 0, 0xFF])        # noqa: E731
+        bodies = {1: warp(40), 2: warp(41), 3: warp(42)}
+        EV = self.patched(_body_bytes=lambda rom, a: bodies.get(a, b"\xff"),
+                          walk=lambda b, pos, dl: iter([(0, b[0], 6)] if b[0] == 0xE1 else []))
+        rom = rom_class([0, 1, 2, 3, 4], {m: [(7, 8, "event", k, 0, 0)] for m, k in ((40, 0), (41, 1), (42, 0))})
+        base = EV.TRIGGER_BASE
+        entries = {str(base): {"cases": [[[[342, 1]], 4]]}, str(base + 1): {"cases": [[[[509, 0]], 4]]},
+                   "9": {"cases": [[[], 1], [[], 2]]}}
+        maps = {"30": {"tiles": [[1, 1, 9]], "npcs": [], "rooms": [{}]}, **{str(m): {"rooms": [{}]} for m in (40, 41, 42)}}
+        # 41's trigger is kept quiet after a warp (flag 509)
+        self.assertEqual(EV.NS.landed_on(rom, maps, {30}, entries), {40: {(7, 8)}})
+
+    def test_room_changes(self):
+        tiles = {5}
+        EV = self.patched(room_objects=self.objs((1, 5, 5, 2), (2, 9, 9, 3), (3, 12, 9, 3), (4, 5, 6, 4)),
+                          calls=lambda rom, e: {e}, _body_bytes=lambda rom, a: bytes([0xF3 if a in tiles else 0x70]),
+                          walk=lambda b, pos, dl: iter([(0, b[0], 1)]))
+
+        class Rom:
+            dl = {"ops": {"F3": {"prim": "tiles"}, "70": {"prim": "wait"}}}
+            events = list(range(10))
+        room = {"name": "R", "dx": 0, "dy": 0, "steps": [[10, 10, 101]], "cut": [2, 3],
+                "triggers": [["tile", 5, 5, 100, -1, -1, 1], ["npc", 5, 6, 100, -1, -1, 4]]}
+        entries = {"100": {"cases": [[[], 5], [[], 6]]}, "101": {"cases": [[[], 5]]}}
+        self.assertEqual(EV.NS.room_changes(Rom, {"30": {"rooms": [room]}}, {30}, entries), 2)
+        # the wall's own script; the stairs beside the moved trigger, without their fight; not the ones two cells off
+        self.assertEqual(room["shows"], {"1": ["sc_wall", [5]], "2": ["sc_stairs_1", [5]]})
+        self.assertEqual(room["triggers"][-1], ["tile", 10, 10, 101, -1, -1, 2])
+        self.assertEqual(room["cut"], [3])
+
+
+class OwnClearsTest(unittest.TestCase):
+    """The flags the game clears itself, with no event command (the dialect's step_clears and load_clears)."""
+
+    def test_dialect(self):
+        import ff5_events as EV
+        d = EV.dialect()
+        self.assertEqual((d["step_clears"], d["load_clears"]), ([0x1FC, 0x1FD], [0x1F1, 0x1FD]))
+        # a trigger that waits for the party's next step doesn't run under a party a warp put on it
+        self.assertTrue(all(EV.quiet_on_arrival([[392, 1], [b, 0]]) for b in d["step_clears"]))
+        self.assertFalse(EV.quiet_on_arrival([[392, 1], [0x1F1, 0]]))
+
+
+class UnusedGearTest(unittest.TestCase):
+    """Gear FF V holds and never gives, handed out by a mod (Port.add_gear): the new PR row's name."""
+
+    class Table:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def add(self, values, copy_of):
+            new = max(self.rows) + 1
+            self.rows[new] = {**self.rows[copy_of], **values, "id": new}
+            return new
+
+    def names(self, original, mods):
+        import port_ff5 as P
+        from types import SimpleNamespace as NS
+        gear = lambda i, name, power: NS(id=i, name=name, kind="weapon", props={"equip_type": 5, "power": power})  # noqa: E731
+        port = P.Port.__new__(P.Port)
+        tables = {"weapon": self.Table({70: {"id": 70, "sort_id": 1}}), "content": self.Table({9: {"id": 9, "mes_id_name": "ROD"}})}
+        text = {"ROD": "<IC_ROD>Rod"}
+        port.mm = NS(table=tables.get, text=lambda _f: text)
+        port.idm = NS(item=lambda i: ("weapon", 70) if i == 0x38 else None, item_content=lambda i: 9 if i == 0x38 else None)
+        port.report, port.items_given = {}, lambda: {0x38, 0x39}
+        port.add_gear([gear(0x38, "Rod", 10), gear(0x39, original, 19)], [gear(0x38, "Rod", 10), gear(0x39, mods, 19)])
+        return text.get("MSG_ITEM_NAME_PRKIT_39"), port.report.get("new_gear")
+
+    def test_name(self):
+        ours = ("<IC_ROD>Mythril Staff", {"Mythril Staff": 71})
+        self.assertEqual(self.names("Mythril Staff", "Mythril Staff"), ours)
+        self.assertEqual(self.names("\\x00" * 24, "\\x00" * 24), ours)          # a ROM-free base: the original's text zeroed
+        self.assertEqual(self.names("\\x00" * 24, "Healer"), ("<IC_ROD>Healer", {"Healer": 71}))
+
+
+class EventBattlesTest(unittest.TestCase):
+    """The event battle table: 128 groups of two formations (C0/BD5E: 4 * battle, the second word one time in four)."""
+
+    def test_groups_and_packs(self):
+        import struct
+        import ff5_events as EV
+        data = bytearray(EV.hirom(0xD07800) + 512)
+        struct.pack_into("<6H", data, EV.hirom(0xD07800), 438, 438, 439, 439, 449, 450)
+        groups = EV.battle_groups(data)
+        self.assertEqual((len(groups), groups[0], groups[1], groups[2]), (128, (438, 438), (439, 439), (449, 450)))
+        # read byte by byte, so that a ROM-free base keeps the table (snes_basedata.Traced sees index reads only)
+        class Seen(bytearray):
+            read = set()
+
+            def __getitem__(self, i):
+                self.read.add(i)
+                return super().__getitem__(i)
+        EV.battle_groups(Seen(data))
+        self.assertEqual(len(Seen.read), 512)
+        packs = EV.FE.packs({k: groups[k] for k in (0, 1, 2)}, {439, 440, 450, 451}, EV.RARE_ODDS)
+        self.assertEqual(packs, {"0": {"formation": 438, "party": 439}, "1": {"formation": 439, "party": 440},
+                                 "2": {"formation": 449, "party": 450, "rare": {"formation": 450, "party": 451, "odds": 64}}})
+        # one formation a battle (another game's), a party the PR doesn't have
+        self.assertEqual(EV.FE.packs({7: 7, 8: 8}, {8}), {"7": {"formation": 7, "party": 8}})
+        self.assertNotIn("rare", EV.FE.packs({2: (449, 450)}, {450}, 64)["2"])
+
+
+class SongsTest(unittest.TestCase):
+    """The bard's songs, which the two games name differently, are the PR's 195-202 in the same order."""
+
+    def test_songs(self):
+        import ff5_idmap as M5
+        m = M5.load()
+        self.assertEqual([m.spell(s) for s in M5.SONGS], list(range(195, 203)))
+        self.assertEqual([m.content(("ability", m.spell(s))) for s in M5.SONGS], list(range(461, 469)))
 
 
 class ObjectPlacementTest(unittest.TestCase):
@@ -525,10 +771,15 @@ class HostCommandsTest(unittest.TestCase):
         self.assertIsNone(EV.party_ops(bytes([0x07]), mn))
         self.assertEqual(EV.dialect()["ops"]["D0"]["prim"], "sound_driver")
         self.assertEqual(EV.spc_ops(bytes([0x81, 0x80]), mn), {"ops": [], "bgm_fade": [0.0, 2.1298]})
-        self.assertEqual(EV.spc_ops(bytes([0x80, 0x1F]), mn), {"ops": [], "bgm_fade": [1.0, 0.2662]})
-        self.assertEqual([o["mnemonic"] for o in EV.spc_ops(bytes([0xF0, 0]), mn)], ["StopBGM", "StopSE"])
-        self.assertEqual([o["mnemonic"] for o in EV.spc_ops(bytes([0xF2, 0]), mn)], ["StopSE"])
+        self.assertEqual(EV.spc_ops(bytes([0x80, 0x1F]), mn), {"ops": [], "bgm_fade": [1.0, 0.2662], "se_fade": [1.0, 0.2662]})
+        self.assertEqual(EV.spc_ops(bytes([0x82, 0x80]), mn), {"ops": [], "se_fade": [0.0, 2.1298]})
+        both, song, se = (EV.spc_ops(bytes([c, 0]), mn) for c in (0xF0, 0xF1, 0xF2))
+        self.assertEqual([[o["mnemonic"] for o in x["ops"]] for x in (both, song, se)], [["StopBGM"], ["StopBGM"], []])
+        self.assertEqual([x.get("se_fade") for x in (both, song, se)], [[0.0, 0.0], None, [0.0, 0.0]])
         self.assertIsNone(EV.spc_ops(bytes([0x86, 0x10]), mn))
+        # the driver's own sounds (D0 1A): a PR SE when the song map has one
+        self.assertEqual(EV.spc_ops(bytes([0x1A, 0]), mn, {0x11A: 157})["ops"][0]["operands"]["iValues"][:2], [157, 1])
+        self.assertIsNone(EV.spc_ops(bytes([0x50, 0]), mn, {0x11A: 157}))
 
 
 class SongMapTest(unittest.TestCase):
@@ -542,19 +793,28 @@ class SongMapTest(unittest.TestCase):
         self.assertEqual(got[2][0], 20)
         self.assertNotIn(3, got)                                    # a split vote decides nothing
         self.assertNotIn(2, SM.vote(pairs, min_votes=3))            # nor one scene alone, when more are asked for
-        self.assertEqual(SM.name_words("Exdeath's Castle"), SM.name_words("EXDEATHS CASTLE"))
+
+    def test_picks(self):
+        import snes_song_map as SM
+        doc = SM.build([(5, 10)] * 3 + [(6, 11)] * 3, [({"songs": [], "sounds": [2]}, {"songs": [], "sounds": [9]})],
+                       {"songs": {5: 12, 6: 11, 7: 0}, "sounds": {}})
+        self.assertEqual(doc["songs"], {"5": [12, "picked", 10, 6, 6], "6": [11, "picked"], "7": [0, "picked"]})
+        self.assertEqual(doc["sounds"]["2"][0], 9)                  # no pick: the scene's vote
 
     @unittest.skipUnless(os.path.exists(os.path.join(HERE, "..", "data", "ff5_song_map.json")), "needs data/ff5_song_map.json")
     def test_ff5(self):
         import ff5_song_map as SM
         songs, sounds = SM.load()
-        self.assertGreaterEqual(len(songs), 40)
+        self.assertGreaterEqual(len(songs), 68)
         self.assertEqual(songs[0x04], 9)            # Pirates Ahoy: the PR's track of the same name
         self.assertEqual(songs[0x1A], 30)           # Mambo de Chocobo
         self.assertEqual(songs[0x05], 10)           # Tenderness in the Air: the towns' song (map votes): Town Theme
         self.assertEqual(songs[0x0D], 4)            # Lenna's Theme: the PR's "Reina's Theme" (scene votes)
-        self.assertNotIn(0x47, songs)               # The Tide Rolls In: one scene's guess, left out
-        self.assertGreater(len(sounds), 10)
+        self.assertEqual((songs[0x10], songs[0x30]), (24, 28))      # what the scenes play, whatever fans call them
+        self.assertEqual(songs[0x11], SM.SILENCE)
+        self.assertTrue(all(songs[k] == SM.SILENCE for k in SM.AMBIENCE))       # no music under a place's own sound
+        for picked, got in ((SM.SONGS, songs), (SM.SOUNDS, sounds)):
+            self.assertEqual({k: got.get(k) for k in picked}, picked)   # the data file is the tool's current output
 
 
 class NamesTest(unittest.TestCase):

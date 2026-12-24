@@ -27,7 +27,7 @@ why).
 
 | Audit | Ports | Finds |
 |---|---|---|
-| `lint` | any | a script jump past the end, a script handed to that no file holds, a line key with no text, an object whose script id has no row |
+| `lint` | any | a script jump past the end, a script handed to that no file holds, a line key with no text, an object whose script id has no row; an event package's line (an event's or a person's) with no text; a song, a sound or a sound-driver command an event plays, or an owned map's own song, with nothing in the port; a text in the base translation's own wording (`lint/wording`, against `data/<game>_wording.bin`, hashes of its word runs) |
 | `checks.*` | any | a mod's own tests and tools under the same gate: each failing test, each bad line of a generator's log (a step that failed while the run ended 0), a tool's report read by a parser |
 | `columns` | fixed FF VI ports | a spell, monster, item, weapon or armor row that kept its template's value where the mod's ROM record differs; which column follows which byte is learned from the vanilla game |
 | `native` | event-VM ports | a scene, reward or trigger of the remaster's that still runs beside the mod's events |
@@ -57,6 +57,155 @@ with the kit under test as `kit/`: exit 1 fails that mod. A checkout without the
 package, skips the step. Career Day keeps its SNES records in `build/career-day/audit-snes` (`compare.run(cache=)`),
 which every checkout shares: a record is named by a digest of all it depends on.
 
+## The walker
+
+Some candidates only the game can settle: whether a script of the remaster's that still stands in an owned room
+really gives its reward from a ported game's story state, whether the object on an unfired trigger's cell does the
+mod's event anyway, where a warp really lands. The walker plays them, many to a launch, and its verdicts go back
+into the gate.
+
+    python -B tools/cd_audit.py walk [--only NAME ...] [--machine laptop+cd] [--limit N] [--dry] [--event N ...]
+
+That one command, port by port: runs the audits, takes every high or medium finding that has no evidence yet,
+records the SNES events the cases are set against, builds the host DLL from this kit (`kit.py build-all --only
+battleoptions-ff5@main --kit-src`), writes a `test_batch.py` batch, runs it on a test machine (the workshop's
+`remote_batch.py`), reads the records out of the run logs and writes `data/audit/walker.json`. The next `run` reads
+that file. A later port only plays what the earlier ones left open: most findings are the base's, the same in every
+seed. It needs the maintainer's workshop (`--workshop`, or `PRKIT_WORKSHOP`): the runner, the test machines and the
+host build are there.
+
+A launch installs the audited port itself (the seed folder's `port/`, a Magicite folder) on Extra Options' FF V
+build, which hosts the event VM, so the game plays the files the audit read and no seed is made in the game. Then a
+New Game of the port, and one case after another.
+
+| Case | From | What is played | Harmless when |
+|---|---|---|---|
+| `live` | `native/live-reward`, `live-scene` | the object's action, as talking to it or stepping on it asks | the game gives nothing, fights nothing, goes nowhere (the object isn't on the field, its script ends at once, or the router gives it to the mod's event) |
+| `enter` | `native/entry-scene` | the room is entered | the same |
+| `unfired` | `native/unfired` with a PR object on the cell (the finding's `objects`: a script, a line, a door) | that object's action | the game leaves what the SNES record of the trigger's event leaves (of its case list's events, the one that does the most: `walker.target_event`) |
+| `look` | `native/unfired` with nothing on the cell | the room is loaded and the objects within 2 cells listed | never: the record is the evidence that nothing answers there |
+| `routed` | a `snes` difference on a routed trigger, `--event N` or `--trigger M:X,Y` | its PR object's action, or for a step trigger answered by cell one step onto the cell, from the flags the SNES run started with | the game agrees with the SNES |
+
+`--event N` plays an SNES event whether a finding names it or not (from the trigger `compare` starts it at) and
+prints what the game did beside the verdict: the way to look at one event in the game. `--trigger M:X,Y` (or
+`@FILE`, a JSON list of `[map, x, y]`) plays the trigger at that cell of SNES map M, whatever answers it, against the
+event of its case list that does the most: the proof that a trigger the port answers itself starts in the game.
+
+The game's side is the harness command `snesev walk` (`PrKit/Events/SnesEventWalker.cs`):
+
+    snesev walk base                                   the story state every case starts from (after New Game)
+    snesev walk start ID MAP POINT SNESMAP e<entity>|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]
+    snesev walk status                                 "walk ID: <phase>", then "walk done ID | line; line; ..."
+
+A case puts the game back (a fight ended, a scene ended, the remaster's story and chest flags, the party, the bag,
+the gil and the VM's bits as `base` had them, or `bits`), then sets what the trigger's own case list asks (`set`:
+flags; `face`: the way the party faces; `walker.conditions`: the SNES recorder calls an event itself, the game goes
+through the list, so the case's flags are set and one flag of each case before it is turned the other way), loads
+the room (`SNESMAP` says which SNES map it stands for), waits for the room's own
+script and the mod's entrance event, takes a picture of the state, asks the object's action, runs the scene to its
+end (messages skipped, action pressed for windows, fights ended), takes a second picture. The record is what
+differs, in the SNES recorder's lines (`bit +1F`, `item C N` by content id, `gil N`, `job +J`, `battle`, `stuck`)
+plus the game's own (`routed ...` or `own ...`, `absent`, `prflag +2:17`, `map M X Y`, `script NAME`, `near ...`,
+`here N owned|unowned`: the SNES map the router says the room it ended in stands for),
+so `walker.against_snes` compares it with `compare.shape` of the SNES record: fights, what was given, gil, the map
+the party ends on (the PR room must stand for the SNES map, and the router must be on it), and the flags any of the
+port's case lists goes by.
+
+The SNES names a map by the id it loads under. In FF V a map's properties start with that id, and ten maps of the
+original game load under another's (the Pyramid of Moore's rooms, 322): their event triggers and NPCs are that
+map's, only their exits are their own (`ff5_events.Rom.loads_as`; the package lists them as `loads_as`, and gives
+each the triggers of the id it loads under). `compare` and the walker read the SNES's map through that table, and
+`native` reports such a map's triggers once, under the map whose they are.
+
+Evidence is kept per finding with a digest of the finding as the audit words it (its key, text and detail). While
+the digest matches, a harmless finding leaves the report (one `walker/harmless` info line counts them) and a
+confirmed one is high, with what was seen after `WALKED`. When the port, the script or the event changes the
+finding's words, the evidence counts for nothing and the finding is a candidate again: walk it again. The digest is
+the finding's, not the whole port's, so a kit change that leaves a finding alone doesn't ask for a new walk. Two
+ports can word one finding two ways (a legacy seed's events aren't the website's): the entry keeps each wording's
+evidence (`others`), and each port's finding is judged by its own.
+
+A `c<x>,<y>` target is a step trigger the router answers by cell: the party is put on a cell beside it that it can
+walk from and the direction key is held until it stands on the cell, so the game's own step report starts the
+router (`routed map N: step on (x,y) -> ...`). `own nothing answers` is a step no event took, `own action started`
+one the remaster's own object took, `stuck the party can't step on the cell` a cell the room's collision closes.
+
+What the walker can't do: it starts every case from a New Game's story state, so a script that needs a later state
+is `absent` or ends at once (the same state a ported game is in unless one of the remaster's own scenes ran); the
+party stands on the object's own cell; a question is answered with its first choice; jobs, spells and abilities
+gained by one case stay for the next (the party, the bag and the gil are put back). A scene that leaves the field in
+its own state with nothing running is `stuck the field's state is Event`, and ends at the next case's room load.
+
+A run of one port: about 90 s to launch, install and start a New Game, then 4-6 s for a case that only loads a room
+(`look`, `enter`, an object that isn't there) and 6-30 s for one that plays a scene or a fight (a scripted fight is
+about 17 s; a battle its own script holds is ended by force after 20 s); 150 cases to a launch by default
+(`--per-launch`). Career Day's first seed, 2026-12-24: 202 cases in two launches, 36 and 7 minutes (2,075 s of
+cases), and 57 cases in one 15-minute launch when the audit's list changed; the other seeds add only the findings
+they word differently (9 for a legacy seed, one to three for a website seed). The command also waits for the test
+machine, which other runs may hold: the seconds it prints include that wait.
+
+Two NPCs on one cell are story variants, one shown at a time. A `routed` case takes the one whose case list holds
+the event and sets the show flags that way (`walker.shown`: its own on, the others of the cell off), because the
+router gives the cell's talk to the first NPC shown.
+
+Before the walker, `native` cuts its own list: a trigger or NPC the mod left exactly as the original game has it
+(the same cell, case list and events, byte for byte: `ff5_events.vanilla_triggers`, from the two ROMs) is
+`unfired-vanilla`, info, unless it sets a flag one of the mod's own case lists goes by. The port carries the mod,
+not the original game: there the remaster plays its own version of the place, as in a map the mod didn't change.
+
+## The remaster's own events in a room the mod owns
+
+The event router runs the mod's event for a PR object the package ties to an SNES trigger, and the remaster's own
+script for every other object. In a room that stands for a map the mod changed, that script can give a vanilla
+reward or start a fight or scene the mod took out. The porter settles each such object by rule, from the mod's ROM
+tables and the remaster's scripts. The rules are game-free (`tools/snes_native_scripts.py` and the front end,
+`snes_event_common.FrontEnd`); a game gives them its ROM reader and its data (FF V: `ff5_events`, `data/ff5_*`), and a
+mod gives nothing but its ROM:
+
+1. **The right pair.** `data/ff5_room_pairs.json` corrects the tile alignment where the objects say otherwise: the
+   NPCs, triggers and exits of the map against what stands on those cells in the room. A map whose parts the remaster
+   moved apart gets one offset per part, with the SNES cells each takes (`parts` in the package's room row).
+2. **Only rooms the map uses.** Maps that share a layout share its alignment; `FrontEnd.rooms_in_use` leaves a room to the maps
+   that have something in it, or the port owns the room for a map that never shows it.
+3. **Every copy of an object.** The remaster has one object per story layout, and lays some scripts over more cells
+   than the SNES does: all of them are tied to the trigger (`snes_event_common.story_copies`).
+4. **What is left is cut.** An object with no trigger whose script is a "reward" or a "scene"
+   (`data/<game>_script_weights.json`, written by `python -m audit.prscript weights <game>` from `tools/`) goes in the
+   room row's `cut` (`NativeScripts.cut_objects`), and the router starts nothing for it. Left alone: chests (the chest tables decide those), an object on one
+   of the map's exits, one parked off the room, and the world maps.
+
+5. **Maps the mod left alone can still be the port's.** One whose own objects give, fight or play a scene by the
+   remaster's story flags (`NativeScripts.flag_driven`: a port sets those only where the mod's bits say so), and one an event of an
+   owned map warps the party onto a step trigger of (`NativeScripts.landed_on`: FF V's Fork Tower sets each half of the party up
+   there). On the SNES the trigger under an arriving party runs; `SnesEventRouter.EventDone` runs it when the event
+   that warped is over and the party still stands on the cell.
+6. **Walls and switches.** An event that changes the map's tiles can't show it in a PR room, whose walls are objects
+   with scripts of their own. Where the tied object's script only shows such a change, its fight apart (`"shows"` in
+   the weights file), the room row's `shows` names it (`NativeScripts.room_changes`) for those events and the router starts it once the event is
+   over. A script whose fight the mod took out runs from after the fight. Scripts that also move the party
+   are left out: the event moves the party already.
+
+`native` judges each SNES map of a room by its own ties and cuts, so a finding means the package leaves a script
+running. After a remaster update, or when `prscript.weight` changes, write the weights again.
+
+## Triggers the port answers itself
+
+`native/unfired` was Career Day's largest class: the router starts an SNES event only from a PR object tied to its
+trigger, and a mod puts triggers and NPCs where the remaster has nothing. The FF V package now answers them
+(`snes_event_common.FrontEnd.answer`, any game's; FF V's wiring is `ff5_events._answer_untied`; by the rule `FrontEnd.unanswered` shares with the audit: the mod's own, or the
+original game's with an event that writes a flag the mod's case lists go by), room by room:
+
+| What | In the package | In the game |
+|---|---|---|
+| a step trigger, cell inside the room | the room's `steps`: `[x, y, entry]` | `SnesEventRouter.Stepped`: the party stepped onto the cell and the game's own checks of it are done (`FieldCellEntry`) |
+| a door of the remaster's on that cell | also a `triggers` row with an eighth column 1 (pass) | the trigger's event runs in the door's place; the door opens when the case list runs none |
+| an NPC with a scripted object of the remaster's on its cell or beside it (a crystal shard, a sealed weapon, a piano) | a `triggers` row for that object with an eighth column 3 (stand-in) | the mod's event while the SNES NPC's own switch is set; nothing once it is off (the object's own script never runs) |
+| an NPC a scene-actor match gave a PR entity | a `triggers` row for that entity with an eighth column 2 (gated) | the entity's talk while the SNES NPC's own switch is set; the remaster's own otherwise |
+| any other NPC | an NPC object of the port's own (`added`, entities 9000+), on the NPC record's cell, with the PR look of its SNES sprite (none known: the look of the SNES's unseen NPCs) | shown while the room stands for the map and the NPC's switch is set |
+
+What stays `native/unfired` after that is a cell no room of the map draws (a map with no PR room, or a part of it
+the rooms leave out): the alignment's business, not a trigger's.
+
 ## Known gaps
 
 - T-Edition's port only runs in the workshop: the kit's `rom_dialog.py` imports the workshop's `bnw_dialog.py`, which
@@ -66,4 +215,5 @@ which every checkout shares: a record is named by a digest of all it depends on.
   it only runs in the workshop; its audit leaves it out.
 - `compare` is FF V only. An FF IV or FF VI event-VM port needs its own recorder (`snes_ff5.py` is the pattern: a
   scratch start that runs one event, and the RAM it changed).
-- Nothing here plays the game: `native` and `columns` list candidates, and a choice is answered one way.
+- Only the walker plays the game, and only FF V event-VM candidates (`native`, `snes`): `columns` lists
+  candidates, and a choice is answered one way.

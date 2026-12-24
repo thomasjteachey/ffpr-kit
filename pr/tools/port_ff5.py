@@ -127,7 +127,7 @@ class Port(SnesPort):
     def content_of_item(self, snes_id):
         if snes_id in (0, ARMOR_NONE):
             return 0
-        own = self.__dict__.get("item_event_contents", {}).get(snes_id)
+        own = self.__dict__.get("item_event_contents", {}).get(snes_id) or self.__dict__.get("gear_contents", {}).get(snes_id)
         return own if own is not None else self.idm.item_content(snes_id)
 
     def ability_of_spell(self, snes_id):
@@ -259,9 +259,52 @@ class Port(SnesPort):
                 n += 1
         self.report["tables"]["exp_table"] = n
 
+    def items_given(self):
+        """The item ids the mod hands out: its shops, chests, event rewards and monsters."""
+        out = {i for kind, stock in self.mod.shops() if kind & 7 for i in stock}
+        out |= {c.value for c in self.mod.chests(self.chest_codes) if c.kind == "item"}
+        for s in self.mod_rewards()["slots"]:
+            kind, value = self.reward_of(*(self.mod.data[(s["address"] & 0x3FFFFF) + k] for k in (0, 1)))
+            if kind == "item":
+                out.add(value)
+        return out | {i for m in self.mod.monsters() for i in m.items if i}
+
+    def add_gear(self, van, mod):
+        """FF V keeps gear it never gives (the Mythril Staff, the Cursed Shield) and the PR has no row for it. Where the
+        mod hands one out: a new PR row, a copy of its nearest kin's (the same equip type, the closest strength) under
+        the mod's name (one the mod left alone: the data's, NAMES "unused_gear"; a ROM-free base has no text there)
+        -> {"weapon" | "armor": [(kin, the mod's record, new row)]}, whose stats port_rows then sets."""
+        given, out = self.items_given(), {"weapon": [], "armor": []}
+        ours, old = {int(k, 16): v for k, v in NAMES["unused_gear"].items()}, {v.id: v.name for v in van}
+        self.gear_contents, report = {}, {}
+        for m in mod:
+            if m.kind not in out or m.id not in given or self.content_of_item(m.id) is not None:
+                continue
+            of = lambda it: self.idm.item(it.id)      # noqa: E731
+            kin = [v for v in van if v.kind == m.kind and of(v) and of(v)[0] == m.kind and
+                   v.props["equip_type"] == m.props["equip_type"]]
+            name = ours.get(m.id) if m.name == old.get(m.id) else clean(m.name)
+            if not name or not kin:
+                continue
+            kin = min(kin, key=lambda v: (abs(v.props["power"] - m.props["power"]), v.id))
+            table, row = self.mm.table(m.kind), of(kin)[1]
+            new = table.add({"sort_id": max(int(r["sort_id"]) for r in table.rows.values()) + 1}, copy_of=row)
+            content = self.mm.table("content")
+            like = content.rows[self.idm.item_content(kin.id)]
+            key, msg = f"MSG_ITEM_NAME_PRKIT_{m.id:02X}", self.mm.text("system_en")
+            icon = re.match(r"(<[^>]*>)?", msg.get(like["mes_id_name"], "")).group(0)
+            msg[key] = icon + name
+            report[name] = new
+            self.gear_contents[m.id] = content.add({"mes_id_name": key, "type_value": new}, copy_of=int(like["id"]))
+            out[m.kind].append((kin, m, new))
+        if self.gear_contents:
+            self.report["new_gear"] = report
+        return out
+
     def port_items(self):
         van, mod = self.van.items(), self.mod.items()
         idm = self.idm
+        added = self.add_gear(van, mod)
 
         def rows_of(kind):
             return [(v, m) for v, m in zip(van, mod) if idm.item(v.id) and idm.item(v.id)[0] == kind]
@@ -276,10 +319,10 @@ class Port(SnesPort):
                 ("item", [price])):
             pairs = rows_of(kind)
             touched = self.port_rows(kind, kind, [p[0] for p in pairs], [p[1] for p in pairs],
-                                     lambda it: idm.item(it.id)[1], specs)
+                                     lambda it: idm.item(it.id)[1], specs, extra=added.get(kind, ()))
             self.resell(kind, touched)
             self.log(f"{kind}: {len(self.mm.table(kind).changed)} rows")
-        unmapped = [v.id for v, m in zip(van, mod) if v.kind and m.props != v.props and not idm.item(v.id)]
+        unmapped = [v.id for v, m in zip(van, mod) if v.kind and m.props != v.props and self.content_of_item(v.id) is None]
         if unmapped:
             self.skip(f"items changed with no PR row: {len(unmapped)} (SNES {[hex(i) for i in unmapped[:12]]})")
 
@@ -606,9 +649,8 @@ class Port(SnesPort):
     @staticmethod
     def box_pair(game, battle):
         """A monster-in-a-box's two SNES battles (EventBattleGrp: the first 3 times in 4, else the second)."""
-        lo = game.span("event_battle_grp")[0] + 4 * battle
-        d = game.data
-        return d[lo] | d[lo + 1] << 8, d[lo + 2] | d[lo + 3] << 8
+        import ff5_events as EV
+        return EV.battle_groups(game.data)[battle]
 
     def port_chests(self):
         """Chest contents (and a monster-in-a-box's reward and battles) onto the PR's map chests. The PR renumbers
@@ -643,11 +685,11 @@ class Port(SnesPort):
                 # a mod's own reward type: the chest's script releases the job (the PR's own crystal SysCall), opens
                 # the chest, which holds nothing (content 0, no line of its own), then says its own line: "The chest
                 # contained <job>!"
-                release, line = self.job_syscall(m.value), self.reward_name_key("job", m.value)
+                release, line = self.job_command(m.value), self.reward_name_key("job", m.value)
                 if not release or not line:
                     self.skip(f"{name}: job {m.value} has no PR job")
                     continue
-                pre, k = [script_op("SysCall", s=[release], comment=f"reward: job {m.value}")], ("content", 0)
+                pre, k = [release], ("content", 0)
                 post = [script_op("Tag", s=["ITEM_N", line]), script_op("Msg", s=[self.CHEST_LINE])]
             elif m.kind == "ability" or (m.kind == "spell" and "spell" in self.progression):
                 # an ability (or a progressive spell): the chest's script teaches it (KIT:learn; a spell KIT:get), the
@@ -927,9 +969,7 @@ class Port(SnesPort):
         return EV.room_id(room)
 
     def snes_map_bgm(self, pkg, m):
-        import ff5_events as EV
-        prop = F5.Game(self.mod.data).records("map_prop", EV.PROP_SIZE)[m]
-        return pkg.get("songs", {}).get(str(prop[25]))   # byte 25: the map's song (field code: $1125)
+        return pkg.get("songs", {}).get(str(pkg["maps"].get(str(m), {}).get("song")))
 
     def added_points(self, added):
         """The arrival points the event package adds to host rooms (a warp into a hosted SNES map lands on its own
@@ -1014,13 +1054,22 @@ class Port(SnesPort):
             bits += [[b, int(op == "set")] for b in EV.ram_bits(addr, mask)]
         return {"ops": [script_op("GetItem", i=[cid, 1])], "bits": bits}
 
+    FREELANCER = 21
+
+    def job_command(self, job):
+        """The PR command that opens a job, or None. Every PR party has the Freelancer from the start and no command
+        opens it, so a mod's reward of it does nothing but say its line."""
+        if job == self.FREELANCER:
+            return script_op("Nop", comment="reward: the Freelancer, which the party always has")
+        sc = self.job_syscall(job)
+        return script_op("SysCall", s=[sc], comment=f"reward: job {job}") if sc else None
+
     def reward_command(self, kind, value, count=1, progressive=True):
         """The PR script command that gives a reward, or None (not portable yet). progressive: the id is the mod's
         reward id (a chain slot when the mod's rewards are progressive); False: a vanilla command's own spell id."""
         mn = script_op
         if kind == "job":
-            sc = self.job_syscall(value)
-            return mn("SysCall", s=[sc]) if sc else None
+            return self.job_command(value)
         if kind == "ability":
             # no PR command teaches an ability: the kit's (PrKit/LearnAbility.cs), every owned character
             cs = self.reward_contents("ability", value)
@@ -1038,7 +1087,7 @@ class Port(SnesPort):
         """The system-text key of a reward's name (its content row's, a job's), or None."""
         if kind == "job":
             pid = self.idm.job(value)
-            return self.gd.table("job").rows[pid]["mes_id_name"] if pid is not None and value != 21 else None
+            return self.gd.table("job").rows[pid]["mes_id_name"] if pid is not None else None
         if kind == "ability" or kind in self.progression:
             return PICKED       # the kit's call before the line writes what it gave there
         cid = (self.content_of_item(value) if kind == "item" else self.content_of_spell(value) if kind == "spell"
@@ -1213,6 +1262,8 @@ class Port(SnesPort):
         from ff5_mod_code import own_commands, vanilla_sizes
         commands = own_commands(mod, van, sizes=vanilla_sizes())
 
+        audio = self.audio()
+
         def pr_ops(rom, op, b):
             new = None
             kind_of = rom.ext.get(op)
@@ -1222,7 +1273,7 @@ class Port(SnesPort):
                     missing["party"] += 1
                 return got
             if op == 0xD0:
-                got = EV.spc_ops(b, script_op)
+                got = EV.spc_ops(b, script_op, audio["sounds"])
                 if got is None:
                     missing["sound_driver"] += 1
                 return got
@@ -1281,7 +1332,7 @@ class Port(SnesPort):
         hosts = {int(m): h for p in self.patches for m, h in p.get("data", {}).get("room_hosts", {}).items()}
         pkg = EV.package(mod, self.name, vanilla=van, own="changed", items=items, parties=parties,
                          battle_groups=EV.battle_groups(mod), pr_ops=pr_ops, hosts=hosts,
-                         dialog={str(i): r for i, r in self.dialog_rows().items()}, **self.audio())
+                         dialog={str(i): r for i, r in self.dialog_rows().items()}, **audio)
         rom = EV.Rom(mod, van)
         if not pkg["owned"]:
             self.report["events"] = {"owned_maps": 0}
@@ -1470,6 +1521,10 @@ class Port(SnesPort):
     # dialogue line ids the mod deleted although its image reads them as vanilla's (a ROM-free base zeroes vanilla's
     # text: snes_basedata.blanked): they show blank, not the PR's line
     cleared_lines = ()
+    # {line id: text}: a mod's lines in our own words, for one that changes what a vanilla line means but keeps most of
+    # the base translation's wording (which isn't shipped); or {line id: another line's id}: it says that vanilla line
+    # (found by itself where the vanilla text is there to compare, snes_line_map.moved)
+    line_texts = {}
 
     def _texts(self):
         if not hasattr(self, "_dlg"):
@@ -1478,23 +1533,28 @@ class Port(SnesPort):
             vanilla = LM.texts(self.van.data)
             for line in self.cleared_lines:
                 vanilla.pop(line, None)
-            self._dlg = (LM.texts(self.mod.data), vanilla, LM.load(),
+            given = {int(i): t for i, t in self.line_texts.items()}
+            mod = {**LM.mod_texts(self.mod.data, vanilla), **{i: t for i, t in given.items() if isinstance(t, str)}}
+            self._moved = {**SL.moved(mod, vanilla), **{i: j for i, j in given.items() if not isinstance(j, str)}}
+            self._dlg = (mod, vanilla, LM.load(),
                          LM.load(min_score=SL.MIN_EVENT_PAIR, max_keys=SL.PLACE_MAX_KEYS))
         return self._dlg
 
     def dialog_rows(self):
         """The event VM's dialogue rows: a line the mod left as it was shows the PR's own keys for it (sure pairs,
-        then weaker ones: the base's English isn't shipped); a line the mod wrote or changed, its own text."""
+        then weaker ones: the base's English isn't shipped), or our own words where the PR has none; a line the mod
+        wrote or changed, its own text."""
+        import ff5_line_map as LM
         import snes_line_map as SL
         mt, vt, sure, weak = self._texts()
-        return SL.rows(mt, vt, {**weak, **sure})
+        return SL.rows(mt, vt, {**weak, **sure}, own=LM.load_own(), moved=self._moved)
 
     def audio(self):
-        """{"songs", "sounds"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
+        """{"songs", "sounds", "ambience"}: the SNES ids the event VM plays as the PR's (tools/ff5_song_map.py)."""
         import ff5_song_map as SM
         from kit_data import kit_data
         songs, sounds = SM.load(kit_data(SM.PATH, "the SNES songs and sounds the event VM plays as the PR's"))
-        return {"songs": songs, "sounds": sounds}
+        return {"songs": songs, "sounds": sounds, "ambience": SM.AMBIENCE}
 
     def report_dialog(self, rom, pkg):
         """How the lines the VM-owned maps show are told: the PR's keys, the mod's text, or no text yet."""
@@ -1506,6 +1566,7 @@ class Port(SnesPort):
                 ids.update(seq)
             ids.update(src.npc_lines(m))
         rows = pkg["dialog"]
+        ids &= set(self._texts()[0])          # a person's list may hold more than its lines
         c = Counter("text" if "text" in rows.get(str(i), {}) else "pr_key" if "key" in rows.get(str(i), {})
                     else "none" for i in ids)
         self.report.setdefault("text", {})["vm_lines"] = dict(c)
@@ -1538,7 +1599,10 @@ class Port(SnesPort):
             for seq in src.event_sequences(m):
                 owned_ids.update(seq)
             owned_ids.update(src.npc_lines(m))
-        placed = SL.place(mt, vt, sure, owned_ids)
+        if self._moved:     # a vanilla scene's line that now says another line: the PR's own words for that one
+            story, own = self.gd_text("story_mes_en"), LM.load_own()
+            mt = {**mt, **{i: SL.told(j, sure, story, own) or vt.get(i) for i, j in self._moved.items()}}
+        placed = SL.place(mt, vt, sure, owned_ids, also=LM.load_also())
         if placed:
             self.mm.text("story_mes_en").update(placed)
         changed = [i for i in mt if mt[i] != vt.get(i)]

@@ -30,6 +30,9 @@ namespace PrKit.Events
             updated = UnityEngine.Time.frameCount;
             SnesEventRouter.Update();
             ItemEvents.Update();
+#if FF4_BUILD || FF5_BUILD
+            SnesEventWalker.Update();
+#endif
 #if FF6_BUILD
             PrKit.Ff6.FieldTimers.Update();
 #endif
@@ -43,6 +46,7 @@ namespace PrKit.Events
                     finishing = false;
                     if (Host.PositionMarks) Vm.Trace.Add("pos", "end " + Positions());
                     Kit.Info($"[snesev] done: {Vm.Steps} instructions, {Host.Scripts} PR scripts" + (Vm.Error != null ? $", error {Vm.Error}" : ""));
+                    if (Vm.Error == null) SnesEventRouter.EventDone(Host.Landing);
                 }
             }
             catch (Exception e) { Kit.Warn($"[snesev] {e}"); Vm.Stop("exception"); finishing = false; }
@@ -354,6 +358,8 @@ namespace PrKit.Events
                 "positions: where the field's actors stand (tilemap cells); on: each waited object queue's end and the event's end go into the trace; " +
                 "items: the package's item events (ItemEvents) and the last use; useitem: what the field item menu does for an item that runs a script (one taken, its script run), " +
                 "default the package's first item event; " +
+                "walk base | start ID MAP POINT SNESMAP e<entity>|enter [bits=HEX] [secs=N] [near=X,Y] | status | stop: the port audit's walker, " +
+                "one candidate played and what the game did (Events/SnesEventWalker.cs); " +
                 "host: the installed port's package the plugins' host loaded (SnesEventHost; another plugin's kit copy that hosts it answers every snesev command)");
         }
 
@@ -472,6 +478,10 @@ namespace PrKit.Events
                         // no content: the package's first item event
                         return Package == null || Package.ItemEvents.Count == 0 ? "useitem: the package has no item event"
                             : ItemEvents.UseLikeMenu(Package.ItemEvents.Keys.Min());
+#if FF4_BUILD || FF5_BUILD
+                    case "walk":
+                        return SnesEventWalker.Command(a);
+#endif
                     case "start":
                         return "start: " + (Package?.Start is { } st ? $"event {st.Event} on SNES map {st.SnesMap}, PR map {st.Map} point {st.Point}; " : "none; ") + PortStart.State;
                     default:

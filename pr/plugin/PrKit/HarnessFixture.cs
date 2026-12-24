@@ -44,7 +44,7 @@ namespace PrKit
         static List<Last.Data.User.OwnedCharacterData> Owned() =>
             UserDataManager.Instance()?.OwnedCharacterList?.ToArray().Where(c => c != null).ToList() ?? new List<Last.Data.User.OwnedCharacterData>();
 
-        static List<Last.Data.User.OwnedCharacterData> Party()
+        internal static List<Last.Data.User.OwnedCharacterData> Party()
         {
             var udm = UserDataManager.Instance();
             var party = udm?.GetOwnedCharactersClone(false);
@@ -85,7 +85,7 @@ namespace PrKit
             }));
         }
 
-        static void Join(int status)
+        internal static void Join(int status)
         {
 #if FF6_BUILD
             Last.Interpreter.Instructions.SystemCall.Current.JoinCharacter(status, -1, Last.Defaine.User.CorpsId.Front, true, false, false);
@@ -94,7 +94,7 @@ namespace PrKit
 #endif
         }
 
-        static void Leave(int status)
+        internal static void Leave(int status)
         {
 #if FF6_BUILD
             Last.Interpreter.Instructions.SystemCall.Current.SecedeCharacter(status, false);
