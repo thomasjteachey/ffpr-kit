@@ -444,7 +444,9 @@ class Unanswered(unittest.TestCase):
         EV.vanilla_triggers = lambda rom, vrom: {}
         EV.room_size = lambda name: (32, 32)
         # a door of the remaster's on the first trigger's cell in room R (PR cell = SNES cell + (2, 1))
-        EV.room_objects = lambda name: [("entity_default.json", 3, 5, 5, {"entity_id": 9})] if name == "R" else []
+        # and in room S a scripted object of the remaster's one cell from NPC 0
+        EV.room_objects = lambda name: ([("entity_default.json", 3, 5, 5, {"entity_id": 9})] if name == "R" else
+                                        [("entity_default.json", 5, 10, 11, {"entity_id": 21, "script_id": 77})])
         added = []
 
         def add_npc(m, slot, sc, x, y, pid, rname, dx, dy, ents, trig, scene_actor=False, look=None):
@@ -462,6 +464,8 @@ class Unanswered(unittest.TestCase):
         self.assertIn(["tile", 3, 4, 100, -1, -1, 9, 1], r["triggers"])           # the door gives way: a pass trigger
         self.assertIn(["npc", 11, 11, 201, -1, -1, 17, 2], r["triggers"])         # slot 1 has a PR entity already: gated
         self.assertIn((5, 0, "R", 12, 11), added)                                  # slot 0 gets an object of the port's
+        self.assertIn(["npc", 10, 10, 200, -1, -1, 21, 3], s2["triggers"])        # the scripted object stands in for it
+        self.assertNotIn((5, 0, "S", 10, 10), added)
         self.assertNotIn(2, [a[1] for a in added])                                 # a party character's sprite: none
         self.assertEqual((tally["step_cells"], tally["door_triggers"], tally["actor_talks"]), (7, 1, 1))
 

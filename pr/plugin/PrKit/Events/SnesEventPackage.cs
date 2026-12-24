@@ -54,7 +54,9 @@ namespace PrKit.Events
         // Gated (the eighth column 2): an object of the remaster's that takes an SNES NPC's talk only while that NPC's own
         // switch is set (a scene actor's stand-in: the object has no switch of its own, and the mod's event hides its NPC
         // once it has given its reward)
-        public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; public bool Pass, Gated; }
+        // StandIn (3): a scripted object of the remaster's that stands for an SNES NPC: the mod's event while that NPC's
+        // switch is set, nothing once it is off (the object's own script never runs)
+        public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; public bool Pass, Gated, StandIn; }
         public sealed class Npc { public int Index, X, Y, Event, ShowBit; }
         // an SNES map: its first PR room (PrMap, PrName, Entities: phase 1's form), all its PR rooms, and its own
         // triggers from the ROM's tables (entrance event, tile events, NPC talk events)
@@ -276,6 +278,7 @@ namespace PrKit.Events
                                         ObjectId = t[4].GetInt32(), PropObjectId = t[5].GetInt32(), EntityId = t[6].GetInt32(),
                                         Pass = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && t[7].GetInt32() == 1,
                                         Gated = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && t[7].GetInt32() == 2,
+                                        StandIn = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && t[7].GetInt32() == 3,
                                     });
                             if (r.TryGetProperty("steps", out var stepRows))
                                 foreach (var t in stepRows.EnumerateArray())

@@ -255,6 +255,11 @@ namespace PrKit.Events
                     LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} for the NPC at ({pick.X},{pick.Y}), whose switch is off: the PR's own";
                     return true;
                 }
+                if (pick.StandIn && !Shown(here.Value.Room, pick))
+                {
+                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} for the NPC at ({pick.X},{pick.Y}), whose switch is off: nothing, as on the SNES";
+                    return false;
+                }
                 if (pick.Pass && EventOf(ev, here.Value.SnesMap) == 0)
                 {
                     LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} on the step trigger at ({pick.X},{pick.Y}): entry {ev:X6} runs no event: the PR's own";
