@@ -599,21 +599,23 @@ class EncounterPorter:
             out.update(got)
 
     # --- new parties for a mod formations -----------------------------------------------
+    def vanilla_pictures(self):
+        """{picture: the first vanilla monster that has it}."""
+        if not hasattr(self, "_pictures"):
+            van = monster_sprites(self.van)
+            self._pictures = {key: j for j in reversed(range(384)) if (key := picture(van, j))}
+        return self._pictures
+
     def box(self, e):
         """Mod monster e's picture's opaque box: vanilla_box of the vanilla monster whose picture it is (measured from
         the mod's image, a ROM-free generator's input gave a boss drawn as another monster its own old box: that
         input has the graphics entries, not the pictures), else measured from the mod's image, else vanilla monster
         e's."""
         if not hasattr(self, "_boxes"):
-            self._boxes, self._sprites, self._pictures = {}, monster_sprites(self.bnw), {}
-            van = monster_sprites(self.van)
-            for j in reversed(range(384)):
-                key = picture(van, j)
-                if key:
-                    self._pictures[key] = j
+            self._boxes, self._sprites = {}, monster_sprites(self.bnw)
         if e not in self._boxes:
             try:
-                j = self._pictures.get(picture(self._sprites, e))
+                j = self.vanilla_pictures().get(picture(self._sprites, e))
                 self._boxes[e] = vanilla_box(j) if j is not None else None
                 if not self._boxes[e]:
                     self._boxes[e] = self._sprites.sprite(e).bbox() if self._sprites else None

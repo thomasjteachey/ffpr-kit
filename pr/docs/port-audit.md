@@ -62,6 +62,8 @@ which every checkout shares: a record is named by a digest of all it depends on.
 - T-Edition's port only runs in the workshop: the kit's `rom_dialog.py` imports the workshop's `bnw_dialog.py`, which
   neither the kit nor T-Edition's repository holds. Its audit reads a port made there (`TED_PORT_DIR`), without
   `columns`, and has no train step.
+- Beyond Chaos's `tests/test_bc_events.py` runs its scripts in Worlds Collide's `tests/test_wc.py` script machine, so
+  it only runs in the workshop; its audit leaves it out.
 - `compare` is FF V only. An FF IV or FF VI event-VM port needs its own recorder (`snes_ff5.py` is the pattern: a
   scratch start that runs one event, and the RAM it changed).
 - Nothing here plays the game: `native` and `columns` list candidates, and a choice is answered one way.
