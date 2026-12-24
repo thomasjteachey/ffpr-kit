@@ -87,6 +87,13 @@ def pack(spans):
 # --- the shared front end ----------------------------------------------------------------------------------------------
 
 NPC_TYPE = 6                      # PR map object types: an NPC
+DOOR_TYPE = 3                     # ... a door (GotoMap)
+# A trigger row's eighth column (PrKit SnesEventPackage.TriggerRole): what the PR object is to the SNES trigger it is
+# tied to. None: the object is the trigger. PASS: a door on a step trigger's cell, which gives way to the trigger's
+# event and opens when the case list runs none. GATED: a scene actor's stand-in for an SNES NPC, which takes the talk
+# only while that NPC's own switch is set (the remaster's own action otherwise). STAND_IN: a scripted object in an SNES
+# NPC's place: the mod's event while the NPC's switch is set, nothing once it is off.
+PASS, GATED, STAND_IN = 1, 2, 3
 STEP_TYPES = {2, 4, 8, 9, 21}     # event and save points, layer changes, open triggers, story triggers
 PARTY_ENTITY = -1001              # the package's entity for the party (the field's player)
 # a PR field NPC object's properties (Tiled), with the defaults the game's own NPCs have (FF IV-VI share the format)
@@ -154,7 +161,7 @@ def npc_object(px, py, eid, look, direction, script_id, name):
 
 def match_object(objs, kind, x, y):
     """The PR object that stands for an SNES NPC or tile trigger at PR cell (x, y): the nearest of its kind."""
-    want = (lambda t, p: t == NPC_TYPE) if kind == "npc" else (lambda t, p: t in STEP_TYPES or (p.get("script_id") or 0) > 0 and t not in (NPC_TYPE, 3))
+    want = (lambda t, p: t == NPC_TYPE) if kind == "npc" else (lambda t, p: t in STEP_TYPES or (p.get("script_id") or 0) > 0 and t not in (NPC_TYPE, DOOR_TYPE))
     best = None
     for fn, t, ox, oy, p in objs:
         if not want(t, p) or "entity_id" not in p:
@@ -203,6 +210,24 @@ def read_alignment(path, skip=("empty",), world_at=0, include_same_layout=False)
 
 def _cases(cs, cond):
     return [[[cond(x) for x in c], ev] for c, ev in cs]
+
+
+def stand_ins(objs, x, y):
+    """[entity id] of the PR objects at cell (x, y) that run a script when the player acts on them and are neither NPCs
+    nor doors (the remaster's event objects: a pedestal, a sealed weapon, a piano, a boss's spot), the room's own layout
+    first: those on the cell, else those one cell from it (the remaster puts a piano's object on the piano, the SNES
+    its NPC on the stool)."""
+    out = []
+    for fn, t, ox, oy, p in objs:
+        dist = abs(ox - x) + abs(oy - y)
+        if dist <= 1 and t not in (NPC_TYPE, DOOR_TYPE) and (p.get("script_id") or 0) > 0 and "entity_id" in p:
+            out.append((dist, fn != "entity_default.json", p["entity_id"]))
+    near = min((r[0] for r in out), default=0)
+    seen = []
+    for _dist, _late, eid in sorted(r for r in out if r[0] == near):
+        if eid not in seen:
+            seen.append(eid)
+    return seen
 
 
 class FrontEnd:
@@ -440,6 +465,55 @@ class FrontEnd:
                         continue
                     out.setdefault(m, {}).setdefault(k, []).append(row)
         return out
+
+    @staticmethod
+    def answer(maps, left, holds, objects, add_npc, no_object=lambda m, slot: False):
+        """The triggers and NPCs no PR object stands for (`left`: unanswered's), answered by the port itself, room by
+        room; -> a tally (Counter).
+          - a step trigger: the room's "steps" row [x, y, entry]: the kit's router starts it when the party steps on
+            the cell (PrKit SnesEventRouter). A door of the remaster's on the cell is tied to it as a PASS trigger.
+          - an NPC a scene actor match already gave a PR object (the room's "entities"): that object, GATED.
+          - an NPC with a scripted object of the remaster's on its cell or beside it (stand_ins): that object, STAND_IN
+            (its own script, which a port may have edited to give the mod's reward, never runs).
+          - any other NPC: an NPC object of the port's own, add_npc(m, slot, entry, x, y, room) -> whether it made one.
+        holds(m, room) -> fn(x, y): whether the room draws that SNES cell; a cell no room of the map draws stays
+        unanswered (an object put there would count as one the player can reach). objects(room name) -> the room's
+        PR objects [(file, type, x, y, properties)]. no_object(m, slot): an NPC the port gives no object (a game's
+        party members)."""
+        tally = Counter()
+        for m, by_room in left.items():
+            d = maps[str(m)]
+            inside = {k: holds(m, r) for k, r in enumerate(d["rooms"])}
+            for k, rows in sorted(by_room.items()):
+                r, objs = d["rooms"][k], None
+                for kind, x, y, entry, slot in rows:
+                    actor = r["entities"].get(f"{slot:02X}", 0) if kind == "npc" else 0
+                    if kind == "npc" and no_object(m, slot):
+                        tally["unanswered"] += 1
+                        continue
+                    if actor > 0:       # (wherever the remaster stands it: the object is in the room)
+                        r["triggers"].append(["npc", x, y, entry, -1, -1, actor, GATED])
+                        tally["actor_talks"] += 1
+                        continue
+                    if not inside[k](x, y):
+                        tally["unanswered"] += not any(f(x, y) for f in inside.values())
+                        continue
+                    objs = objects(r["name"]) if objs is None else objs
+                    px, py = x + r["dx"], y + r["dy"]
+                    if kind == "tile":
+                        r.setdefault("steps", []).append([x, y, entry])
+                        tally["step_cells"] += 1
+                        for eid in sorted({p["entity_id"] for _fn, t, ox, oy, p in objs
+                                           if t == DOOR_TYPE and (ox, oy) == (px, py) and "entity_id" in p}):
+                            r["triggers"].append(["tile", x, y, entry, -1, -1, eid, PASS])
+                            tally["door_triggers"] += 1
+                    elif stand_ins(objs, px, py):
+                        for eid in stand_ins(objs, px, py):
+                            r["triggers"].append(["npc", x, y, entry, -1, -1, eid, STAND_IN])
+                        tally["stand_ins"] += 1
+                    elif not add_npc(m, slot, entry, x, y, r):
+                        tally["unanswered"] += 1
+        return tally
 
     def owned(self, own, maps, rom, vanilla):
         """The owned SNES maps: "all", "changed" (against vanilla's bytes) or a list."""
