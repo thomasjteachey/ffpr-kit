@@ -934,7 +934,9 @@ writer.monster_rows)` (monster.csv / monster_asset.csv). `apply_table(rgba, {rgb
 **3. Serve, live** (`PrKit/ArtSwap.cs`): `ArtSwap.Install(harmony)` once, `ArtSwap.Load(folder)` whenever the
 art changes (a seed applied, a costume put on; null: none). `art.json`: `sprites` {address: {png, rect
 (top-down px), pivot, ppu, border, preload}} (in ResourceManager's completeAssetDic when the game checks the
-address, or at Load for ones it already holds; the game's own put back when no longer served), `atlases`
+address or goes through its group's keys, as a battle does for a character's frames, or at Load for ones it already
+holds; the game's own put back when no longer served; a rect of a bigger PNG gets a texture of its own, since the
+battle's renderer draws a sprite's whole texture), `atlases`
 {atlas name: {frame: ...}} (a field SpriteAtlas: GetSprite/GetSprites/spriteCount answer from it; characters
 already on the map change when it reloads) and `keys` {group: {key: address}} the game lacks (added to
 AssetBundlePathMatch, as Magicite adds its own). Its CheckCompleteAsset postfix runs after Magicite's.
@@ -1306,7 +1308,9 @@ The ring, the CSV and the zip's file plan are tested offline (`PrKit.Tests`: `Le
 - Screenshots, still headless: `kit.py run <game> --harness --graphics` (BNW: `probe_headless.ps1
   -Graphics`) keeps a graphics device with no window; `shot <file.png> [width [height]] [layers]`
   draws the frame from the game's cameras (a windowless run draws nothing by itself) and writes a
-  PNG, `layers` each off-screen layer too (field, UI); `shotinfo` lists the cameras and canvases.
+  PNG, `layers` each off-screen layer too (field, UI); `shotinfo` lists the cameras and canvases. Something quick (a
+  casting motion, a battle entry): `film <count> <every> <sheet.png> [width] [when <regex>]` puts a picture each few
+  frames on one sheet, starting at the battle log line that matches; `film` alone says when it's written.
   A mod adds its own: `Harness.Register("jobs", args => "...", "jobs: each character's job")`; a
   handler that returns null is called again each frame until it answers (waiting for a battle, a map).
 - Story-state fixtures (FF6, 2026-11-28: `tools/story_layers.py`, `PrKit/Ff6/HarnessStory.cs`): a scene past

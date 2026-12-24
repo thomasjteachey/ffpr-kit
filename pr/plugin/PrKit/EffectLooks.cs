@@ -76,12 +76,23 @@ namespace PrKit
                 postfix: nameof(Loading), args: new[] { typeof(int) });
             Hooks.Patch(h, typeof(EffectAssetLoader), nameof(EffectAssetLoader.IsCompleted), typeof(EffectLooks), postfix: nameof(Completed));
             Hooks.Patch(h, typeof(EffectAssetLoader), nameof(EffectAssetLoader.GetEffect), typeof(EffectLooks), postfix: nameof(Effect));
-            Harness.Register("effectlooks", _ => $"effect looks: {looks.Count} rows; {Built} built; last: {Last}", "effectlooks: the battle effects shown with a mod's look");
+            Harness.Register("effectlooks", _ => $"effect looks: {looks.Count} rows; {Built} built; last: {Last}; recent: {string.Join(", ", recent)}",
+                "effectlooks: the battle effects shown with a mod's look, and the last effects the game loaded (L) and showed (S)");
+        }
+
+        // test runs: the last effects the game loaded (L id) and showed (S asset, * with a look)
+        static readonly Queue<string> recent = new Queue<string>();
+        static void Trace(string what)
+        {
+            if (!TestRun.Running) return;
+            recent.Enqueue(what);
+            if (recent.Count > 24) recent.Dequeue();
         }
 
         public static void Loading(EffectAssetLoader __instance, int __0)
         {
             if (own) return;
+            Trace($"L {__0}");
             try
             {
                 loads.Remove(__instance.Pointer);
@@ -124,7 +135,10 @@ namespace PrKit
 
         public static void Effect(EffectAssetLoader __instance, ref GameObject __result)
         {
-            if (own || __result == null || !loads.TryGetValue(__instance.Pointer, out var load)) return;
+            if (own) return;
+            bool mine = loads.TryGetValue(__instance.Pointer, out var load);
+            Trace($"S {(__result == null ? "nothing" : __result.name)}{(mine ? "*" : "")}");
+            if (!mine || __result == null) return;
             try
             {
                 if (made.TryGetValue(load.Id, out var m))
