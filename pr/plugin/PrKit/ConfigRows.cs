@@ -32,6 +32,7 @@ namespace PrKit
         const int BattleMode = 1, BattleMessage = 3, OwnTypes = 7000;
         static readonly List<ConfigRow> rows = new List<ConfigRow>();
         static readonly List<(int Type, Func<bool> When)> hidden = new List<(int, Func<bool>)>();
+        static readonly List<(int Type, int Index, string Name, string Help)> reworded = new List<(int, int, string, string)>();
         static bool patched, listPatched, listHooked;
         public static int RowsAdded, RowsHidden;
 
@@ -42,6 +43,14 @@ namespace PrKit
         {
             hidden.Add((type, when ?? (() => true)));
             PatchList(h);
+        }
+
+        // Another name and help line for one choice (`index`, 0 = the first) of one of the game's own rows, for a mod whose
+        // rules make that choice do something else. The choice itself and where the game keeps it stay as they are.
+        public static void Reword(Harmony h, int type, int index, string name, string help)
+        {
+            reworded.Add((type, index, name, help));
+            PatchRows(h);
         }
 
         static bool PatchList(Harmony h)
@@ -55,6 +64,11 @@ namespace PrKit
         public static void Add(Harmony h, ConfigRow row)
         {
             rows.Add(row);
+            PatchRows(h);
+        }
+
+        static void PatchRows(Harmony h)
+        {
             if (patched) return;
             patched = true;
             int serial = Game.Current == PrGame.FF4 ? 0 : (int)Game.Current;   // FF4's own class is Serial.FF0's
@@ -194,7 +208,15 @@ namespace PrKit
         {
             try
             {
-                var cr = Ours(TypeOf(__0));
+                int type = TypeOf(__0);
+                foreach (var w in reworded)
+                {
+                    var own = w.Type == type ? __0.NameList : null;
+                    if (own == null || w.Index >= own.Count) continue;
+                    own[w.Index] = w.Name;
+                    if (__0.targetIndex == w.Index) __0.SetArrowChangeText(w.Name);
+                }
+                var cr = Ours(type);
                 var names = cr == null ? null : __0.NameList;
                 if (names == null) return;
                 names.Clear();
@@ -216,10 +238,11 @@ namespace PrKit
             catch (Exception e) { Hooks.WarnOnce("config.arrow", e); }
         }
 
-        public static void Describe_Postfix(Menu __instance, ConfigCommandType __0, ref string __result)
+        public static void Describe_Postfix(Menu __instance, ConfigCommandType __0, int __1, ref string __result)
         {
             try
             {
+                foreach (var w in reworded) if (w.Type == (int)__0 && w.Index == __1) __result = w.Help;
                 var cr = Ours((int)__0);
                 if (cr != null) __result = cr.Help;
             }
