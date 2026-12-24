@@ -16,13 +16,14 @@ namespace PrKit.Events
     //
     //   snesev walk base                      the story state every case starts from: the remaster's story and chest
     //                                         flags and the VM's bits as they are now (a new game's, past its opening)
-    //   snesev walk start ID MAP POINT SNESMAP TARGET [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]
+    //   snesev walk start ID MAP POINT SNESMAP TARGET [bits=HEX] [set=+N,-N] [face=D] [gil=N] [secs=N] [near=X,Y]
     //                                         TARGET: e<entity id> (its action asked, as talking to it or stepping on it
     //                                         asks; e<id>/<id>: the first of them that is there), or `enter` (only the room entered). SNESMAP: the SNES map the
     //                                         room stands for (-1: the router chooses). bits: the VM's bits for the case
     //                                         (default: the base's), then set: bits set (+) and cleared (-), the
     //                                         trigger's own conditions. face: the way the party is taken to face (0 up,
-    //                                         1 right, 2 down, 3 left: a case list's "facing"). near: a room cell whose
+    //                                         1 right, 2 down, 3 left: a case list's "facing"; a cell is
+    //                                         stepped onto that way). gil: what the party carries. near: a room cell whose
     //                                         objects are listed.
     //   snesev walk status                    "walk ID: <phase>" while it runs; "walk done ID | line; line; ..." after
     //   snesev walk stop                      the case ended where it is (its record says stuck)
@@ -67,6 +68,7 @@ namespace PrKit.Events
         static int prMap, point, snesMap, quiet, fights, frames;
         static int[] entities = Array.Empty<int>();
         static (int X, int Y)? near;
+        static int purse;               // the gil the case's party carries (0: the base's)
         // a step case (target c<x>,<y>: a PR cell): the cell, the key that walks onto it and the router's count before
         static (int X, int Y)? cell;
         static string walkKey;
@@ -207,8 +209,9 @@ namespace PrKit.Events
                     if (want > have) { items.AddOwnedItem(k, want - have); n++; }
                     else if (have > want) { items.RemoveOwnedItem(k, have - want); n++; }
                 }
-                if (now.Gil < basePicture.Gil) items.AddGil(basePicture.Gil - now.Gil);
-                else if (now.Gil > basePicture.Gil) items.RemoveGil(now.Gil - basePicture.Gil);
+                int gil = purse > 0 ? purse : basePicture.Gil;
+                if (now.Gil < gil) items.AddGil(gil - now.Gil);
+                else if (now.Gil > gil) items.RemoveGil(now.Gil - gil);
             }
             catch (Exception e) { Kit.Warn("[walk] the party or the bag wasn't put back: " + e.Message); }
             return n;
@@ -278,7 +281,7 @@ namespace PrKit.Events
                             return result = $"walk error {(a.Length > 2 ? a[2] : "?")} | the game is held in a battle the walker can't end";
                         }
                         if (a.Length < 7 || !int.TryParse(a[3], out prMap) || !int.TryParse(a[4], out point) || !int.TryParse(a[5], out snesMap))
-                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>[/<entity>...]|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]";
+                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>[/<entity>...]|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [gil=N] [secs=N] [near=X,Y]";
                         id = a[2];
                         target = a[6].ToLowerInvariant();
                         entities = Array.Empty<int>(); cell = null;
@@ -286,7 +289,7 @@ namespace PrKit.Events
                             cell = (cx, cy);
                         else if (target != "enter" && !(target.StartsWith("e") && Array.TrueForAll(entities = target.Substring(1).Split('/').Select(t => int.TryParse(t, out int n) ? n : -1).ToArray(), n => n >= 0)))
                             return "error: walk: the target is e<entity id>[/<entity id>...] (the first that is there), c<x>,<y> (a cell the party steps onto) or enter";
-                        bitsHex = null; limit = 60f; near = null;
+                        bitsHex = null; limit = 60f; near = null; purse = 0;
                         setBits.Clear();
                         SnesEventPrHost.WalkFacing = -1;
             heldFights = Harness.InBattle && !Harness.StaleBattle() ? heldFights + 1 : 0;
@@ -297,6 +300,7 @@ namespace PrKit.Events
                                 foreach (var b in x.Substring(4).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
                                     setBits.Add((int.Parse(b.Substring(1)), b[0] == '+'));
                             else if (x.StartsWith("face=")) SnesEventPrHost.WalkFacing = int.Parse(x.Substring(5));
+                            else if (x.StartsWith("gil=")) purse = int.Parse(x.Substring(4));
                             else if (x.StartsWith("secs=")) limit = float.Parse(x.Substring(5), System.Globalization.CultureInfo.InvariantCulture);
                             else if (x.StartsWith("near="))
                             {
@@ -345,11 +349,14 @@ namespace PrKit.Events
         // the party put on the next free cell beside the one it is to step onto. -> false: no side is left
         static readonly (string Key, int X, int Y)[] sides = { ("up", 0, 1), ("down", 0, -1), ("left", 1, 0), ("right", -1, 0) };
         static int walkSide;
+        // the key that turns the party the way a trigger asks (WalkFacing: 0 up, 1 right, 2 down, 3 left); null: any
+        static string AskedKey => SnesEventPrHost.WalkFacing switch { 0 => "up", 1 => "right", 2 => "down", 3 => "left", _ => null };
         static bool NextSide(Last.Map.FieldController fc, (int X, int Y) to)
         {
             while (walkSide < sides.Length)
             {
                 var (key, dx, dy) = sides[walkSide++];
+                if (AskedKey is { } asked && asked != key) continue;
                 if (!SnesEventRunner.Walkable(fc, fc.player, to.X + dx, to.Y + dy)) continue;
                 Place(fc, to.X + dx, to.Y + dy);
                 walkKey = key;

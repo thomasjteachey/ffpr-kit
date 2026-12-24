@@ -945,6 +945,28 @@ class LoadsAs(unittest.TestCase):
         got = walker.game_shape(["routed e8", "taught +914"])
         self.assertEqual(walker.against_snes(Seed(), got, rec, 5, {0x1FC}), [])
 
+    def test_the_party_is_given_the_gil_a_case_asks(self):
+        less = lambda n: ["gil", "<", [n]]      # noqa: E731
+
+        class Seed:
+            pkg = {"entries": {"9": {"cases": [[[[12, 1]], 2], [[less(65536), less(10000)], 598], [[[7, 1]], 616]]}},
+                   "items": {}}
+            dl = {}
+        self.assertEqual(walker.purse(Seed(), 9, [616]), 10000)
+        self.assertEqual(walker.purse(Seed(), 9, [598]), 0)
+        rec = {"trace": ["gil -500"], "map": 281}
+        g = walker.game_shape(["routed npc", "gil -10000"])
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 281, set(), given=10000), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 281, set())), 1)
+
+    def test_a_flag_set_and_cleared_again_is_no_change(self):
+        class Seed:
+            pkg, dl = {"items": {}}, {}
+        g = walker.game_shape(["routed step"])
+        rec = {"trace": ["bit +3", "bit -3"], "map": 5, "start_bits": "00"}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 5, {3}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, dict(rec, start_bits="08"), 5, {3})), 1)
+
     def test_a_door_on_the_triggers_cell_takes_the_party_after_the_event(self):
         class Seed:
             dl = {}
