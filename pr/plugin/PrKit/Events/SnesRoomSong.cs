@@ -63,7 +63,17 @@ namespace PrKit.Events
             var h = new Harmony("prkit.roomsong");
             Hooks.Patch(h, typeof(FieldController), nameof(FieldController.PlayBgm), typeof(SnesRoomSong), nameof(PlayBgm_Prefix),
                 args: new[] { typeof(int), typeof(bool) });
+            Hooks.Patch(h, typeof(FieldController), nameof(FieldController.StopBgm), typeof(SnesRoomSong), nameof(StopBgm_Prefix),
+                args: Type.EmptyTypes);
             return h;
+        }
+
+        // the field ends the music on its way to a room with another song of its own
+        public static bool StopBgm_Prefix(ref bool __result)
+        {
+            if (coming <= 0 || !SnesEventRunner.Busy || !(AudioManager.Instance is { } audio) || Plays(audio) != coming) return true;
+            __result = true;
+            return false;
         }
 
         public static bool PlayBgm_Prefix(ref int __0, ref bool __result)
