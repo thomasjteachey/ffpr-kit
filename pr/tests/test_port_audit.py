@@ -650,6 +650,35 @@ class Unanswered(unittest.TestCase):
         self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("e27", 200))
 
 
+class FightsCompared(unittest.TestCase):
+    """The SNES's fights against the port's: how many, and which formation (one of the group's two)."""
+
+    def test_formations(self):
+        from audit import compare
+
+        class NoEvents:
+            ops, reward_op = {}, None
+
+            def __init__(self, seed):
+                pass
+
+            def calls(self, e):
+                return []
+        seed = type("Seed", (), {"pkg": {"packs": {"1": {"formation": 439}, "12": {"formation": 449,
+                                                                                    "rare": {"formation": 450}}}}})
+        with mock.patch.object(compare, "Events", NoEvents):
+            def found(snes, port):
+                rec = {"trace": snes, "start_bits": "00" * 192, "map": 5}
+                return [t for _r, _s, t in compare.differences(seed, 9, rec, {"trace": port}, {})]
+            self.assertEqual(found(["battle 439"], ["battle 1"]), [])
+            self.assertEqual(found(["battle 450"], ["battle 12"]), [])
+            self.assertEqual(found(["battle 438"], ["battle 1"]),
+                             ["event battle 1: the SNES fights formation 438, the port 439"])
+            self.assertEqual(found(["battle 438"], ["battle 2"]),
+                             ["event battle 2: the SNES fights formation 438, the port nothing"])
+            self.assertEqual(found(["battle 439"], []), ["the SNES fights 1 time(s), the port 0"])
+
+
 class Recheck(unittest.TestCase):
     """The remaster's scripts the walker saw running, played again once the audit no longer lists them."""
 

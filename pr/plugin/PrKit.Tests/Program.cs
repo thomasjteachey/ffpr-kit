@@ -38,6 +38,7 @@ static class Program
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
+        Test("event package: a battle group's second formation", EventPackageRareBattle);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
@@ -300,6 +301,24 @@ static class Program
 
     // a dialect's step_clears and load_clears (FF V's rows, as tools/ff5_events.py writes them): an event's own party
     // step and its warp clear what the SNES clears there, and a bit set after them stays for the player's next step
+    static void EventPackageRareBattle()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "events": [], "entries": {}, "packs": {"12": {"formation": 449, "party": 450, "rare": {"formation": 450, "party": 451, "odds": 64}},
+                       "13": {"formation": 7, "party": 8}, "14": {"formation": 9, "party": null}}}
+            """);
+        var packs = PrKit.Events.SnesEventPackage.Parse(doc.RootElement).Packs;
+        var rng = new Random(5);
+        int rare = 0;
+        for (int i = 0; i < 4000; i++)
+        {
+            int party = packs[12].Choose(rng);
+            if (party == 451) rare++; else Eq("450", party.ToString(), "the first formation's party");
+        }
+        Eq("True", (rare > 850 && rare < 1150).ToString(), "one time in four: " + rare);
+        Eq("8 -1", $"{packs[13].Choose(rng)} {packs[14].Choose(rng)}", "one formation; no PR party");
+    }
+
     static void EventVmOwnClears()
     {
         const string rows = @"""queue"":{""first"":-1,""last"":-1,""party_first"":32,""camera"":-1,""npc_first"":0},

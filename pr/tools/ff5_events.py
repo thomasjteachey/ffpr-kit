@@ -40,6 +40,7 @@ import base64
 import json
 import os
 import re
+import struct
 import sys
 from collections import Counter
 from functools import lru_cache
@@ -1244,7 +1245,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                           for (pid, r), rows in sorted(added.items())}
     HOSTS, HOST_SIZE = {}, {}
     return FE.document(
-        name, code, events, entries, lines, items, FE.packs(battle_groups or {}, parties), maps, owned, ops, warps,
+        name, code, events, entries, lines, items, FE.packs(battle_groups or {}, parties, RARE_ODDS), maps, owned, ops, warps,
         FE.exits(rom, maps), songs, sounds, **extra,
         notes={"unread_conditions": notes.get("ram", 0), "state_compares": notes.get("compare", 0),
                "bad_condition_lists": notes.get("bad", 0),
@@ -1282,10 +1283,15 @@ def scene_cut(rom, e):
     return bool(steps) and not C.plays_scene(steps, rom.dl)
 
 
+RARE_ODDS = 64          # of 256: how often an event battle is its group's second formation
+
+
 def battle_groups(data):
-    """{event battle index: SNES formation} (the event battle table, $D07800: 256 words)."""
+    """{event battle: (formation, the rarer second formation)} (the event battle table, $D07800: 128 groups of two
+    words). The command at C0/BD5E reads word 2 * (battle & 7F), or the one after it for a random byte of C0 and up
+    (RARE_ODDS)."""
     off = hirom(0xD07800)
-    return {k: data[off + 2 * k] | data[off + 2 * k + 1] << 8 for k in range(256)}
+    return {k: struct.unpack_from("<HH", data, off + 4 * k) for k in range(128)}
 
 
 def coverage(data, vanilla=None):

@@ -591,9 +591,8 @@ class Port(SnesPort):
     @staticmethod
     def box_pair(game, battle):
         """A monster-in-a-box's two SNES battles (EventBattleGrp: the first 3 times in 4, else the second)."""
-        lo = game.span("event_battle_grp")[0] + 4 * battle
-        d = game.data
-        return d[lo] | d[lo + 1] << 8, d[lo + 2] | d[lo + 3] << 8
+        import ff5_events as EV
+        return EV.battle_groups(game.data)[battle]
 
     def port_chests(self):
         """Chest contents (and a monster-in-a-box's reward and battles) onto the PR's map chests. The PR renumbers

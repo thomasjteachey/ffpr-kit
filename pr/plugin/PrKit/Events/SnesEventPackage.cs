@@ -149,6 +149,14 @@ namespace PrKit.Events
             public List<(int Bit, bool On)> Bits = new List<(int, bool)>();
         }
 
+        // An event battle: the SNES formation and its PR monster party (-1: none); a group's second formation, fought
+        // Odds times in 256 (0: the group has one)
+        public sealed class Pack
+        {
+            public int Formation, Party = -1, RareParty = -1, Odds;
+            public int Choose(Random rng) => Odds > 0 && RareParty > 0 && rng.Next(256) < Odds ? RareParty : Party;
+        }
+
         public string Name = "", Game = "";
         public string Dialect = "";   // the dialect's file beside the package (a port's: event_dialect.json; SnesEventHost)
         public int CodeBase;
@@ -156,7 +164,7 @@ namespace PrKit.Events
         public readonly Dictionary<int, Line> Dialog = new Dictionary<int, Line>();
         public readonly Dictionary<int, int> Items = new Dictionary<int, int>(), Songs = new Dictionary<int, int>(),
             Sounds = new Dictionary<int, int>(), Characters = new Dictionary<int, int>();
-        public readonly Dictionary<int, (int Formation, int Party)> Packs = new Dictionary<int, (int, int)>();
+        public readonly Dictionary<int, Pack> Packs = new Dictionary<int, Pack>();
         public readonly Dictionary<int, Room> Maps = new Dictionary<int, Room>();
         public readonly HashSet<int> Owned = new HashSet<int>();                 // SNES maps whose triggers the VM runs
         public readonly Dictionary<int, Ops> PrOps = new Dictionary<int, Ops>(); // command address -> PR ops
@@ -271,8 +279,11 @@ namespace PrKit.Events
             if (e.TryGetProperty("packs", out var pk))
                 foreach (var x in pk.EnumerateObject())
                 {
-                    int party = x.Value.TryGetProperty("party", out var pp) && pp.ValueKind == JsonValueKind.Number ? pp.GetInt32() : -1;
-                    p.Packs[int.Parse(x.Name)] = (x.Value.GetProperty("formation").GetInt32(), party);
+                    int Num(JsonElement of, string key, int none) =>
+                        of.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : none;
+                    var pack = new Pack { Formation = x.Value.GetProperty("formation").GetInt32(), Party = Num(x.Value, "party", -1) };
+                    if (x.Value.TryGetProperty("rare", out var rare)) { pack.RareParty = Num(rare, "party", -1); pack.Odds = Num(rare, "odds", 0); }
+                    p.Packs[int.Parse(x.Name)] = pack;
                 }
             if (e.TryGetProperty("maps", out var mp))
                 foreach (var x in mp.EnumerateObject())

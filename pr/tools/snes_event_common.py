@@ -776,9 +776,19 @@ class FrontEnd:
         return out
 
     @staticmethod
-    def packs(groups, parties):
-        """{battle: {formation, party}}: groups {battle: SNES formation}, PR party = formation + 1 where it exists."""
-        return {str(b): {"formation": f, "party": f + 1} for b, f in groups.items() if parties is None or f + 1 in parties}
+    def packs(groups, parties, rare_odds=0):
+        """{battle: {formation, party}}: groups {battle: SNES formation}, PR party = formation + 1 where it exists.
+        A group can be (formation, second formation): where the second is another, the row has it as "rare", fought
+        rare_odds times in 256."""
+        out = {}
+        for b, group in groups.items():
+            f, second = group if isinstance(group, tuple) else (group, group)
+            if parties is not None and f + 1 not in parties:
+                continue
+            out[str(b)] = row = {"formation": f, "party": f + 1}
+            if second != f and (parties is None or second + 1 in parties):
+                row["rare"] = {"formation": second, "party": second + 1, "odds": rare_odds}
+        return out
 
     def document(self, name, code, events, entries, dialog, items, packs, maps, owned, ops, warps, exits,
                  songs=None, sounds=None, **extra):

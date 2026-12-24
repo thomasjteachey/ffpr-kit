@@ -5,7 +5,7 @@ kit's VM sources with a recording host), from the same flags, and what each did 
 Compared, as what is left afterwards:
   flags      every event and NPC flag the event set or cleared (the VM's "bit" lines against the SNES's RAM)
   map        the SNES map the party is on at the end (the VM's last warp)
-  fights     how many fights started
+  fights     how many fights started, and against which formation
   gil        the party's gil, where neither side fought (a fight's spoils differ)
   rewards    each reward slot the port's run reached (the mod's reward command), as the porter read the seed's table
              (port_report.json), against what the SNES party really received: an independent check of that reading
@@ -152,15 +152,18 @@ def _net(lines, kind):
 
 def shape(lines, vm, pr_ops=None):
     """A record as what it leaves: {"bits": {n: ±1}, "map": m or None, "fights": k, "items": {...}, ...}.
+    foes: each fight's formation (a VM record: its event battle).
     pr_ops: the package's (a VM record): a command the offline VM can't run but the port gives PR commands and flag
     writes (a reward: its key item's flags) counts with those flags, as the game's host applies them."""
-    out = {"bits": _net(lines, "bit"), "map": None, "fights": 0, "items": {}, "got": set(), "gaps": [], "stuck": False}
+    out = {"bits": _net(lines, "bit"), "map": None, "fights": 0, "foes": [], "items": {}, "got": set(), "gaps": [],
+           "stuck": False}
     for line in lines:
         p = line.split()
         if p[0] == ("warp" if vm else "map"):
             out["map"] = int(p[1])
         elif p[0] == "battle":
             out["fights"] += 1
+            out["foes"].append(int(p[1]) if len(p) > 1 else None)
         elif p[0] == "item" and vm:
             out["items"][int(p[1][1:])] = out["items"].get(int(p[1][1:]), 0) + (1 if p[1][0] == "+" else -1)
         elif p[0] == "item":
@@ -221,6 +224,14 @@ def differences(seed, e, rec, vm, slots):
     chancy = v.get("random") or v.get("choice")      # a random branch, a question: the two runs may have gone two ways
     if s["fights"] != v["fights"] and not chancy:
         out.append(("fights", "high", f"the SNES fights {s['fights']} time(s), the port {v['fights']}"))
+    elif not chancy:
+        packs = seed.pkg.get("packs") or {}
+        for f, b in zip(s["foes"], v["foes"]):
+            row = packs.get(str(b)) or {}
+            mine = [r["formation"] for r in (row, row.get("rare")) if r and "formation" in r]
+            if f is not None and b is not None and f not in mine:
+                out.append(("fights", "high", f"event battle {b}: the SNES fights formation {f}, the port "
+                                              + (" or ".join(map(str, mine)) or "nothing")))
     # an inn or a shop takes what the player chose to spend: the recorder's button presses, not the event
     trade = any((ev.ops.get(c.op) or {}).get("prim") in ("inn", "shop") for x in ev.calls(e) for c in ev.cmds(x))
     if not s["fights"] and not v["fights"] and not chancy and not trade and s.get("gil", 0) != v.get("gil", 0):
