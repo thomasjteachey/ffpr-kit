@@ -48,8 +48,56 @@ static class Program
         Test("bug report: zip names, the file plan, a log's tail", LedgerChecks.BundlePlan);
         Test("bug report: the zip written and read back", LedgerChecks.BundleZip);
         Test("battle ledger and bug report: config keys, no game needed to bind", LedgerChecks.Config);
+        Test("item tables: a port's list, read", ItemTablesRead);
+        Test("item tables: the relic readers' arithmetic", RelicArithmetic);
+        Test("battle Item list: a twin's count follows its item's", ItemTwins);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
+    }
+
+    // tools/item_tables.py writes the list, PrKit/Ff6/ItemTables.cs reads it
+    static void ItemTablesRead()
+    {
+        const string json = "[{\"effect\":\"dash\",\"type\":\"A.B\",\"member\":\"M\",\"kind\":\"id\",\"key\":null,"
+            + "\"game\":[{\"item_id\":5,\"content_id\":201,\"name\":\"Sprint Shoes\"}],\"mod\":[]},"
+            + "{\"effect\":\"breaks\",\"type\":\"A.C\",\"member\":\"L\",\"kind\":\"dict\",\"key\":7,\"game\":[],"
+            + "\"mod\":[{\"item_id\":0,\"content_id\":93,\"name\":\"Dirk\"}]}]";
+        var list = ItemTables.Read(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        Expect(2, list.Count, "tables");
+        if (list[0].Effect != "dash" || list[0].TypeName != "A.B" || list[0].Member != "M" || list[0].Key != null
+            || list[0].Kind != ItemTableKind.Id) throw new Exception("the first table");
+        Expect(5, list[0].Expected[0].ItemId, "the game's item"); Expect(201, list[0].Expected[0].ContentId, "its content");
+        Expect(0, list[0].Replacement.Length, "no item with the effect");
+        if (list[1].Kind != ItemTableKind.Dict || list[1].Key != 7) throw new Exception("the second table");
+        Expect(0, list[1].Replacement[0].ItemId, "an item the list can't name"); Expect(93, list[1].Replacement[0].ContentId, "its content");
+        Expect(0, ItemTables.Read(default).Count, "no list");
+    }
+
+    static void ItemTwins()
+    {
+        Expect(3, BattleItemCasts.InStep(3, 3, 3), "nothing used");
+        Expect(2, BattleItemCasts.InStep(2, 3, 3), "one queued on the twin");
+        Expect(2, BattleItemCasts.InStep(3, 2, 3), "one of the item thrown");
+        Expect(1, BattleItemCasts.InStep(2, 2, 3), "one of each");
+        Expect(0, BattleItemCasts.InStep(0, 0, 1), "the last one, both ways");
+    }
+
+    static void RelicArithmetic()
+    {
+        Expect(3, RelicMath.HalfCost(5), "half of 5 MP"); Expect(4, RelicMath.HalfCost(8), "half of 8 MP");
+        Expect(0, RelicMath.UmaroSet(false, false), "no relic"); Expect(1, RelicMath.UmaroSet(false, true), "the ring");
+        Expect(2, RelicMath.UmaroSet(true, false), "the orb"); Expect(3, RelicMath.UmaroSet(true, true), "both");
+        // a chance of n in 100, doubled or halved through the roll it is compared with
+        for (int n = 0; n <= 50; n++)
+        {
+            Expect(2 * n, Enumerable.Range(0, 100).Count(r => RelicMath.ScaleRoll(r, 1) < n), $"{n} doubled");
+            Expect(n, Enumerable.Range(0, 100).Count(r => RelicMath.ScaleRoll(r, -1) < 2 * n), $"{2 * n} halved");
+        }
+        Expect(1, RelicMath.RollScale(false, true), "due only"); Expect(-1, RelicMath.RollScale(true, false), "given only");
+        Expect(0, RelicMath.RollScale(true, true), "both agree"); Expect(100, RelicMath.ScaleRoll(100, 1), "not that roll");
+        Expect(64, RelicMath.HalvedHits(0), "half of 128 in 128"); Expect(74, RelicMath.HalvedHits(20), "54 left of 108");
+        Expect(28, RelicMath.DearCritical(0), "the least MP"); Expect(35, RelicMath.DearCritical(255), "the most");
+        Expect(128, RelicMath.HalvedHits(128), "never hit"); Expect(59, RelicMath.HalvedHits(-10), "a clumsy one");
     }
 
     static void SnesMorphSelectors()

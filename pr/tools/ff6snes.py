@@ -69,6 +69,27 @@ def extended(rom, name, default=None):
     return entry.get(name, default)
 
 
+def extend(data, **more):
+    """Add names to an image's EXTENDED entry (made where it has none)."""
+    entry = EXTENDED.get(id(data))
+    if entry is None or entry.get("_image") is not data:
+        entry = EXTENDED[id(data)] = {"_image": data}
+    entry.update(more)
+
+
+def own_rooms(rom):
+    """{SNES map: {"source": the game's map it copies, "pr": [(PR map id, PR source room)]}}: the maps whose PR rooms
+    a mod's room step made (extend(image, own_rooms=room_clones.Cloner.own_rooms())). Most are map numbers the mod
+    reused: what its tables say of such a number is about its new room, never about the game's room that had it
+    (reused_maps). A map that copies itself is a room the PR left out."""
+    return extended(rom, "own_rooms") or {}
+
+
+def reused_maps(rom):
+    """The map numbers of own_rooms the game used for something else."""
+    return {m for m, r in own_rooms(rom).items() if r["source"] != m}
+
+
 # A mod image's tables the porter reads somewhere else than the US layout (tools/snes_tables.py finds
 # them from the game's own code; port.py registers them): {name: (file offset, record size, count)},
 # by the id() of the image's bytes like EXTENDED. Names a mod moved and lengthened (some mods), and variable-length tables reached through pointers (monster AI, chests). Tables a
