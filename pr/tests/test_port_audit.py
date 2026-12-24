@@ -674,7 +674,7 @@ class StoryLayouts(unittest.TestCase):
             ("ev_c.json", 6, 4, 4, {"entity_id": 9})]
 
     def layouts(self, flags, script=None):
-        from story_layers import Layouts
+        from room_layouts import Layouts
         return Layouts(lambda room: self.OBJS, lambda room: script or self.script(), flags)
 
     def test_what_a_player_can_meet(self):
@@ -685,10 +685,10 @@ class StoryLayouts(unittest.TestCase):
         self.assertEqual((met("R", 7), met("R", 6), met("R", 8)), ({True, False}, {True}, {False}))
 
     def test_no_script_and_too_many_ways(self):
-        from story_layers import Layouts
+        from room_layouts import Layouts
         met = Layouts(lambda room: self.OBJS, lambda room: None, [])
         self.assertEqual((met("R", 6), met("R", 7)), ({True}, {False}))
-        with mock.patch("story_layers.endings", return_value=None):
+        with mock.patch("room_layouts.endings", return_value=None):
             self.assertEqual(self.layouts([])("R", 7), {True, False})        # (can't tell: both)
 
     def room(self):

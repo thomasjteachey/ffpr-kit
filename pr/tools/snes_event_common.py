@@ -442,9 +442,9 @@ class FrontEnd:
         return None
 
     def layouts(self, native_flags):
-        """story_layers.Layouts of the game's rooms: met(room, entity) -> {True, False}, whether an object can be on the
+        """room_layouts.Layouts of the game's rooms: met(room, entity) -> {True, False}, whether an object can be on the
         field and whether it can be missing. native_flags: the package's."""
-        from story_layers import Layouts
+        from room_layouts import Layouts
         # every room's script, wanted or not: a player's port has the files that the ports of a few seeds opened
         # (the bundle's traced_inputs), and which rooms matter is the seed's
         scripts = {r[1]: self.room_script(r[1]) for rows in self.g.alignment().values() for r in rows}

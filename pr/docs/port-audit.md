@@ -211,6 +211,16 @@ One PR object can stand for several of these (an NPC and the step cell before it
 remaster made one object). The router takes the one whose case list runs an event now, and among several the step cell
 the party stands on (`SnesEventRouter.Pick`).
 
+An object only stands for a trigger where the player can meet it. The remaster keeps many of a room's objects on story
+layouts (`ev_*.json`) which the room's load script adds, or hides, by its own scenario flags, and a port sets none of
+those but the package's `native_flags`. `tools/room_layouts.py` (`Layouts`, any game's) walks the load script under the
+flags a port leaves and says for each object whether it can be on the field and whether it can be missing. A trigger
+whose every object can be missing is answered as in the table too, whoever's trigger it is: a step cell, or an NPC with
+the missing object's look. Where the object does come, it wins: `SnesEventRouter.Stepped` leaves the cell to it, and the
+port's NPC stays hidden. An object beside a step cell that only shows the event's change of the room has the eighth
+column 4 (beside) and takes nothing from the cell. The audit reads the same `Layouts` (`Port.met`), so a trigger tied
+only to objects that never come is `native/unfired`. (Career Day: 190 of 1,312 tied triggers, 21 of them fights.)
+
 What stays `native/unfired` after that is a cell no room of the map draws (a map with no PR room, or a part of it
 the rooms leave out): the alignment's business, not a trigger's. For FF V that is `data/ff5_room_pairs.json`: a pair is
 an SNES map, a PR room and the offset between them, found by the exits, arrivals and doors the two share (`pairs`

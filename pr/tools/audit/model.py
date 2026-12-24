@@ -225,7 +225,7 @@ class Port:
 
     @lru_cache(maxsize=None)
     def _layouts(self):
-        from story_layers import Layouts
+        from room_layouts import Layouts
 
         def script(room):
             name = self.map_script(room)
@@ -236,7 +236,7 @@ class Port:
 
     def met(self, room, entity):
         """{True, False}: whether a room's object can be on the field in this port, and whether it can be missing
-        (story_layers.Layouts, as the package's writer goes by it)."""
+        (room_layouts.Layouts, as the package's writer goes by it)."""
         return self._layouts()(room, entity)
 
     @lru_cache(maxsize=None)
