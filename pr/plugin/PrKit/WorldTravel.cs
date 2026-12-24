@@ -75,7 +75,7 @@ namespace PrKit
         {
             var p = UnityEngine.Object.FindObjectOfType<FieldMap>()?.fieldController?.player;
             return FormattableString.Invariant($"travel: run x{Rules.FootRun} vehicle x{Rules.Vehicle} slow x{Rules.VehicleSlow} airship slow x{Rules.AirshipSlow}; ") +
-                   (p == null ? "no player" : FormattableString.Invariant($"{p.moveState} speed {p.entityMoveMagnification:0.##} (last factor {LastFactor:0.##}, dash button {(held ? "held" : "up")})"));
+                   (p == null ? "no player" : FormattableString.Invariant($"{p.moveState} speed {p.entityMoveMagnification:0.##} (last factor {LastFactor:0.##}, dash button {(held ? "held" : "up")}) at {p.transform.localPosition.x / 16:0.##} {p.transform.localPosition.y / 16:0.##}, frame {Time.frameCount}"));
         }
     }
 }

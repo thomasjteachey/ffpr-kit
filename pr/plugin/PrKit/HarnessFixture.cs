@@ -22,6 +22,7 @@ namespace PrKit
     //   fixture learn ID ABILITY [...]       abilities learned (OwnedCharacterClient.LearningAbility)
     //   fixture abilities ID|party           the learned abilities as the game keeps them (read only)
     //   fixture flags CAT:I=V [...]          story flags / variables (DataStorage: ScenarioFlag1-4, TreasureFlag1-4, ...)
+    //   fixture mount NAME                   onto a vehicle (the event call GetOn<NAME>, without its animation if it has one)
     //   fixture dismount                     off a chocobo or ship (the event call with no animation)
     //   fixture heal                         the party's HP and MP full
     // Test runs only (a test run never saves); nothing calls it in a player's game.
@@ -36,7 +37,7 @@ namespace PrKit
             Harness.Register("pace", Pace, "pace [KEY1 KEY2 [frames [seconds]]]: walk back and forth (up/down, 24 frames each way) " +
                 "until the place's own random encounter starts or the time is up (90 s)");
             Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | optimize ID|party | " +
-                "job ID JOB | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles]: put the game at a story point through its own calls " +
+                "job ID JOB | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles | mount NAME | dismount]: put the game at a story point through its own calls " +
                 "(party, levels by experience, items, Optimize, jobs, flags); items: how many of each content the party holds, " +
                 "and its gil (read only); vehicles: the save's vehicles as the game stores them (read only); no argument: the party");
         }
@@ -158,6 +159,14 @@ namespace PrKit
                 paceNext = now + leg + 2;
             }
             return null;
+        }
+
+        static string VehicleCall(string verb, params string[] names)
+        {
+            var m = names.Select(n => HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.SystemCall.Current), n)).FirstOrDefault(x => x != null);
+            if (m == null) return $"error: this game has no {names[0]}";
+            try { return $"fixture {verb}: {m.Name} {m.Invoke(null, new object[] { null })}"; }
+            catch (Exception e) { return $"error: {verb}: {(e.InnerException ?? e).Message}"; }
         }
 
         static string Run(string[] a)
@@ -285,10 +294,12 @@ namespace PrKit
                 {
                     // off a chocobo or ship as an event's "get off the vehicle (no animation or music)" does; looked up by
                     // name: not every game has it
-                    var m = HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.SystemCall.Current), "GetOffTransportationBackground");
-                    if (m == null) return "error: this game has no GetOffTransportationBackground";
-                    try { return $"fixture dismount: {m.Invoke(null, new object[] { null })}"; }
-                    catch (Exception e) { return $"error: dismount: {(e.InnerException ?? e).Message}"; }
+                    return VehicleCall("dismount", "GetOffTransportationBackground");
+                }
+                case "mount":
+                {
+                    // onto a vehicle as an event's "get on" does, by the name in the game's own call (GetOn<name>)
+                    return a.Length == 2 ? VehicleCall("mount", $"GetOn{a[1]}Background", $"GetOn{a[1]}") : "error: fixture mount NAME (AirShip, Chocobo, Ship ...)";
                 }
                 case "vehicles":
                 {
