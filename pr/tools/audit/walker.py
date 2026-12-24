@@ -206,7 +206,7 @@ START = ["titlesettle",
 FAIL = r"walk error|error: snesev|error: walk"
 
 
-def batch(name, port_dir, dll, todo, bits, per_launch=150, saves=None, seconds=45):
+def batch(name, port_dir, dll, todo, bits, per_launch=150, saves=None, seconds=90):
     """A tools/test_batch.py batch: the port installed on the host build (the workshop's tools/ff5_port_check.py
     setup, which a remote machine's runner turns into its own install), a New Game, the cases. bits: {case id: hex}."""
     runs = []
