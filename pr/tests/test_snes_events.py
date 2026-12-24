@@ -321,6 +321,140 @@ class EventPorting(unittest.TestCase):
         ops, _ = self.scene("B2 60 00 00 E2 B2 60 00 00 C0 A1 81 50 00 00 FE", data={0x50: "FE", 0x60: "DE FE"})
         self.assertEqual([(x[0], x[1][0]) for x in self.plain(ops) if x[0].startswith("BranchBy")], [("BranchByCharacter", 2)])
 
+    def test_the_room_of_a_warp(self):
+        # one SNES map, drawn by the PR as a room in two towns and again as a scene's own room
+        import event_translate as T
+        import snes_maps as SM
+        from types import SimpleNamespace as NS
+        from unittest.mock import patch
+
+        rooms = {"Map_20050_1": 1, "Map_20051": 2, "Map_20060": 3, "Map_20070": 4, "Map_40034": 5}
+        names = {v: k for k, v in rooms.items()}
+        drawn = [NS(pr="Map_20060", dx=0, dy=0), NS(pr="Map_20050_1", dx=2, dy=1), NS(pr="Map_20070", dx=0, dy=0)]
+        walkable = {"Map_20060": {(10, 10)}, "Map_20050_1": {(12, 11)}, "Map_20070": {(10, 10)}}
+        points = {"Map_20050_1": [(1, 12, 12)], "Map_20060": [(1, 40, 40), (2, 10, 11)]}
+        worlds = {"Map_20050_1": {"balance"}, "Map_20060": {"balance"}, "Map_20070": {"ruin"}, "Map_20051": {"balance"}, "Map_30010": {"ruin"}}
+
+        def arrival(here, learned=None, spots=drawn, at=(10, 10)):
+            t = T.Translator(None, "sc_x", snes_map=1)
+            t.pr_map = here
+            known = {"arrivals": {(20, *at): learned} if learned else {}, "maps": {}}
+            with patch.object(T, "map_ids", return_value=(rooms, names)), patch.object(T, "maps", return_value=known), \
+                    patch.object(SM, "pr_maps", return_value=spots), patch.object(SM, "pr_walkable", side_effect=walkable.get), \
+                    patch.object(SM, "drawn", return_value=False), patch.object(T, "pr_worlds", return_value=worlds), \
+                    patch.object(T, "pr_points", side_effect=lambda pr: points.get(pr, [])):
+                return t._place(20, *at)
+        # the town the event runs in, whatever another town's scene did at that tile
+        self.assertEqual(arrival("Map_20051", (3, 2)), (1, "Map_20050_1", 12, 11, None))
+        # elsewhere: where the paired scene went, with its point when that is by the tile; else the event's world
+        self.assertEqual(arrival("Map_30010", (3, 2)), (3, "Map_20060", 10, 10, 2))
+        self.assertEqual(arrival("Map_30010", (3, 1)), (3, "Map_20060", 10, 10, None))
+        self.assertEqual(arrival("Map_30010"), (4, "Map_20070", 10, 10, None))
+        # a scene's change to a room that doesn't draw the tile is another of its changes; one to a scene's own room
+        # is what the PR made of it; and it is all there is when no room draws the tile
+        self.assertEqual(arrival("Map_30010", (1, 1), drawn[::2]), (4, "Map_20070", 10, 10, None))
+        self.assertEqual(arrival("Map_20051", (5, 3)), (5, "Map_40034", 10, 10, 3))
+        self.assertEqual(arrival("Map_20051", (2, 3), []), (2, "Map_20051", 10, 10, 3))
+
+    def test_a_compare_left_in_variables(self):
+        # a runtime command's three results (equal, greater, less) in variables: a test asks the one it means
+        ops, _ = self.scene("C0 A1 01 40 00 00 BE 02 40 00 00 40 00 20 FE", data={0x40: "FE"},
+                            case_kind="cmp", cmp_state=("MapLocalVariable", (5, 6, 7), None))
+        var = ["MapLocalVariable", "＝", "imm"]
+        self.assertEqual(self.plain(ops)[0], ("Branch", [6, 0, "@L_000040"], var))
+        self.assertEqual([x[1][:2] for x in self.plain(ops)[1:3]], [[5, 1], [7, 1]])
+
+    def test_where_the_objects_of_a_scene_stand(self):
+        import snes_stage as ST
+
+        def at(scripts, **kw):
+            return ST.stages(self.program(scripts), 0x10, **kw)
+        # NPC 10 placed at (5, 6), two steps right at double speed and a diagonal; then on its knees, sliding on
+        s = at({0x10: "10 07 D5 05 06 C3 85 A1 FF 10 03 C7 09 FF 10 02 81 FF FE"})
+        self.assertEqual(s[0x19, "field"][0x10], ST.Stage((8, 7), 3, "in", ST.STAND["right"]))
+        self.assertEqual(s[0x1E, "field"][0x10], ST.Stage((8, 7), 3, True, 0x09))
+        self.assertEqual(s[0x22, "field"][0x10], ST.Stage((9, 7), 3, True, 0x09))
+        # where two ways meet, only what they agree on: one of them walks it a tile faster (C3)
+        s = at({0x10: "C0 41 80 1B 00 00 10 03 C3 81 FF FE"}, start={0x10: (1, 1)})
+        self.assertEqual(s[0x1B, "field"][0x10], ST.Stage(None, None, "in", None))
+        # a routine's steps count from wherever its caller has the object, twice as far when called twice (B3 02)
+        s = at({0x10: "B2 40 00 00 B3 02 40 00 00 FE", 0x40: "10 02 81 FF FE"}, start={0x10: (1, 1)})
+        self.assertEqual([s[k, "field"][0x10].tile for k in (0x14, 0x19)], [(2, 1), (4, 1)])
+        self.assertIsNone(s[0x40, "field"][0x10].tile)                       # its own code: at (1, 1) and at (2, 1)
+        # the leader's object is one of the characters': a character that walks may be the leader; D7 joins it to it
+        s = at({0x10: "01 02 81 FF 02 02 D7 FF FE"}, start={0x31: (3, 3), 1: (7, 7)})
+        self.assertEqual((s[0x14, "field"][1].tile, s[0x14, "field"][0x31].tile), ((8, 7), None))
+        s = at({0x10: "02 02 D7 FF FE"}, start={0x31: (3, 3)})
+        self.assertEqual(s[0x14, "field"][2].tile, (3, 3))
+        self.assertEqual([ST.loop_start(E.obj_actions(bytes.fromhex(x)), k) for x, k in
+                          (("C3 1D E0 02 1E E0 02 FC 06 FF", 5), ("1D FC 02 FF", 1), ("E0 02 FC 01 FF", 1))], [1, None, None])
+
+    def test_sounds_that_loop(self):
+        import event_translate as T
+
+        def sounds(raw):
+            t = self.scene(raw)[1]
+            t.blocks, t.sub_blocks = [], {}
+            script = T.Translator.translate(t, 0x10)
+            return [(o["mnemonic"], *o["operands"]["iValues"][:3]) for o in script["Mnemonics"]
+                    if o["mnemonic"] in ("PlaySE", "PlayEnvSe", "StopSE", "StopEnvSe", "Exit")]
+        stop = ("StopEnvSe", T.LOOP_SLOT, 0, 0)
+        # a rumble starts, the next sound ends it, FF is silence, and nothing loops on after the event
+        self.assertEqual(sounds("F4 A5 F4 06 F4 FF FE")[:8],
+                         [stop, ("PlayEnvSe", 117, 1, T.LOOP_SLOT), stop, ("PlaySE", 123, 1, 0), ("StopSE", 0, 0, 0), stop, stop,
+                          ("Exit", 0, 0, 0)])
+        self.assertNotIn(stop, sounds("F4 06 FE"))
+        # F6 is a command to the sound program: the song down to a fifth, and up again where the scene leaves off
+        t = self.scene("F6 81 14 32 F6 82 00 FF F6 F1 00 00 F6 84 10 7F FE")[1]
+        t.blocks, t.sub_blocks = [], {}
+        got = [(o["mnemonic"], *o["operands"]["rValues"][:2]) for o in T.Translator.translate(t, 0x10)["Mnemonics"]
+               if o["mnemonic"] in ("SetVolume", "StopBGM", "Exit")]
+        self.assertEqual(got[:4], [("SetVolume", .7, .2), ("StopBGM", 0, 0), ("SetVolume", 0, 1), ("Exit", 0, 0)])
+        self.assertEqual([name for _, name in t.stub_at.values()], ["song_ctrl"])      # the song's tempo
+
+    def test_a_queue_as_a_puppet(self):
+        import event_translate as T
+        from unittest.mock import patch
+
+        sprite = {"Default": ["Default_00", "Default_01"], "Dying": ["Dying_00"], "Laugh": ["Laugh_00", "Laugh_01"], "WalkL": ["WalkL_01"]}
+
+        def body(raw, **tiles):
+            with patch.object(T, "pr_animations", return_value=sprite), patch.object(T.Translator, "local", lambda t, x, y: (x + 1, y)):
+                ops, t = self.scene(raw, start_tiles=tiles.get("start", {}))
+            block = [o for o in t.blocks[-1][1] if o["mnemonic"] not in ("Nop", "SetPuppet", "ExecPuppet", "Return", "Exit")]
+            out = []
+            for o in block:
+                v = o["operands"]
+                iv, rv = list(v["iValues"]), [x for x in v["rValues"] if x]
+                while iv and iv[-1] == 0:
+                    iv.pop()
+                out.append((o["mnemonic"], *iv, *rv, *[x for x in v["sValues"] if x]))
+            return out, t
+        # speeds: as it comes (-1), slow (C1) half, double (C3); a diagonal between known tiles is a glide, else steps
+        self.assertEqual(body("01 03 81 C1 82 FF FE")[0][0], ("Move", 1, 1, -1))
+        self.assertEqual(body("01 04 D5 02 03 A1 FF FE")[0], [("SetPos", 3, 3), ("Lerp", 4, 4, .267, "WalkR")])
+        self.assertEqual(body("01 02 C3 A5 FF FE")[0], [("Move", 1, 1, 2), ("Move", 0, 1, 2), ("Move", 1, 1, 2)])
+        # a pose is the sprite's own animation of that one picture, else one the script brings (mirrored, half a laugh);
+        # with the walking animation off the object slides on in it
+        ops, t = body("01 06 09 C7 81 49 1D 07 FE")
+        self.assertEqual(ops, [("CueAnim", "Dying"), ("Move", 1, 1, -1, "Dying"), ("CueAnim", "Dying_00R"), ("CueAnim", "Laugh_01"),
+                               ("LookAt", 3)])
+        self.assertEqual([(a["name"], a["frames"][0]["sprite_name"], a["frames"][0]["flip"]) for a in t.extra_anims],
+                         [("Dying_00R", "Dying_00", True), ("Laugh_01", "Laugh_01", False)])
+        # an endless round of poses is one looping animation, each picture as long as the SNES shows it
+        ops, t = body("01 09 1D E0 04 1E E0 02 FC 06 FF FE")
+        self.assertEqual(ops[-1][:1], ("CueAnim",))
+        loop = next(a for a in t.extra_anims if a["play_mode"] == 1)
+        self.assertEqual(([f["sprite_name"] for f in loop["frames"]], loop["play_speed"]), (["Laugh_01", "Laugh_01", "Laugh_00"], .4))
+        # a jump: over the next tiles, or on the spot (its time comes off the wait that follows)
+        self.assertEqual(body("01 03 DC 81 FF FE", start={1: (5, 5)})[0], [("Lerp", 6, 5, .267, 10, "WalkR")])
+        self.assertEqual(body("01 04 DD E0 0A FF FE", start={1: (5, 5)})[0], [("Lerp", 5, 5, .517, 40, "Default"), ("Wait", .15)])
+        # a bit the queue sets (E1) is set by the scene; a picture the PR's sprite lacks is left out, and said
+        with patch.object(T, "pr_animations", return_value=sprite):
+            ops, t = self.scene("01 04 E1 41 18 FF FE")
+        self.assertEqual(self.plain(ops)[0], ("SetFlag", [0x41], ["ScenarioFlag1"]))
+        self.assertEqual(t.report["object", "pose the PR's sprite has no picture of"], 1)
+
     def test_graft_keeps_targets_with_repeated_labels(self):
         import event_translate as T
 

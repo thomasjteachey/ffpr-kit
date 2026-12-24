@@ -264,16 +264,18 @@ def matches_any(op):
     """Whether a condition's opcode (field C0-CF, world map B0-BF) jumps when any of its terms holds, not all."""
     return op & 0x0F < 8
 
-# object action codes: (name, argument bytes)
+# object action codes: (name, argument bytes), as the field engine's own table has them (US C0/7807; the codes it has no
+# routine for are named by their number)
 OBJ_ACTIONS = {0xC6: ("walk_anim_on", 0), 0xC7: ("walk_anim_off", 0), 0xC8: ("layer", 1),
-               0xC9: ("c9", 0), 0xCA: ("ca", 0), 0xCB: ("cb", 0),
+               0xC9: ("vehicle", 1), 0xCA: ("ca", 0), 0xCB: ("cb", 0),
                0xCC: ("face_up", 0), 0xCD: ("face_right", 0), 0xCE: ("face_down", 0), 0xCF: ("face_left", 0),
                0xD0: ("show", 0), 0xD1: ("hide", 0), 0xD2: ("d2", 0), 0xD3: ("d3", 0), 0xD4: ("d4", 0),
-               0xD5: ("pos", 2), 0xD6: ("d6", 0), 0xD7: ("camera_center", 0), 0xD8: ("d8", 0),
+               0xD5: ("pos", 2), 0xD6: ("d6", 0), 0xD7: ("to_leader", 0), 0xD8: ("d8", 0),
                0xD9: ("d9", 0), 0xDA: ("da", 0), 0xDB: ("db", 0),
-               0xDC: ("jump_low", 0), 0xDD: ("jump_high", 0),
-               0xE0: ("wait", 1), 0xE1: ("e1", 0), 0xE2: ("e2", 1), 0xE5: ("e5", 1),
-               0xF9: ("f9", 3), 0xFA: ("rand_back", 1), 0xFB: ("rand_fwd", 1), 0xFC: ("back", 1),
+               0xDC: ("jump_low", 0), 0xDD: ("jump_high", 0), 0xE0: ("wait", 1),
+               0xE1: ("bit_set0", 1), 0xE2: ("bit_set1", 1), 0xE3: ("bit_set2", 1),
+               0xE4: ("bit_clear0", 1), 0xE5: ("bit_clear1", 1), 0xE6: ("bit_clear2", 1),
+               0xF9: ("event", 3), 0xFA: ("rand_back", 1), 0xFB: ("rand_fwd", 1), 0xFC: ("back", 1),
                0xFD: ("fwd", 1), 0xFE: ("fe", 0), 0xFF: ("end", 0)}
 for _s in range(6):
     OBJ_ACTIONS[0xC0 + _s] = (f"speed{_s}", 0)
@@ -319,6 +321,11 @@ def obj_actions(raw):
             out.append((name, tuple(raw[k + 1:k + 1 + n])))
             k += 1 + n
     return out
+
+
+def action_bits(actions):
+    """The event bits an object queue sets or clears itself (E1-E6: bits 0xx, 1xx, 2xx): [(bit, on)]."""
+    return [(int(name[-1]) << 8 | args[0], name.startswith("bit_set")) for name, args in actions if name[:-1] in ("bit_set", "bit_clear")]
 
 
 class Dialect:
@@ -743,7 +750,7 @@ def entry_points(rom, *, kind=None):
             r = d[t.npc_data + o:t.npc_data + o + 9]
             ev = r[0] | r[1] << 8 | (r[2] & 3) << 16
             bit = 0x300 + ((r[3] >> 1) << 3 | (r[2] >> 6) | (r[3] & 1) << 2)
-            det = {"npc": n, "x": r[4] & 0x7F, "y": r[5] & 0x3F, "sprite": r[6], "bit": bit}
+            det = {"npc": n, "x": r[4] & 0x7F, "y": r[5] & 0x3F, "sprite": r[6], "bit": bit, "walks": r[7] & 0x0F != 0}
             # an address past the event code (CD/xxxx in vanilla: dialogue) marks a decoration
             # (animated multi-part objects reuse those bytes): no event. So does bit 7 of the x byte (special
             # graphics: every one in the US and JP ROMs is a decoration or an actor column, 244 of them with
@@ -878,6 +885,8 @@ class Program:
                     uses[bit]["set" if on else "clear"].append(off)
                 for bit, _on in ins.args.get("bits", ()):
                     uses[bit]["test"].append(off)
+                for bit, on in action_bits(ins.args.get("actions", ())):
+                    uses[bit]["set" if on else "clear"].append(off)
             self._bit_uses = (len(self.code), uses)
         return self._bit_uses[1]
 

@@ -44,7 +44,9 @@ counted per command class in `report`. Nothing here runs the game.
 """
 import collections
 import copy
+import itertools
 import json
+import math
 import os
 import re
 import sys
@@ -58,6 +60,7 @@ except ImportError:
 import prdata as P  # noqa: E402
 import pr_script as S  # noqa: E402
 import snes_events as E  # noqa: E402
+import snes_stage as ST  # noqa: E402
 
 DATA = os.path.join(P.ROOT, "data")
 MAPS_FILE = P.data_file("snes_event_maps.json")
@@ -121,7 +124,6 @@ COUNT_PATTERN = bytes.fromhex("D324D325D326DEC0A001")
 COUNT_BITS = range(0x1A0, 0x1A4)
 CASE_BITS = range(0x1A0, 0x1AE)       # after a party load: bit 1A0 + c = character c (0-13)
 COMPARE_BITS = {0x1A0: ("＝", "≠"), 0x1A1: ("＞", "≦"), 0x1A2: ("＜", "≧")}   # a word compare's result (EB)
-FLIP = {"＝": "≠", "≠": "＝", "＞": "≦", "≦": "＞", "＜": "≧", "≧": "＜"}
 _routines = {}
 
 
@@ -183,6 +185,17 @@ def in_facing_routine(rom, off):
 TINTS = {0: (0, 0, 0), 1: (255, 0, 0), 2: (0, 255, 0), 3: (255, 255, 0), 4: (0, 0, 255), 5: (255, 0, 255),
          6: (0, 255, 255), 7: (255, 255, 255)}
 FRAME = 1 / 60
+VOLUME_TIME = 0.035       # seconds per unit of an F6 fade: CB/2125 (14, to 32) and sc_e_0347 (0.7 s, to 0.2)
+LOOP_SLOT = 1             # the environment sound slot of a scene's looping sound: a room's own ambience plays in 0
+# the PR Move's speed index (0 as it walks, 1 half, 2 double, 3 a quarter, 4 four times, -1 the entity's own) for the
+# SNES's speeds 0-5: what the PR's own scenes use where their event sets one
+MOVE_SPEED = (3, 1, 0, 2, 4, 4)
+WALK_ANIM = {"up": "WalkB", "right": "WalkR", "down": "Default", "left": "WalkL"}
+WALK_PICTURES = ("Default_", "WalkB_", "WalkL_", "WalkR_")
+OWN_POSES = 0x29          # SNES poses from here on aren't a full character sheet's: each sprite's own
+ARRIVAL_NEAR = 8          # tiles: how far a paired scene's arrival point may be from where the SNES warp lands
+SCENE_ROOMS = "Map_4"     # the PR's rooms that only scenes use (Map_40012, Map_40034...): no door leads there
+PLACE = len("Map_2005")   # the part of a PR room's name its town or dungeon shares (Map_20050, Map_20051_1...)
 WORLD = {0: "Map_10010", 1: "Map_10020"}   # the World of Balance / Ruin
 # the PR's instructions whose iValues hold jump targets (mnemonic indices), by operand position:
 # every vanilla use of these lands on a labelled Nop (checked over all 2846 vanilla scripts)
@@ -590,7 +603,8 @@ def maps():
                  "se": {int(k): v[0] for k, v in d["se"].items()},
                  "arrivals": {tuple(int(x) for x in k.split(",")): tuple(v[0]) for k, v in d.get("arrivals", {}).items()},
                  "maps": {int(k): v[0] for k, v in d.get("maps", {}).items()},
-                 "either": {}}                      # bit -> the PR flags that mean it is set when any of them is
+                 "either": {},                      # bit -> the PR flags that mean it is set when any of them is
+                 "se_loops": {}}                    # SNES sound -> the PR SE that loops as it does
         if os.path.exists(OVERRIDES_FILE):          # ties confirmed by hand win
             o = _json(OVERRIDES_FILE)
             for k, v in o.get("flags", {}).items():
@@ -599,6 +613,7 @@ def maps():
             for k, v in o.get("se", {}).items():         # SNES sound (decimal) -> PR SE id
                 if not k.startswith("_"):
                     _maps["se"].setdefault(int(k), v)
+            _maps["se_loops"] = {int(k): v[0] for k, v in o.get("se_loops", {}).items()}
     return _maps
 
 
@@ -609,6 +624,26 @@ def maps():
 # caller adds a treasure range above its chests' (TreasureFlag3 = treasure flags 512-767).
 FREE_FLAG_RANGES = (("ScenarioFlag4", 0, 131), ("ScenarioFlag3", 80, 255), ("ScenarioFlag4", 207, 255),
                     ("ScenarioFlag3", 23, 31))
+
+
+def loop_stop(comment=""):
+    return op("StopEnvSe", i=[LOOP_SLOT], comment=comment)
+
+
+def end_sounds(ops, loop, quiet):
+    """`ops` of an event that starts a looping sound (`loop`) or turns the music down (`quiet`), with both undone where
+    the scene leaves off (a map, a battle, its end), so that neither outlives it. The next sound ends the loop too: on
+    the SNES it takes its channel."""
+    out = []
+    for o in ops:
+        n = o["mnemonic"]
+        leaves = n in ("ChangeMap", "Encount", "Exit")
+        if loop and (leaves or n in ("PlaySE", "PlayEnvSe")):
+            out.append(loop_stop("the looping sound ends"))
+        if quiet and leaves:
+            out.append(op("SetVolume", i=[0, 1], r=[0, 1], comment="the music as loud as it was"))
+        out.append(o)
+    return out
 
 
 class FlagAlloc:
@@ -784,6 +819,8 @@ class Translator:
         self.sub_case = {}                       # called routine -> the case word it leaves (None: the caller's)
         self._exits = None                       # the case word at each return of the routine being translated
         self.guests = {}                         # guest slot (0E, 0F) -> the properties this script gave it (40)
+        self.stage_from = self._stages = None    # (address, mode) this script starts at; snes_stage.stages of it
+        self.start_tiles = {}                    # SNES object -> the PR tile it stands on when this script starts
 
     # --- hooks ----------------------------------------------------------------------------------
     pressed_a = None                  # set per entry once its trigger is known
@@ -810,7 +847,8 @@ class Translator:
     level_command = "KIT:level_avg"
     shop_groups = None
     # the case word (1A0-1AF) as the last load left it: "facing", "count" (the party's size), "cmp" (cmp_state =
-    # (category, index, value) the result tests compare), or the DE-E3 load's name; tests and switches of the case bits read it (cond, switch)
+    # (category, index, value) the result tests compare, or (category, (equal, greater, less), None): the variables a
+    # runtime command of the mod's left the three results in, 1 or 0), or the DE-E3 load's name; tests and switches of the case bits read it (cond, switch)
     case_kind = None
     cmp_state = None
     # the case word's loads the PR can test per character: DE (the active party) -> BranchByCharacter scope 0; the
@@ -907,15 +945,20 @@ class Translator:
     party_lookup = None  # a port's own parties: formation -> PR party, None (no party yet) or False (party_for's own)
 
     def npc_entity(self, n):
-        """SNES NPC n of this map -> an entity a builder added for it (`created`), else the PR entity standing on its
+        """SNES NPC n of this map -> an entity a builder added for it (`created`), else npc_object's; or None."""
+        e = self.created.get((self.pr_map, self.snes_map, n)) if self.created and self.snes_map is not None else None
+        if e is not None:
+            return e
+        found = self.npc_object(n)
+        return found and found[0]
+
+    def npc_object(self, n):
+        """SNES NPC n of this map -> (entity id, x, y, asset id) of the PR entity standing on its
         spot (within 2 tiles: the PR moved a few) in the PR map's entity layers, the scene's layer (`layers`) first,
         then the others its package lists, then entity_default. The PR keeps a room's NPCs per story state (ev_e_*
         layers, chosen by the map script): the same NPC can carry another entity id in each."""
         if self.snes_map is None:
             return None
-        e = self.created.get((self.pr_map, self.snes_map, n)) if self.created else None
-        if e is not None:
-            return e
         det = snes_npcs(self.rom).get((self.snes_map, n))
         if det is None:
             return None
@@ -938,15 +981,15 @@ class Translator:
                 # room that looks like it (the PR asset its SNES sprite became), up to 8 tiles off
                 rank = (0, d, k) if d <= 2 else (1, d, k) if asset in looks and d <= 8 else None
                 if rank and (best is None or rank < best[0]):
-                    best = (rank, eid)
+                    best = (rank, (eid, x, y, asset))
         return best[1] if best else None
 
     def place(self, m, x, y):
-        """SNES map, tile -> (PR map id, PR map name, x, y, point or None) or None: the PR arrival a
-        paired vanilla scene used for this very SNES arrival (learned: its point), else the PR room
-        snes_maps draws at that tile (the nearest arrival point is picked by the caller), else the PR
-        map most of this SNES map's learned arrivals went to (at the SNES tile), else the world maps
-        (0 = Map_10010, 1 = Map_10020: SNES and PR world tiles agree)."""
+        """SNES map, tile -> (PR map id, PR map name, x, y, point or None) or None: the PR room snes_maps draws at that
+        tile (room_at; the nearest arrival point is picked by the caller, or the one a paired vanilla scene used for
+        this very SNES arrival), else a paired scene's arrival or the PR map most of this SNES map's learned arrivals
+        went to (at the SNES tile), else the world maps (0 = Map_10010, 1 = Map_10020: SNES and PR world tiles
+        agree)."""
         r = self._place(m, x, y)
         if r is not None and r[1] != self.pr_map:
             here = self._same_room(m, x, y)
@@ -956,20 +999,45 @@ class Translator:
         return r
 
     def _place(self, m, x, y):
-        import snes_maps
         ids, names = map_ids()
         learned = maps()["arrivals"].get((m, x, y))
-        if learned and learned[0] in names:
+        learned = learned if learned and learned[0] in names else None
+        if learned and names[learned[0]].startswith(SCENE_ROOMS):
+            return learned[0], names[learned[0]], x, y, learned[1]       # a room the PR made for that very scene
+        room = self.room_at(m, x, y, names[learned[0]] if learned else None)
+        if room:
+            # (a learned arrival is one of the scene's map changes, matched by their order: only one that is the room of
+            # this tile, near it, says more than the tile does)
+            pr, px, py = room
+            point = learned[1] if learned and names[learned[0]] == pr and any(
+                q == learned[1] and abs(qx - px) + abs(qy - py) <= ARRIVAL_NEAR for q, qx, qy in pr_points(pr)) else None
+            return ids[pr], pr, px, py, point
+        if learned:
             return learned[0], names[learned[0]], x, y, learned[1]
-        r = snes_maps.to_pr(m, x, y)
-        if r and r[0] in ids:
-            return ids[r[0]], r[0], r[1], r[2], None
         mt = maps()["maps"].get(m)
         if mt in names:
             return mt, names[mt], x, y, None
         if m in WORLD:
             return ids[WORLD[m]], WORLD[m], x, y, None
         return None
+
+    def room_at(self, m, x, y, learned=None):
+        """(PR room, x, y) of SNES map m's tile, or None. Where the PR drew one SNES map as several rooms that all have
+        the tile (a town's two world versions, the inns of four towns): one of the place the event runs in, else the
+        one a paired vanilla scene went to (`learned`), else one of the event's own world, else the best match."""
+        import snes_maps as SM
+        ids = map_ids()[0]
+        spots = [(mt.pr, x + mt.dx, y + mt.dy) for mt in SM.pr_maps(m) if mt.pr in ids]
+        near = [r for r in spots if any((r[1] + a, r[2] + b) in SM.pr_walkable(r[0]) for a in (-1, 0, 1) for b in (-1, 0, 1))]
+        rooms = near or [r for r in spots if SM.drawn(*r)]
+        if not rooms:
+            return None
+        here, world = (self.pr_map or "")[:PLACE], pr_worlds().get(self.pr_map, set())
+
+        def rank(r):
+            theirs = pr_worlds().get(r[0], set())
+            return r[0][:PLACE] != here, r[0] != learned, bool(world and theirs and not world & theirs)
+        return min(rooms, key=rank)
 
     # --- assembly --------------------------------------------------------------------------------
     def translate(self, entry, mode="field", preamble=(), returns=()):
@@ -986,6 +1054,10 @@ class Translator:
         sc["Animations"] = list(self.extra_anims)
         ops = []
         segs = [("Main", main)] + blocks
+        loop = any(o["mnemonic"] == "PlayEnvSe" for _, block in segs for o in block)
+        quiet = any(o["mnemonic"] == "SetVolume" and o["operands"]["rValues"][1] < 1 for _, block in segs for o in block)
+        if loop or quiet:
+            segs = [(label, end_sounds(block, loop, quiet)) for label, block in segs]
         for label, block in segs:
             sc["Segments"].append({"Label": label, "EntryPoint": len(ops), "Count": len(block)})
             ops.extend(block)
@@ -1025,6 +1097,8 @@ class Translator:
         if (entry, mode) not in prog.code:
             prog.walk([(entry, "tile", self.snes_map, None)] if mode == "field" else
                       [(entry, "tile", 0, None)])
+        if self.stage_from is None:
+            self.stage_from = entry, mode
         first_run = (entry, mode, returns)
         runs, todo, emitted = {}, [first_run], set()
         targets = self._targets(entry, mode)
@@ -1388,7 +1462,14 @@ class Translator:
         if n == "sound_wait":
             # FB advances the event pointer and returns to the field loop (C0/9AA5).
             return ok([op("Wait", r=[1 / 60], comment="SNES FB: yield one field frame")])
-        if n == "sound":
+        if n == "song_ctrl":
+            return self.sound_command(ins)
+        if n in ("sound", "sound_pan"):
+            if a["sound"] == 0xFF:             # no sound: cuts the one that plays (the auction house's murmur)
+                return ok([op("StopSE", i=[0]), loop_stop("SNES sound FF: silence")], "sound off")
+            loop = maps()["se_loops"].get(a["sound"])
+            if loop is not None:
+                return ok([op("PlayEnvSe", i=[loop, 1, LOOP_SLOT], comment=f"SNES sound {a['sound']:02X}, loops")], "sound loop")
             se = maps()["se"].get(a["sound"])
             if se is None:
                 return self.left(ins, "sound not tied")
@@ -1573,10 +1654,7 @@ class Translator:
         PR's branches, or None (another case word: a stub)."""
         cases = ins.args["cases"]
         if self.case_kind == "cmp" and self.cmp_state:
-            cat, idx, val = self.cmp_state
-            syms = ("＝", "＞", "＜")
-            return [op("Branch", i=[idx, val, f"@L_{tgt:06X}"], s=[cat, syms[k], "imm"], comment=f"SNES BE case {k}")
-                    for k, tgt in cases if k < 3]
+            return [self.compared(k, True, f"@L_{tgt:06X}", f"SNES BE case {k}") for k, tgt in cases if k < 3]
         if self.case_kind == "facing":
             cont, first = f"sw_{ins.off:06X}", {}
             for k, tgt in cases:
@@ -1592,6 +1670,13 @@ class Translator:
             return [op("BranchByNumOfMember", i=[0, k + 1, f"@L_{tgt:06X}"], s=[EQ], comment=f"SNES BE case {k}")
                     for k, tgt in cases if k < 4]
         return None
+
+    def compared(self, k, want, to, comment):
+        """A Branch to `to` when result k of the last compare (0 equal, 1 greater, 2 less) is `want`."""
+        cat, idx, val = self.cmp_state
+        if val is None:
+            return op("Branch", i=[idx[k], int(want), to], s=[cat, EQ, "imm"], comment=comment)
+        return op("Branch", i=[idx, val, to], s=[cat, COMPARE_BITS[0x1A0 + k][0 if want else 1], "imm"], comment=comment)
 
     def case_cond(self, ins, any_of):
         """A condition on the case word or the party's facing (see case_kind) -> ops, or None (not one)."""
@@ -1644,17 +1729,14 @@ class Translator:
             out = [op("BranchByPlayerDirection", i=["@" + (ok_ if d in dirs else skip) for d in range(4)]), lab(ok_)]
             out += self.cond(_with_bits(ins, rest)) if rest else [op("Jump", i=[target])]
             return out + [lab(skip)]
-        if self.case_kind == "cmp" and self.cmp_state and self.cmp_state[0] == "ScenarioVariable":
+        if self.case_kind == "cmp" and self.cmp_state:
             terms = [(b, w) for b, w in bits if b in COMPARE_BITS]
             if terms:
                 # a compare's result (1A0 equal, 1A1 greater, 1A2 less) -> a Branch on the compared variable
-                cat, idx, val = self.cmp_state
                 self.report[("flow", "compare result")] += 1
 
                 def per(b, w, to, negate):
-                    sym = COMPARE_BITS[b][0 if w else 1]
-                    return [op("Branch", i=[idx, val, to], s=[cat, FLIP[sym] if negate else sym, "imm"],
-                               comment=f"SNES compare bit {b:03X}")]
+                    return [self.compared(b - 0x1A0, w != negate, to, f"SNES compare bit {b:03X}")]
                 return split(terms, None, per)
         if self.case_kind == "count":
             size = [(b, w) for b, w in bits if b in COUNT_BITS]
@@ -1663,7 +1745,7 @@ class Translator:
                 self.report[("flow", "party size")] += 1
 
                 def per(b, w, to, negate):
-                    return [op("BranchByNumOfMember", i=[0, b - 0x1A0 + 1, to], s=[EQ if w != negate else FLIP[EQ]],
+                    return [op("BranchByNumOfMember", i=[0, b - 0x1A0 + 1, to], s=[EQ if w != negate else "≠"],
                                comment=f"SNES case bit {b:03X}: party size")]
                 return split(size, None, per)
         if self.case_kind in self.CASE_SCOPE:
@@ -1783,39 +1865,223 @@ class Translator:
         self.blocks.append((name, block))
         return [op("Call", i=[f"@{name}"] + ([] if wait else [1]))]
 
+    def stage(self, ins, obj):
+        """How SNES object `obj` stands when the command finds it (snes_stage.Stage; tiles are the PR room's)."""
+        if self._stages is None:
+            start = dict(self.start_tiles)
+            if not start and self.pressed_a is False:      # stepped on: the leader stands on the one tile that starts it
+                spots = {(m, *det) if kind == "tile" else None for off, kind, m, det in self.prog.entries if off == self.stage_from[0]}
+                if len(spots) == 1 and None not in spots and next(iter(spots))[0] == self.snes_map:
+                    start[ST.SLOTS[0]] = self.local(*spots.pop()[1:])
+            self._stages = ST.stages(self.prog, *self.stage_from, start, self.local)
+        st = self._stages.get((ins.off, ins.mode), {}).get(obj, ST.HERE)
+        if st.tile and st.tile[0] == "+" and 0x10 <= obj < ST.CAMERA:
+            st = st._replace(tile=ST.moved(self.npc_spot(obj - 0x10), *st.tile[1:]))
+        return st
+
+    def npc_spot(self, n):
+        """The PR tile NPC n of this map stands on until something moves it, or None (it walks about, or isn't there)."""
+        det = snes_npcs(self.rom).get((self.snes_map, n))
+        if det is None or det["walks"]:
+            return None
+        if self.created and (self.pr_map, self.snes_map, n) in self.created:
+            return self.local(det["x"], det["y"])
+        found = self.npc_object(n)
+        return found and (found[1], found[2])
+
+    def npc_asset(self, n):
+        """The PR asset (mapobject id) that draws NPC n of this map, or None."""
+        found = None if self.created and (self.pr_map, self.snes_map, n) in self.created else self.npc_object(n)
+        if found:
+            return found[3]
+        det = snes_npcs(self.rom).get((self.snes_map, n))
+        return next(iter(sprite_assets(self.rom).get(det["sprite"], ())), None) if det else None
+
+    def looks(self, obj):
+        """{animation: its pictures} of the PR sprite that stands for SNES object `obj` ({}: not known)."""
+        if obj in ST.SLOTS:
+            return pr_animations("mo_ff6_p004")             # whoever it is: the fourteen have the same pictures
+        if obj in ST.CHARS:
+            return pr_animations("mo_ff6_p%03d" % (obj + 1))
+        return pr_animations(asset_name(self.npc_asset(obj - 0x10)))
+
+    def still(self, obj, pose):
+        """The name of the animation that holds SNES pose `pose` (7 bits: the picture, 40 = mirrored) on the PR sprite
+        for `obj`: the sprite's own one-picture animation, else one this script defines, as the PR's scripts do for a
+        mirrored picture; or None (the PR's sprite has no such picture)."""
+        looks = self.looks(obj)
+        have = {f for frames in looks.values() for f in frames}
+        picture = next((f for f in pose_pictures().get(pose & 0x3F, ()) if f in have), None)
+        if picture is None and pose & 0x3F >= OWN_POSES:
+            # past the poses every full sheet has, a sprite's own extra picture: the PR's sprite has one, or no telling
+            own = sorted(have - {f for f in have if f.startswith(WALK_PICTURES)})
+            picture = own[0] if len(own) == 1 else None
+        if picture is None:
+            return None
+        if not pose & 0x40:
+            name = next((n for n, frames in looks.items() if frames == [picture]), None)
+            if name:
+                return name
+        return self.animation([(picture, bool(pose & 0x40))])
+
+    def animation(self, pictures, seconds=0, loop=False):
+        """The name of a script animation of these [(picture, mirrored)], defined once per script."""
+        white = {"r": 1, "g": 1, "b": 1, "a": 1}
+        frames = [{"sprite_name": p, "offsetx": 0, "offsety": 0, "alpha": 1, "rgb": dict(white), "flip": flip} for p, flip in pictures]
+        new = {"frames": frames, "play_speed": round(seconds, 3), "play_mode": int(loop), "is_reverse": False, "next_anim_name": ""}
+        base = "-".join(p + "R" * flip for p, flip in dict.fromkeys(pictures)) + "_loop" * loop
+        for name in itertools.chain([base], (f"{base}{n}" for n in itertools.count(2))):
+            old = next((x for x in self.extra_anims if x["name"] == name), None)
+            if old is None:
+                self.extra_anims.append(dict(new, name=name))
+            if old is None or {k: v for k, v in old.items() if k != "name"} == new:
+                return name
+
+    def pose_loop(self, obj, actions):
+        """The looping animation of a queue's endless round of poses, turns and waits (a head shaken, an arm waved), or
+        None: it moves the object, or the PR's sprite lacks a picture."""
+        times, now = [], None
+        for name, args in actions:
+            if name == "wait":
+                if now is not None and args[0]:
+                    times.append((now, args[0]))
+            elif name == "pose" or name.startswith("face_"):
+                now = args[0] if name == "pose" else ST.STAND[name[5:]]
+            elif not name.startswith(("speed", "walk_anim", "layer")):
+                return None
+        looks = {f for frames in self.looks(obj).values() for f in frames}
+        pictures = [(next((f for f in pose_pictures().get(p & 0x3F, ()) if f in looks), None), bool(p & 0x40), n) for p, n in times]
+        if len(pictures) < 2 or any(p is None for p, _, _ in pictures):
+            return None
+        unit = math.gcd(*(n for _, _, n in pictures))
+        frames = [(p, flip) for p, flip, n in pictures for _ in range(n // unit)]
+        return self.animation(frames, len(frames) * unit * 4 * FRAME, loop=True)
+
     def puppet(self, ins):
+        """An object queue (00-34) -> a puppet of its PR entity. Steps are the PR's Move at the queue's speed; a
+        diagonal, a glide or a jump the PR's Lerp to the tile it ends on, when the object's own tile is known
+        (snes_stage), else straight steps; a pose the PR sprite's picture of it, held."""
         a = ins.args
-        e = self.entity(a["obj"])
+        obj, e = a["obj"], self.entity(a["obj"])
         if e is None:
-            self.report[("object", "camera")] += 1
+            self.report[("object", "camera" if obj == ST.CAMERA else "queue of an object the PR room lacks")] += 1
             return []
-        body = []
-        x = y = None
-        for name, args in a["actions"]:
+        body, before = [], []
+        st, jump = self.stage(ins, obj), None
+        leader = ST.known(self.stage(ins, ST.SLOTS[0]).tile)
+        actions = a["actions"]
+
+        def note(how):
+            self.report[("object", how)] += 1
+
+        def slide_anim():
+            """The picture kept while moving with the walking animation off."""
+            name = self.still(obj, st.pose) if st.slide is True and isinstance(st.pose, int) else None
+            return [name] if name else []
+
+        def glide(tile, seconds, height=0, anim=None):
+            body.append(op("Lerp", i=[*tile, 0], r=[round(seconds, 3), height], s=anim or [], kind=2))
+
+        def hop(kind):
+            """A jump on the spot."""
+            seconds, height = ST.JUMPS[kind]
+            if not ST.known(st.tile):
+                note("jump on the spot of an object whose tile isn't known: left out")
+                return 0
+            name = self.still(obj, st.pose) if isinstance(st.pose, int) else None
+            glide(st.tile, seconds, height, [name or "Default"])
+            note("jump -> Lerp")
+            return seconds
+        waited = 0                                            # seconds of the next wait a jump has already taken
+        for k, (name, args) in enumerate(actions):
+            if jump and name not in ("move", "diag"):
+                waited, jump = hop(jump), None
+            after = ST.act(st, name, args, self.local, leader)
+            tile_time = ST.TILE_TIME[st.speed if isinstance(st.speed, int) else 2]
+            speed = MOVE_SPEED[st.speed] if isinstance(st.speed, int) else -1
             if name == "move":
                 d, steps = args
-                body.append(op("Move", i=[E.DIRS.index(d), steps, -1], kind=2))
+                if jump:
+                    seconds, height = ST.JUMPS[jump]
+                    n = min(steps, max(1, math.ceil(seconds / tile_time - .01)))      # the tiles passed in the air
+                    dx, dy = ST.STEP[d]
+                    to = ST.known(ST.moved(st.tile, dx * n, dy * n))
+                    if to:
+                        glide(to, max(seconds, n * tile_time), height, slide_anim() or [WALK_ANIM[d]])
+                        steps -= n
+                        note("jump -> Lerp")
+                    else:
+                        note("jump from a tile that isn't known: a step")
+                if steps:
+                    body.append(op("Move", i=[E.DIRS.index(d), steps, speed], s=slide_anim(), kind=2))
             elif name == "diag":
-                pass
+                dx, dy = E.DIAG_STEPS.get(args[0], (0, 0))
+                to = ST.known(after.tile)
+                height = ST.JUMPS[jump][1] if jump else 0
+                seconds = max(tile_time * max(abs(dx), abs(dy)), ST.JUMPS[jump][0] if jump else 0)
+                if to:
+                    glide(to, seconds, height, slide_anim() or [WALK_ANIM[ST.DIAG_FACE.get(args[0], "down")]])
+                    note("diagonal -> Lerp")
+                else:
+                    for d, n in E.diag_moves(dx, dy):
+                        body.append(op("Move", i=[E.DIRS.index(d), n, speed], s=slide_anim(), kind=2))
+                    note("diagonal -> straight steps (its tile isn't known)")
             elif name.startswith("face_"):
                 body.append(op("LookAt", i=[E.DIRS.index(name[5:])], kind=2))
+            elif name == "pose":
+                d = next((d for d, p in ST.STAND.items() if p == args[0] & 0x7F), None)
+                anim = None if d else self.still(obj, args[0])
+                if d:
+                    body.append(op("LookAt", i=[E.DIRS.index(d)], kind=2))
+                elif anim:
+                    body.append(op("CueAnim", s=[anim], kind=2))
+                note("pose" if d or anim else "pose the PR's sprite has no picture of")
             elif name == "wait":
-                body.append(op("Wait", r=[round(args[0] * 4 * FRAME, 3)], kind=2))
+                seconds = args[0] * 4 * FRAME - waited
+                if seconds > 0:
+                    body.append(op("Wait", r=[round(seconds, 3)], kind=2))
             elif name == "show":
                 body.append(op("Show", kind=2))
             elif name == "hide":
                 body.append(op("Hide", kind=2))
             elif name == "pos":
-                x, y = args
-                p = self.local(x, y)
-                if p:
-                    body.append(op("SetPos", i=list(p), kind=2))
+                if after.tile:
+                    body.append(op("SetPos", i=list(after.tile), kind=2))
+            elif name == "to_leader":
+                body.append(op("SetPos", i=[0, 0, 0, 1, PARTY_SLOT], kind=2))
+            elif name in ST.JUMPS:
+                jump = name
+            elif name == "back":
+                start = ST.loop_start(actions, k)
+                anim = self.pose_loop(obj, actions[start:k]) if start is not None else None
+                if anim:
+                    body.append(op("CueAnim", r=[1], s=[anim], kind=2))
+                note("endless poses -> a looping animation" if anim else "endless steps: once round (a puppet has no loop)")
+                break
+            elif name in ("rand_back", "rand_fwd"):
+                note("random turn of a queue: not taken")
+            elif name[:-1] in ("bit_set", "bit_clear"):
+                bit, on = E.action_bits([(name, args)])[0]
+                before += self.queue_bit(ins, bit, on)
+            elif name == "event":
+                note("event started from a queue: left out")
+            waited = 0 if name not in ST.JUMPS else waited
+            jump = None if name in ("move", "diag") else jump
+            st = after
+        if jump:
+            hop(jump)
         if not body:
-            return []
+            return before
         wait = a["wait"]
         if not wait:
             self.pending_wait = True
-        return self.puppet_ops([e], [body], wait=wait)
+        return before + self.puppet_ops([e], [body], wait=wait)
+
+    def queue_bit(self, ins, bit, on):
+        """An event bit an object's queue sets or clears (E1-E6), as the command D0-DB of the same bit."""
+        same = copy.copy(ins)
+        same.name, same.cls, same.args = "bit_set" if on else "bit_clear", "flag", {"bit": (bit, on)}
+        return self.instr(same, False, None)[0]
 
     def local(self, x, y):
         """An SNES tile on this event's map -> the PR map's tile (the map's offset)."""
@@ -2013,6 +2279,35 @@ class Translator:
         self.after.extend(t.after)
         self.take_counts(t)
 
+    def sound_command(self, ins):
+        """F6: a command straight to the SNES's sound program, with its two parameters."""
+        c, time, level = ins.args["a"], round(ins.args["b"] * VOLUME_TIME, 2), round(ins.args["c"] / 255, 2)
+
+        def ok(ops, how):
+            self.done[ins.cls] += 1
+            self.report[(ins.cls, how)] += 1
+            return ops, True
+
+        def volume(seconds):
+            return op("SetVolume", i=[0, 1], r=[seconds, level], comment=f"SNES F6 {c:02X}: song volume {ins.args['c']:02X}")
+        if c in (0x10, 0x11):                      # a song from the start, at a volume
+            b = self.song_bgm(ins.args["b"], "song")
+            if b is None:
+                return self.left(ins, "song not tied")
+            return ok([op("PlayBGM", i=[b, 1], comment=f"SNES song {ins.args['b']}"), volume(0)], "song at a volume")
+        if c in (0x80, 0x81):
+            return ok([volume(time)], "song volume")
+        if c in (0xF0, 0xF1, 0xF2):                # stop everything / the song / the sounds
+            return ok(([op("StopBGM", r=[0.0])] if c != 0xF2 else [])
+                      + ([op("StopSE", i=[0]), loop_stop()] if c != 0xF1 else []), "stop")
+        if c == 0x82 and ins.args["c"] == 0:       # the effects fade out: what plays then is a loop
+            return ok([loop_stop("SNES F6 82: the effects fade out")], "effects fade out")
+        if c == 0x82 and ins.args["c"] == 0xFF:
+            return ok([], "effects at full volume, as the PR always plays them")
+        return self.left(ins, {0x82: "volume of the effects: PR scripts set the music's alone",
+                               0x83: "panning of the effects: PR scripts have none"}.get(
+                                   c, "tempo or pitch of the song: PR scripts have none"))
+
     def take_counts(self, t):
         """Adds a continuation script's counts and needs to this script's."""
         for k in ("report", "stubs", "done", "stub_at", "needs_formations", "needs_npcs"):
@@ -2114,6 +2409,7 @@ class Translator:
         if nxt is not None and nxt.flow != "end" and ins.off not in self.prog.map_ends:
             after = f"{self.name}_m{len(self.after) + 1}"
             t = self.child(after, a["map"], pr_name)
+            t.start_tiles = {ST.SLOTS[0]: (px, py)}
             script = t.translate(cont)
             self.after.append((after, script, pr_name))
             self.after.extend(t.after)
@@ -2537,6 +2833,61 @@ def map_ids():
 
 
 _points = {}
+
+
+_pr_worlds = None
+
+
+def pr_worlds():
+    """{PR map: the world map(s) nearest it by the PR's doors} (snes_maps.world_labels)."""
+    global _pr_worlds
+    if _pr_worlds is None:
+        import snes_maps as SM
+        _pr_worlds = SM.world_labels(SM.PrDoors().graph(), SM.PR_WORLD_SOURCES)
+    return _pr_worlds
+
+
+_animations = {}
+
+
+def pr_animations(asset):
+    """{animation: [its pictures' names]} of a PR field sprite (mo_ff6_p001, mo_ff6_n001_c00...: its anim_info); {} for
+    one the game doesn't have (a mod's own)."""
+    if asset not in _animations:
+        import glob
+        found = glob.glob(os.path.join(P.VANILLA, asset or "-", "**", "anim_info.json"), recursive=True)
+        info = _json(found[0]) if found else {"animation": []}
+        _animations[asset] = {a["name"]: [f["sprite_name"] for f in a["frames"]] for a in info["animation"]}
+    return _animations[asset]
+
+
+_asset_names = None
+
+
+def asset_name(asset):
+    """A PR field sprite's asset name by its mapobject id (None: none)."""
+    global _asset_names
+    if _asset_names is None:
+        _asset_names = {int(row["id"]): row["asset_name"] for row in P.Table("mapobject")}
+    return _asset_names.get(asset)
+
+
+_pose_pictures = None
+
+
+def pose_pictures():
+    """{SNES pose: the PR pictures of it, best first}: the pixel-matched frames of the character sheets
+    (snes_charsprites). A body on the floor (28) is the scenes' Fall, as the PR's scripts draw it (28 of the 31 paired)."""
+    global _pose_pictures
+    if _pose_pictures is None:
+        import snes_charsprites
+        by_pose = collections.defaultdict(list)
+        for picture, spec in sorted(snes_charsprites.data()["frames"].items()):
+            if not spec.get("mirror") and "dy" not in spec:
+                by_pose[spec["pose"]].append(picture)
+        by_pose[0x28].insert(0, "Fall_00")
+        _pose_pictures = dict(by_pose)
+    return _pose_pictures
 
 
 def pr_points(pr_name):
