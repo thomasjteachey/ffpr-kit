@@ -829,6 +829,24 @@ class Port(SnesPort):
         return {"label": "", "mnemonic": "SysCall", "operands": {"iValues": iv, "rValues": [0] * 8, "sValues": sv},
                 "type": 1, "comment": ""}
 
+    def time_up_scenes(self, pkg):
+        """A room's own script that ends one of the package's timers (EV.TIME_UP) ends as the SNES event does, with a game
+        over: the remaster lets the party that ran out of time on Odin go on."""
+        import ff5_events as EV
+        import pr_script
+        names = {o["operands"]["sValues"][0] for row in pkg["pr_ops"].values() for o in row["ops"] if o["mnemonic"] == "SetTimer"}
+        for room in sorted({r["name"] for m in pkg["owned"] for r in pkg["maps"].get(str(m), {}).get("rooms", [])}):
+            for name in sorted(names):
+                f = os.path.join(EV.FE.room_dir(room), name + ".json")
+                if not os.path.exists(f):
+                    continue
+                doc = json.load(open(f, encoding="utf-8"))
+                if not any(EV.GAME_OVER in m["operands"]["sValues"] for m in doc["Mnemonics"]):
+                    end = next(i for i, m in enumerate(doc["Mnemonics"]) if m["mnemonic"] == "Exit")
+                    pr_script.hook(doc, end, "GameOver", EV.game_over_ops(script_op))
+                    self.mm.asset(*self._group_path(f), doc)
+                    self.log(f"events: {name} ({room}) ends with a game over")
+
     def chest_scripts(self, e, docs, scripts, fresh):
         """New room scripts for PR chest entity e (docs[0] the one the chest runs): their TreasureBox opens it by its
         entity_id (a plain chest may have none, 0: it gets the room's next free one, fresh {room: next}); written
@@ -1399,6 +1417,7 @@ class Port(SnesPort):
             return
         pkg["dialect"] = "event_dialect.json"
         self.port_bit_commands(pkg, rom)
+        self.time_up_scenes(pkg)
         if getattr(self, "shop_redeems", None):
             # the shops that sell abilities and jobs: their stand-in items (the kit trades them after the shop)
             pkg["ability_shops"] = {str(k): [o["operands"]["sValues"][0] for o in v] for k, v in sorted(self.shop_redeems.items())}

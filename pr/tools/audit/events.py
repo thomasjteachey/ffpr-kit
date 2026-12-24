@@ -174,7 +174,7 @@ class Events:
                     out.vehicles.append(name)
                 if str(c.pos) in pr_ops:
                     out.pr_ops.append((c.pos, pr_ops[str(c.pos)]))
-                elif row.get("limit"):
+                elif row.get("limit") and not any(self.arg(c, k) in v for k, v in row.get("limit_but", {}).items()):
                     out.limits.append((name, c.pos))
                 elif prim in OWN_WORK and str(c.pos) not in bit_cases:
                     out.unsupported.append((name, c.pos))

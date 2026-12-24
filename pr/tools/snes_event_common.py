@@ -45,10 +45,11 @@ def relocated(mod, van, addr, code_end=0x80000, code_start=1):
     return best if n * 2 > sum(votes.values()) else addr
 
 
-def pr_op(mnemonic, i=(), s=(), comment=""):
+def pr_op(mnemonic, i=(), s=(), comment="", r=()):
     iv = list(i) + [0] * (8 - len(i))
+    rv = [float(v) for v in r] + [0.0] * (8 - len(r))
     sv = list(s) + [""] * (8 - len(s))
-    return {"label": "", "mnemonic": mnemonic, "operands": {"iValues": iv, "rValues": [0.0] * 8, "sValues": sv},
+    return {"label": "", "mnemonic": mnemonic, "operands": {"iValues": iv, "rValues": rv, "sValues": sv},
             "type": 1, "comment": comment}
 
 

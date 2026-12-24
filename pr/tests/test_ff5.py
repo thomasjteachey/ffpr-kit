@@ -734,14 +734,21 @@ class FieldCommandsTest(unittest.TestCase):
 
     def test_timers(self):
         import ff5_events as EV
-        events = [0] * 0x200
+        events = [0] * 0x600
         events[0x10E] = 4242
 
         def call(op, b):
-            return EV.timer_ops(op, bytes(b), events, EV.pr_op)[0]["operands"]["sValues"][0]
-        self.assertEqual(call(0xD1, [60, 0x0E, 1]), "KIT:timer_start 0 3606 0 snesev:4242")
-        self.assertEqual(call(0xD7, [15, 0x0E, 1]), "KIT:timer_start 0 3606 16 snesev:4242")     # a unit is 4 seconds
-        self.assertEqual(call(0x7C, []), "KIT:timer_reset 0")
+            return " ".join(o["operands"]["sValues"][0] or o["mnemonic"]
+                            for o in EV.timer_ops(op, bytes(b), events, EV.pr_op, lambda e: e != 279))
+        self.assertEqual(call(0xD1, [60, 0x0E, 1]), "FinishTimer KIT:timer_start 0 3606 0 snesev:4242")
+        self.assertEqual(call(0xD7, [15, 0x0E, 1]), "FinishTimer KIT:timer_start 0 3606 16 snesev:4242")     # a unit is 4 seconds
+        self.assertEqual(call(0x7C, []), "FinishTimer KIT:timer_reset 0")
+        # the escape's timer is the remaster's own, with its script of the same scene; not when the mod changed the event
+        got = EV.timer_ops(0xD7, bytes([150, 0x20, 5]), events, EV.pr_op)
+        self.assertEqual([o["mnemonic"] for o in got], ["SysCall", "SetTimer"])
+        self.assertEqual((got[1]["operands"]["rValues"][0], got[1]["operands"]["sValues"][0]), (600, "sc_e_0047_5"))
+        self.assertTrue(call(0xD7, [105, 0x17, 1]).startswith("FinishTimer KIT:timer_start"))
+        self.assertTrue(call(0xD1, [10, 0x20, 5]).startswith("FinishTimer KIT:timer_start"))
         self.assertIsNone(EV.timer_ops(0xD2, bytes(3), events, EV.pr_op))
 
     def test_command_ops(self):
@@ -749,11 +756,13 @@ class FieldCommandsTest(unittest.TestCase):
         self.assertEqual(EV.command_ops(0x7A, b"", EV.pr_op)[0]["operands"]["sValues"][0], "名前入力：バッツ")
         self.assertEqual(EV.command_ops(0xDD, bytes([0x65, 0, 0xFF]), EV.pr_op)[0]["operands"]["sValues"][0], "コルナゴ消費")
         self.assertIsNone(EV.command_ops(0xDD, bytes([0xB4, 4, 0]), EV.pr_op))
+        self.assertEqual(EV.command_ops(0xBF, b"\0", EV.pr_op)[-1]["operands"]["sValues"][0], EV.GAME_OVER)
+        self.assertIsNone(EV.command_ops(0xBF, b"\2", EV.pr_op))
 
     def test_every_row_says_what_it_lacks(self):
         """A command with nothing behind it: the port gives it a PR command, or its row has the reason."""
         import ff5_events as EV
-        given = {0x7A, 0x7C, 0xD1, 0xD7, 0xDD, 0xAC, 0xB7, 0xC2, 0xC6, 0xD2, 0xD6, 0xDC, 0xDE, 0xDF, 0xEB,
+        given = {0x7A, 0x7C, 0xD1, 0xD7, 0xDD, 0xAC, 0xB7, 0xC2, 0xC6, 0xD2, 0xD6, 0xDE, 0xDF, 0xEB,
                  0xCC}        # (the original game never uses CC)
         rows = {int(k, 16): r for k, r in EV.dialect()["ops"].items()}
         self.assertEqual([f"{k:02X}" for k, r in rows.items() if r["prim"] in ("unsupported", "tint", "cutscene")
@@ -770,6 +779,11 @@ class FieldCommandsTest(unittest.TestCase):
         fx = ev.effects(1)
         self.assertEqual([n for n, _ in fx.limits], ["circle_mask"])
         self.assertEqual([n for n, _ in fx.unsupported], ["timer", "name_menu"])   # this package gives them nothing
+        # BF: pictures, but for the two that change the game (the port gives BF 00 its command)
+        ev = Events(SimpleNamespace(dl=EV.dialect(), pkg={"entries": {}}, code=bytes([0xBF, 2, 0xBF, 1, 0xBF, 0, 0xFF]),
+                                    events=[0, 0], owned=[]))
+        fx = ev.effects(1)
+        self.assertEqual((len(fx.limits), len(fx.unsupported)), (1, 2))
 
     def test_who_can_act_keeps_its_table(self):
         """E7 jumps into a table of 15 calls, each with an end after it: the event's body holds them all."""

@@ -272,12 +272,17 @@ LIMITS = {
     0xC1: _VIEW + "which layers and sprites the colour effects take in",
     0xD9: _VIEW + "one background palette changed for another",
     0xDA: _VIEW + "one colour of a palette",
+    0xDC: "the Beginner's House's menu lessons, which play by themselves: the remaster has none (their line is shown)",
     0xDD: "a byte of a party member's record: none but the monster they caught is kept that way in the remaster (it counts "
           "the party's escapes itself, what the Brave Blade's event resets)",
     0xE6: _VIEW + "the ending's sepia picture (the remaster's own needs an end the SNES event never gives)",
     0xE8: "the ending's battle pictures: the remaster's ending has its own",
     0xE9: "the ending's records: the remaster's ending has its own",
 }
+
+# the operands a row's reason doesn't cover, since they do change the game (the audit lists them where the port has no
+# command for them): BF 00 is the game over (command_ops), BF 01 the way back to the world map's cell the party came from
+LIMITS_BUT = {0xBF: {"sub": [0, 1]}}
 
 # The flags the game clears itself, with no event command. An event sets 1FC or 1FD to keep the trigger it stands on
 # quiet (55 case lists want 1FC clear) and the next step the party takes clears both (C0/102F and C0/1357, the start of
@@ -301,6 +306,8 @@ def dialect(ext=None):
             r.update(ROW_FIELDS.get(code, {}))
             if code in LIMITS:
                 r["limit"] = LIMITS[code]
+                if code in LIMITS_BUT:
+                    r["limit_but"] = LIMITS_BUT[code]
         ops[f"{code:02X}"] = r
     return {
         "game": "ff5", "version": VERSION,
@@ -1038,9 +1045,22 @@ def party_ops(b, mn):
                comment=f"SNES B7 {b[0]:02X}")]
 
 
+GAME_OVER = "コンティニュー画面を表示"
+
+
+def game_over_ops(mn):
+    """The remaster's game over, as its own time-up scenes end."""
+    black = (0, 0, 0, 255)
+    return [mn("FadeOut", black, r=[0.7]), mn("StopBGM", r=[1.4]), mn("Wait", r=[2]), mn("FadeIn", black, r=[-0.35]),
+            mn("SysCall", s=[GAME_OVER])]
+
+
 def command_ops(op, b, mn):
-    """The PR ops of commands of the game's own that need nothing a port knows: 7A (the player names Bartz), DD (writes a
-    byte of a party member's record: none for the monster they caught, what the frog's buyer takes). None for the rest."""
+    """The PR ops of commands of the game's own that need nothing a port knows: 7A (the player names Bartz), BF 00 (the
+    game starts over: a game over), DD (writes a byte of a party member's record: none for the monster they caught, what
+    the frog's buyer takes). None for the rest."""
+    if op == 0xBF and b and b[0] == 0:
+        return game_over_ops(mn)
     if op == 0x7A:
         return [mn("SysCall", s=["名前入力：" + PARTY_NAMES[0]], comment="SNES 7A")]
     if op == 0xDD and len(b) == 3 and b[2] == 0xFF and (b[0] | b[1] << 8) % MEMBER_SIZE == HELD:
@@ -1049,19 +1069,27 @@ def command_ops(op, b, mn):
 
 
 TIMERS = {0xD1: (1, 0), 0xD7: (4, 0x10)}   # the timer commands: seconds a unit, and the kit timer's "shown" flag
+# The events that end a long, shown timer -> the remaster's script of the same scene (the first two are there in every
+# room). The remaster's own timer starts them: it runs in battles too, and its timed battles (sc_b_timer) end with it.
+TIME_UP = {279: "sc_walse_time_over", 1312: "sc_e_0047_5", 680: "sc_e_0285_2"}
 
 
-def timer_ops(op, b, events, mn):
-    """D1/D7 <time> <event> (7C: off) -> the kit's field timer, which runs the event when it is up (KIT:timer_start: PrKit's
-    FieldTimers); events: where each event starts in the package. None for anything else."""
+def timer_ops(op, b, events, mn, unchanged=lambda e: True):
+    """D1/D7 <time> <event> (7C: off) -> the timer's PR ops, None for anything else. The SNES has one timer, so each command
+    also stops what the other kind left running. A shown timer (D7) whose event is one of TIME_UP's, as the game has it
+    (unchanged(event)), is the remaster's own; any other the kit's, which runs the event when it is up (KIT:timer_start:
+    PrKit's FieldTimers). events: where each event starts in the package."""
     if op == 0x7C:
-        return [mn("SysCall", s=["KIT:timer_reset 0"], comment="SNES 7C")]
+        return [mn("FinishTimer"), mn("SysCall", s=["KIT:timer_reset 0"], comment="SNES 7C")]
     if op not in TIMERS or len(b) != 3:
         return None
-    seconds, shown = TIMERS[op]
-    frames = round(b[0] * seconds * FRAME_RATE)
-    return [mn("SysCall", s=[f"KIT:timer_start 0 {frames} {shown} snesev:{events[b[1] | b[2] << 8]}"],
-               comment=f"SNES {op:02X}: {b[0] * seconds} s")]
+    (unit, shown), event = TIMERS[op], b[1] | b[2] << 8
+    seconds = b[0] * unit
+    if shown and event in TIME_UP and unchanged(event):
+        return [mn("SysCall", s=["KIT:timer_reset 0"]),
+                mn("SetTimer", r=[seconds], s=[TIME_UP[event]], comment=f"SNES {op:02X}: {seconds} s")]
+    return [mn("FinishTimer"), mn("SysCall", s=[f"KIT:timer_start 0 {round(seconds * FRAME_RATE)} {shown} snesev:{events[event]}"],
+                                  comment=f"SNES {op:02X}: {seconds} s")]
 
 
 def step_riding(rom):
@@ -1393,6 +1421,9 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     warps, ops = {}, {}
     added_points = {}   # FrontEnd.landing's: the arrival points the rooms lack
 
+    def as_the_game(e):
+        return vrom is None or _body_bytes(rom, rom.events[e]) == _body_bytes(vrom, vrom.events[e])
+
     for pos, op, n in FE.each_command(code, events, dl):
         if at := warp_at(code, pos, op, n):
             dest, wx, wy = at
@@ -1402,7 +1433,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                            HOST_SIZE.get(dest)) or warp(dest, wx, wy)
             if w:
                 warps[str(pos)] = w
-        elif got := timer_ops(op, bytes(code[pos + 1:pos + n]), events, pr_op):
+        elif got := timer_ops(op, bytes(code[pos + 1:pos + n]), events, pr_op, as_the_game):
             ops[str(pos)] = {"ops": got}
         elif pr_ops is not None and dl["ops"].get(f"{op:02X}", {}).get("prim") in PR_OP_PRIMS:
             got = pr_ops(rom, op, bytes(code[pos + 1:pos + n]))

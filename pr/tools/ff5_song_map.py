@@ -89,11 +89,14 @@ SOUNDS = {              # SNES sound: PR SE id. "scene": the PR's script at the 
     58: 12,             # scene: a switch
     59: 133,            # scene
     60: 163,            # scene: the canal's gate
+    64: 227,            # scene: Teleport
+    69: 554,            # scene: Odin's time is up
     66: 113, 67: 11,    # scene
     74: 183,            # scene and ear
     81: 117,            # scene
     86: 217,            # scene and ear: thunder
     88: 115, 89: 158,   # scene
+    92: 293,            # scene: a castle blows up
     93: 915, 94: 155,   # scene: the wind drake's cries
     95: 131,            # scene
     96: 118, 98: 119,   # scene: Syldra

@@ -291,12 +291,23 @@ namespace PrKit.Events
                 text =>
                 {
                     if (Dialect == null) { pendingSave = text; return; }
+                    Leave();
                     State = Fresh();
                     if (text == null) return;
                     if (!State.Deserialize(text)) { Kit.Warn("[snesev] a save's event state didn't read: fresh"); State = Fresh(); }
                     else Initial(State, "a save's");
                 },
-                () => { if (Dialect != null) State = Fresh(); else pendingSave = null; });
+                () => { if (Dialect != null) { Leave(); State = Fresh(); } else pendingSave = null; });
+        }
+
+        // another game is loaded or begun: an event of the one before (a game over's, which never ends) goes with it
+        static void Leave()
+        {
+            if (Vm == null) return;
+            if (Busy) { Kit.Info($"[snesev] the event at {Vm.Pc:X6} ends with its game"); Vm.Stop("its game ended"); }
+            finishing = false;
+            Vm = null;
+            Host.Reset();
         }
 
         static HarmonyLib.Harmony own;
