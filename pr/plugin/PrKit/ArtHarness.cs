@@ -12,6 +12,7 @@ namespace PrKit
     //   art load GROUP KEY               load a sprite as the game does: whose it is (the mod's or the game's)
     //   art atlas GROUP ATLAS FRAME      a field atlas's frame, the same
     //   backdrop                         the background row the last battle loaded, in whose colors (BackdropLooks)
+    //   weapon                           the weapon sprites drawn in the mod's colors, the last one made (WeaponLooks)
     // A mod registers it under its own name, naming its art in the answers: ArtHarness.Register("bcart", "the seed's").
     public static class ArtHarness
     {
@@ -20,6 +21,7 @@ namespace PrKit
             mine = whose;
             Harness.Register("backdrop", (a, tick) => $"{BackdropLooks.Describe()}; {BattleBackdropTextures.Describe()}",
                 "backdrop: the background row the last battle loaded and what the mod's colors repainted");
+            Harness.Register("weapon", (a, tick) => WeaponLooks.Describe(), "weapon: the weapon sprites drawn in the mod's colors");
             Harness.Register(name, Run, $"{name} [load GROUP KEY | atlas GROUP ATLAS FRAME | atlasframes GROUP ATLAS | keys TEXT | ui TEXT]: the art ArtSwap serves; inspect loaded resources and live UI images");
         }
 

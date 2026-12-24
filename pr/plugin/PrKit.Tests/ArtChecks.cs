@@ -51,6 +51,49 @@ static class ArtChecks
         ArtClaims.Reset(table: true);
     }
 
+    public static void Weapons()
+    {
+        var all = WeaponPictures.Parse(@"{ ""weapons"": {
+            ""7"": { ""asset"": ""wp"", ""colors"": { ""102030"": ""FF0000"" } },
+            ""9"": { ""asset"": ""wp"", ""sprite"": ""Default_01"", ""drawing"": ""1E"", ""palette"": [""000000"", ""0000FF"", ""00FF00""] } },
+          ""drawings"": { ""1E"": { ""Default_01"": { ""x"": -1, ""y"": 1, ""rows"": ["".2."", ""10.""] } } },
+          ""effects"": { ""9400"": { ""layers"": { ""*"": { ""color"": ""#FF1A00"" } } } }, ""trails"": { ""95"": 12 } }");
+        // a 2x2 sprite, rows from the bottom: (0,0) and (1,0) in the color the look changes (one a shade off, as a card
+        // may read it back), (0,1) see-through, (1,1) another color
+        byte[] game = { 0x10, 0x20, 0x30, 255, 0x11, 0x1F, 0x32, 128, 0x10, 0x20, 0x30, 0, 0x80, 0x80, 0x80, 255 };
+        Func<WeaponPictures.Picture, int, int, string> at = (p, x, y) => Convert.ToHexString(p.Rgba, 4 * (y * p.Width + x), 4);
+
+        var plain = all.Make(all.Looks[7], "Default_00", game, 2, 2);
+        Is(all.Changes(all.Looks[7], "Default_00") && plain.Width == 2 && plain.Height == 2 && plain.Left == 0 && plain.Bottom == 0, "no drawing, no more room");
+        Is(at(plain, 0, 0) == "FF0000FF" && at(plain, 1, 0) == "FF000080", "the mod's color, the game's opacity");
+        Is(at(plain, 0, 1) == "00000000" && at(plain, 1, 1) == "808080FF", "clear stays clear, a color the mod left alone stays");
+
+        var drawn = all.Make(all.Looks[9], "Default_01", game, 2, 2);
+        Is(drawn.Width == 3 && drawn.Height == 3 && drawn.Left == 1 && drawn.Bottom == 0, "room where the drawing leaves the sprite");
+        Is(at(drawn, 0, 1) == "0000FFFF" && at(drawn, 1, 2) == "00FF00FF", "the drawing's pixels, its rows from the top");
+        Is(at(drawn, 1, 1) == "00000000" && at(drawn, 1, 0) == "102030FF" && at(drawn, 2, 1) == "808080FF", "0 clears, . keeps");
+        Is(!all.Changes(all.Looks[9], "Default_00"), "a sprite with no drawing of the mod's is the game's");
+        Is(all.Effects[9400].Contains("#FF1A00") && all.Trails[95] == 12 && all.Looks[9].Sprite == "Default_01", "hit colors, trails, the blade shown");
+    }
+
+    public static void Ramps()
+    {
+        var gold = ColorRamp.Parse(new[] { "#000000", "#804000", "#FFFF80" });
+        Is(gold.Map(0, 0, 0) == (0, 0, 0), "black stays black");
+        Is(gold.Map(1, 1, 1) == (1, 1, 0x80 / 255.0), "white takes the lightest color");
+        var (r, g, b) = gold.Map(0, 0, 1);       // a full blue is a middle tone (0.557), a little over the ramp's second color
+        Is(r > 0x80 / 255.0 && r < 0.6 && g > 0x40 / 255.0 && g < 0.4 && b < 0.1, $"blue in the middle: {r} {g} {b}");
+        bool threw = false;
+        try { ColorRamp.Parse(new[] { "#12345" , "#000000" }); } catch (FormatException) { threw = true; }
+        Is(threw, "a short color is refused");
+
+        var layers = new Dictionary<string, string> { ["*"] = "rest", ["sword_*"] = "swords", ["sword_big*"] = "big", ["ring"] = "ring" };
+        Is(EffectLook.Named(layers, "ring") == "ring" && EffectLook.Named(layers, "ring2") == "rest", "a whole name");
+        Is(EffectLook.Named(layers, "sword_01") == "swords" && EffectLook.Named(layers, "sword_big1") == "big", "the longest start");
+        layers.Remove("*");
+        Is(EffectLook.Named(layers, "smoke") == null, "no look for the others");
+    }
+
     static string Pack(int n, Func<int, int, int, (int, int, int)> color)
     {
         var raw = new MemoryStream();

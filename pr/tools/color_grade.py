@@ -9,6 +9,9 @@ a mod ships neither the picture nor its palette.
   pairs = [((r, g, b), (r, g, b)), ...]      each color of the old palette and what it becomes
   text = color_grade.pack(color_grade.table(pairs))
   rgba = color_grade.apply(text, rgba)        as the plugin does it
+
+A battle effect is painted in its own colors, not the SNES palette's, so there is no old palette to move from. ramp()
+puts the new palette in order instead, black to light, and each color becomes the one as light as it (PrKit/ColorRamp.cs).
 """
 import base64
 import collections
@@ -16,6 +19,8 @@ import zlib
 
 SIZE = 18          # points a side: 15 apart (255 / 17)
 SOFT = 8.0         # Lab distance over which a color blends its near palette colors' changes
+RAMP = 9           # a ramp's colors
+SAME_LIGHT = 0.03  # colors this near in lightness share a place on a ramp
 
 _WHITE = (0.95047, 1.0, 1.08883)
 _TO_XYZ = ((0.4124, 0.3576, 0.1805), (0.2126, 0.7152, 0.0722), (0.0193, 0.1192, 0.9505))
@@ -97,3 +102,44 @@ def apply(text, rgba):
     new[:, :3] = out[where.ravel()]
     new[px[:, 3] == 0] = px[px[:, 3] == 0]
     return new.tobytes()
+
+
+def light(rgb):
+    """How light a color is, 0 to 1: between the eye's brightness and the strongest part (ColorRamp.Light)."""
+    r, g, b = (c / 255 for c in rgb)
+    return (max(r, g, b) + 0.299 * r + 0.587 * g + 0.114 * b) / 2
+
+
+def ramp(colors, stops=RAMP):
+    """A palette's colors in order of lightness as `stops` #RRGGBB ones, evenly spaced from black to the lightest one at
+    full strength. Colors about as light as each other are averaged."""
+    points = [[(0.0, (0, 0, 0))]]
+    for at, color in sorted((light(c), tuple(c)) for c in set(map(tuple, colors))):
+        if at - points[-1][0][0] < SAME_LIGHT:
+            if len(points) > 1:              # black itself stays black
+                points[-1].append((at, color))
+        else:
+            points.append([(at, color)])
+    if len(points) == 1:
+        raise ValueError("a palette of black only has no ramp")
+    line = [(sum(p[0] for p in group) / len(group), [sum(p[1][k] for p in group) / len(group) for k in range(3)])
+            for group in points]
+    top = line[-1][1]
+    if line[-1][0] < 1:
+        line.append((1.0, [c * 255 / max(top) for c in top]))
+    out = []
+    for i in range(stops):
+        x = i / (stops - 1)
+        k = next((k for k in range(1, len(line)) if line[k][0] >= x), len(line) - 1)
+        (a, low), (b, high) = line[k - 1], line[k]
+        f = min(1, (x - a) / (b - a)) if b > a else 1
+        out.append("#%02X%02X%02X" % tuple(round(low[c] + (high[c] - low[c]) * f) for c in range(3)))
+    return out
+
+
+def by_ramp(row, rgb):
+    """A color (0-255) moved by a ramp (ColorRamp.Map)."""
+    at = min(1, light(rgb)) * (len(row) - 1)
+    i = min(int(at), len(row) - 2)
+    low, high = ([int(row[i + k][c:c + 2], 16) for c in (1, 3, 5)] for k in (0, 1))
+    return tuple(round(x + (y - x) * (at - i)) for x, y in zip(low, high))

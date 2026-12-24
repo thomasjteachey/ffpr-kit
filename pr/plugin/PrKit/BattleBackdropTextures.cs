@@ -148,7 +148,7 @@ namespace PrKit
         }
 
         // a texture's pixels, whether the game left them readable or not (drawn to a target and read back)
-        static Color32[] Pixels(Texture2D t)
+        internal static Color32[] Pixels(Texture2D t)
         {
             var rt = RenderTexture.GetTemporary(t.width, t.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var was = RenderTexture.active;
