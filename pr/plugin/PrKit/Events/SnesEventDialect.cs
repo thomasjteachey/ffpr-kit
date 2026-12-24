@@ -18,7 +18,8 @@ namespace PrKit.Events
         public (string Key, string Kind)[] Args = Array.Empty<(string, string)>();
         // each arg's placement and adjustments (a row's optional third element; null: read in order, as is)
         public SnesEventArg[] Mods = Array.Empty<SnesEventArg>();
-        public int Stride;            // random_skip: bytes per option
+        public int Stride;            // random_skip, fit_skip: bytes per option
+        public (int Character, int Bit)[] Fit = Array.Empty<(int, int)>();   // fit_skip: PR character -> its bit
         public int Bits;              // cond: how many bit words
         public bool Any;              // cond: any of them (else all)
         public override string ToString() => $"{Code:X2} {Name}";
@@ -27,11 +28,12 @@ namespace PrKit.Events
     // How one operand is read when it isn't simply the next byte(s): a set byte and bit field, a constant added, bits of
     // other bytes that add to it, and adjustments by the map the script runs on (a game whose maps come in banks numbers
     // its battles, NPCs and map texts per bank). All optional; a dialect row's third element: {"at", "mask", "shift",
-    // "mul", "add", "plus": [[at, mask, add]], "map_bank": [first map, add], "map_shift": n (adds map << n), "npc_list": true
+    // "mul", "mul_if": [mask, factor] (another factor when the operand has that bit), "add", "plus": [[at, mask, add]], "map_bank": [first map, add], "map_shift": n (adds map << n), "npc_list": true
     // (the byte indexes the talking NPC's own list, SnesEventVm.NpcList)}.
     public sealed class SnesEventArg
     {
         public int At = -1, Mask = -1, Shift, Add, MapBankFirst = -1, MapBankAdd, MapShift = -1, Mul = 1;
+        public int MulIfMask, MulIf = 1;
         public int Signed;      // a field this many bits wide, two's complement (a relative step: 4 bits, -8..7)
         public bool NpcList;
         public (int At, int Mask, int Add)[] Plus = Array.Empty<(int, int, int)>();
@@ -41,6 +43,7 @@ namespace PrKit.Events
             static int I(JsonElement e, string k, int f) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : f;
             var a = new SnesEventArg { At = I(o, "at", -1), Mask = I(o, "mask", -1), Shift = I(o, "shift", 0), Add = I(o, "add", 0), MapShift = I(o, "map_shift", -1), Mul = I(o, "mul", 1), Signed = I(o, "signed", 0) };
             a.NpcList = o.TryGetProperty("npc_list", out var nl) && nl.ValueKind == JsonValueKind.True;
+            if (o.TryGetProperty("mul_if", out var mi) && mi.ValueKind == JsonValueKind.Array) { a.MulIfMask = mi[0].GetInt32(); a.MulIf = mi[1].GetInt32(); }
             if (o.TryGetProperty("map_bank", out var mb) && mb.ValueKind == JsonValueKind.Array) { a.MapBankFirst = mb[0].GetInt32(); a.MapBankAdd = mb[1].GetInt32(); }
             if (o.TryGetProperty("plus", out var pl) && pl.ValueKind == JsonValueKind.Array)
             {
@@ -161,6 +164,7 @@ namespace PrKit.Events
                     Stride = Int(o, "stride", 0),
                     Any = o.TryGetProperty("any", out var any) && any.ValueKind == JsonValueKind.True,
                 };
+                if (o.TryGetProperty("fit", out var fit)) op.Fit = fit.EnumerateArray().Select(x => (x[0].GetInt32(), x[1].GetInt32())).ToArray();
                 var size = o.GetProperty("size");
                 if (size.ValueKind == JsonValueKind.Number) op.Size = size.GetInt32();
                 else op.SizeKind = size.GetString();

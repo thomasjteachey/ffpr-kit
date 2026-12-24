@@ -75,6 +75,7 @@ namespace PrKit.Events
             Landing = null;
             playing = false;
             battleError = null;
+            nameKept = null;
         }
 
         // --- primitives ---------------------------------------------------------------------------------------
@@ -147,8 +148,10 @@ namespace PrKit.Events
                     }
                 case "wait":
                     {
-                        int frames = n.StartsWith("wait_") && int.TryParse(n.Substring(5), out var f) ? f
-                            : n == "wait_frames" ? ins.Arg("frames") : ins.Arg("quarters") * 15;
+                        // the command's own count, else the one its name says (wait_15 ...)
+                        int frames = ins.Args.TryGetValue("frames", out var f) ? f
+                            : ins.Args.TryGetValue("quarters", out var q) ? q * 15
+                            : n.StartsWith("wait_") && int.TryParse(n.Substring(5), out var named) ? named : 0;
                         script.Add("Wait", r: new[] { Math.Round(frames / vm.Dialect.FrameRate, 3) });
                         return null;
                     }
@@ -218,8 +221,19 @@ namespace PrKit.Events
                 case "restore":
                     if (n == "hp_restore") script.Add("RecoveryHP", new object[] { 9999, 1, 1 });
                     else if (n == "mp_restore") script.Add("RecoveryMP", new object[] { 9999, 1, 1, 1 });
-                    else Note(n);
+                    else if (!Splice(vm, ins)) Note(n);
                     return null;
+                case "name_check":
+                    if (!p.TryOps(ins.Addr, Room?.Id ?? -1, out var check) || check.Name is not { } wanted) { Note(ins.Prim); return null; }
+                    return SyncThen(() =>
+                    {
+                        if (nameKept == null) { nameKept = PartyState.Name(wanted.Character) ?? ""; return; }
+                        bool same = PartyState.Name(wanted.Character) == wanted.Text;
+                        vm.Trace.Add("name", same ? "the one asked for" : "another");
+                        if (same) Write(vm, check.Bits);
+                        PartyState.Rename(wanted.Character, nameKept);
+                        nameKept = null;
+                    });
                 case "shake":
                     if (SnesEventRouter.ShowsRoomChange) return null;
                     script.Add("Shake", new object[] { (ins.Arg("mode") & 3) != 0 ? 1 : 0, 1 }); return null;
@@ -273,13 +287,22 @@ namespace PrKit.Events
         bool Splice(SnesEventVm vm, SnesEventInstr ins)
         {
             if (!vm.Package.TryOps(ins.Addr, Room?.Id ?? -1, out var ops)) return false;
+            foreach (var (bit, set) in ops.When)
+                if (vm.State.Bit(bit) != set) { vm.Trace.Add("when", $"{ins.Name} {ins.Addr:X6}: {bit:X3} isn't {(set ? "set" : "clear")}"); return true; }
             if (ops.AfterWarp >= 0) afterWarp[ops.AfterWarp] = ops;
             else if (ops.Main.Count > 0 || ops.Blocks.Count > 0)
                 script.AddRaw(ops.Main, ops.Blocks, $"SNES {ins.Name} {ins.Addr:X6}");
-            foreach (var (bit, on) in ops.Bits)
-                if (vm.State.SetBit(bit, on)) vm.Trace.Add("bit", (on ? "+" : "-") + bit.ToString("X3"));
+            Write(vm, ops.Bits);
             return true;
         }
+
+        static void Write(SnesEventVm vm, List<(int Bit, bool On)> bits)
+        {
+            foreach (var (bit, on) in bits)
+                if (vm.State.SetBit(bit, on)) vm.Trace.Add("bit", (on ? "+" : "-") + bit.ToString("X3"));
+        }
+
+        string nameKept;        // name_check: the name kept aside (null: none)
 
         // where the event's last warp put the party: the SNES map and cell it names, and the cell of the PR room
         public (int SnesMap, int X, int Y, (int X, int Y) Cell)? Landing { get; private set; }
@@ -571,6 +594,8 @@ namespace PrKit.Events
         //   riding              the transportation the player rides (transportation.csv id; 0 on foot or dashing)
         //   vehicle_x:<id>      a transportation's cell on its map (OwnedTransportationList), x or y; null while the
         //   vehicle_y:<id>      player has none of it
+        //   fit:<id>            1 while PR character <id> is in the party and can act (PartyState)
+        //   held_monster:<n>    the monster party member n (0-3) caught and holds (PR monster id; 0: none)
         //   facing              the way the player faces, in the SNES games' order (0 up, 1 right, 2 down, 3 left)
         internal static int WalkFacing = -1;    // a test walker's case (SnesEventWalker): the way the party is taken to face
 
@@ -579,6 +604,7 @@ namespace PrKit.Events
             try
             {
                 if (name == "gil") return UserDataManager.Instance()?.OwendGil;
+                if (PartyState.Quantity(name) is { } ofParty) return ofParty;
                 if (name == "facing")
                 {
                     if (WalkFacing >= 0) return WalkFacing;     // a walker case says which way the party faces

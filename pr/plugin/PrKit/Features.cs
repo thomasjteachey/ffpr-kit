@@ -283,6 +283,8 @@ namespace PrKit
         {
             try { BugReport.OnGUI(); }
             catch (Exception e) { Hooks.WarnOnce("bug report gui", e); }
+            try { FieldTimers.OnGUI(); }
+            catch (Exception e) { Hooks.WarnOnce("field timers gui", e); }
             foreach (var f in features)
             {
                 if (!f.Enabled) continue;

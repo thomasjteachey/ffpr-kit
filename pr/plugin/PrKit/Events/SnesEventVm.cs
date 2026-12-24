@@ -317,10 +317,11 @@ namespace PrKit.Events
         // an operand's placement and adjustments (SnesEventArg)
         int Adjust(SnesEventArg m, int v, int addr)
         {
+            int raw = v;
             if (m.Mask >= 0) v &= m.Mask;
             v >>= m.Shift;
             if (m.Signed > 0 && (v & 1 << (m.Signed - 1)) != 0) v -= 1 << m.Signed;
-            v *= m.Mul;
+            v *= m.MulIfMask != 0 && (raw & m.MulIfMask) != 0 ? m.MulIf : m.Mul;
             if (m.NpcList) v = v < NpcList.Length ? NpcList[v] : v;
             foreach (var (at, mask, add) in m.Plus)
                 if ((B(addr + at) & mask) != 0) v += add;
@@ -372,15 +373,34 @@ namespace PrKit.Events
             Trace.Add("entry", $"{at:X6} case {k} -> event {ev}");
             if (ev <= 0) { Stop("no event"); return; }
             if (!Package.Events.TryGetValue(ev, out var a)) { Fail($"event {ev} isn't in the package"); return; }
+            Write(en, k);
             Pc = a;
         }
 
-        // a case's state compares: "snes_map" is the VM's own (the SNES map the event runs on), the rest the host's
+        // the bits an entry's case writes (its "sets")
+        void Write(SnesEventPackage.Entry en, int k)
+        {
+            if (k < en.Sets.Count)
+                foreach (var (bit, on) in en.Sets[k])
+                    if (State.SetBit(bit, on)) Trace.Add("bit", (on ? "+" : "-") + bit.ToString("X3"));
+        }
+
+        // a named quantity: the VM's own ("snes_map": the SNES map the event runs on; "word:<n>": an event word), else the
+        // host's
+        int? Quantity(string name)
+        {
+            if (name == "snes_map") return SnesMap;
+            if (name.StartsWith("word:", StringComparison.Ordinal) && int.TryParse(name.Substring(5), out int w))
+                return w >= 0 && w < State.Words.Length ? State.Words[w] : (int?)null;
+            return (Host as ISnesEventQuantities)?.Quantity(this, name);
+        }
+
+        // a case's state compares
         bool Holds(SnesEventPackage.Compare[] cmps)
         {
             foreach (var c in cmps)
             {
-                int? v = c.Quantity == "snes_map" ? SnesMap : (Host as ISnesEventQuantities)?.Quantity(this, c.Quantity);
+                int? v = Quantity(c.Quantity);
                 Trace.Add("compare", $"{c} ({(v.HasValue ? v.Value.ToString() : "unread")})");
                 if (v == null || !c.Holds(v.Value)) return false;
             }
@@ -390,19 +410,9 @@ namespace PrKit.Events
         // a bit-case command (the package's bit_cases): the entry's first case whose bits and compares hold sets its bits
         void RunBitCases(int id, SnesEventPackage.Entry en)
         {
-            for (int k = 0; k < en.Cases.Count; k++)
-            {
-                bool ok = true;
-                foreach (var (bit, set) in en.Cases[k].Conds)
-                    if (State.Bit(bit) != set) { ok = false; break; }
-                if (!ok || (k < en.Compares.Count && !Holds(en.Compares[k]))) continue;
-                Trace.Add("bitcase", $"{id:X6} case {k}");
-                if (k < en.Sets.Count)
-                    foreach (var (bit, on) in en.Sets[k])
-                        if (State.SetBit(bit, on)) Trace.Add("bit", (on ? "+" : "-") + bit.ToString("X3"));
-                return;
-            }
-            Trace.Add("bitcase", $"{id:X6} no case holds");
+            int k = Case(en);
+            Trace.Add("bitcase", $"{id:X6} {(k < 0 ? "no case holds" : "case " + k)}");
+            if (k >= 0) Write(en, k);
         }
 
         SnesEventAction[] Actions(int at, int n)
@@ -569,6 +579,17 @@ namespace PrKit.Events
                         Pc = ins.Addr + ins.Size + stride * k;
                         return;
                     }
+                case "fit_skip":
+                    {
+                        // jump forward past the command by stride * (n - 1) bytes, n = the bits of the party's fit members
+                        // (a table with an entry for every set of them)
+                        int n = 0;
+                        foreach (var (who, bit) in ins.Op?.Fit ?? Array.Empty<(int, int)>())
+                            if (Quantity("fit:" + who) == 1) n |= bit;
+                        Trace.Add("fit", n.ToString("X"));
+                        Pc = ins.Addr + ins.Size + (ins.Op?.Stride ?? 0) * Math.Max(0, n - 1);
+                        return;
+                    }
                 case "random_jump":
                     {
                         bool jump = Rng.Next(2) == 0;
@@ -639,14 +660,30 @@ namespace PrKit.Events
                     Next(ins);
                     wait = SnesEventWait.Frames(1);
                     return;
+                case "offer":
+                    {
+                        // a yes/no line with a price (SnesEventPackage.Offer)
+                        if (!Package.TryOps(ins.Addr, -1, out var ops) || ops.Offer == null)
+                        {
+                            Trace.Add("unsupported", $"{ins.Code:X2} {ins.Name} at {ins.Addr:X6}");
+                            Next(ins);
+                            return;
+                        }
+                        Host.Run(this, ins);        // (what the line needs first: the command's PR ops)
+                        Say(ins, ops.Offer.Ask);
+                        ins.Prim = "choice";
+                        var answer = Answers.Count > 0 ? null : Host.Run(this, ins);
+                        ins.Prim = "offer";
+                        if (Answers.Count > 0) Settle(ins, ops.Offer, Answers.Dequeue());
+                        else if (answer != null) { wait = answer; waitFor = ins; }
+                        else Settle(ins, ops.Offer, 0);
+                        return;
+                    }
                 case "ask":
                     {
                         // a line with a yes/no answer in one command: "no" (1) ends the event (a game whose events have no
                         // branches of their own); the host shows the line, then reads the answer as a choice's
-                        LastDialog = ins.Arg("dlg") & d.DialogMask;
-                        Trace.Add("line", LastDialog.ToString());
-                        ins.Prim = "message";
-                        Host.Run(this, ins);
+                        Say(ins, ins.Arg("dlg"));
                         ins.Prim = "choice";
                         Next(ins);
                         ins.Targets.Add(Pc);
@@ -712,6 +749,32 @@ namespace PrKit.Events
             else After(ins, null);
         }
 
+        // a line by a command that isn't a message's own
+        void Say(SnesEventInstr ins, int line)
+        {
+            LastDialog = line & Dialect.DialogMask;
+            Trace.Add("line", LastDialog.ToString());
+            ins.Args["dlg"] = line;
+            ins.Prim = "message";
+            Host.Run(this, ins);
+        }
+
+        // an offer answered (0: yes)
+        void Settle(SnesEventInstr ins, SnesEventPackage.Offer offer, int answer)
+        {
+            Trace.Add("choice", $"{answer} of 2");
+            if (answer != 0) { Stop("answer " + answer); return; }
+            if (Quantity("gil") is { } gil && gil < offer.Price) { Say(ins, offer.Poor); Stop($"{gil} gil of {offer.Price}"); return; }
+            Say(ins, offer.Paid);
+            Next(ins);
+            if (offer.Free) return;
+            ins.Op = new SnesEventOp { Code = ins.Code, Name = "gil_remove", Prim = "gil", Size = ins.Size };
+            ins.Prim = "gil";
+            ins.Args["gil"] = offer.Price;
+            Trace.Add("gil", "-" + offer.Price);
+            if (Host.Run(this, ins) is { } paid) { wait = paid; waitFor = ins; }
+        }
+
         void Choose(SnesEventInstr ins, int k)
         {
             k = Math.Max(0, Math.Min(ins.Targets.Count - 1, k));
@@ -728,6 +791,9 @@ namespace PrKit.Events
             {
                 case "choice":
                     Choose(ins, w?.Value ?? 0);
+                    break;
+                case "offer":
+                    if (Package.TryOps(ins.Addr, -1, out var ops)) Settle(ins, ops.Offer, w?.Value ?? 0);
                     break;
                 case "battle":
                     {

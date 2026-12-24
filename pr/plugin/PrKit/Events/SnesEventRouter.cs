@@ -116,6 +116,12 @@ namespace PrKit.Events
                 if (cell == null) return false;
                 var (x, y) = here.Value.Pr.SnesCell(cell.Value.X, cell.Value.Y);
                 if (!here.Value.Pr.Steps.TryGetValue((x, y), out int entry)) return false;
+                if (SnesEventRunner.Package.HasRidingRule(here.Value.SnesMap) &&
+                    SnesEventRunner.Host.Quantity(null, "riding") is { } riding && !SnesEventRunner.Package.Answers(here.Value.SnesMap, x, y, riding))
+                {
+                    LastRoute = $"map {MapScripts.MapId}: {how} on ({x},{y}): SNES map {here.Value.SnesMap} answers no step on transportation {riding}";
+                    return false;
+                }
                 var own = here.Value.Pr.Triggers.FindAll(t => t.Role == SnesEventPackage.TriggerRole.Plain && t.Kind == "tile" && (t.X, t.Y) == (x, y) && t.Event == entry);
                 if (own.Count > 0 && OnField(true) is { } there && own.Exists(t => there.Contains(t.EntityId)))
                 {

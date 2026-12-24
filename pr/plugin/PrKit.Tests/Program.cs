@@ -40,6 +40,8 @@ static class Program
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
+        Test("event VM: an offer, a table by who is fit, amounts, words, a trigger's own writes", EventVmCommands);
+        Test("event package: what the party must ride for a step trigger", EventPackageRiding);
         Test("event package: a battle group's second formation", EventPackageRareBattle);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
@@ -381,6 +383,80 @@ static class Program
            string.Join(" ", Run(@"""step_clears"":[508,509],""load_clears"":[497,509],")), "FF V's clears");
         // a game with none (FF IV, FF VI): every bit stays as the event left it
         Eq("+1FC +1FD +1F1 +188 188,1F1,1FC,1FD", string.Join(" ", Run("")), "no clears");
+    }
+
+    // a host that answers quantities from a table and records what it was asked to do
+    sealed class TableHost : PrKit.Events.ISnesEventHost, PrKit.Events.ISnesEventQuantities
+    {
+        public readonly Dictionary<string, int> Values = new Dictionary<string, int>();
+        public PrKit.Events.SnesEventWait Run(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins)
+        {
+            if (ins.Prim == "gil") Values["gil"] += (ins.Name.EndsWith("remove") ? -1 : 1) * ins.Arg("gil");
+            return null;
+        }
+        public int CaseWord(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => 0;
+        public int? Quantity(PrKit.Events.SnesEventVm vm, string name) => Values.TryGetValue(name, out int v) ? v : null;
+    }
+
+    static void EventVmCommands()
+    {
+        const string dialect = """
+            {"game": "t", "bit_count": 256, "word_count": 1, "ops": {
+              "A2": {"name": "bit_set", "prim": "event_bit", "size": 2, "args": [["bit", "b"]]},
+              "AD": {"name": "inn", "prim": "offer", "size": 2, "args": [["price", "b"]]},
+              "AF": {"name": "gil_add", "prim": "gil", "size": 2, "args": [["gil", "b", {"mask": 127, "mul": 10, "mul_if": [128, 1000]}]]},
+              "B1": {"name": "party_gfx", "prim": "word", "size": 2, "args": [["word", "b", {"at": 0, "mask": 0}], ["value", "b"]]},
+              "E7": {"name": "by_fit", "prim": "fit_skip", "size": 1, "stride": 2, "fit": [[1, 1], [2, 2], [3, 4], [5, 4]], "args": []},
+              "FF": {"name": "end", "prim": "return", "size": 1, "args": []}}}
+            """;
+        List<string> Run(string code, int at, Dictionary<string, int> values, int[] answers, string more = "")
+        {
+            using var dd = System.Text.Json.JsonDocument.Parse(dialect);
+            using var pd = System.Text.Json.JsonDocument.Parse(
+                "{\"code\": \"" + Convert.ToBase64String(Convert.FromHexString(code)) + "\", \"events\": [0, 0]" + more + "}");
+            var d = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+            var host = new TableHost();
+            foreach (var kv in values) host.Values[kv.Key] = kv.Value;
+            var vm = new PrKit.Events.SnesEventVm(d, PrKit.Events.SnesEventPackage.Parse(pd.RootElement),
+                                                  new PrKit.Events.SnesEventState(d.BitCount, d.WordCount), host);
+            foreach (int a in answers) vm.Answers.Enqueue(a);
+            vm.Start(at);
+            for (int i = 0; i < 100 && vm.Running; i++) vm.Tick();
+            if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
+            return vm.Trace.Lines.Where(l => !l.StartsWith("start ") && !l.StartsWith("compare ")).Append("gil=" + (host.Values.TryGetValue("gil", out int g) ? g : 0)).ToList();
+        }
+        string Text(List<string> l) => string.Join(", ", l);
+        const string inn = ", \"pr_ops\": {\"0\": {\"ops\": [], \"offer\": {\"price\": 40, \"ask\": 13, \"paid\": 14, \"poor\": 15}}}";
+        var rich = new Dictionary<string, int> { ["gil"] = 40 };
+        Eq("line 13, choice 0 of 2, line 14, gil -40, bit +007, end return, gil=0", Text(Run("AD01A207FF", 0, rich, new[] { 0 }, inn)), "an inn: yes");
+        Eq("line 13, choice 1 of 2, end answer 1, gil=40", Text(Run("AD01A207FF", 0, rich, new[] { 1 }, inn)), "an inn: no ends the event");
+        Eq("line 13, choice 0 of 2, line 15, end 39 gil of 40, gil=39",
+           Text(Run("AD01A207FF", 0, new Dictionary<string, int> { ["gil"] = 39 }, new[] { 0 }, inn)), "an inn: too little gil ends it");
+        Eq("line 13, choice 0 of 2, line 14, bit +007, end return, gil=40",
+           Text(Run("AD01A207FF", 0, rich, new[] { 0 }, inn.Replace("15}", "15, \"free\": true}"))), "an offer the event charges for itself");
+        Eq("gil +500, gil +2000, end return, gil=2500", Text(Run("AF32AF82FF", 0, new Dictionary<string, int> { ["gil"] = 0 }, Array.Empty<int>())),
+           "an amount in tens, or in thousands with its high bit");
+        // a table of (set a bit, ...) by the fit members: characters 3 and 5 share a bit
+        string Fit(params int[] who) => Text(Run("E7" + "A201" + "A202" + "A203" + "A204" + "FF", 0, who.ToDictionary(c => "fit:" + c, _ => 1), Array.Empty<int>()));
+        Eq("fit 1, bit +001, bit +002, bit +003, bit +004, end return, gil=0", Fit(1), "one member fit: the first entry");
+        Eq("fit 4, bit +004, end return, gil=0", Fit(5), "the character who shares a bit");
+        Eq("fit 3, bit +003, bit +004, end return, gil=0", Fit(1, 2), "two members");
+        Eq("fit 0, bit +001, bit +002, bit +003, bit +004, end return, gil=0", Fit(), "nobody: the first entry");
+        // a trigger whose case writes a bit and asks for the word another command keeps
+        const string trigger = ", \"entries\": {\"500\": {\"cases\": [[[[\"word:0\", \"==\", [8]]], 0], [[[5, 0]], 1]], \"sets\": [[], [[9, 1]]]}}";
+        Eq("entry 0001F4 case 1 -> event 1, bit +009, word 0 8, end return, gil=0", Text(Run("B108FF", 500, new Dictionary<string, int>(), Array.Empty<int>(), trigger)),
+           "a trigger's own writes; a word kept");
+    }
+
+    static void EventPackageRiding()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "step_riding": {"maps": [0, 1], "riding": [0, 2, 3], "cells": [[0, 170, 88, [14, 15]]]}}
+            """);
+        var p = PrKit.Events.SnesEventPackage.Parse(doc.RootElement);
+        Eq("True False True False True True",
+           $"{p.Answers(0, 5, 5, 0)} {p.Answers(0, 5, 5, 14)} {p.Answers(0, 170, 88, 14)} {p.Answers(1, 170, 88, 14)} {p.Answers(7, 1, 1, 14)} {p.HasRidingRule(0)}",
+           "on foot; a flying ship; its own cell; not another map's; a map with no rule");
     }
 
     static void GameNames()

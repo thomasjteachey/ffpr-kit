@@ -33,9 +33,7 @@ namespace PrKit.Events
 #if FF4_BUILD || FF5_BUILD
             SnesEventWalker.Update();
 #endif
-#if FF6_BUILD
-            PrKit.Ff6.FieldTimers.Update();
-#endif
+            FieldTimers.Update();
             if (Vm == null) return;
             try
             {
@@ -85,6 +83,7 @@ namespace PrKit.Events
         // a new game's state: the package's initial bits set (the game's own initial switch table)
         static SnesEventState Fresh()
         {
+            FieldTimers.Clear();     // (nor does a timer of the game played before go on)
             var s = new SnesEventState(Dialect.BitCount, Dialect.WordCount);
             Initial(s, null);
             return s;
@@ -137,6 +136,8 @@ namespace PrKit.Events
             if (commands) return;
             commands = true;
             Func<bool> loaded = () => Package != null;
+            FieldTimers.Enable(h, loaded);
+            FieldTimers.Starters["snesev"] = TimerEvent;
             ItemEvents.Enable(h, loaded);      // items whose field use runs an event (package "item_events")
             NativeStoryFlags.Enable(h);        // the remaster's scenario flags for scenes the VM plays (package "native_flags")
 #if FF5_BUILD || FF6_BUILD
@@ -145,8 +146,6 @@ namespace PrKit.Events
 #if FF6_BUILD
             PrKit.Ff6.FieldTiles.Enable(h, loaded);
             PrKit.Ff6.FieldEquip.Enable(h, loaded);
-            PrKit.Ff6.FieldTimers.Enable(h, loaded);
-            PrKit.Ff6.FieldTimers.Starters["snesev"] = TimerEvent;
             PrKit.Ff6.SnesRecruitLevels.EnableLevelAverage(h, loaded);
 #endif
             // test runs (snesev positions on): where everyone stands once a waited object queue is done, for the SNES

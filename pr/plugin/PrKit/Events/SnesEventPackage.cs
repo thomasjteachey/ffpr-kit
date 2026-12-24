@@ -114,7 +114,8 @@ namespace PrKit.Events
             // each case's state compares (beside its bits; empty for most): game state the VM doesn't keep, which the
             // host reads (ISnesEventQuantities: gil, the vehicle ridden ...); a compare the host can't read is unmet
             public readonly List<Compare[]> Compares = new List<Compare[]>();
-            // a bit-case entry's writes per case ("sets"; bit_cases): the bits the first holding case sets or clears
+            // an entry's writes per case ("sets"): the bits the first holding case sets or clears (a bit-case entry's whole
+            // effect, or a trigger's whose own code writes them before its event)
             public readonly List<(int Bit, bool Set)[]> Sets = new List<(int, bool)[]>();
             public int[] NpcList = Array.Empty<int>();
         }
@@ -144,6 +145,14 @@ namespace PrKit.Events
         // effect is story flags the VM's own conditions read, beside what the PR shows)
         public sealed class Ops
         {
+            // the command does all this only while these story bits are so ("when": [[bit, 1|0], ...]): a mod's command
+            // behind a test of its own
+            public List<(int Bit, bool Set)> When = new List<(int, bool)>();
+            public Offer Offer;        // "offer": the VM's offer command
+            // "name": the VM's name_check command, by its first use in an event and its second: a character's name is kept
+            // aside, then (the player named them in between) compared with Text; the same: Bits are written. The name
+            // kept aside comes back.
+            public (int Character, string Text)? Name;
             public int AfterWarp = -1; // run the PR instructions after this warp if the VM executes both commands
             public int[] StartingJobs = Array.Empty<int>();
             // fade the playing BGM, or the sounds, to this volume (0-1; sounds at 0 stop) over these seconds ("bgm_fade",
@@ -153,6 +162,19 @@ namespace PrKit.Events
             public List<(string Label, List<PrScriptBuilder.Op> Ops)> Blocks = new List<(string, List<PrScriptBuilder.Op>)>();
             public List<(int Bit, bool On)> Bits = new List<(int, bool)>();
         }
+
+        // A yes/no line with a price (an inn's): "no" ends the event; "yes" with too little gil says Poor and ends it;
+        // else Paid is said, the price paid (not when Free: the event charges it itself) and the event goes on
+        public sealed class Offer { public int Price, Ask = -1, Paid = -1, Poor = -1; public bool Free; }
+
+        // On these SNES maps a step trigger answers only while the party rides one of these transportations (0: on foot);
+        // a cell may take more ("step_riding": {"maps", "riding", "cells": [[map, x, y, [transportation, ...]]]})
+        readonly HashSet<int> ridingMaps = new HashSet<int>(), riding = new HashSet<int>();
+        readonly Dictionary<(int Map, int X, int Y), HashSet<int>> ridingCells = new Dictionary<(int, int, int), HashSet<int>>();
+        public bool HasRidingRule(int snesMap) => ridingMaps.Contains(snesMap);
+        public bool Answers(int snesMap, int x, int y, int transportation) =>
+            !ridingMaps.Contains(snesMap) || riding.Contains(transportation)
+            || ridingCells.TryGetValue((snesMap, x, y), out var more) && more.Contains(transportation);
 
         // An event battle: the SNES formation and its PR monster party (-1: none); a group's second formation, fought
         // Odds times in 256 (0: the group has one)
@@ -448,6 +470,14 @@ namespace PrKit.Events
                     }
                     p.Entries[int.Parse(x.Name)] = en;
                 }
+            if (e.TryGetProperty("step_riding", out var sr) && sr.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var v in sr.GetProperty("maps").EnumerateArray()) p.ridingMaps.Add(v.GetInt32());
+                foreach (var v in sr.GetProperty("riding").EnumerateArray()) p.riding.Add(v.GetInt32());
+                if (sr.TryGetProperty("cells", out var cells))
+                    foreach (var c in cells.EnumerateArray())
+                        p.ridingCells[(c[0].GetInt32(), c[1].GetInt32(), c[2].GetInt32())] = c[3].EnumerateArray().Select(v => v.GetInt32()).ToHashSet();
+            }
             if (e.TryGetProperty("bit_cases", out var bc))
                 foreach (var x in bc.EnumerateObject()) p.BitCases[int.Parse(x.Name)] = x.Value.GetInt32();
             if (e.TryGetProperty("pr_ops", out var po))
@@ -478,8 +508,21 @@ namespace PrKit.Events
                     foreach (var o in b[1].EnumerateArray()) l.Add(ReadOp(o));
                     ops.Blocks.Add((b[0].GetString(), l));
                 }
-            if (v.TryGetProperty("bits", out var bits))
-                foreach (var b in bits.EnumerateArray()) ops.Bits.Add((b[0].GetInt32(), b[1].GetInt32() != 0));
+            void Bits(string key, List<(int, bool)> into)
+            {
+                if (v.TryGetProperty(key, out var bits))
+                    foreach (var b in bits.EnumerateArray()) into.Add((b[0].GetInt32(), b[1].GetInt32() != 0));
+            }
+            Bits("bits", ops.Bits);
+            Bits("when", ops.When);
+            if (v.TryGetProperty("offer", out var offer))
+                ops.Offer = new Offer
+                {
+                    Price = offer.GetProperty("price").GetInt32(), Ask = offer.GetProperty("ask").GetInt32(),
+                    Paid = offer.GetProperty("paid").GetInt32(), Poor = offer.GetProperty("poor").GetInt32(),
+                    Free = offer.TryGetProperty("free", out var free) && free.ValueKind == JsonValueKind.True,
+                };
+            if (v.TryGetProperty("name", out var name)) ops.Name = (name[0].GetInt32(), name[1].GetString() ?? "");
             return ops;
         }
 
