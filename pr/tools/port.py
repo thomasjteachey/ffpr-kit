@@ -106,6 +106,17 @@ def pr_commands(snes, vanilla_pr, unknown):
     return (out + [0] * 6)[:6]
 
 
+def port_starting_gear(cv, cb, row, changed):
+    """The slots of a character's starting equipment the mod changed."""
+    # SNES order rhand, lhand, head, body, relic, relic; the PR's content_id1-6 is rhand, lhand,
+    # body, head, relic, relic, and an empty slot is its own "empty" item (93 hands, 198 body,
+    # 199 head, 200 relics), not 0
+    for k, (iv, ib) in enumerate(zip(cv.equip, cb.equip)):
+        if iv != ib:
+            slot = PR_EQUIP_SLOT[k]
+            setv(row, f"content_id{slot}", M.item_content(ib) if ib != 0xff else PR_EMPTY_SLOT[slot], changed)
+
+
 def port_characters(van, bnw, tables, messages=None):
     cs = tables["character_status"]
     changed = set()
@@ -132,13 +143,7 @@ def port_characters(van, bnw, tables, messages=None):
         setv(row, "magic_evasion_rate", cb.mblock, changed)
         setv(row, "hp", cb.hp + sum(hp_b[:lv - 1]), changed)
         setv(row, "mp", cb.mp + sum(mp_b[:lv - 1]), changed)
-        # SNES order rhand, lhand, head, body, relic, relic; the PR's content_id1-6 is rhand, lhand,
-        # body, head, relic, relic, and an empty slot is its own "empty" item (93 hands, 198 body,
-        # 199 head, 200 relics), not 0
-        for k, (iv, ib) in enumerate(zip(cv.equip, cb.equip)):
-            if iv != ib:
-                slot = PR_EQUIP_SLOT[k]
-                setv(row, f"content_id{slot}", M.item_content(ib) if ib != 0xff else PR_EMPTY_SLOT[slot], changed)
+        port_starting_gear(cv, cb, row, changed)
         if cv.commands != cb.commands:
             unknown = Counter()
             vpr = [int(row[f"command_id{k}"]) for k in range(1, 7)]
@@ -150,7 +155,11 @@ def port_characters(van, bnw, tables, messages=None):
         if messages is not None and cb.name and cb.name.lower() != cv.name.lower():
             messages[f"MSG_CHAR_NAME_{cb.id + 1:02d}"] = cb.name
     # profile.guest_commands (a mod's `o`): the guests' commands too (SNES 16-27: Ghosts, Moogles, ...;
-    # PR rows 17-28), commands only
+    # PR rows 17-28); profile.guest_gear: their starting equipment
+    if getattr(PROFILE, "guest_gear", False):
+        for cv, cb in zip(S.characters(van)[16:28], S.characters(bnw)[16:28]):
+            if M.character(cb.id) in cs.rows:
+                port_starting_gear(cv, cb, cs[M.character(cb.id)], changed)
     if getattr(PROFILE, "guest_commands", False):
         for cv, cb in zip(S.characters(van)[16:28], S.characters(bnw)[16:28]):
             row = cs.rows.get(M.character(cb.id))

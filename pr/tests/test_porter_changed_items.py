@@ -218,5 +218,42 @@ class SpecialBytes(unittest.TestCase):
         self.assertEqual(funcs(plain), {(9, 31, 0, 0)})
 
 
+@unittest.skipUnless(HAVE_TABLES and os.path.exists(P.VANILLA_ROM), "needs the PR's tables and the US ROM")
+class GuestGear(unittest.TestCase):
+    """port.port_characters with profile.guest_gear: the Ghosts' and Moogles' starting equipment (SNES 16-27)."""
+
+    def port(self, on):
+        import port
+        import profiles
+        was, port.PROFILE = port.PROFILE, type("Guests", (profiles.Profile,), {"guest_gear": on})()
+        self.addCleanup(setattr, port, "PROFILE", was)
+        van, mod = S.Rom(P.VANILLA_ROM), S.Rom(P.VANILLA_ROM)
+        data = bytearray(mod.data)
+        base, size, _ = S.CHAR_INIT
+        data[base + size * 18 + 15] = 2          # a Moogle's weapon: the Guardian
+        data[base + size * 18 + 17] = 0xFF       # and no hat
+        data[base + size * 16 + 19] = 222        # a Ghost's relic: the Moogle Charm
+        mod.data = bytes(data)
+        tables = {n: P.Table(n) for n in ("character_status", "growth_curve")}
+        port.port_characters(van, mod, tables)
+        return port, tables["character_status"]
+
+    def test_the_rows_are_the_same_people(self):
+        import port
+        rows = P.Table("character_status")
+        for c in S.characters(S.Rom(P.VANILLA_ROM))[18:28]:
+            weapon = port.M.item_content(c.equip[0]) if c.equip[0] != 0xFF else port.PR_EMPTY_SLOT[1]
+            self.assertEqual(rows[M.character(c.id)]["content_id1"], str(weapon), c.id)
+
+    def test_changed_slots(self):
+        port, rows = self.port(True)
+        van = P.Table("character_status")
+        self.assertEqual(rows[19]["content_id1"], str(M.item_content(2)))
+        self.assertEqual(rows[19]["content_id4"], str(port.PR_EMPTY_SLOT[4]))
+        self.assertEqual(rows[17]["content_id5"], str(M.item_content(222)))
+        self.assertEqual(rows[20], van[20])
+        self.assertEqual(self.port(False)[1][19], van[19])
+
+
 if __name__ == "__main__":
     unittest.main()
