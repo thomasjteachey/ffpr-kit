@@ -105,6 +105,38 @@ class Lint(Tmp):
         keys = [f["key"] for f in lint.run(model.Port(self.port, self.van))]
         self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0002.json:1:line"])
 
+    def package(self, dialog):
+        """A port whose event 1 says line 7 (C8) and whose entry 5 is a villager with lines 8, 9 and
+        another its event 2 never says (A0 0, A0 1)."""
+        import base64
+        import ff5_events as EV
+        code = bytes([0xFF, 0xC8, 7, 0x80, 0xFF, 0xA0, 0, 0xA0, 1, 0xFF])       # bit 15 of a line id: the window's place
+        write(self.port, "event_dialect.json", EV.dialect())
+        write(self.port, "event_vm.json", {
+            "game": "ff5", "code": base64.b64encode(code).decode(), "events": [0, 1, 5], "owned": [3], "maps": {},
+            "entries": {"5": {"cases": [[[], 2]], "npc_list": [8, 9, 0x7000]}}, "start": {"event": 1}, "dialog": dialog})
+        return model.Port(self.port, self.van)
+
+    def test_a_line_an_event_or_a_villager_says_needs_text(self):
+        write(self.van, "message/Assets/GameAssets/Serial/Data/Message/story_mes_en.txt", "KNOWN\thello\n")
+        p = self.package({"7": {"key": "KNOWN"}, "8": {"key": "KNOWN", "keys": ["KNOWN", "GONE"]}, "9": {"text": "Hi!"}})
+        self.assertEqual([f["key"] for f in lint.run(p)], ["lint/dialog/line:8"])       # a key with no text
+        p = self.package({"8": {"text": "Hi!"}})
+        self.assertEqual([f["key"] for f in lint.run(p)], ["lint/dialog/line:7", "lint/dialog/line:9"])
+
+    def test_the_base_translations_wording_is_not_shipped(self):
+        import snes_wording as W
+        story = "message/Assets/GameAssets/Serial/Data/Message/story_mes_en.txt"
+        write(self.van, story, "A\tThe old tower fell long ago.\nB\tWho goes there?\n")
+        write(self.port, story, "A\tThat tower has been a ruin since my grandfather's day!\n"
+                                "B\tThe old tower fell long ago.\n")
+        p = self.package({"7": {"text": "Bring four tablets to reach the end of the Rift."},
+                          "8": {"text": "Pip: That tower has been a ruin<P>\\nsince your grandfather's day!"}, "9": {"key": "A"}})
+        script = ["Old man: That tower has been a ruin since my grandfather's day!", "The old tower fell long ago."]
+        got = lint.wording(p, W.build(script))
+        # the mod's own line and the PR's (on another key) stay; the script's, whole or with a name changed, don't
+        self.assertEqual(sorted(f["key"] for f in got), ["lint/wording/A", "lint/wording/line:8"])
+
 
 class Scripts(Tmp):
     """The walk that found the Tycoon return (2026-12-18): a scene behind a story flag the port leaves clear, reached

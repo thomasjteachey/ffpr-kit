@@ -271,20 +271,32 @@ def _digest(k, b, norm):
     return hashlib.sha1(x.encode("utf-8") if isinstance(x, str) else x).hexdigest()[:16]
 
 
-def zero_shared(van, mod, records, norm=None):
+def zero_shared(van, mod, records, norm=None, same=None):
     """records: {key: ((van start, end), (mod start, end))} (a text asset's strings, both images) -> (van bytearray,
     mod bytearray, {key: digest}). Every vanilla record is zeroed (the data file carries none of vanilla's text), and
     a mod record equal to it too, so both read as empty and a port still sees it unchanged. The digest of the
     vanilla record tells a mod record that reads as it did (rezero). norm(key, bytes): what a port compares (the
-    shown text), when that isn't the bytes."""
+    shown text), when that isn't the bytes. same(key, van bytes, mod bytes): is the mod's record vanilla's in all but
+    a name? Then it is zeroed as an equal one is. What vanilla left behind a mod record's end (a shorter line written
+    over a longer one) is zeroed too, unless another record of the mod's was put there."""
     v, m, kept = bytearray(van), bytearray(mod), {}
+    own, tails = [], []
     for k, ((a, e), (c, d)) in records.items():
         if a is None or e <= a:
             continue
         kept[k] = _digest(k, van[a:e], norm)
         if c is not None and e - a == d - c and bytes(van[a:e]) == bytes(mod[c:d]):
             m[c:d] = bytes(d - c)
+        elif c is not None:
+            end = c + (bytes(mod[c:d]) + b"\0").index(0) if van[e - 1] == 0 else d
+            if same and same(k, bytes(van[a:e]), bytes(mod[c:d])):
+                tails.append((c, d))
+            else:
+                own.append((c, end))
+                tails.append((end, d))
         v[a:e] = bytes(e - a)
+    for c, d in cut([t for t in tails if t[0] < t[1]], own):
+        m[c:d] = bytes(d - c)
     return v, m, kept
 
 

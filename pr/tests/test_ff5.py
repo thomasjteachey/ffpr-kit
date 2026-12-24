@@ -410,6 +410,62 @@ class LineMapTest(unittest.TestCase):
         self.assertEqual(SL.place(mod, van, lmap), {"K2": "B!", "K4a": "D", "K4b": "E"})
         self.assertEqual(SL.place(mod, van, lmap, owned_lines={2}), {"K4a": "D", "K4b": "E"})
 
+    def test_a_vanilla_line_without_a_key_is_told_in_our_words(self):
+        import snes_line_map as SL
+        van = {1: "a", 2: "b"}
+        self.assertEqual(SL.rows({1: "a", 2: "b!"}, van, {}, own={1: "ours", 2: "no"}), {1: {"text": "ours"}, 2: {"text": "b!"}})
+
+    def test_place_goes_on_every_run_of_a_lines_text(self):
+        import snes_line_map as SL
+        got = SL.place({1: "A<P>\\nB"}, {1: "a"}, {1: ["K1", "K2"]}, also={1: [["L1"]]})
+        self.assertEqual(got, {"K1": "A", "K2": "B", "L1": "A<P>\\nB"})
+        self.assertEqual(SL.place({1: "A"}, {1: "a"}, {1: ["K"]}, also={1: [[f"L{n}"] for n in range(40)]}), {})  # a cry
+
+    def test_reworded_and_moved(self):
+        import snes_line_map as SL
+        self.assertTrue(SL.reworded("I'll never let anyone near the Walse Tower!", "I'll never let anyone near the Worus Tower!"))
+        self.assertTrue(SL.reworded("Lenna: Stop it, please!", "Reina:  Stop it, please!"))
+        self.assertFalse(SL.reworded("Steamship Key required.", "The door won't open."))
+        self.assertFalse(SL.reworded("Yes", "No"))
+        van = {1: "Welcome!", 2: "The king went north to the tower.", 3: "Where is he?"}
+        self.assertEqual(SL.moved({1: "Welcome!", 2: van[2], 3: van[2]}, van), {3: 2})
+        self.assertEqual(SL.moved({1: van[3]}, van), {})          # too short to be a sign
+
+    def test_the_map_files_two_versions(self):
+        import tempfile
+        import snes_line_map as SL
+        doc = {"version": 3, "lines": {"1": [["K1", 0.9], ["K2", 0.9]]}, "also": {"1": [["L"]]}, "own": {"2": "ours"}}
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "m.json")
+            SL.write(doc, p)
+            with open(p, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), doc)
+            self.assertEqual(SL.load(p, max_keys=1), {1: ["K1", "K2"]})            # a run is one line, however long
+            self.assertEqual((SL.load_also(p), SL.load_own(p)), ({1: [["L"]]}, {2: "ours"}))
+            SL.write({"version": 2, "lines": doc["lines"]}, p)
+            self.assertEqual(SL.load(p, max_keys=1), {})
+            self.assertEqual((SL.load_also(p), SL.load_own(p)), ({}, {}))
+
+    def test_every_line_has_text(self):
+        """The saved map: each of FF V's 2160 lines is told, by PR keys or in our words, and none in RPGe's."""
+        import ff5_line_map as LM
+        import snes_wording as W
+        keys, own = LM.load(min_score=0, max_keys=99), LM.load_own()
+        self.assertEqual(set(range(2160)) - set(keys) - set(own), set())
+        self.assertEqual(keys[412], ["N101_C00_055_01_02"])           # Walse's guard ("I'll never let anyone near...")
+        index = W.load(W.path("ff5"))
+        self.assertEqual({i: t for i, t in own.items() if W.share(t, index) >= W.COPIED}, {})
+        with open(os.path.join(HERE, "..", "data", "ff5_line_choices.json"), encoding="utf-8") as f:
+            hand = json.load(f)
+        self.assertEqual({int(i): t for i, t in hand["text"].items()}, own)
+        self.assertEqual({int(i): k for i, k in hand["keys"].items()}, {int(i): keys[int(i)] for i in hand["keys"]})
+
+    @unittest.skipUnless(HAVE_ROM and HAVE_DISASM, "needs the RPGe ROM and the disassembly's tables")
+    def test_the_wording_index_is_the_scripts(self):
+        import ff5_line_map as LM
+        import snes_wording as W
+        self.assertEqual(LM.wording(), W.load(W.path("ff5")))
+
     @unittest.skipUnless(HAVE_ROM and os.path.exists(os.path.join(HERE, "..", "data", "ff5_line_map.json")),
                          "needs the RPGe ROM and data/ff5_line_map.json")
     def test_vanilla(self):

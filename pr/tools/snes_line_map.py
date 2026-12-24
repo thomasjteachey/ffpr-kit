@@ -15,6 +15,8 @@ The map holds ids and keys only, nothing of the ROM. `load` keeps the pairs sure
 mod's changed lines on the PR keys of their vanilla lines; `rows` gives the event VM's dialogue rows.
 """
 import collections
+import difflib
+import functools
 import json
 import os
 import re
@@ -27,7 +29,10 @@ PR_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIN_SCORE = 0.22
 MIN_EVENT_PAIR = 0.08
 MIN_PLACE = 0.12        # a line against the talk keys of the PR NPC at its own NPC's place (a short, sure list)
+REWORDED = 0.7          # a mod's line with this share of the vanilla line's words in order is that line
+MOVED_WORDS = 5         # moved(): a line of fewer words is no sign of another line's text
 PLACE_SCORE = 0.25      # a pair sure enough to put a mod's text on
+ENGLISH_ONLY = 0.5      # an English pair that stands where the Japanese (when there is one) found nothing
 PLACE_MAX_KEYS = 4      # a line shared by more keys than this is no single scene
 STOP = set("a an the and or of to in on at is it i you he she we they me my your his her our their be was were are am "
            "this that there here what with for from but not no do did does have has had will would can could just so "
@@ -73,6 +78,14 @@ class Source:
 
     def words(self, text):
         return words(text)
+
+    def ja_codes(self):
+        """{SNES line id: [glyph code or snes_line_map_ja.NEWLINE]} of the game's Japanese ROM (a line has the same id
+        in every version), or None without one: then the lines are matched by their English alone."""
+        return None
+
+    choices = ""            # a table of lines settled by hand (add_choices), or ""
+    ja_fixed = {}           # glyph codes known beforehand: {code: text} (the hero's name: snes_line_map_ja.HERO)
 
 
 class RomSource(Source):
@@ -183,43 +196,46 @@ def story_lines(msg_dir, lang="en"):
     return out
 
 
-def _object_keys(doc, story, keys):
+def _object_keys(doc):
     """The message_key properties of a room layout's objects (what its NPCs say when talked to)."""
+    out = []
     for layer in doc.get("layers") or []:
         for o in layer.get("objects") or []:
             for p in o.get("properties") or []:
-                if p.get("name") == "message_key" and p.get("value") in story and p["value"] not in keys:
-                    keys.append(p["value"])
+                if p.get("name") == "message_key" and isinstance(p.get("value"), str):
+                    out.append(p["value"])
+    return out
 
 
-def room_scripts(room_dir, name, story):
-    """{script file: [story keys in row order]} of a PR room; its objects' own lines (message_key, in the event
-    layouts ev_*.json and entity_default.json) as one more entry, "<room>/objects"."""
-    d = room_dir(name)
-    out = {}
-    if not os.path.isdir(d):
-        return out
-    objects = []
-    for fn in sorted(os.listdir(d)):
-        if not fn.endswith(".json"):
-            continue
+@functools.lru_cache(maxsize=None)
+def _room_strings(d):
+    """((file, is it an object layout?, (the strings that may be story keys)), ...) of a PR room's folder"""
+    out = []
+    for fn in sorted(os.listdir(d)) if os.path.isdir(d) else ():
         layout = fn.startswith("ev_") or fn == "entity_default.json"
-        if not fn.startswith("sc_") and not layout:
+        if not fn.endswith(".json") or not (layout or fn.startswith("sc_")):
             continue
         try:
             with open(os.path.join(d, fn), encoding="utf-8") as f:
                 doc = json.load(f)
         except (OSError, ValueError):
             continue
+        found = _object_keys(doc) if layout else [s for m in doc.get("Mnemonics", []) for s in
+                                                  (m.get("operands") or {}).get("sValues") or []]
+        out.append((fn, layout, tuple(dict.fromkeys(found))))
+    return tuple(out)
+
+
+def room_scripts(room_dir, name, story):
+    """{script file: [story keys in row order]} of a PR room; its objects' own lines (message_key, in the event
+    layouts ev_*.json and entity_default.json) as one more entry, "<room>/objects"."""
+    out = {}
+    objects = []
+    for fn, layout, strings in _room_strings(room_dir(name)):
+        keys = [s for s in strings if s in story]
         if layout:
-            _object_keys(doc, story, objects)
-            continue
-        keys = []
-        for m in doc.get("Mnemonics", []):
-            for s in (m.get("operands") or {}).get("sValues") or []:
-                if s in story and s not in keys:
-                    keys.append(s)
-        if keys:
+            objects += [s for s in keys if s not in objects]
+        elif keys:
             out[f"{name}/{fn}"] = keys
     if objects:
         out[f"{name}/objects"] = objects
@@ -394,29 +410,145 @@ def build(source, verbose=True, tag="line map"):
     doc = {"version": 2, "min_score": MIN_SCORE,
            "lines": {str(i): sorted(ks, key=lambda x: order.get(x[0], 0)) for i, ks in sorted(keymap.items())}}
     complete_npc_lines(source, doc, all_scripts, sw, kw)
+    codes = source.ja_codes()
+    if codes:
+        rooms = {m: {k for row in al.get(m, []) for ks in room_scripts(source.room_dir, row[1], story).values() for k in ks}
+                 for m in source.maps()}
+        doc = by_japanese(source, doc, codes, sw, kw, rooms)
+    if source.choices and os.path.exists(source.choices):
+        add_choices(doc, source.choices)
     if verbose:
-        print(f"[{tag}] {len(keymap)} SNES lines -> {len(best_for)} PR keys ({dict(stats)}; "
-              f"SNES lines {len(texts)}, PR story keys {len(story)})")
+        print(f"[{tag}] {len(keymap)} SNES lines -> {len(best_for)} PR keys by English ({dict(stats)}); in all "
+              f"{len(doc['lines'])} lines on PR keys, {len(doc.get('own', ()))} in our own words, "
+              f"{len(doc.get('english', ()))} by English alone (SNES lines {len(texts)}, PR story keys {len(story)})")
     return doc
 
 
+def by_japanese(source, doc, codes, sw, kw, rooms):
+    """The line map matched through the Japanese (tools/snes_line_map_ja.py), the English one its start: version 3,
+    {"lines": {id: [[key, score], ...]}, "also": {id: [[key, ...], ...]}, "english": [id, ...]}. A line's keys are
+    the run that says it, in order; "also" holds the other runs with the same text (the same line in another room);
+    "english" lists the lines only their English ties (the Japanese found none)."""
+    import snes_line_map_ja as JA
+    ja = story_lines(source.msg_dir, "ja")
+    speakers = {}
+    path = os.path.join(source.msg_dir, "story_cha_ja.txt")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            speakers = {k: v for k, _, v in (row.rstrip("\n").partition("\t") for row in f) if v}
+    where = collections.defaultdict(set)
+    for m, keys in rooms.items():
+        for i in {i for seq in source.event_sequences(m) for i in seq} | set(source.npc_lines(m)):
+            where[i] |= keys
+
+    def prefer(i, keys):
+        """Of runs with the same Japanese: the one in the line's own rooms, then the one whose English is nearest."""
+        words_ = [w for k in keys for w in kw.get(k, ())]
+        return (sum(k in where[i] for k in keys) / len(keys) >= 0.5) + 0.9 * score(sw.get(i, []), words_)
+
+    pr = JA.Keys(ja)
+    anchors = {int(i): [k for k, _s in ks] for i, ks in doc["lines"].items()
+               if len(ks) <= 6 and all(s >= 0.4 for _k, s in ks)}
+    for last in (False, True):
+        table = dict(JA.learn(codes, ja, anchors, speakers), **source.ja_fixed)
+        text = {i: JA.decode(c, table) for i, c in codes.items()}
+        # the first pass only finds more lines to learn from: half of them do
+        found = JA.match(text if last else {i: t for i, t in text.items() if i % 2 or i in anchors}, pr, prefer)
+        anchors = {i: m.keys for i, m in found.items() if m.score >= 0.6}
+    lines, also, english = {}, {}, []
+    for i in sorted(set(found) | {int(i) for i in doc["lines"]}):
+        m = found.get(i)
+        if m and (m.score >= JA.SURE or JA.agrees(m, score(sw.get(i, []), [w for k in m.keys for w in kw.get(k, ())]))):
+            lines[str(i)] = [[k, m.score] for k in m.keys]
+            if m.others:
+                also[str(i)] = m.others
+        else:
+            # the English pairs: only the best ones stand without the Japanese
+            ks = [[k, s] for k, s in doc["lines"].get(str(i), ()) if s >= ENGLISH_ONLY]
+            if ks and (ks[0][1] == 1.0 or not text.get(i) or JA.related(text[i], [k for k, _s in ks], ja)):
+                lines[str(i)] = ks
+                english.append(i)
+    return {"version": 3, "min_score": doc["min_score"], "lines": lines, "also": also, "english": english}
+
+
+def add_choices(doc, path):
+    """The lines settled by hand (a game's data/<game>_line_choices.json) over the matched ones: "keys" {id: [PR key]}
+    become the line's pairs, "text" {id: our own words, for a line the PR has no key for} the map's "own" lines."""
+    with open(path, encoding="utf-8") as f:
+        hand = json.load(f)
+    settled = list(hand["keys"]) + list(hand["text"])
+    for i in settled:
+        doc["lines"].pop(i, None)
+        doc.get("also", {}).pop(i, None)
+    for i, keys in hand["keys"].items():
+        doc["lines"][i] = [[k, 1.0] for k in keys]
+    if "english" in doc:
+        doc["english"] = [i for i in doc["english"] if str(i) not in settled]
+    doc["lines"] = dict(sorted(doc["lines"].items(), key=lambda pair: int(pair[0])))
+    doc["own"] = dict(sorted(hand["text"].items(), key=lambda pair: int(pair[0])))
+
+
 def write(doc, path):
+    """The map file, a SNES line to a row."""
+    flat = lambda v: json.dumps(v, ensure_ascii=False)          # noqa: E731
+    parts = [f" {flat(k)}: " + ("{\n" + ",\n".join(f"  {flat(i)}: {flat(x)}" for i, x in v.items()) + "\n }"
+                               if isinstance(v, dict) and v else flat(v)) for k, v in doc.items()]
     with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(doc, f, indent=1, ensure_ascii=False)
-        f.write("\n")
+        f.write("{\n" + ",\n".join(parts) + "\n}\n")
 
 
 def load(path, min_score=PLACE_SCORE, max_keys=PLACE_MAX_KEYS):
-    """{SNES line id: [PR keys]}: the pairs sure enough to place text on (a line shared by many scenes, such as a
-    short cry, maps to too many keys to be one scene: left out)."""
+    """{SNES line id: [PR keys]}: the pairs sure enough to place text on. A map matched by English alone (version 2)
+    holds every key a line resembles: one that maps to too many (a short cry) is no single scene and is left out. One
+    matched through the Japanese (version 3) holds the run of keys that says the line, however long."""
     with open(path, encoding="utf-8") as f:
-        doc = json.load(f)["lines"]
+        doc = json.load(f)
+    runs = doc.get("version", 2) >= 3
     out = {}
-    for k, v in doc.items():
+    for k, v in doc["lines"].items():
         keys = [key for key, s in v if s >= min_score]
-        if keys and len(v) <= max_keys:
+        if keys and (runs or len(v) <= max_keys):
             out[int(k)] = keys
     return out
+
+
+def load_also(path):
+    """{SNES line id: [[PR key, ...], ...]}: the other runs of keys with a line's text (version 3)."""
+    with open(path, encoding="utf-8") as f:
+        return {int(k): v for k, v in json.load(f).get("also", {}).items()}
+
+
+def load_own(path):
+    """{SNES line id: text}: our own words for the lines the PR has no key for."""
+    with open(path, encoding="utf-8") as f:
+        return {int(k): v for k, v in json.load(f).get("own", {}).items()}
+
+
+def said(text):
+    """A line's words as they are read (PR message text): no speakers, no page or wait marks."""
+    t = re.sub(r"<[^>]*>|\\n|\\wait\[\d+\]", " ", text)
+    t = re.sub(r"(^|\s)\(?[A-Z][A-Za-z ]{0,14}\)?:\s", " ", t)
+    return re.findall(r"[a-z0-9']+", t.lower())
+
+
+def reworded(mod, van):
+    """Is a mod's line the vanilla one with a name changed or a word mended ("the Walse Tower" for "the Worus Tower")?
+    Then the PR's own line says it, and most of its words are the base translation's: it isn't the mod's own line."""
+    a, b = said(mod), said(van)
+    if a == b:
+        return bool(a)
+    return min(len(a), len(b)) >= 2 and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= REWORDED
+
+
+def moved(mod_texts, van_texts):
+    """{line id: vanilla line id} of a mod's lines that say another vanilla line's words: that line's PR keys (or our
+    words for it) say them."""
+    at = {}
+    for j, t in van_texts.items():
+        w = tuple(said(t))
+        if len(w) >= MOVED_WORDS:
+            at.setdefault(w, j)
+    return {i: at[w] for i, t in mod_texts.items() if t != van_texts.get(i) and (w := tuple(said(t))) in at}
 
 
 def pages(text):
@@ -425,27 +557,34 @@ def pages(text):
     return parts or [text]
 
 
-def place(mod_texts, van_texts, lmap, owned_lines=()):
+def place(mod_texts, van_texts, lmap, owned_lines=(), also=None):
     """{PR key: text} for the mod's lines on vanilla scenes: lines the mod changed whose ids map to PR keys, minus
     lines that play in maps the event VM owns (owned_lines: their ids). Texts are PR message text already. A line over
-    several keys gives each an even share of its pages (a key whose share is empty repeats the last page)."""
+    several keys gives each an even share of its pages (a key whose share is empty repeats the last page).
+    also: load_also's other runs with the line's text (they get it too); with it, a line said in more places or over
+    more keys than PLACE_MAX_KEYS is no single scene and goes on none."""
     out = {}
-    for i, keys in lmap.items():
+    for i, first in lmap.items():
         if i in owned_lines or i not in mod_texts or mod_texts[i] == van_texts.get(i):
             continue
+        runs = [first] + list((also or {}).get(i, ()))
+        if also is not None and max(len(runs), len(first)) > PLACE_MAX_KEYS:
+            continue
         ps = pages(mod_texts[i])
-        n = len(keys)
-        for k, key in enumerate(keys):
-            chunk = ps[k * len(ps) // n:(k + 1) * len(ps) // n] or ps[-1:]
-            out[key] = "<P>\\n".join(chunk)
+        for keys in runs:
+            n = len(keys)
+            for k, key in enumerate(keys):
+                chunk = ps[k * len(ps) // n:(k + 1) * len(ps) // n] or ps[-1:]
+                out[key] = "<P>\\n".join(chunk)
     return out
 
 
-def rows(mod_texts, van_texts, lmap, ids=None):
+def rows(mod_texts, van_texts, lmap, ids=None, own=None):
     """The event VM's dialogue rows {line id: {"key"/"keys"} or {"text"}} (PrKit/Events SnesEventPackage "dialog"):
     a line the mod left as it was shows the PR's own keys for it (the PR's translation: the SNES English isn't
-    shipped); a line the mod wrote or changed shows the mod's text (PR message text already). Vanilla lines with no
-    sure PR key get no row (the host shows a placeholder). ids: the lines to give rows (default: all of the mod's)."""
+    shipped); a line the mod wrote or changed shows the mod's text (PR message text already). A vanilla line with no
+    PR key shows own's text (load_own: our words for it); with neither it gets no row (the host shows a placeholder).
+    ids: the lines to give rows (default: all of the mod's)."""
     out = {}
     for i in (mod_texts if ids is None else ids):
         if i not in mod_texts:
@@ -455,6 +594,8 @@ def rows(mod_texts, van_texts, lmap, ids=None):
         elif i in lmap:
             keys = lmap[i]
             out[i] = {"key": keys[0]} if len(keys) == 1 else {"key": keys[0], "keys": keys}
+        elif own and i in own:
+            out[i] = {"text": own[i]}
     return out
 
 
