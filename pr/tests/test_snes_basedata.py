@@ -58,6 +58,16 @@ class BaseData(unittest.TestCase):
         self.assertEqual(bytes(m), bytes(4) + b"XXXX" + bytes(4))
         seed = bytes(m[:4]) + b"BBBB" + bytes(m[8:])         # a seed writes vanilla's string back
         self.assertEqual(BD.rezero(seed, recs, kept), bytes(12))
+
+    def test_zero_shared_leaves_none_of_vanillas_words_behind(self):
+        van = b"ABCDEFG\0" + b"HIJKLMN\0" + b"OPQRSTU\0"
+        # a shorter line over a longer one; another line of the mod's put in what the first left; a line barely changed
+        mod = b"xy\0DEFG\0" + b"zw\0kk\0N\0" + b"OPQrSTU\0"
+        recs = {"t:0": ((0, 8), (0, 8)), "t:1": ((8, 16), (8, 16)), "t:2": ((16, 24), (16, 24)),
+                "t:3": ((0, 3), (11, 14))}
+        _v, m, kept = BD.zero_shared(van, mod, recs, same=lambda k, a, b: k == "t:2")
+        self.assertEqual(bytes(m), b"xy" + bytes(6) + b"zw\0kk" + bytes(3) + bytes(8))
+        self.assertEqual(set(kept), set(recs))
         norm = lambda k, b: b.rstrip(b" ").decode()          # noqa: E731  (what a port compares)
         v, m, kept = BD.zero_shared(b"AB  ", b"AB  ", {"t:0": ((0, 4), (0, 4))}, norm)
         self.assertEqual(BD.rezero(b"AB\x20\x20", {"t:0": ((0, 4), (0, 4))}, kept, norm), bytes(4))

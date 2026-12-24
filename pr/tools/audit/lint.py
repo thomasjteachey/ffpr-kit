@@ -5,7 +5,10 @@ missing only when neither has it.
             over to (ChangeScript, the script after a map change, a fight or a timer) that no file holds; a line
             (Msg) whose key has no text in any message file
   object    an object of a room file the port wrote: a script id with no row in script.csv, a line key with no text
-  dialog    an event-VM port: a line the mod's reachable events show that the package gives no text
+  dialog    an event-VM port: a line the mod's reachable events or its people show that the package gives no text, or
+            gives a PR line that has none
+  wording   a text the port ships that is the base translation's wording (snes_wording.py's index of it), which no
+            port ships: the package's lines and the port's own message lines
 
 Each is something a player meets as a hang, a blank window or a scene that stops.
 """
@@ -126,23 +129,75 @@ def run(port):
                     out.append(finding(AUDIT, "object", f"{short(path)}:e{eid}:line", "medium",
                                        f"{rel(path)} object {eid} ({o.get('name', '')}): the line {key} has no text"))
     if port.pkg:
-        out += dialog(port)
+        out += dialog(port, texts)
+        out += wording(port)
     return out
 
 
-def dialog(port):
-    """An event-VM port: the lines the mod's reachable events show that the package has no text for."""
+def _npc_lines(ev, entry):
+    """Which of its own lines a person says: the numbers its events' NPC-line commands name."""
+    return sorted({ev.arg(c, "dlg") for e in ev.entry_events(entry) for x in ev.calls(e) for c in ev.cmds(x)
+                   if (ev.ops.get(c.op) or {}).get("name", "").startswith("npc_line")} - {None})
+
+
+def dialog(port, texts=()):
+    """An event-VM port: the lines the mod's reachable events and the people of its maps show that the package has no
+    text for (texts: the PR lines there are)."""
     from .events import Events
     ev = Events(port)
     table = port.pkg.get("dialog") or {}
-    missing = {}
+    shown = {}
     for e in sorted(ev.reachable()):
         for c in ev.cmds(e):
             row = ev.ops.get(c.op) or {}
             if row.get("prim") in ("message", "choice") and not row.get("name", "").startswith("npc"):
                 d = ev.arg(c, "dlg")
-                if d is not None and str(d & ev.mask) not in table:
-                    missing.setdefault(d & ev.mask, e)
-    return [finding(AUDIT, "dialog", f"line:{d}", "medium",
-                    f"the mod's line {d} (event {e}) has no text in the port: the window is blank or skipped", line=d, event=e)
-            for d, e in sorted(missing.items())]
+                if d is not None:
+                    shown.setdefault(d & ev.mask, f"event {e}")
+    for entry, row in sorted(ev.entries.items()):
+        said = row.get("npc_list")
+        for n in _npc_lines(ev, entry) if said else ():
+            if n < len(said):
+                shown.setdefault(said[n] & ev.mask, f"entry {entry}'s line {n}")
+    out = []
+    for d, where in sorted(shown.items()):
+        row = table.get(str(d))
+        keys = row.get("keys") or [row["key"]] if row and row.get("key") else []
+        gone = [k for k in keys if texts and k not in texts]
+        if row and (row.get("text") or keys) and not gone:
+            continue
+        why = f"is told by the PR line {gone[0]}, which has no text: the window is blank" if gone else \
+            f"has no text in the port: the game shows \"(SNES dialogue {d})\" (the VM's placeholder)"
+        out.append(finding(AUDIT, "dialog", f"line:{d}", "medium", f"the mod's line {d} ({where}) {why}", line=d,
+                           where=where))
+    return out
+
+
+def _own_lines(port):
+    """{key: text} of the port's message lines that aren't the game's, and the game's own lines"""
+    def read(root):
+        out = {}
+        d = os.path.join(root, *MESSAGE)
+        for path in _files(d, lambda f: f == "story_mes_en.txt") if os.path.isdir(d) else ():
+            with open(path, encoding="utf-8-sig", errors="replace") as f:
+                out.update((k, v) for k, t, v in (line.rstrip("\n").partition("\t") for line in f) if t)
+        return out
+    game, out = read(port.van), {}
+    for root in port.roots:
+        out.update((k, v) for k, v in read(root).items() if game.get(k) != v)
+    return out, set(game.values())
+
+
+def wording(port, index=None):
+    """The texts the port ships in the base translation's words (index: snes_wording's, default the game's own)."""
+    import snes_wording as W
+    if index is None:
+        path = W.path(port.pkg.get("game"))
+        if not os.path.exists(path):
+            return []               # a game whose mods build on no fan translation (or none indexed yet)
+        index = W.load(path)
+    texts, theirs = _own_lines(port)
+    texts.update((f"line:{i}", r["text"]) for i, r in (port.pkg.get("dialog") or {}).items() if r.get("text"))
+    texts = {k: t for k, t in texts.items() if t not in theirs}         # the PR's own English, on another key
+    return [finding(AUDIT, "wording", k, "high", f"{k} is the base translation's wording, not the PR's or the mod's own "
+                    f"({s:.0%} of its word runs): {texts[k][:80]!r}") for k, s in W.copied(texts, index)]
