@@ -335,8 +335,8 @@ namespace PrKit.Ff6
                 return R.Rate(true, rateCode, bangle, moogle);
             }
             LastStep = step;
-            int rateCode = Mod?.RateCode(step) ?? 0;
-            where = $"map {mapId} set {step.Set} code {rateCode}{relics}";
+            int code = Mod?.RateCode(step) ?? 0;
+            where = $"map {mapId} set {step.Set} code {code}{relics}";
             return R.Rate(false, code, bangle, moogle);
         }
     }
