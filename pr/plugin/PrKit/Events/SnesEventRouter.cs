@@ -303,23 +303,14 @@ namespace PrKit.Events
                                                              (t.EntityId > 0 && t.EntityId == eid)).ToList();
                 if (hits.Count == 0)
                 {
-                    if (here.Value.Pr.Cut.Contains(eid))
-                    {
-                        // the PR's reward, fight or scene where the SNES map has nothing (the mod took it out, or has it
-                        // elsewhere): the porter's list (FrontEnd.maps "cut")
-                        LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid}: the PR's own is cut, SNES map {here.Value.SnesMap} has nothing there";
-                        return false;
-                    }
-                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} has no SNES trigger: the PR's own";
-                    return true;
+                    return PrOwn(here.Value.Pr, eid, $"object {oid} entity {eid} has no SNES trigger on SNES map {here.Value.SnesMap}");
                 }
                 // story variants of one PR NPC: the SNES NPC whose show bit is set
                 var pick = hits.FirstOrDefault(t => t.Kind != "npc" || Shown(here.Value.Room, t)) ?? hits[0];
                 int ev = pick.Event;
                 if (pick.Gated && !Shown(here.Value.Room, pick))
                 {
-                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} for the NPC at ({pick.X},{pick.Y}), whose switch is off: the PR's own";
-                    return true;
+                    return PrOwn(here.Value.Pr, eid, $"object {oid} entity {eid} for the NPC at ({pick.X},{pick.Y}), whose switch is off");
                 }
                 if (pick.StandIn && !Shown(here.Value.Room, pick))
                 {
@@ -328,8 +319,7 @@ namespace PrKit.Events
                 }
                 if (pick.Pass && EventOf(ev, here.Value.SnesMap) == 0)
                 {
-                    LastRoute = $"map {MapScripts.MapId}: object {oid} entity {eid} on the step trigger at ({pick.X},{pick.Y}): entry {ev:X6} runs no event: the PR's own";
-                    return true;
+                    return PrOwn(here.Value.Pr, eid, $"object {oid} entity {eid} on the step trigger at ({pick.X},{pick.Y}): entry {ev:X6} runs no event");
                 }
                 // an event earlier in this room visit gave the NPC another talk event
                 var npc = pick.Kind == "npc" ? here.Value.Room.Npcs.FirstOrDefault(n => n.X == pick.X && n.Y == pick.Y && n.Event == pick.Event) : null;
@@ -345,6 +335,15 @@ namespace PrKit.Events
                 return false;
             }
             catch (Exception e) { Hooks.WarnOnce("snesev-route", e); return true; }
+        }
+
+        // the SNES map has nothing for this object now: the PR's own action, unless the porter cut it (FrontEnd.maps
+        // "cut": the PR's reward, fight or scene where the mod took it out, or has it elsewhere). -> whether it runs
+        static bool PrOwn(SnesEventPackage.PrRoom room, int entity, string why)
+        {
+            bool cut = room.Cut.Contains(entity);
+            LastRoute = $"map {MapScripts.MapId}: {why}: the PR's own{(cut ? " is cut" : "")}";
+            return !cut;
         }
 
         // the room change the running event waits to show (the room visit it belongs to, the PR's script)
