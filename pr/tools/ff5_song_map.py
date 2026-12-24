@@ -75,8 +75,7 @@ SONGS = {               # SNES song: PR bgm id
 # birds and insects: the PR stops the music in the same room (Map_30211) and its scene there plays this one.
 AMBIENCE = {0x45: 916}
 
-SOUNDS = {              # SNES sound: PR SE id. "scene": the PR's script at the same place; "ear": the recordings alone;
-                        # "role": what it is for, where no scene decides and nothing sounds like it
+SOUNDS = {              # SNES sound: PR SE id. "scene": the PR's script at the same place; "ear": the recordings alone
     1: 475,             # scene
     2: 120,             # scene: a crystal's sparkle
     6: 9,               # scene: the pub's door
@@ -90,12 +89,14 @@ SOUNDS = {              # SNES sound: PR SE id. "scene": the PR's script at the 
     58: 12,             # scene: a switch
     59: 133,            # scene
     60: 163,            # scene: the canal's gate
-    64: 919,            # role: the party spins out of a place (event 204), the PR's "dungeon_escape"
+    64: 227,            # scene: Teleport
+    69: 554,            # scene: Odin's time is up
     66: 113, 67: 11,    # scene
     74: 183,            # scene and ear
     81: 117,            # scene
     86: 217,            # scene and ear: thunder
     88: 115, 89: 158,   # scene
+    92: 293,            # scene: a castle blows up
     93: 915, 94: 155,   # scene: the wind drake's cries
     95: 131,            # scene
     96: 118, 98: 119,   # scene: Syldra
