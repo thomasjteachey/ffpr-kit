@@ -16,6 +16,9 @@ namespace PrKit
     //   fixture level ID|party LV            experience added (OwnedCharacterClient.AddExp) until that level: the game's
     //                                        own level-ups, so HP, MP and stats grow as they would in play
     //   fixture give CONTENT COUNT [...]     items into the inventory (OwnedItemClient.AddOwnedItem, content ids)
+    //   fixture gil N                        the party's gil is N (a price it can or can't pay)
+    //   fixture name ID NAME                 a character's name, as the naming window would set it
+    //   fixture spells                       the spells the party has learned, as the game keeps them (read only)
     //   fixture optimize ID|party            the game's own Optimize (SetStrongestEquip) from the inventory
     //   fixture job ID JOB                   a job released and taken (ReleaseJob + SwitchJob; FF V)
     //   fixture jobs                         the released jobs (the game's list: crystals, events; read only)
@@ -36,8 +39,8 @@ namespace PrKit
             registered = true;
             Harness.Register("pace", Pace, "pace [KEY1 KEY2 [frames [seconds]]]: walk back and forth (up/down, 24 frames each way) " +
                 "until the place's own random encounter starts or the time is up (90 s)");
-            Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | optimize ID|party | " +
-                "job ID JOB | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles | mount NAME | dismount]: put the game at a story point through its own calls " +
+            Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | gil N | name ID NAME | optimize ID|party | " +
+                "job ID JOB | spells | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles | mount NAME | dismount]: put the game at a story point through its own calls " +
                 "(party, levels by experience, items, Optimize, jobs, flags); items: how many of each content the party holds, " +
                 "and its gil (read only); vehicles: the save's vehicles as the game stores them (read only); no argument: the party");
         }
@@ -223,6 +226,22 @@ namespace PrKit
                     }
                     return "fixture give: " + string.Join(" ", given);
                 }
+                case "gil":
+                {
+                    if (a.Length != 2 || !int.TryParse(a[1], out int gil) || gil < 0) return "error: fixture gil N";
+                    var items = new OwnedItemClient();
+                    int had = UserDataManager.Instance().OwendGil;
+                    if (gil > had) items.AddGil(gil - had);
+                    else if (gil < had) items.RemoveGil(had - gil);
+                    return $"fixture gil: {had}->{UserDataManager.Instance().OwendGil}";
+                }
+                case "name":
+                {
+                    var who = a.Length == 3 ? Pick(a[1]) : null;
+                    if (who == null || who.Count == 0) return "error: fixture name ID NAME";
+                    foreach (var c in who) c.Name = a[2];
+                    return Describe();
+                }
                 case "optimize":
                 {
                     var who = a.Length == 2 ? Pick(a[1]) : null;
@@ -251,6 +270,14 @@ namespace PrKit
                     foreach (var j in UserDataManager.Instance().ReleasedJobs) if (j != null) ids.Add(j.Id);
                     ids.Sort();
                     return $"fixture jobs: released [{string.Join(",", ids)}]";
+                }
+                case "spells":
+                {
+                    var list = UserDataManager.Instance().OwnedMagicList;
+                    var ids = new List<int>();
+                    if (list != null) foreach (var id in list) ids.Add(id);
+                    ids.Sort();
+                    return $"fixture spells: [{string.Join(",", ids)}]";
                 }
                 case "learn":
                 {
@@ -320,7 +347,7 @@ namespace PrKit
                     return Describe();
                 }
             }
-            return "error: fixture [join|leave|level|give|optimize|job|learn|flags|heal]";
+            return "error: fixture [join|leave|level|give|gil|name|optimize|job|spells|learn|flags|heal]";
         }
     }
 }
