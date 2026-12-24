@@ -1,0 +1,237 @@
+"""The remaster's field scripts read without the game: what a script can do from a given story state.
+
+A script (sc_*.json) is a list of commands ("Mnemonics") with labels; jumps name a command's index. Read here:
+  Branch [flag, value, target] ("ScenarioFlagN", "=", "imm")   a story flag's test: one way when the flag's value is
+                                                               known, both ways when it isn't; any other variable both
+  BranchBy... [..]                    every operand that is a labelled command's index is a way it can go
+  Jump [target], Call [target] ... Return, SetPuppet [slot, entity, target]   (an actor's own routine)
+  ChangeScript "name"                 runs another script too (a scene sets its room up with the room's own);
+                                      Encount / EncountBoss / SetTimer / ChangeMap name the script that runs afterwards,
+                                      and ChangeMap ends this one
+  Exit                                the end
+Everything else is an effect, kept as (command, integer operands, text operands). The walk is over-approximate on
+purpose: it follows every way a script can go that the flags don't rule out, so "can't" is a sure answer and "can" may
+need the story state it doesn't model (party, items, the player's choice).
+"""
+import os
+from functools import lru_cache
+
+from .model import SERIAL
+
+FLAG_PREFIX = "ScenarioFlag"
+# s[0]: a script that runs later (after the fight, the timer, the map change)
+FOLLOWS = {"Encount", "EncountBoss", "SetTimer", "SetEventSkipMode", "ChangeMap"}
+EQUALS = ("＝", "=", "==")
+DIFFERS = ("≠", "!=", "<>")
+
+# what an effect is, for the audits: the commands that change what the player has or where the story is
+GIVES = {"GetItem", "TreasureBox"}
+PROGRESS = {"GetItem", "RemoveItem", "SetVehicle", "LoseVehicle", "Encount", "EncountBoss", "SetFlag", "ResetFlag",
+            "ChangeMap", "UseItem", "AddCondition", "RemoveGil", "OrganizePartySlot", "ChangePartySlot", "GoToTitle"}
+# ... that change what the player has, who is in the party or what they must fight: never right twice
+HEAVY = {"GetItem", "RemoveItem", "SetVehicle", "LoseVehicle", "Encount", "EncountBoss", "UseItem", "AddCondition",
+         "RemoveGil", "AddGil", "OrganizePartySlot", "ChangePartySlot", "GoToTitle"}
+LINES = {"Msg", "MsgFunfare", "Select"}
+SCENE = LINES | {"Move", "MoveTo", "FadeOut", "FadeIn", "PlayAnim", "CueAnim", "Shake", "Flash", "ColorFade", "Lerp",
+                 "HidePlayer", "ScreenEffect", "PlaySE"}
+JOB, JOIN, LEAVE = "ジョブ開放", "パーティ加入", "パーティ離脱"
+
+
+def flag_of(name):
+    """"ScenarioFlag2" -> segment 1 (the port's native_flags rows count segments from 0), or None."""
+    if name.startswith(FLAG_PREFIX) and name[len(FLAG_PREFIX):].isdigit():
+        return int(name[len(FLAG_PREFIX):]) - 1
+    return None
+
+
+class Result:
+    def __init__(self):
+        self.effects = set()      # (command, ints, texts)
+        self.reads = set()        # (segment, index) of the story flags tested
+        self.scripts = set()      # the scripts walked
+        self.missing = set()      # scripts named but not found
+        self.layers = set()       # the story layers (ev_*.json) it puts on the field (SetEntities)
+        self.ported = set()       # the scripts walked that the port wrote (its own edit of the remaster's)
+
+    def names(self):
+        return {e[0] for e in self.effects}
+
+    def of(self, *names):
+        return sorted(e for e in self.effects if e[0] in names)
+
+    def syscalls(self, prefix=""):
+        return sorted(e[2][0] for e in self.effects if e[0] == "SysCall" and e[2] and e[2][0].startswith(prefix))
+
+    def sets(self):
+        """{(segment, index): {values}} of the story flags it can set or clear."""
+        out = {}
+        for name, ints, texts in self.effects:
+            if name in ("SetFlag", "ResetFlag") and texts and flag_of(texts[0]) is not None and ints:
+                out.setdefault((flag_of(texts[0]), ints[0]), set()).add(int(name == "SetFlag"))
+        return out
+
+    def summary(self):
+        """What a person needs to know it does, shortest first."""
+        out = []
+        gets = self.of("GetItem")
+        if gets:
+            out.append("gives content " + ", ".join(f"{e[1][0]}x{e[1][1]}" for e in gets[:4]))
+        for prefix, word in ((JOB, "opens a job"), (JOIN, "adds a character"), (LEAVE, "removes a character")):
+            if self.syscalls(prefix):
+                out.append(word)
+        kit = [s for s in self.syscalls("KIT:")]
+        if kit:
+            out.append("kit call " + "; ".join(kit[:3]))
+        fights = self.of("Encount", "EncountBoss")
+        if fights:
+            out.append("starts battle " + ", ".join(str(e[1][0]) for e in fights[:4]))
+        if self.of("SetVehicle", "LoseVehicle"):
+            out.append("moves a vehicle")
+        warps = self.of("ChangeMap")
+        if warps:
+            out.append("warps to PR map " + ", ".join(str(e[1][0]) for e in warps[:4]))
+        sets = self.sets()
+        if sets:
+            out.append(f"sets {len(sets)} story flag(s)")
+        lines = self.of(*LINES)
+        if lines:
+            out.append(f"{len(lines)} line(s)")
+        return "; ".join(out) or ("a scene with no line" if self.names() & SCENE else "nothing a player sees")
+
+    def progress(self):
+        return bool(self.names() & PROGRESS or self.syscalls(JOB) or self.syscalls(JOIN) or self.syscalls(LEAVE)
+                    or self.syscalls("KIT:"))
+
+    def shows(self):
+        return bool(self.names() & SCENE)
+
+    def heavy(self):
+        return bool(self.names() & HEAVY or self.syscalls(JOB) or self.syscalls(JOIN) or self.syscalls(LEAVE)
+                    or self.syscalls("KIT:"))
+
+    def lines(self):
+        return len(self.of(*LINES))
+
+
+class Scripts:
+    """The scripts of one seed (the port's files over the game's), found by name."""
+
+    def __init__(self, seed):
+        self.seed = seed
+        self._index = None
+
+    def _all(self):
+        if self._index is None:
+            idx = {}
+            for root in [self.seed.van] + self.seed.roots:      # the port's last: it wins
+                if not os.path.isdir(root):
+                    continue
+                for group in os.listdir(root):
+                    if not group.startswith("map_"):
+                        continue
+                    base = os.path.join(root, group, *SERIAL, "Res", "Map")
+                    for d, _dirs, files in os.walk(base):
+                        for f in files:
+                            if f.startswith("sc_") and f.endswith(".json"):
+                                idx.setdefault(f[:-5], {})[os.path.relpath(d, base).replace("\\", "/")] = os.path.join(d, f)
+            self._index = idx
+        return self._index
+
+    @lru_cache(maxsize=None)
+    def path(self, name, room=None):
+        """A script's file by name: the room's own copy first, then its place's, then any."""
+        hits = self._all().get(name)
+        if not hits:
+            return None
+        if room:
+            place = "_".join(room.split("_")[:2])
+            for key in (f"{place}/{room}", place):
+                if key in hits:
+                    return hits[key]
+            near = sorted(k for k in hits if k.startswith(place + "/"))
+            if near:
+                return hits[near[0]]
+        return hits[sorted(hits)[0]]
+
+    def doc(self, name, room=None):
+        """A script's commands by name, or None."""
+        path = self.path(name, room)
+        return self._load(path) if path else None
+
+    def ported(self, name, room=None):
+        """Whether the port wrote that script (a file of the port's folder, not the game's)."""
+        path = self.path(name, room)
+        return bool(path) and self.seed.is_ours(path)
+
+    @staticmethod
+    @lru_cache(maxsize=None)
+    def _load(path):
+        import json
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("Mnemonics") or []
+
+    def run(self, name, flags=lambda seg, idx: None, room=None, into=None):
+        """Everything script `name` can do from its Main, with the story flags as flags(segment, index) gives them
+        (0, 1, or None for either). `into`: a Result to add to (several scripts as one)."""
+        res = into or Result()
+        todo = [(name, None)]
+        seen = set()
+        while todo:
+            sname, at = todo.pop()
+            ms = self.doc(sname, room)
+            if ms is None:
+                res.missing.add(sname)
+                continue
+            res.scripts.add(sname)
+            if self.ported(sname, room):
+                res.ported.add(sname)
+            if at is None:
+                at = next((i for i, m in enumerate(ms) if m.get("label") == "Main"), 0)
+            labelled = {i for i, m in enumerate(ms) if m.get("label")}
+            while 0 <= at < len(ms) and (sname, at) not in seen:
+                seen.add((sname, at))
+                m = ms[at]
+                op = m.get("mnemonic") or ""
+                o = m.get("operands") or {}
+                ints = tuple(o.get("iValues") or ())
+                texts = tuple(x for x in (o.get("sValues") or ()) if x)
+                if op in ("Exit", "Return"):
+                    break
+                if op == "Jump":
+                    at = ints[0] if ints else len(ms)
+                    continue
+                if op == "Branch":
+                    seg = flag_of(texts[0]) if texts else None
+                    target = ints[2] if len(ints) > 2 else None
+                    taken = None
+                    if seg is not None:
+                        res.reads.add((seg, ints[0]))
+                        v = flags(seg, ints[0])
+                        if v is not None and len(texts) > 1 and texts[1] in EQUALS + DIFFERS:
+                            taken = (v == ints[1]) == (texts[1] in EQUALS)
+                    if target is not None and taken is not False:
+                        todo.append((sname, target))
+                    if taken is True:
+                        break
+                elif op.startswith("BranchBy"):
+                    todo.extend((sname, t) for t in ints if t in labelled)
+                elif op == "Call" and ints:
+                    todo.append((sname, ints[0]))
+                elif op == "SetPuppet":
+                    if len(ints) > 2 and ints[2] in labelled:
+                        todo.append((sname, ints[2]))
+                elif op in ("ChangeScript", "ChangeScriptAtOnTrigger"):
+                    res.effects.add((op, ints[:2], texts[:1]))
+                    if texts:                      # the room's own script set up again, then this one goes on
+                        todo.append((texts[0], None))
+                else:
+                    if op in FOLLOWS and texts:
+                        todo.append((texts[0], None))
+                    if op == "SetEntities":
+                        res.layers.update(texts)
+                    elif op and op != "Nop":
+                        res.effects.add((op, ints[:5], texts[:2]))
+                    if op == "ChangeMap":
+                        break                      # the map changes: the script ends there
+                at += 1
+        return res

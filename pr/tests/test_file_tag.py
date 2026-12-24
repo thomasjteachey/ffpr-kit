@@ -31,5 +31,29 @@ class FileTag(unittest.TestCase):
             self.assertTrue(files[95].endswith("/sc_ai_mod_095.json"))
 
 
+class ProfileTag(unittest.TestCase):
+    """A mod's profile says its tag (profiles.Profile.file_tag): tools/port.py sets prdata.FILE_TAG for its port."""
+
+    def tearDown(self):
+        P.FILE_TAG = None
+
+    def test_the_profiles_tag_wins_over_the_variable(self):
+        P.FILE_TAG = "mod"
+        with mock.patch.dict(os.environ, {"PRKIT_FILE_TAG": "other"}):
+            self.assertEqual(P.file_tag(), "mod")
+
+    def test_no_profile_tag_leaves_the_variable_and_the_default(self):
+        P.FILE_TAG = None
+        with mock.patch.dict(os.environ, {"PRKIT_FILE_TAG": "other"}):
+            self.assertEqual(P.file_tag(), "other")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("PRKIT_FILE_TAG", None)
+            self.assertEqual(P.file_tag(), "bnw")
+
+    def test_the_generic_profile_names_no_tag(self):
+        import profiles
+        self.assertIsNone(profiles.Profile.file_tag)
+
+
 if __name__ == "__main__":
     unittest.main()

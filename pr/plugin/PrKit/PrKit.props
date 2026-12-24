@@ -75,6 +75,14 @@
     <Reference Include="$(GameDir)\BepInEx\core\0Harmony.dll" Private="false" />
     <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false" />
   </ItemGroup>
+  <!-- a build told which kit commit it compiles (-p:PrKitCommit=<sha>) carries it as assembly metadata; a bug report's
+       report.json names it per plugin (BugReport.cs). Without the property nothing is added: builds stay byte-for-byte. -->
+  <ItemGroup Condition="'$(PrKitCommit)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>PrKitCommit</_Parameter1>
+      <_Parameter2>$(PrKitCommit)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
   <Target Name="PrKitCheckGame" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="'$(GameDir)' == ''"
            Text="No folder for $(PrGame): run `.venv/Scripts/python tools/kit.py games --write-props` (Steam's library list), or build with -p:GameDir=..." />

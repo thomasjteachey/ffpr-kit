@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The kit's SNES event VM run offline for the port audit (tools/audit/compare.py): the game-free part (dialect,
+       package, state, VM) compiled as it is in a plugin, with a host that records instead of the PR engine.
+       Not shipped. Built by the audit: dotnet build -c Release -p:KitEvents=<kit>/pr/plugin/PrKit/Events -o <out> -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="$(KitEvents)\SnesEventDialect.cs" />
+    <Compile Include="$(KitEvents)\SnesEventPackage.cs" />
+    <Compile Include="$(KitEvents)\SnesEventState.cs" />
+    <Compile Include="$(KitEvents)\SnesEventVm.cs" />
+    <Compile Include="$(KitEvents)\PrScriptBuilder.cs" />
+  </ItemGroup>
+</Project>

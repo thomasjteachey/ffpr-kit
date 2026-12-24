@@ -84,6 +84,13 @@ namespace PrKit
                 return false;
             }
             Tag = tag;
+            // every kit copy's save tag, for whichever copy makes a bug report (BugReport finds the tagged saves by it)
+            lock (AppDomain.CurrentDomain)
+            {
+                if (AppDomain.CurrentDomain.GetData(BugReport.SaveTagsKey) is not List<string> tags)
+                    AppDomain.CurrentDomain.SetData(BugReport.SaveTagsKey, tags = new List<string>());
+                if (!tags.Contains(tag)) tags.Add(tag);
+            }
             h.Patch(m, prefix: new HarmonyMethod(typeof(ModSaves), nameof(ConvertSha256_Prefix)));
             var path = AccessTools.Method(typeof(Last.Management.SaveSlotManager), "GetSavePath");
             if (path != null) h.Patch(path, postfix: new HarmonyMethod(typeof(ModSaves), nameof(GetSavePath_Postfix)));

@@ -14,6 +14,8 @@
     "  package_leave_out  plugin-folder paths the zip leaves out (made on the player's machine from their game);",
     "                     package_magicite false: the Magicite folder too; player_setup: the script the plugin",
     "                     runs to make them (the packager checks the plugin's DLL names it)",
+    "  package_complete   true: the zip holds the whole Magicite folder, so its release manifest lets an installer",
+    "                     remove anything else there (never for a mod that writes seeds or made files into it)",
     "  readme_note   extra paragraph in the package README"
   ],
   "mods": {}

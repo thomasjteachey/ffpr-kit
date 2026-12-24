@@ -12,6 +12,7 @@ import ff6snes as S
 import groups as G
 import idmap as M
 import learn
+import port_misses
 import port_specials
 import prdata as P
 
@@ -363,6 +364,7 @@ class EffectPorter:
         self.log(f"equipment effects: armor {len(self.changed['armor'])}, weapons {len(self.changed['weapon'])}, "
                  f"new function groups {len(self.changed['function_group'])}, new condition rows {len(self.changed['condition_group'])}")
         self.log(f"  not portable as data (need plugin): {dict(self.unknown.most_common())}")
+        port_misses.REC.add_unknown("effects", self.unknown)
         return self.changed
 
 

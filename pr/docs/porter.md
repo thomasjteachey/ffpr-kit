@@ -36,7 +36,7 @@ Opt-in profile options for what a mod changes in its code rather than its data (
 - `port_exp_table = True`: the mod's character EXP curve (SNES ED/8220, 99 words, x8 cumulative) onto exp_table
   group 1, up to the mod's last non-zero entry; later levels kept non-decreasing. A level cap goes through
   `game_constants` (`MAX_LV`). BNW: level 2 at 64 (the PR's 32), cap 50 (2026-11-21).
-- `sync_monster_copies = True`: the PR's Coliseum copies of monsters (500+) take their regular's ported stats.
+- `sync_monster_copies = True`: the PR's Coliseum copies of monsters (500+) take their regular's ported stats. A copy a story fight uses (an SNES formation's party, 1-576: White-D 611 in Fanatics' Tower, Chaser 551, Ifrit 552) takes its regular's steals, drops, EXP and gil too; Coliseum copies keep their own.
 
 `port_bnw.py` is a wrapper for `port.py bnw`. Test any port with
 `PR_MOD=<ModName> pr/.venv/Scripts/python -m unittest discover -s pr/tests`.

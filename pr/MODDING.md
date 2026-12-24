@@ -104,6 +104,33 @@ ports share (an event flag allocation in `data/`) are written to a temporary fil
 Its log prints mod names and SNES text: with the output redirected to a file, set
 `PYTHONIOENCODING=utf-8`, or a cp1252 console encoding error stops the port half-way.
 
+**What the port could not carry over** (`tools/port_misses.py`, 2026-12-23). The porter builds each spell on a
+vanilla template row and converts values with tables learned from vanilla; when a mod's value has no translation
+the template's stays. Every port now ends by writing `port_misses.json` beside `port_report.txt`:
+
+- `kept`: a spell whose SNES field (accuracy, elements, targets, mp, power; any other field when no battle
+  column moved) differs from its template's while the PR columns that field decides still hold the template's.
+- `twins`: a PR row no SNES record reaches (a monster's variant of a spell, a Coliseum or story copy of a
+  monster) that shares its name with a row the port changed and kept vanilla's value where vanilla had the two
+  equal.
+- `unknown`: the porters' "not portable as data" counters, and a step the port skipped after an error
+  (`steps: room overlays skipped (MemoryError)`).
+- `lookups` (not gated): each learned lookup that had no entry, with its rows.
+
+`kit.py port-misses show <port>` lists them. `kit.py port-misses check <port> --accepted
+pr/data/port_misses_accepted.json` exits 1 on an entry the mod's accepted list doesn't hold; `accept` writes
+that list (each entry with a `why`; a key may be a pattern, `monster:5*`). With no accepted list the check
+passes and says nobody reviewed the entries. Chests, Coliseum wagers and monster places are not in the list.
+
+**Two ports compared** (`tools/port_diff.py`): `kit.py port-diff A B`, each a port folder or a player zip (a
+zip's Magicite folder lines up with a port folder). Master tables are compared by row id and column, text files
+by message key, JSON by value; a file that only reformats is the same. `--only ability.csv`, `--json OUT`,
+`--exit-code`.
+
+**The mod's own file names** (`profile.file_tag`): the tag in `sc_ai_<tag>_NNN`, `<tag>_chests.json` and the
+other files a port names itself. Set it in the profile to what the mod's released folders use; `PRKIT_FILE_TAG`
+still works for tools that write those files outside a port.
+
 Opt-in text a profile can ask for: `monster_names = True` (`tools/port_names.py`: the mod's monster
 names onto the PR's keys, a key of its own for a monster whose PR key another monster shares; with
 `rename_all` every monster's, else only those the mod renamed); a `rage_descriptions()` method
@@ -1159,6 +1186,69 @@ every PR):
   A no-graphics headless run never paints, so it can't catch this. `kit.py check <mod>` reads the
   built DLL and names every stripped method it calls (needs `ilspycmd`).
 
+### Battle ledger and bug reports (`PrKit/BattleLedger.cs`, `PrKit/BugReport.cs`)
+
+A player's "this fight did something odd" can't be reproduced without a record of the fight. Every plugin on a
+`FeatureHost` gets both of these with no code (FF IV, V and VI builds; `Last.*` types only):
+
+- **The ledger** keeps the newest 4,000 rows of battle history in memory. Nothing is written per hit. Row kinds:
+  - `battle`: a battle began (the party and the monsters with their HP) or ended (the judgment).
+  - `act`: an action started executing. Attacker (`atk_side` P/E, `atk_id` character or monster id, `atk_slot`,
+    name), `command`, `ability`, and that ability's master data: `power` (`standard_value`), `accuracy`
+    (`accuracy_rate`), `hits` (`attack_count`), `ability_type`, `element`; the item used; its target or target list;
+    `mp_spent` as a note.
+  - `hit`: one damage, healing or miss number on one target. The action's columns again, `result` (hit, crit, miss,
+    heal), the game's `hit_type`, `value` as the popup got it (negative for an absorbed hit), `value_kind` (hp/mp),
+    `tgt_hp_before`, `tgt_hp_after`, `tgt_hp_max`, `st_added`, `st_removed`. `src` says how the attacker was found:
+    `function` (the popup's own battle function), `act` (the action executing, when the unit is one of its targets),
+    or empty (a poison or regen tick).
+  - `status`: a unit's statuses changed and no hit row showed it (a status-only spell, a timer). Written when the
+    next action starts.
+  The game applies an action's results before the action plays and long before it shows their numbers, so the HP
+  columns are sampled, not read from the hit: the ledger reads every unit's HP once a frame. `tgt_hp_after` is the
+  HP when the number appeared; `tgt_hp_before` is the HP before the newest change seen up to the action's start
+  (the action's own result), or the HP at its start when nothing had changed yet. All of one action's hits on a
+  target share both. A change nothing showed (a mod or the harness writing HP directly) just before an action
+  counts as that action's.
+- **The bug report**: F11 writes `<game>/BepInEx/bugreports/<yyyyMMdd-HHmmss>.zip` and shows the path on screen (where
+  the plugin's runner calls `Features.OnGUI()`) and in the log. Nothing is uploaded. The zip holds `ledger.csv`,
+  `report.json` (the game, map, position and battle; every BepInEx plugin with its version and DLL hash; the kit; the
+  Magicite folders; the active seed for a mod on the kit's seed library), `LogOutput.tail.log` (the last 512 KB of
+  BepInEx's log), `saves/` (read-only copies of the current slot's save, the newest saves beside it, and their
+  sidecars) and `bundle-notes.txt` when something was left out. The log tail and `report.json` can name the player's
+  Windows user folder, so the zip is for sending to the mod's author, not for posting in public.
+
+Config, in any kit plugin's file (the first plugin that changes a key decides for the process):
+
+| `[Kit]` key | Default | |
+| --- | --- | --- |
+| `BattleLedger` | `true` | `false` stops the recording. |
+| `BattleLedgerCsv` | `false` | Also append every row to `BepInEx/battle_ledger.csv` as it happens (a file with other columns is kept aside). |
+| `BugReportKey` | `F11` | A Unity key name; `None` turns the key off. On a Steam Deck, map a back button to it in Steam Input. |
+
+Harness: `ledger [rows]` answers with the newest rows as CSV (`ledger clear`, `ledger note <key> <value>`,
+`ledger record <kind> <text>`), and `bugreport [reason]` writes a zip and answers with its path.
+
+A mod adds what only it knows. Every call is safe from any plugin, whichever plugin's kit copy owns the ledger, and
+does nothing when no ledger runs:
+
+```csharp
+BattleLedger.Column("bnw_factor");                    // at load: a CSV column of its own (other notes share "notes")
+BattleLedger.NoteNext(target, "bnw_factor", "1.5");   // when a hit is calculated: onto that target's next hit row
+BattleLedger.Note("proc", "Wind Slash");              // onto the newest row
+BattleLedger.Record("morph", "Terra reverted");       // a row of the mod's own kind
+BugReport.AddInfo("data_version", () => "3.0-frc");   // a fact for report.json
+BugReport.AddFile("mymod/state.json", () => path);    // a file copied into the zip (null: none now)
+string zip = BugReport.Create("the player's menu entry");
+```
+
+`NoteNext` keeps a short queue per target: a key noted a second time starts the notes of that target's following
+hit, so a multi-hit action's calculations line up with its numbers. A plugin without a `FeatureHost` (BNW) calls
+`BattleLedger.Bind(Config)`, `BugReport.Bind(Config)`, `BattleLedger.Start(harmony)` and `BugReport.Start(harmony)`
+at load, `BattleLedger.Update()` and `BugReport.Update()` every frame, and `BugReport.OnGUI()` for the on-screen
+line. A build made with `-p:PrKitCommit=<sha>` carries the kit's commit, and `report.json` names it per plugin.
+The ring, the CSV and the zip's file plan are tested offline (`PrKit.Tests`: `LedgerChecks`).
+
 ## Testing
 
 - Offline, in seconds: `.venv/Scripts/python -m unittest discover -s tests` (each scaffolded mod gets
@@ -1237,6 +1327,17 @@ that needs copies of game files makes them on the player's machine from their ow
 `extract.py`'s on all 2,374 of FF6's text bundles, 30 s), and modkit.json's `package_leave_out` /
 `package_magicite: false` keep the made parts out of the zip. `player_setup` names the script the
 plugin runs to make them; the packager refuses the mod until the plugin's DLL names it.
+
+Every zip `kit.py package` writes holds a release manifest (`tools/prkit/manifest.py`, 2026-12-23):
+`BepInEx/plugins/<Mod>/release_manifest.json` with the mod, its version, the kit commit and the mod
+repository's commit it was built from, the port's miss counts, and each file's SHA-256. `kit.py manifest <zip>`
+prints it; `kit.py manifest <zip> --stamp --mod <mod> [--kit SHA] [--source SHA]` writes one into a zip put
+together another way (an earlier zip with a new DLL). An installer that reads it removes what the last install
+listed and this one doesn't (`manifest.stale`), so a release that renames or drops files leaves none behind.
+A mod whose zip holds its whole Magicite folder says so with modkit.json `"package_complete": true`: the
+manifest's `complete` then names that folder, and an installer also removes anything there the zip doesn't hold.
+Never for a seed mod (its seeds live in that folder) or a mod with `player_setup`. The release gate's build
+identity doesn't count the manifest, so stamping a tested zip changes nothing it checks.
 
 Worlds Collide is public (2026-11-12, the user: "just make a github release and make the entire WC
 thing public"): https://github.com/thomasjteachey/ff6pr-worlds-collide. `tools/wc_publish.py`
