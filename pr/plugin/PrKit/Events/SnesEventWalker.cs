@@ -124,12 +124,7 @@ namespace PrKit.Events
                         foreach (var a in HarnessFixture.Learned(c)) p.Abilities.Add(a);
                         foreach (var a in LearnAbility.Taught(c.characterStatusId)) p.Taught.Add(a);
                     }
-#if FF4_BUILD
-                foreach (var c in HarnessFixture.Party()) p.Party.Add(c.characterStatusId);     // (FF IV has no party list call)
-#else
-                var party = udm.GetPartyMemberData();
-                if (party != null) foreach (var c in party) if (c != null) p.Party.Add(c.characterStatusId);
-#endif
+                foreach (var c in PartyState.Members()) p.Party.Add(c.characterStatusId);
             }
             p.Cell = SnesEventRunner.PlayerCell() ?? (-1, -1);
             return p;
