@@ -156,12 +156,13 @@ def port_characters(van, bnw, tables, messages=None):
             messages[f"MSG_CHAR_NAME_{cb.id + 1:02d}"] = cb.name
     # profile.guest_commands (a mod's `o`): the guests' commands too (SNES 16-27: Ghosts, Moogles, ...;
     # PR rows 17-28); profile.guest_gear: their starting equipment
+    guests = list(zip(S.characters(van)[16:28], S.characters(bnw)[16:28]))
     if getattr(PROFILE, "guest_gear", False):
-        for cv, cb in zip(S.characters(van)[16:28], S.characters(bnw)[16:28]):
+        for cv, cb in guests:
             if M.character(cb.id) in cs.rows:
                 port_starting_gear(cv, cb, cs[M.character(cb.id)], changed)
     if getattr(PROFILE, "guest_commands", False):
-        for cv, cb in zip(S.characters(van)[16:28], S.characters(bnw)[16:28]):
+        for cv, cb in guests:
             row = cs.rows.get(M.character(cb.id))
             if row is None or cv.commands == cb.commands:
                 continue
