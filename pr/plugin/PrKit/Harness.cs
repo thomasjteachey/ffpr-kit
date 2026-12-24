@@ -79,8 +79,8 @@ namespace PrKit
         static bool idleQuitting;
         static void Touch() => Interlocked.Exchange(ref lastActivity, Environment.TickCount64);
 
-        // the press under way: its key (by pointer), first frame, release frame, quiet-until frame
-        static IntPtr pressKey = IntPtr.Zero;
+        // the press under way: its key (by pointer) and a second one held with it, first frame, release frame, quiet-until frame
+        static IntPtr pressKey = IntPtr.Zero, pressWith = IntPtr.Zero;
         static int pressFrom, pressUntil, quietUntil, waitUntil;
 
         // in a class of its own: the game's Key type loads on the first press, not with Harness, so code that only
@@ -429,9 +429,14 @@ namespace PrKit
 
         static string StartPress(string[] parts, int frame)
         {
-            if (parts.Length < 2 || !KeyNames.All.TryGetValue(parts[1], out var key)) return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}";
+            // "cancel+right": two keys at once
+            var names = parts.Length < 2 ? new[] { "" } : parts[1].Split('+');
+            Func<Key> with = null;
+            if (!KeyNames.All.TryGetValue(names[0], out var key) || names.Length > 2 || (names.Length == 2 && !KeyNames.All.TryGetValue(names[1], out with)))
+                return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}, or two of them as KEY+KEY";
             int hold = parts.Length > 2 && int.TryParse(parts[2], out var hv) ? Math.Max(1, hv) : 3;
             pressKey = key().Pointer;
+            pressWith = with?.Invoke().Pointer ?? IntPtr.Zero;
             pressFrom = frame + 1;
             pressUntil = pressFrom + hold;
             quietUntil = pressUntil + 3;
@@ -474,8 +479,9 @@ namespace PrKit
             {
                 var error = StartPress(new[] { "hold" }.Concat(a).ToArray(), Time.frameCount);
                 return error ?? $"holding {a[0]} for {pressUntil - pressFrom} frames";
-            }, "hold <key> <frames>: start a timed key hold and allow other commands while the key is down");
+            }, "hold <key>[+<key>] <frames>: start a timed key hold and allow other commands while the key is down");
             Add("state", _ => State(), "state: scene, map, battle, script");
+            Add("uitext", HarnessUiText.Read, "uitext [regex]: the text on screen, a line of the screen each, top to bottom (> where a menu cursor points)");
 #if FF6_BUILD
             Add("eventstate", Ff6.HarnessStory.ReadEventState,
                 "eventstate [CATEGORY:INDEX|item:CONTENT_ID ...]: read the active party, gil, flags and item counts");
@@ -1941,7 +1947,7 @@ namespace PrKit
 
         // --- the injected presses ---------------------------------------------------------------------
 
-        static bool Is(Key key) => pressKey != IntPtr.Zero && key != null && key.Pointer == pressKey;
+        static bool Is(Key key) => pressKey != IntPtr.Zero && key != null && (key.Pointer == pressKey || key.Pointer == pressWith);
 
         public static bool KeyDown_Prefix(Key key, ref bool __result)
         {
