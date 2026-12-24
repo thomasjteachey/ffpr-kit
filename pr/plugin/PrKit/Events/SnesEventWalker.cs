@@ -68,7 +68,7 @@ namespace PrKit.Events
         // a step case (target c<x>,<y>: a PR cell): the cell, the key that walks onto it and the router's count before
         static (int X, int Y)? cell;
         static string walkKey;
-        static int walkRouted;
+        static int walkRouted, walkTaps;
         static float since, limit, started;
         static bool inFight, stuckSaid;
         static int dead, heldFights;
@@ -445,7 +445,7 @@ namespace PrKit.Events
                             // a step trigger by cell: the party beside the cell, then one step onto it with the key held,
                             // so the game's own step report starts the router (SnesEventRouter.Stepped)
                             if (fc?.player == null) { lines.Add("absent"); Finish(); return; }
-                            walkRouted = SnesEventRouter.Routed;
+                            walkRouted = SnesEventRouter.Routed; walkTaps = 0;
                             walkKey = null;
                             if (!SnesEventRunner.Walkable(fc, fc.player, to.X, to.Y))
                             {
@@ -510,9 +510,17 @@ namespace PrKit.Events
                             Go(Phase.Run);
                             return;
                         }
-                        if (!there && waited < 4f) { Harness.HoldKey(walkKey, 2); return; }
+                        // one tap a cell: a hold asked again every frame never starts (it begins on the next frame)
+                        if (!there && waited < 4f) { if (walkTaps++ % 45 == 0) Harness.HoldKey(walkKey, 8); return; }
                         if (there && quiet++ < 30) return;       // on the cell: the step's report comes when it ends
-                        lines.Add(there ? "own nothing answers" : $"stuck the party didn't reach the cell (at {at?.X},{at?.Y})");
+                        if (there) { lines.Add("own nothing answers"); Go(Phase.Run); return; }
+                        // the walk didn't get there (a cell the keys can't reach from its neighbour): the party is put
+                        // on it and the router asked as a step would ask it; the record says so
+                        lines.Add($"placed the walk stopped at {at?.X},{at?.Y}");
+                        var wfc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+                        if (cell != null && wfc != null) Place(wfc, cell.Value.X, cell.Value.Y);
+                        lines.Add(SnesEventRouter.Stepped("placed") ? "routed " + SnesEventRouter.LastRoute.Replace(';', ',')
+                                                                     : "own nothing answers");
                         Go(Phase.Run);
                         return;
                     }
