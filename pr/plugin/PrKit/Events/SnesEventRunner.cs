@@ -126,7 +126,7 @@ namespace PrKit.Events
         static bool persisted, commands;
 
         // the kit's own script commands (SysCall "KIT:...") that the package's PR ops use (the porter's translation of
-        // tiles, shops, unequips, timers, level averages), answered while a package is loaded. A timer's expiry event runs on the VM:
+        // tiles, shops, unequips, timers, parties, level averages), answered while a package is loaded. A timer's expiry event runs on the VM:
         // the package writes its script as "snesev:<event address>".
         static void EnableScriptCommands(HarmonyLib.Harmony h)
         {
@@ -135,15 +135,13 @@ namespace PrKit.Events
             Func<bool> loaded = () => Package != null;
             ItemEvents.Enable(h, loaded);      // items whose field use runs an event (package "item_events")
             NativeStoryFlags.Enable(h);        // the remaster's scenario flags for scenes the VM plays (package "native_flags")
+            MissingActors.Enable(h, loaded);   // a translated scene's extra the room hasn't loaded is left out
 #if FF5_BUILD || FF6_BUILD
             FieldShops.Enable(h, loaded);
 #endif
 #if FF6_BUILD
-            PrKit.Ff6.FieldTiles.Enable(h, loaded);
-            PrKit.Ff6.FieldEquip.Enable(h, loaded);
-            PrKit.Ff6.FieldTimers.Enable(h, loaded);
+            PrKit.Ff6.EventCommands.Enable(h, loaded);
             PrKit.Ff6.FieldTimers.Starters["snesev"] = TimerEvent;
-            PrKit.Ff6.SnesRecruitLevels.EnableLevelAverage(h, loaded);
 #endif
             // test runs (snesev positions on): where everyone stands once a waited object queue is done, for the SNES
             // comparison (tools/event_vm_compare.py); the argument is the SNES address the event goes on at

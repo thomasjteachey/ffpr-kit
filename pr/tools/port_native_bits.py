@@ -141,6 +141,18 @@ class Scenes:
         return None
 
 
+def rule_until(bit, flag, game="ff6", script=None):
+    """The remaster's battle script behind battle bit `bit` (data battle_bits), its rule off once the story flag
+    (category, index) is set: for a mod whose events clear the bit for good at a point of the story. `script`: the
+    mod's copy (vanilla's when None). -> (the script's name, the script)."""
+    r = next(r for r in rules(game)["battle_bits"] if r["bit"] == bit)
+    script = script or Sc.load_path(_script_file(r["pr_script"]))
+    at = next(i for i, m in enumerate(script["Mnemonics"]) if m["mnemonic"] == "SysCall"
+              and m["operands"]["sValues"][0] == r["syscall"])
+    Sc.hook(script, at, f"battle_rule_{bit}", [Sc.op("Branch", i=[flag[1], 1, at], s=[flag[0], "＝", "imm"])])
+    return r["pr_script"], script
+
+
 def port(rom_path, out, log=print, game="ff6", van_rom=None):
     """Stage the remaster's scripts and chests for the mod's native-bit changes; return the SNES triggers handled
     [(SNES map, entry)] (the event binder leaves those alone)."""

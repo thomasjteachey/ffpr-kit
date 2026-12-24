@@ -43,7 +43,7 @@ namespace PrKit
     // a handler that returns null is called again every frame (with tick = 1, 2, ...) until it
     // answers or two minutes pass:  Harness.Register("untilbattle", (args, tick) => InBattle ? "in battle" : null, ...)
     // and adds to "state":  Harness.StateParts.Add(() => $"espers {n}");
-    public static class Harness
+    public static partial class Harness
     {
         public const int DefaultPort = 47811;
         public static bool Active { get; private set; }
@@ -313,6 +313,7 @@ namespace PrKit
             IdleCheck();
             MeasureClock();
             KeepAliveTick();
+            FilmTick();
             int f = Time.frameCount;
             if (pending != null)
             {
@@ -574,6 +575,8 @@ namespace PrKit
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
             Add("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras " +
                 "('layers': each off-screen layer too) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
+            Add("film", Film, "film <count> <every> <sheet.png> [width] [when <regex>]: count pictures, one each `every` frames, on one sheet " +
+                "(10 across): from now, or from the battle log line that matches. No arguments: how far it is (\"filmed\" once written)");
             Add("shotinfo", _ => ShotInfo(), "shotinfo: the screen, every camera (target, viewport), image showing a texture and root canvas (mode, camera): what shot draws");
             Add("quit", _ => { TestRun.Quit("harness: quit"); return "quitting"; }, "quit: end the run");
         }
@@ -1587,7 +1590,8 @@ namespace PrKit
                     outRt = new RenderTexture(ow, oh, 0);
                     Graphics.Blit(rt, outRt);
                 }
-                File.WriteAllBytes(path, Png(outRt, out bool blank));
+                bool blank = false;
+                if (filming) FilmFrame(outRt); else File.WriteAllBytes(path, Png(outRt, out blank));
                 if (outRt != rt) Free(ref outRt);
                 var notes = new List<string>();
                 if (layers)
@@ -1876,6 +1880,7 @@ namespace PrKit
                 battleLog.Add(line);
                 if (battleLog.Count > 400) battleLog.RemoveAt(0);
             }
+            FilmCue(line);
             Kit.Info($"[harness] {line}");
         }
 

@@ -131,9 +131,9 @@ def dialect(d, base=FF6):
     ops = {}
     for code in sorted(d.ops):
         ops[f"{code:02X}"] = op_row(d.ops[code])
-    for code in range(0xC0, 0xD0):                     # if all / any of (op & 7) + 1 bits
+    for code in range(0xC0, 0xD0):                     # if any / all of (op & 7) + 1 bits
         ops[f"{code:02X}"] = {"name": d.ops[code].name, "flow": "cond", "cls": "flow", "prim": "if_bits",
-                              "size": "cond", "bits": (code & 7) + 1, "any": code >= 0xC8}
+                              "size": "cond", "bits": (code & 7) + 1, "any": E.matches_any(code)}
     out["ops"] = ops
     return out
 

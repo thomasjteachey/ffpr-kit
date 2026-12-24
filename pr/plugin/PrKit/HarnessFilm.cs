@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace PrKit
+{
+    // The harness command `film`: something quick (a casting motion, a battle entry) as a strip of pictures on one sheet.
+    // A `shot` is asked for from outside and comes many frames after the thing it should show; a film takes its pictures
+    // in the game's own frames, from the battle log line that starts it. With `turbo on` a frame is always 1/60 s of game
+    // time, however long a picture takes, so two runs' films show the same moments.
+    //   film 40 3 C:\shots\cast.png 240 when uses ability \[31\]
+    public static partial class Harness
+    {
+        const int FilmAcross = 10;
+        static readonly List<RenderTexture> filmed = new List<RenderTexture>();
+        static int filmLeft, filmEvery, filmNext, filmWidth;
+        static string filmPath, filmState = "no film";
+        static Regex filmCue;
+        static bool filming;      // Shot hands its picture over instead of writing it
+
+        static string Film(string[] a)
+        {
+            if (a.Length == 0) return filmState;
+            int cue = Array.IndexOf(a, "when");
+            var head = cue < 0 ? a : a.Take(cue).ToArray();
+            if (head.Length < 3 || !int.TryParse(head[0], out int count) || !int.TryParse(head[1], out int every) || cue == a.Length - 1)
+                return "error: film <count> <every> <sheet.png> [width] [when <regex>]";
+            filmWidth = 320;
+            if (head.Length > 3 && !int.TryParse(head[3], out filmWidth)) return "error: film: the width is a number";
+            FilmEnd();
+            filmLeft = Math.Clamp(count, 1, 120);
+            filmEvery = Math.Max(1, every);
+            filmPath = head[2];
+            filmCue = cue < 0 ? null : new Regex(string.Join(" ", a.Skip(cue + 1)));
+            filmNext = Time.frameCount;
+            return filmState = $"filming {filmLeft} pictures" + (filmCue == null ? "" : $" from \"{filmCue}\"");
+        }
+
+        static void FilmCue(string line)
+        {
+            if (filmLeft == 0 || filmCue == null || !filmCue.IsMatch(line)) return;
+            filmCue = null;
+            filmNext = Time.frameCount;
+        }
+
+        static void FilmTick()
+        {
+            if (filmLeft == 0 || filmCue != null || Time.frameCount < filmNext) return;
+            filmNext = Time.frameCount + filmEvery;
+            int had = filmed.Count;
+            filming = true;
+            string r;
+            try { r = Shot(new[] { filmPath, filmWidth.ToString() }); }
+            finally { filming = false; }
+            if (filmed.Count == had) { FilmEnd(); filmState = "error: film: " + r; return; }
+            if (--filmLeft > 0) return;
+            try
+            {
+                int w = filmed[0].width, h = filmed[0].height, n = filmed.Count, across = Math.Min(FilmAcross, n), down = (n + across - 1) / across;
+                var sheet = new Texture2D(across * w, down * h, TextureFormat.RGB24, false);
+                var was = RenderTexture.active;
+                for (int i = 0; i < n; i++)
+                {
+                    RenderTexture.active = filmed[i];
+                    sheet.ReadPixels(new Rect(0, 0, w, h), i % across * w, (down - 1 - i / across) * h);
+                }
+                RenderTexture.active = was;
+                sheet.Apply();
+                byte[] png = ImageConversion.EncodeToPNG(sheet);
+                Object.Destroy(sheet);
+                File.WriteAllBytes(filmPath, png);
+                filmState = $"filmed {n} pictures, one each {filmEvery} frames, {across} across, {w}x{h} each: {filmPath}";
+            }
+            catch (Exception e) { filmState = $"error: film: {e.GetType().Name}: {e.Message}"; }
+            FilmEnd();
+        }
+
+        static void FilmFrame(RenderTexture picture)
+        {
+            var copy = new RenderTexture(picture.width, picture.height, 0);
+            Graphics.Blit(picture, copy);
+            filmed.Add(copy);
+        }
+
+        static void FilmEnd()
+        {
+            foreach (var t in filmed) { var gone = t; Free(ref gone); }
+            filmed.Clear();
+            filmLeft = 0;
+            filmCue = null;
+        }
+    }
+}

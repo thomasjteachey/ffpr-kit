@@ -120,13 +120,15 @@ binding scripts a port used to need (T-Edition's pub, esper and Molulu routes, 2
 - `patches`: `{"CA/5763": patch}`, per SNES instruction of the scene. A patch has `before` or
   `after` (op specs around the instruction's own ops), `replace` (op specs instead of them, `[]`
   for nothing, with an optional `why` for the report), `match` (`"any"` or `"all"`: how a
-  conditional's terms combine where the default guess is wrong) or `payment` (the runtime
-  command an 85 literal payment uses).
+  conditional's terms combine, for a mod whose engine combines them its own way), `case` (the
+  DE-E3 load, by name, that a test of the case word counts on when its event has none) or
+  `payment` (the runtime command an 85 literal payment uses).
 - `spawn`: `{"at": [x, y], "look": asset}` puts a new NPC object in the room's `entity_default`
   carrying the scene. The look defaults to the SNES NPC's (`source.map`, `source.npc`). The kit's
-  `npc_object`, `trigger_object` and `visibility_ops` (hide an added NPC while its show bit is
-  clear) build these objects and load-script lines for any builder.
-- `trigger: "examine"` starts a tile trigger with the action button, not a step.
+  `npc_object`, `tile_object` and `visibility_ops` (hide an added NPC while its show bit is
+  clear) build these objects and load-script lines for any builder. `tile_object` reads the event:
+  one that does nothing without the action button gets a thing to examine on the tile the party
+  has to face (`event_translate.examined_spot`), not a tile to step on.
 - `retire`: script-name prefixes earlier builds registered for this entry, removed from packages.
 
 An op spec is `{"op": "GetItem", "i": [42, 1]}`, with optional `s`, `r` and `comment`. With
@@ -141,9 +143,11 @@ Bindings a builder stages itself go in `data/<mod>_event_bindings.json`, read wi
 `event_bindings.Routes`. It holds `entries` (`source` with `entry`, `map`, `npc`, `kind`, and a
 `decision` with the fields above), top-level `patches` and `arrivals` (`{"source": [map, x, y],
 "target": {"room", "point_id"}}`) shared by every scene translated through
-`Routes.translator(base)`, and named `flags`. `Routes.spawns()`, `owned()`, `rooms(kind)`,
-`examine()` and `retired()` give a builder what to stage, skip, pin, start with the action
-button and unregister. T-Edition's is `data/ted_event_bindings.json`, staged by
+`Routes.translator(base)`, and named `flags`. `battle_rules` (`{"bit": 56, "until": "bit:2DB"}`)
+ends a rule the PR runs from a battle script (`data/snes_native_bits.json`) once a story flag is
+set, where the mod's events clear that battle bit for good; `Routes.battle_scripts(translator)`
+returns the scripts to ship. `Routes.spawns()`, `owned()`, `rooms(kind)`,
+and `retired()` give a builder what to stage, skip, pin and unregister. T-Edition's is `data/ted_event_bindings.json`, staged by
 `ted_events.stage_route_spawns` and `ted_quests`.
 
 ## Mod build integration
