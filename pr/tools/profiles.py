@@ -48,6 +48,7 @@ class Profile:
                           # (its own scripts or dialog tool) or keeps the PR's
     dialog_reviewed = {}  # tools/dialog_lint.py findings on the mod's dialogue looked at and kept ({PR key: why});
                           # an open error (a page count that can soft-lock a scene) stops the port
+    seed = None           # a randomized seed's own rules (seed_rules.SeedRules), set by its seed tool
     file_tag = None       # the tag in the mod's own generated file names (sc_ai_<tag>_NNN, <tag>_chests.json ...;
                           # prdata.file_tag): set it to what the mod's released folders use. None: PRKIT_FILE_TAG,
                           # else "bnw"
@@ -58,16 +59,16 @@ class Profile:
 
     def descriptions(self):
         """{"items": [...], "spells": [...], ...} in the mod's ROM, or None to keep the PR's text."""
-        import bnw_text
+        import ff6_text
         try:
-            secs = bnw_text.sections(self.rom, only=("items", "spells", "lores"), counts={"lores": 24})
+            secs = ff6_text.sections(self.rom, only=("items", "spells", "lores"), counts={"lores": 24})
         except Exception:
             return None
         return secs
 
     def vanilla_descriptions(self):
-        import bnw_text
-        return bnw_text.sections(P.VANILLA_ROM,
+        import ff6_text
+        return ff6_text.sections(P.VANILLA_ROM,
                                  only=("items", "spells", "lores"), counts={"lores": 24})
 
     def esper_descriptions(self):
@@ -81,36 +82,18 @@ class Profile:
         """Extra text keys the mod's plugin uses ({key: text}), or None."""
         return None
 
+    def boss_event_port(self, out_dir, tables, log, rom_data):
+        """Start the mod's story fights that the PR has no event for, from its map scripts -> {table: changed ids}."""
+        return {}
 
-class BeyondChaos(Profile):
-    name = "beyond-chaos"
-    mod_name = "BeyondChaos"
-    rom_dialogue = False
-
-    @property
-    def rom(self):
-        import glob
-        seeds = sorted(glob.glob(os.path.join(PROJECT, "build", "beyond-chaos", "*.sfc")))
-        return seeds[-1] if seeds else None
-
-
-class WorldsCollide(Profile):
-    name = "worlds-collide"
-    mod_name = "WorldsCollide"
-    rom_dialogue = False
-    rage_second_attack = True   # a mod's own Rage menu: each rage's second attack in its description
-
-    @property
-    def rom(self):
-        import glob
-        seeds = sorted(glob.glob(os.path.join(PROJECT, "build", "worlds-collide", "*.sfc")))
-        return seeds[-1] if seeds else None
+    def story_lines(self, messages):
+        """{PR story key: text} of lines the mod's own scenes show (messages: the port's own keys so far)."""
+        return {}
 
 
 class _Profiles(dict):
-    """name -> profile. A mod repository's own profile (profile_<name>.py beside its tools, e.g.
-    A mod's profile_bnw.py) is imported the first time it's asked for, so the kit
-    itself knows no mod's settings."""
+    """name -> profile. A mod's profile is its repository's profile_<name>.py (PROFILE), beside its tools: imported the
+    first time it's asked for, so the kit itself knows no mod's settings."""
 
     def __missing__(self, name):
         import importlib
@@ -122,4 +105,4 @@ class _Profiles(dict):
         return self[name]
 
 
-PROFILES = _Profiles({p.name: p for p in (BeyondChaos(), WorldsCollide())})
+PROFILES = _Profiles()

@@ -21,6 +21,7 @@ import idmap as M  # noqa: E402
 import port_misses  # noqa: E402
 import port_spells as PS  # noqa: E402
 import prdata as P  # noqa: E402
+import seed_rules  # noqa: E402
 
 PROJECT = os.path.normpath(os.path.join(P.ROOT, ".."))
 VANILLA_ROM = P.VANILLA_ROM
@@ -111,15 +112,15 @@ def port_characters(van, bnw, tables, messages=None):
     changed = set()
     hp_v, mp_v = van.b(GROWTH_HP, 98), van.b(GROWTH_MP, 98)
     hp_b, mp_b = bnw.b(GROWTH_HP, 98), bnw.b(GROWTH_MP, 98)
-    # A mod: every character starts at its start level (-stl, default 3: C0/9FC6, the immediate of
-    # its level init) with no variation (it zeroes the level factors); the PR's start them at 1-3
-    wc_level = bnw.data[0x9FC6] if "WC_FLAGS" in os.environ and 1 <= bnw.data[0x9FC6] <= 99 else None
+    # A seed may start every character at one level (C0/9FC6, the immediate of its level init) with no
+    # variation (it zeroes the level factors); the PR's start them at 1-3
+    start_level = bnw.data[0x9FC6] if seed_rules.now().start_level and 1 <= bnw.data[0x9FC6] <= 99 else None
     exp_at = {int(r["lv"]): int(r["total_exp"]) for r in P.Table("exp_table") if r["group_id"] == "1"}
     for cv, cb in zip(S.characters(van)[:16], S.characters(bnw)[:16]):
         row = cs[M.character(cb.id)]
-        if wc_level and cb.id < 14 and int(row["lv"]) != wc_level:
-            setv(row, "lv", wc_level, changed)
-            setv(row, "exp", exp_at.get(wc_level, 0), changed)
+        if start_level and cb.id < 14 and int(row["lv"]) != start_level:
+            setv(row, "lv", start_level, changed)
+            setv(row, "exp", exp_at.get(start_level, 0), changed)
         lv = int(row["lv"])
         setv(row, "strength", cb.vigor, changed)
         setv(row, "agility", cb.speed, changed)
@@ -180,15 +181,9 @@ def port_characters(van, bnw, tables, messages=None):
     return {"character_status": changed, "growth_curve": gch}
 
 
-def SELL_DIVISOR():
-    """Sell price = buy / this (0: nothing). The seed flag -ssf4 / -ssf8 / -ssf0 (WC_FLAGS, tools/wc_seed.py)."""
-    flags = os.environ.get("WC_FLAGS", "").split()
-    return 4 if "-ssf4" in flags else 8 if "-ssf8" in flags else 0 if "-ssf0" in flags else 2
-
-
 def port_sell(tables):
-    """A mod's sell fractions for every item, weapon and armor (port_items sets the changed ones)."""
-    d = SELL_DIVISOR()
+    """A seed's sell fraction for every item, weapon and armor (port_items sets the changed ones)."""
+    d = seed_rules.now().sell_divisor
     if d == 2:
         return {}
     changed = {}
@@ -247,7 +242,8 @@ def port_items(van, bnw, tables, jobs):
             continue
         price = ib.price if ib.price > 2 else 0
         setv(row, "buy", price, ch)
-        setv(row, "sell", price // SELL_DIVISOR() if SELL_DIVISOR() else 0, ch)
+        divisor = seed_rules.now().sell_divisor
+        setv(row, "sell", price // divisor if divisor else 0, ch)
         if table == "item":
             continue
         if table == "weapon":
@@ -657,9 +653,9 @@ def port_escape(van, bnw, tables):
 def port_event_formations(van, bnw, tables):
     """Event formations a seed changes in place (the Marshal's Lobos: formation 4, unless
     -bmkl): its PR party and the PR's copies of it (the same line-up: 5 and 596) take the new
-    monsters slot for slot (positions kept). Seeds only (the seed tool sets the seed-flags variable):
-    a mod's formation edits stay as they are."""
-    if "WC_FLAGS" not in os.environ:
+    monsters slot for slot (positions kept). Seeds only (SeedRules.event_formations): a mod's formation
+    edits stay as they are."""
+    if not seed_rules.now().event_formations:
         return set()
     import port_encounters as E
     mp = tables.setdefault("monster_party", P.Table("monster_party"))
@@ -687,16 +683,9 @@ def port_event_formations(van, bnw, tables):
     return ch
 
 
-# The seed flag -cspr / -cpor (character sprites / portraits): a mod sprite id -> the PR character whose art
-# it is (0-13 the party, 14 Soldier = Biggs/Wedge's, 16 Leo, 17 Banon, 20 Ghost, 21 Kefka;
-# Imp / Esper Terra / Merchant have no PR art of their own and keep the character's). Portrait ids:
-# 0-13, 15 Leo, 16 Banon, 17 Ghost, 18 Wedge/Vicks.
-WC_SPRITE_ART = {**{i: i + 1 for i in range(14)}, 14: 31, 16: 16, 17: 15, 20: 17, 21: 33}
-WC_PORTRAIT_ART = {**{i: i + 1 for i in range(14)}, 15: 16, 16: 15, 17: 17, 18: 31}
-
-
-def port_wc_graphics(tables):
-    flags = os.environ.get("WC_FLAGS", "").split()
+def port_character_art(tables):
+    """Characters that show another's art (SeedRules.sprites, .portraits)."""
+    seed = seed_rules.now()
     ca = tables.setdefault("character_asset", P.Table("character_asset"))
     vca = P.Table("character_asset")   # the art to copy: vanilla's (swaps read before they write)
     cs = P.Table("character_status")
@@ -706,23 +695,19 @@ def port_wc_graphics(tables):
         job = cs[char]["job_id"]
         return [r for r in table if r["character_id"] == str(char) and r["job_id"] == job and r["asset_type"] == kind]
 
-    for flag, kind, art in (("-cspr", "1", WC_SPRITE_ART), ("-cpor", "2", WC_PORTRAIT_ART)):
-        if flag not in flags or flags.index(flag) + 1 >= len(flags):
+    for what, kind, art in (("sprites", "1", seed.sprites), ("portraits", "2", seed.portraits)):
+        if not art:
             continue
-        ids = [int(x) for x in flags[flags.index(flag) + 1].split(".") if x.isdigit()]
         done = []
-        for c, wid in enumerate(ids[:14]):
-            donor = art.get(wid)
-            if donor is None or donor == c + 1:
-                continue
-            src = own_rows(donor, kind, vca)
+        for char, donor in sorted(art.items()):
+            src = own_rows(donor, kind, vca) if donor != char else None
             if not src:
                 continue
-            for r in own_rows(c + 1, kind):
+            for r in own_rows(char, kind):
                 for col in ("asset_name", "size_type", "field_character_asset_id") if kind == "1" else ("asset_name",):
                     setv(ca.rows[int(r["id"])], col, src[0][col], ch)
-            done.append(f"{c + 1}<-{donor}")
-        log(f"{flag}: {' '.join(done) or 'no PR art changes'}")
+            done.append(f"{char}<-{donor}")
+        log(f"character {what}: {' '.join(done) or 'no PR art changes'}")
     return {"character_asset": ch} if ch else {}
 
 
@@ -1172,6 +1157,7 @@ def main(profile):
     """Port profile.rom into profile.out (one port per folder at a time; built aside and swapped in)."""
     import shutil
     global OUT
+    seed_rules.use(getattr(profile, "seed", None))
     final = profile.out
     lock = lock_out(final, lambda m: print(m, flush=True))   # not log(): the report stays the port's own
     stage = final + STAGE_SUFFIX
@@ -1386,7 +1372,7 @@ def _main(profile):
     for name, ids in port_skills.port(van, bnw, tables, log).items():
         changed.setdefault(name, set()).update(ids)
     import port_dances
-    if "-dda" in os.environ.get("WC_FLAGS", "").split() or getattr(profile, "dance_descriptions", False):
+    if getattr(profile, "dance_descriptions", False):
         log(f"dances: {port_dances.describe_steps(bnw, messages)} dance descriptions list their steps")
     if hasattr(profile, "rage_descriptions") or getattr(profile, "rage_second_attack", False):
         # each Rage's two attacks in its description (after port_rages: the fallback reads its rows);
@@ -1438,32 +1424,32 @@ def _main(profile):
                     tab[rid][col] = str(gid)
                     changed.setdefault(tname, set()).add(rid)
             log(f"{tname} {rid}: functions {which}")
-    # The seed flag -fst (SwdTech gauge charges four times faster): the PR's Bushido charges for its
-    # technique's ability_wait (Fang 3 .. Oblivion 17): a quarter of it
-    if "-fst" in os.environ.get("WC_FLAGS", "").split():
+    seed = seed_rules.now()
+    # a faster SwdTech gauge: the PR's Bushido charges for its technique's ability_wait (Fang 3 .. Oblivion 17)
+    if seed.bushido_charge_divisor != 1:
         for aid in range(124, 132):
             row = sp.ab.rows[aid]
-            want = str(max(1, round(int(row["ability_wait"]) / 4)))
+            want = str(max(1, round(int(row["ability_wait"]) / seed.bushido_charge_divisor)))
             if row["ability_wait"] != want:
                 row["ability_wait"] = want
                 changed.setdefault("ability", set()).add(aid)
-        log("-fst: Bushido charge times / 4")
-    # The seed flag -scis (Sketch & Control 100% accurate): Control (ability 13) is an add-condition
+        log(f"Bushido charge times / {seed.bushido_charge_divisor}")
+    # Sketch and Control always accurate: Control (ability 13) is an add-condition
     # ability whose hit roll runs only below accuracy 255 (CalcExecuteFF6.AddConditionExection,
     # decompiled tools/decomp/battle: rate = min(accuracy, 255); the roll only if rate < 255).
     # Immunity, bosses and the can't-be-controlled list still decide first, as in a mod. Sketch's
     # roll is the plugin's (its resistance-sketch check)
-    if "-scis" in os.environ.get("WC_FLAGS", "").split():
+    if seed.control_always_hits:
         row = sp.ab.rows[13]
         if row["accuracy_rate"] != "255":
             row["accuracy_rate"] = "255"
             changed.setdefault("ability", set()).add(13)
-        log("-scis: Control always hits a target it can control (accuracy 255)")
-    # The seed flag -llr (level lores' levels random): its Lv. N divisor (lore ability data, 0x04725A + 14 x
+        log("Control always hits a target it can control (accuracy 255)")
+    # The level lores' levels, when random: the Lv. N divisor (lore ability data, 0x04725A + 14 x
     # lore, byte 8; 0 = "?") onto the PR's level programs: "LEVEL" + N (the game reads the number:
     # its code holds only the strings "LEVEL", "LEVEL5" and "LEVEL_RANDOM_HOLY", yet LEVEL3/4 work)
     # or LEVEL_RANDOM_HOLY for "?"; the name shows the new level
-    if "-llr" in os.environ.get("WC_FLAGS", "").split():
+    if seed.level_lores:
         progs = {1: "LEVEL1", 2: "LEVEL2", 3: "LEVEL3", 4: "LEVEL4", 5: "LEVEL5", 0: "LEVEL_RANDOM_HOLY"}
         names_now = P.messages()
         content4 = {int(r["type_value"]): r for r in P.Table("content") if r["type_id"] == "4"}
@@ -1485,35 +1471,27 @@ def _main(profile):
             text = messages.get(key, names_now.get(key, ""))
             messages[key] = re.sub(r"Lv\. ?[0-9?]", f"Lv. {b if b else '?'}", text, count=1)
             done.append(f"{aid}: Lv.{b if b else '?'}")
-        log(f"-llr: {', '.join(done) or 'unchanged'}")
-    # The seed flag -scan: Scan (the PR's Libra, ability 64) costs no MP (the plugin makes every enemy
-    # scannable and teaches it at the start)
-    if "-scan" in os.environ.get("WC_FLAGS", "").split() and sp.ab.rows[64]["use_value"] != "0":
+        log(f"level lores: {', '.join(done) or 'unchanged'}")
+    # Scan (the PR's Libra, ability 64) costs no MP (the seed's plugin makes every enemy scannable and teaches
+    # it at the start)
+    if seed.free_scan and sp.ab.rows[64]["use_value"] != "0":
         sp.ab.rows[64]["use_value"] = "0"
         changed.setdefault("ability", set()).add(64)
-        log("-scan: Libra costs 0 MP")
-    # The seed flag -ond: the party menus show each character's original name (a mod draws it under the
-    # name), for telling who is who once -name or -cspr changed them; the PR's menus show a job
-    # title there, which becomes the original name for each character the seed renamed or gave
-    # another's sprite (the others keep their title: both presets set -ond)
-    wc_flags = os.environ.get("WC_FLAGS", "").split()
-    if "-ond" in wc_flags:
-        def arg(flag):
-            return wc_flags[wc_flags.index(flag) + 1].split(".") if flag in wc_flags[:-1] else []
-        new_names, sprites = arg("-name"), arg("-cspr")
-        names = P.messages("system", "en")    # vanilla's: the seed's name keys carry -name's
+        log("Libra costs 0 MP")
+    # The party menus show a character's original name where the PR shows a job title, for telling who is who
+    # once the seed renamed or re-dressed them
+    if seed.original_names:
+        names = P.messages("system", "en")    # vanilla's: the seed's name keys carry its new ones
+        originals = {cid: names.get(f"MSG_CHAR_NAME_{cid:02d}", "") for cid in range(1, 15)}
         cs, jobs = P.Table("character_status"), P.Table("job")
         shown = []
-        for cid in range(1, 15):
-            original = names.get(f"MSG_CHAR_NAME_{cid:02d}", "")
-            renamed = cid <= len(new_names) and new_names[cid - 1] not in ("", original)
-            reskinned = cid <= len(sprites) and sprites[cid - 1].isdigit() and int(sprites[cid - 1]) != cid - 1
+        for cid in sorted(seed.original_names(originals)):
             job = jobs.rows.get(int(cs[cid]["job_id"]))
-            if job and original and (renamed or reskinned):
-                messages[job["mes_id_name"]] = original
-                shown.append(original)
-        log(f"-ond: original names in place of {len(shown)} job titles ({', '.join(shown)})")
-    for name, ids in port_wc_graphics(tables).items():
+            if job and originals[cid]:
+                messages[job["mes_id_name"]] = originals[cid]
+                shown.append(originals[cid])
+        log(f"original names in place of {len(shown)} job titles ({', '.join(shown)})")
+    for name, ids in port_character_art(tables).items():
         changed.setdefault(name, set()).update(ids)
     import port_sprites
     for name, ids in port_sprites.port(van, bnw, tables, log, profile).items():
@@ -1612,9 +1590,7 @@ def _main(profile):
     port_room_overlays(profile)
     battle = getattr(port_ai.port, "battle_texts", None) or {}
     story = dict(battle)
-    if getattr(profile, "bnw_rewards", False):
-        import port_bnw_rewards
-        story.update(port_bnw_rewards.story_lines(messages))
+    story.update(profile.story_lines(messages))
     gil_gift = port_chests.gil_gift_texts(messages.get("MSG_SYSTEM_143", "gil"))
     story.update(gil_gift)
     cha = {k: "" for k in list(battle) + list(gil_gift)}
@@ -1650,8 +1626,7 @@ if __name__ == "__main__":
     else:
         sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("profile", nargs="?", help="a profile: " + ", ".join(sorted(profiles.PROFILES)) +
-                    ", or a mod repository's own (profile_<name>.py beside its tools, e.g. bnw)")
+    ap.add_argument("profile", nargs="?", help="a mod's profile: its repository's profile_<name>.py, by <name>")
     ap.add_argument("--rom", help="modded ROM (overrides the profile's)")
     ap.add_argument("--name", help="Magicite mod folder name (with --rom)")
     ap.add_argument("--ignore-moved", action="store_true",
@@ -1666,7 +1641,7 @@ if __name__ == "__main__":
     try:
         prof = profiles.PROFILES[a.profile] if a.profile else profiles.Profile()
     except KeyError:
-        ap.error(f"no profile {a.profile!r} (known: {', '.join(sorted(profiles.PROFILES))}; a mod's own is profile_<name>.py)")
+        ap.error(f"no profile {a.profile!r} (it is the mod's own profile_<name>.py)")
     if a.rom:
         prof = profiles.Profile()
         prof.rom, prof.mod_name = a.rom, a.name or "CustomMod"

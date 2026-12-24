@@ -227,7 +227,7 @@ class BossPolicy:
 # CounterAct [MARK_COUNTER] (after a hit), FinalAttackAct [MARK_FINAL] (on death). Confused or berserk,
 # the PR's own default: its Battle (FF6 RandMonsterAction acts at random too).
 MARK_TURN, MARK_COUNTER, MARK_FINAL = 7680, 7681, 7682
-SNES_AI = os.environ.get("WC_SNES_AI") == "1"
+SNES_AI = False       # a seed tool or port.py (profile.snes_ai) turns it on
 # a mod whose plugin runs its scripts on the kit's SnesAiHost (PrKit/Ff6): the porter sets these from its
 # profile (port.py: snes_ai, snes_ai_rules). Rules: the mod engine's script changes (SnesAiRules, chosen by name);
 # status effects: the host's FB 0B/0C/02 (the mod's boss deaths), off for the seed mod until tested there
@@ -845,11 +845,9 @@ def port(van, bnw, tables, out_dir, log, battle_messages=False):
         log(f"  boss {e} kept PR script: {why}")
     port.boss_tests = boss_tests
     # The mod's story fights the PR has no event for (Kaiser, Kefka at the Sealed Gate): started from the PR's
-    # own map scripts (port_boss_events; their parties are new_fights'). The mod's module, imported only for a
-    # profile that asks (the kit repo doesn't carry it: repo_publish's tool list)
-    if SNES_AI and PROFILE is not None and getattr(PROFILE, "bnw_boss_events", False):
-        import port_boss_events
-        for name, ids in port_boss_events.port(out_dir, tables, log, PROFILE, bnw.data).items():
+    # own map scripts, by the mod's own step (their parties are new_fights')
+    if SNES_AI and PROFILE is not None:
+        for name, ids in PROFILE.boss_event_port(out_dir, tables, log, bnw.data).items():
             changed.setdefault(name, set()).update(ids)
     if sa is None:
         sa = snes_ai_data(van, bnw, ab, vmo, scripts, tables.get("monster_party"), formation_parties)
