@@ -82,6 +82,29 @@ class Table(unittest.TestCase):
         self.assertEqual(SM.to_pr(126, 55, 5), ("Map_20451_2", 55, 8))
         self.assertEqual(SM.pr_maps(0)[0].pr, "Map_10010")
 
+    @unittest.skipUnless(os.path.isdir(os.path.join(P.VANILLA, "master")), "no PR extract (pr/vanilla)")
+    def test_every_map_accounted_for(self):
+        """Each SNES map has a PR room or a reason it needs none, never both."""
+        unused, paired = SM.unused(), set(SM.table())
+        self.assertEqual(set(range(SM.MAPS)) - paired - set(unused), set())
+        self.assertEqual(paired & set(unused), set())
+        self.assertTrue(all(unused.values()))
+
+    @unittest.skipUnless(os.path.isdir(os.path.join(P.VANILLA, "master")), "no PR extract (pr/vanilla)")
+    def test_scene_rooms(self):
+        # the opera's balcony: a PR room of sprites alone; the save cave below the airship's landing: a real room
+        self.assertEqual(SM.to_pr(236, 13, 26), ("Map_40004", 16, 3))
+        self.assertTrue(SM.pr_maps(236)[0].scene)
+        self.assertEqual(SM.to_pr(358, 8, 10), ("Map_30601_1", 9, 13))
+        self.assertFalse(SM.pr_maps(358)[0].scene)
+
+    def test_unused_maps(self):
+        """No exit of any map leads to an unused map, and the new game doesn't start on one."""
+        rom, unused = us_rom(), set(SM.unused())
+        leads = {e["dest"] for m in range(SM.MAPS - 1) for e in SM.exits(rom, m)}
+        self.assertEqual(leads & unused, set())
+        self.assertNotIn(rom[4] | rom[5] << 8, unused)
+
     def test_world_tags(self):
         """The door pass's rooms and the world tags (snes_maps.build, 2026-11-21): rooms reached by vanilla's
         doors walk where the SNES walks; a World of Ruin scene on a World of Balance room is tagged cross."""

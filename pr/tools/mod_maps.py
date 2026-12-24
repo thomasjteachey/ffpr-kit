@@ -557,7 +557,7 @@ class Builder:
                 continue
             if not self.same_layout(m, v):
                 continue
-            pairs = [t for t in SM.pr_maps(v) if t.pr in SM.pr_tilemaps()]
+            pairs = [t for t in SM.pr_maps(v) if t.pr in SM.pr_tilemaps() and not t.scene]
             if not pairs:
                 continue
             score = (q["layouts"][1] == p["layouts"][1], self.R.graphics(self.us, v) == g,
@@ -1059,7 +1059,7 @@ class Builder:
         for m, d in sorted(self.changed.items()):
             if d["kind"] not in ("cells", "room") or not d.get("_cells"):
                 continue
-            pairs = [t for t in SM.pr_maps(m) if not t.lookalike and t.pr in SM.pr_tilemaps()]
+            pairs = [t for t in SM.pr_maps(m) if not t.lookalike and not t.scene and t.pr in SM.pr_tilemaps()]
             row = {"kind": d["kind"], "cells": d["cells"], "pr_maps": []}
             self.changed_report[m] = row
             if not pairs:
