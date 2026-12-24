@@ -51,6 +51,8 @@ static class Program
         Test("item tables: a port's list, read", ItemTablesRead);
         Test("item tables: the relic readers' arithmetic", RelicArithmetic);
         Test("battle Item list: a twin's count follows its item's", ItemTwins);
+        Test("colors: a randomizer's palette rule", ColorChecks.Swaps);
+        Test("colors: one change after another, a weapon's", ColorChecks.Chains);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
     }

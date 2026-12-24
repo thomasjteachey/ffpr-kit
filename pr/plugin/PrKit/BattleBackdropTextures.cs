@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using Last.Battle;
 using UnityEngine;
@@ -20,6 +21,9 @@ namespace PrKit
     //
     // Applied when a battle's background starts (its first and any swapped in mid-battle) and at once on Use.
     // A PNG whose size isn't the game texture's is skipped and noted in Status.
+    //
+    // Paint(name, grade) repaints what the next background draws (the pack's pixels, else the game's own, read back
+    // from the GPU) by a ColorGrade: a mod's background row that is one of the game's in other colors (BackdropLooks).
     public static class BattleBackdropTextures
     {
         public static string Status = "off";
@@ -27,14 +31,14 @@ namespace PrKit
 
         static string folder;
         static bool installed;
-        // the game's texture -> its own pixels (a GPU copy), for the textures overwritten
-        static readonly Dictionary<IntPtr, (Texture2D Game, Texture2D Kept)> kept = new Dictionary<IntPtr, (Texture2D, Texture2D)>();
-        static readonly HashSet<string> warned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static string gradeName;
+        static ColorGrade grade;
+        static readonly TexturePaint paint = new TexturePaint(m => Kit.Warn($"[backdrop textures] {m}"));
 
-        public static void Install(Harmony h)
+        public static bool Install(Harmony h)
         {
-            if (installed) return;
-            installed = Hooks.Patch(h, typeof(BattleBackgroundController), nameof(BattleBackgroundController.StartAnimation),
+            if (installed) return true;
+            return installed = Hooks.Patch(h, typeof(BattleBackgroundController), nameof(BattleBackgroundController.StartAnimation),
                 typeof(BattleBackdropTextures), postfix: nameof(Started));
         }
 
@@ -42,22 +46,30 @@ namespace PrKit
         {
             if (packFolder != null && !Directory.Exists(packFolder)) packFolder = null;
             if (string.Equals(folder, packFolder, StringComparison.OrdinalIgnoreCase)) return;
-            Restore();
+            paint.Restore();
+            Applied = 0;
             folder = packFolder;
             Status = folder == null ? "off" : $"{Path.GetFileName(folder)}: no battle yet";
             if (folder != null) Apply("switched on");
         }
 
+        // The colors the next background is drawn in (null: the pictures' own). Taken up when it starts.
+        public static void Paint(string name, ColorGrade colors)
+        {
+            gradeName = colors == null ? null : name;
+            grade = colors;
+        }
+
         public static void Started()
         {
-            if (folder == null) return;
+            if (folder == null && grade == null && paint.Count == 0) return;
             try { Apply("background started"); }
             catch (Exception e) { Hooks.WarnOnce("backdroptextures.start", e); }
         }
 
         static void Apply(string when)
         {
-            Prune();
+            paint.Prune();
             var bg = Object.FindObjectOfType<BattleBackgroundController>();
             var main = bg?.GetSpriteObj()?.GetComponentInChildren<SpriteRenderer>(true);
             if (main == null) return;
@@ -65,84 +77,48 @@ namespace PrKit
             var root = main.transform;
             while (root.parent != null && !root.name.StartsWith("BgPrefab", StringComparison.Ordinal)) root = root.parent;
             if (!root.name.StartsWith("BgPrefab", StringComparison.Ordinal)) root = main.transform.parent ?? main.transform;
-            int done = 0, missing = 0;
+            int done = 0, own = 0;
             var seen = new HashSet<IntPtr>();
             foreach (var r in root.GetComponentsInChildren<SpriteRenderer>(true))
             {
                 var tex = r?.sprite?.texture;
                 if (tex == null || !seen.Add(tex.Pointer)) continue;
-                if (kept.ContainsKey(tex.Pointer)) { done++; continue; }
-                var file = Path.Combine(folder, tex.name + ".png");
-                if (!File.Exists(file)) { missing++; continue; }
+                if (!tex.name.StartsWith("BG_", StringComparison.OrdinalIgnoreCase)) continue;   // another plugin's picture on the renderer: its own business
+                var file = folder == null ? null : Path.Combine(folder, tex.name + ".png");
+                if (file != null && !File.Exists(file)) file = null;
+                if (file == null && grade == null) { paint.PutBack(tex.Pointer); own++; continue; }
                 if (Overwrite(tex, file)) done++;
             }
-            Applied = kept.Count;
-            Status = $"{Path.GetFileName(folder)}: {done} textures of {main.sprite?.name} from the pack, {missing} the game's ({when})";
+            Applied = paint.Count;
+            Status = $"{(folder == null ? "no pack" : Path.GetFileName(folder))}{(grade == null ? "" : $", colors of background {gradeName}")}: " +
+                     $"{done} textures of {main.sprite?.name} overwritten, {own} the game's ({when})";
             Kit.Info($"[backdrop textures] {Status}");
         }
 
-        static bool Overwrite(Texture2D game, string file)
+        // the pack's PNG (null: the game's own pixels) in the grade's colors onto the game's texture
+        static bool Overwrite(Texture2D game, string file) => paint.Put(game, $"{file}|{gradeName}#{(grade == null ? 0 : RuntimeHelpers.GetHashCode(grade))}", own =>
         {
-            Texture2D load = null, made = null, copy = null;
+            var px = file == null ? TexturePaint.Pixels(own) : Read(file, game);
+            if (px != null && grade != null) TexturePaint.Repaint(px, grade);
+            return px;
+        });
+
+        // the PNG's pixels, null when its size isn't the game's
+        static Color32[] Read(string file, Texture2D game)
+        {
+            var load = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
-                load = new Texture2D(2, 2, TextureFormat.RGBA32, false);
                 if (!ImageConversion.LoadImage(load, File.ReadAllBytes(file))) throw new InvalidDataException("bad PNG");
-                if (load.width != game.width || load.height != game.height)
-                {
-                    if (warned.Add(file)) Kit.Warn($"[backdrop textures] {Path.GetFileName(file)} is {load.width}x{load.height}, the game's {game.width}x{game.height}: skipped");
-                    return false;
-                }
-                // the same format as the game's (CopyTexture copies raw texels) and one level, as the game's are
-                made = new Texture2D(game.width, game.height, game.format, false) { name = game.name };
-                made.SetPixels32(load.GetPixels32());
-                made.Apply(false, false);
-                copy = new Texture2D(game.width, game.height, game.format, false) { name = game.name + " (game)", hideFlags = HideFlags.HideAndDontSave };
-                Graphics.CopyTexture(game, 0, 0, copy, 0, 0);
-                Graphics.CopyTexture(made, 0, 0, game, 0, 0);
-                kept[game.Pointer] = (game, copy);
-                copy = null;
-                return true;
+                if (load.width == game.width && load.height == game.height) return load.GetPixels32();
+                paint.Warn(file, $"{Path.GetFileName(file)} is {load.width}x{load.height}, the game's {game.width}x{game.height}: skipped");
+                return null;
             }
-            catch (Exception e)
-            {
-                if (warned.Add(file)) Kit.Warn($"[backdrop textures] {Path.GetFileName(file)}: {e.Message}");
-                return false;
-            }
-            finally
-            {
-                if (load != null) Object.Destroy(load);
-                if (made != null) Object.Destroy(made);
-                if (copy != null) Object.Destroy(copy);
-            }
+            finally { Object.Destroy(load); }
         }
 
-        // the game's pixels back on every texture still loaded
-        static void Restore()
-        {
-            foreach (var (game, copy) in kept.Values)
-            {
-                try { if (game != null && copy != null) Graphics.CopyTexture(copy, 0, 0, game, 0, 0); }
-                catch (Exception e) { Hooks.WarnOnce("backdroptextures.restore", e); }
-                if (copy != null) Object.Destroy(copy);
-            }
-            kept.Clear();
-            Applied = 0;
-        }
-
-        // textures the game has unloaded since (their bundle let go after a battle): it loads its own pixels again
-        static void Prune()
-        {
-            List<IntPtr> gone = null;
-            foreach (var pair in kept)
-                if (pair.Value.Game == null) (gone ??= new List<IntPtr>()).Add(pair.Key);
-            if (gone == null) return;
-            foreach (var key in gone)
-            {
-                if (kept[key].Kept != null) Object.Destroy(kept[key].Kept);
-                kept.Remove(key);
-            }
-        }
+        // (a sheet's readers ask here)
+        internal static Color32[] Pixels(Texture2D t) => TexturePaint.Pixels(t);
 
         public static string Describe() => $"backdrop textures: {Status}; {Applied} overwritten";
     }
