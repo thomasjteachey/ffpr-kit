@@ -5,7 +5,7 @@
     .venv/Scripts/python tools/port_misses.py accept <port folder | port_misses.json> --accepted <accepted.json> [--why TEXT]
 
 The porter converts a mod's values with tables learned from vanilla (tools/learn.py) and builds each spell on a
-vanilla template row. When a mod's value has no translation, the template's value stays, and nothing said so: BNW's
+vanilla template row. When a mod's value has no translation, the template's value stays, and nothing said so: a mod's
 RegenX kept one target, its 101/255 hit rates kept 150 and 75-120, nine two-element spells kept one element, and
 Flurry's extra hits kept vanilla's power (2026-12-18/19; each found in play). This module lists every such place at
 the end of a port, so a port that drops more than the last one is seen before a player sees it.

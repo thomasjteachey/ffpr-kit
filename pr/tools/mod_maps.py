@@ -637,7 +637,7 @@ class Builder:
         self.after_plan(m)
 
     def after_plan(self, m):
-        """A mod's touches to map m's planned rooms (T-Edition: cells its route opens)."""
+        """A mod's touches to map m's planned rooms (cells its route opens)."""
 
     def chosen_pairs(self, m, pairs):
         """The PR rooms of the vanilla map that hold map m's things (one version of each room)."""
@@ -765,7 +765,7 @@ class Builder:
         return r.pr_id, r.points[(px, py)]
 
     def title_key(self, m):
-        """The text key of map m's name for the arrival banner, or None (a mod's own names: T-Edition)."""
+        """The text key of map m's name for the arrival banner, or None (a mod's own names)."""
         return None
 
     def vanilla_point(self, m, x, y, facing=2):
@@ -923,14 +923,14 @@ class Builder:
         return hit
 
     def before_vanilla_chests(self, into):
-        """After the new maps' objects, before the vanilla-map chests (T-Edition: its events)."""
+        """After the new maps' objects, before the vanilla-map chests (its events)."""
 
     def vanilla_chests(self):
         """A mod's chests added on vanilla maps that no PR chest stands for. The porter's
         port_chests moves the PR's own chests."""
 
     def after_objects(self):
-        """After every door and chest, before default arrivals (T-Edition: other workstreams' doors)."""
+        """After every door and chest, before default arrivals (another tool's doors)."""
 
     def build(self, shots=False):
         self.collect_arrivals()
@@ -1108,7 +1108,7 @@ class Builder:
             self.R.write_map(out, r.group, r.name, r.pr_id, r.script_id, r.src, r.room, r.objects, map_row=row)
 
     def write_extra(self, out):
-        """A mod's own files beside the maps (T-Edition: events, location names)."""
+        """A mod's own files beside the maps (events, location names)."""
 
     def report_about(self):
         return (f"tools/mod_maps.py: {self.mod_name}'s new maps as PR maps. Per map: how (clone: a copy of the "
@@ -1194,7 +1194,7 @@ class Builder:
         R.add_keys(out, group, self.keys_name, [(f"{pr}/entity_default", f"{'/'.join(folder[:-1])}/{pr}/entity_default")])
 
     def edit_native_chests(self, pr, existing):
-        """A mod's edits of the PR's own chest objects in vanilla map `pr` (T-Edition)."""
+        """A mod's edits of the PR's own chest objects in vanilla map `pr`."""
 
     def log_summary(self, out_maps, path):
         hows = collections.Counter(v["how"] for v in out_maps.values())
