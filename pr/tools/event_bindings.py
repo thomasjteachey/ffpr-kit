@@ -584,18 +584,20 @@ def resolved_conditions(t, conditions, named=None):
     return [(*flag_ref(t, c["flag"], named), c["value"]) for c in conditions]
 
 
-def patched(base, patches, named=None, arrivals=None):
+def patched(base, patches, named=None, arrivals=None, battle_rules=()):
     """A Translator subclass with a manifest's per-instruction patches ({SNES address: patch}) and shared arrivals
     ({(SNES map, x, y): (PR room, PointIn id)}). A patch: "before" / "after" (op specs around the instruction's own
     ops), "replace" (op specs instead of them; [] = nothing), "match": "any" | "all" (a conditional's terms), "case":
     a DE-E3 load's name (a test of the case word its event never loads: Translator.case_words),
-    "payment": a literal-payment command for 85 (Translator.gil_payment_command)."""
+    "payment": a literal-payment command for 85 (Translator.gil_payment_command). `battle_rules`: the battle bits
+    whose PR rule the builder ends with the story (Routes.battle_scripts)."""
     by_off = {E.parse_addr(a): p for a, p in (patches or {}).items()}
     arrivals = dict(arrivals or {})
-    if not by_off and not arrivals:
+    if not by_off and not arrivals and not battle_rules:
         return base
 
     class Patched(base):
+        battle_rules_ended = base.battle_rules_ended | frozenset(battle_rules)
         case_words = {**base.case_words, **{off: p["case"] for off, p in by_off.items() if "case" in p}}
 
         def condition_matches_any(self, ins):
@@ -714,6 +716,7 @@ class Routes:
         self.flags = {k: tuple(v) for k, v in self.doc.get("flags", {}).items()}
         self.entries = self.doc.get("entries", [])
         self.patches = self.doc.get("patches", {})
+        self.battle_rules = {r["bit"]: r["until"] for r in self.doc.get("battle_rules", [])}
         self.arrivals = {tuple(r["source"]): (r["target"]["room"], r["target"]["point_id"])
                          for r in self.doc.get("arrivals", [])}
         self.by_entry = {E.parse_addr(r["source"]["entry"]): r for r in self.entries}
@@ -747,7 +750,13 @@ class Routes:
         patches = dict(self.patches)
         for a, p in ((decision or {}).get("patches") or {}).items():
             patches[a] = {**patches.get(a, {}), **p}
-        return patched(base, patches, self.flags, self.arrivals)
+        return patched(base, patches, self.flags, self.arrivals, self.battle_rules)
+
+    def battle_scripts(self, translator):
+        """[(name, script)]: the PR battle scripts whose rule ends once a story flag is set (`battle_rules`)."""
+        import port_native_bits
+        return [port_native_bits.rule_until(bit, flag_ref(translator, ref, self.flags))
+                for bit, ref in sorted(self.battle_rules.items())]
 
 
 def main(argv=None):

@@ -44,6 +44,7 @@ counted per command class in `report`. Nothing here runs the game.
 """
 import collections
 import copy
+import functools
 import itertools
 import json
 import math
@@ -773,6 +774,39 @@ def trigger_uses_action(kind, object_type=None):
     return kind == "npc" or (kind == "tile" and object_type in EXAMINE_OBJECT_TYPES)
 
 
+def battle_bits_tested(prog):
+    """The battle bits ($1DC9+) a program's events test (B7)."""
+    if not hasattr(prog, "battle_bits_tested"):
+        prog.battle_bits_tested = {i.args["bit"] for i in prog.code.values() if i.name == "if_battle_bit_clear"}
+    return prog.battle_bits_tested
+
+
+@functools.lru_cache(maxsize=None)
+def native_battle_rules():
+    """The battle bits whose rule the PR runs from a battle script (port_native_bits)."""
+    import port_native_bits
+    return frozenset(r["bit"] for r in port_native_bits.rules().get("battle_bits", ()))
+
+
+# what the remaster's scripts have no command for, and what they do instead (the reason a stub carries)
+NO_PR_FORM = {
+    "obj_graphics": "another look for the actor: PR scenes bring a second entity with that look",
+    "obj_palette": "another palette for the actor: PR actors have their colours in their sprites",
+    "obj_vehicle": "riding art: PR scenes bring an entity drawn riding",
+    "obj_event": "another event on the actor: PR rooms keep one entity layer per state",
+    "bg_palette": "a palette of the room: PR rooms are drawn in their colours",
+    "bg_anim_speed": "speed of the room's tile animation: the PR's runs by itself",
+    "spotlight": "a circle of light: the PR's is a command for one room",
+    "party_map": "where a party waits: PR rooms place the parties of their own scenes",
+    "party_pos": "where a party waits: PR rooms place the parties of their own scenes",
+    "party_restore": "the party before the split: PR scenes keep it by a command of their own",
+    **dict.fromkeys(("scroll_bg1", "scroll_bg2", "scroll_bg3", "scroll_bg1_to", "scroll_bg2_to", "scroll_bg3_to"),
+                    "one layer scrolled by itself: the PR has it for the rooms of its own scenes alone"),
+    **dict.fromkeys(("ending", "ending2", "cut_airship_ending", "cut_title", "cut_magitek_march", "cut_mine_cart"),
+                    "a film of the SNES's: the PR has its own"),
+}
+
+
 FACING_STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))     # the tile in front of the party facing up, right, down, left (1B0-1B3)
 
 
@@ -1231,6 +1265,7 @@ class Translator:
                     iv[k] = v + suffix
 
     battle_returns = ()
+    battle_rules_ended = frozenset()      # battle bits whose PR rule ends with the story (port_native_bits.rule_until)
 
     def call_crosses_battle(self, target, mode):
         if target in self.fallbacks or self.game_over_check(target):
@@ -1486,6 +1521,10 @@ class Translator:
             return ok([op("FadeIn" if "in" in n else "FadeOut", i=[0, 0, 0, 255], r=[secs])])
         if n == "fade_wait":
             return ok([])
+        if n == "mosaic":
+            # 62 v: the picture breaks up and comes back in 480 / (v + 1) frames (C0/0E37). The PR's scenes answer it
+            # with the blur of screen effect 3; its second form starts blurred, clears and ends by itself
+            return ok([op("ScreenEffect", i=[3, 1], r=[round(480 / (a["v"] + 1) * FRAME, 2)])], "mosaic -> ScreenEffect")
         if n == "shake":
             return ok([op("Shake", i=[1 if a["mode"] & 0x03 else 0, 1])])
         if n == "flash":
@@ -1634,13 +1673,20 @@ class Translator:
                 self.report[("flow", "lost-battle test after a battle")] += 1
                 tgt = next(x for k, x in ins.targets if k == "cond")
                 return [op("Jump", i=["@L_%06X" % tgt], comment="SNES B7 40: won (a loss is Encount's game over)")], True
+        if n in ("battle_bit_set", "battle_bit_clear"):
+            # B8 / B9 on $1DC9+: the SNES's battle switches, no story bits. The PR has none: a rule they turn on is in
+            # its formation's battle script (snes_native_bits.json's battle_bits, port_native_bits)
+            rules = native_battle_rules() - self.battle_rules_ended
+            if n == "battle_bit_clear" and a["bit"] not in battle_bits_tested(self.prog) | rules:
+                return ok([], "battle switch off: the PR keeps none")
+            return self.left(ins, "a battle switch: the PR has the rule in its battle scripts")
         if n in ("map", "map_fade"):
             return self.warp(ins, sub)
         if n in ("screen_hold", "screen_free", "player_control", "objs_refresh", "party_formation", "obj_pass_on",
                  "obj_pass_off", "party_leader", "tiles_refresh", "colors_reset", "nop",
                  "obj_touch_on", "obj_touch_off"):
             return ok([], "no-op")
-        return self.left(ins)
+        return self.left(ins, NO_PR_FORM.get(n, ""))
 
     def patient(self, ins):
         """Whom a status, HP or MP command is for, as the PR's instructions count them: 0 the whole party, a character's

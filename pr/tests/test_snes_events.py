@@ -457,6 +457,22 @@ class EventPorting(unittest.TestCase):
         self.assertEqual(got[:4], [("SetVolume", .7, .2), ("StopBGM", 0, 0), ("SetVolume", 0, 1), ("Exit", 0, 0)])
         self.assertEqual([name for _, name in t.stub_at.values()], ["song_ctrl"])      # the song's tempo
 
+    def test_battle_switches_and_what_has_no_form(self):
+        # a switch nothing tests is off in the PR anyway; one it keeps as a battle script's rule is left, with the reason
+        import event_translate as T
+
+        def script(raw):
+            t = self.scene(raw)[1]
+            t.blocks, t.sub_blocks = [], {}
+            return T.Translator.translate(t, 0x10)["Mnemonics"], t
+        ops, t = script("B9 4B B9 38 B9 44 B7 44 20 00 00 B8 4B 60 0F 10 FE")
+        self.assertEqual([name for _, name in t.stub_at.values()],
+                         ["battle_bit_clear", "battle_bit_clear", "if_battle_bit_clear", "battle_bit_set", "bg_palette"])
+        why = [o["comment"] for o in ops if o["operands"]["sValues"][0].startswith("SNES:b")]
+        self.assertTrue(len(why) == 4 and all("PR" in w for w in why), why)
+        blur = next(o for o in script("62 0F FE")[0] if o["mnemonic"] == "ScreenEffect")["operands"]
+        self.assertEqual((blur["iValues"][:2], blur["rValues"][0]), ([3, 1], .5))
+
     def test_a_queue_as_a_puppet(self):
         import event_translate as T
         from unittest.mock import patch

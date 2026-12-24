@@ -143,7 +143,10 @@ Bindings a builder stages itself go in `data/<mod>_event_bindings.json`, read wi
 `event_bindings.Routes`. It holds `entries` (`source` with `entry`, `map`, `npc`, `kind`, and a
 `decision` with the fields above), top-level `patches` and `arrivals` (`{"source": [map, x, y],
 "target": {"room", "point_id"}}`) shared by every scene translated through
-`Routes.translator(base)`, and named `flags`. `Routes.spawns()`, `owned()`, `rooms(kind)`,
+`Routes.translator(base)`, and named `flags`. `battle_rules` (`{"bit": 56, "until": "bit:2DB"}`)
+ends a rule the PR runs from a battle script (`data/snes_native_bits.json`) once a story flag is
+set, where the mod's events clear that battle bit for good; `Routes.battle_scripts(translator)`
+returns the scripts to ship. `Routes.spawns()`, `owned()`, `rooms(kind)`,
 and `retired()` give a builder what to stage, skip, pin and unregister. T-Edition's is `data/ted_event_bindings.json`, staged by
 `ted_events.stage_route_spawns` and `ted_quests`.
 
