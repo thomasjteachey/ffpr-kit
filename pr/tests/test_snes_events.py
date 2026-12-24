@@ -274,7 +274,10 @@ class EventPorting(unittest.TestCase):
             # 021 set: never (no op at all); 022: its flag; 021 clear: always (a jump); 023, which nothing tests: nothing
             self.assertEqual(ops[:2], [("Branch", [0, 1, "@L_000040"]), ("Jump", ["@L_000040"])])
             self.assertEqual(sorted(t.alloc_flags), [0x22])
-            self.assertEqual(T.half_tied(program, [t.bit_use]), {0x22: ([0x16], [0x50])})
+            script = {"Mnemonics": [T.op("Branch", i=[0, 1, 9], s=["ScenarioFlag4", "＝", "imm"])]}
+            gives = {"Mnemonics": [T.op("SetFlag", i=[0], s=["ScenarioFlag4"])]}
+            self.assertEqual(T.half_tied(program, t.alloc_flags, {"sc_a": script}), {0x22: (["sc_a"], [0x50])})
+            self.assertEqual(T.half_tied(program, t.alloc_flags, {"sc_a": script, "sc_b": gives}), {})
             # an NPC bit starts as the new-game table says: 305 on there, and only ever set
             data = bytearray(0x10000)
             data[E.NPC_INIT_TABLE] = 1 << 5
@@ -665,6 +668,15 @@ class Translation(unittest.TestCase):
         t = T.Translator(p.rom, "sc_x", prog=p)
         self.assertTrue(t.game_over_check(0x5EA9))
         self.assertFalse(t.game_over_check(0x2B148))
+        # a scene the player failed (CC/5953: Tzen's timer ran out) calls the game-over scene itself: the PR's own
+        # (sc_e_0638_1 goes there the same way), and nothing after it plays
+        ops, goes_on = t.instr(p.code[(0x25953, "field")], False, False)
+        self.assertEqual([o["operands"]["sValues"][0] for o in ops if o["mnemonic"] == "SysCall"],
+                         [f"KIT:timer_reset {k}" for k in range(4)])
+        warp = next(o for o in ops if o["mnemonic"] == "ChangeMap")
+        self.assertEqual((warp["operands"]["iValues"][:2], warp["operands"]["sValues"][0]), ([584, 1], "sc_e_0258_1"))
+        self.assertEqual((ops[-1]["mnemonic"], goes_on), ("Exit", False))
+        self.assertIsNone(t.game_over_scene(0x2B148))
         ins = E.Instr.__new__(E.Instr)
         ins.op, ins.off, ins.args = 0xC0, 0, {"bits": [(T.GIL_SHORT, True)], "event": 0x10}
         self.assertEqual([(o["mnemonic"], o["operands"]["iValues"][:3], o["operands"]["sValues"][0]) for o in t.cond(ins)],

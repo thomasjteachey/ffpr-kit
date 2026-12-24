@@ -12,7 +12,7 @@ several scenes (a pair of one-off flags in one scene counts too, marked "single"
 
 Translation (`Translator`): one PR script from an SNES entry point, in pr_script's format:
   * flow: the SNES code is a graph; each instruction becomes PR ops at a label L_<address> when
-    something jumps there; conditionals (C0-CF: all/any of up to 8 bits) become Branch chains on
+    something jumps there; conditionals (C0-C7: any, C8-CF: all of up to 8 bits) become Branch chains on
     the mapped flags; calls (B2/B3) become Call into a block whose returns (FE) are Return; a return
     in the event's own body is Exit; B6's choices become Msg + Select + Branch MessageSelection;
     repeats (B0/B1) are unrolled;
@@ -41,10 +41,13 @@ counted per command class in `report`. Nothing here runs the game.
   .venv/Scripts/python tools/event_translate.py translate CC/B148 [us] (prints the PR script;
                          a mod's ROM: translate <address> <profile> --module <module>)
   .venv/Scripts/python tools/event_translate.py compare CC/B148        (signature vs the PR's scene)
+  .venv/Scripts/python tools/event_translate.py half-tied <profile> <FlagAlloc file> <built mod> --module <module>
+                         (story bits a built mod tests and never sets)
 """
 import collections
 import copy
 import functools
+import glob
 import itertools
 import json
 import math
@@ -804,7 +807,18 @@ NO_PR_FORM = {
                     "one layer scrolled by itself: the PR has it for the rooms of its own scenes alone"),
     **dict.fromkeys(("ending", "ending2", "cut_airship_ending", "cut_title", "cut_magitek_march", "cut_mine_cart"),
                     "a film of the SNES's: the PR has its own"),
+    "char_name": "another name for a character: the PR keeps the one the player gave",
+    "party_set": "nobody named",
+    "song_ctrl2": "a wait for a place in the SNES's song",
 }
+# why a tile change isn't drawn (snes_rooms.tile_plan's tags)
+NO_TILES = {
+    "bg3": "a change of the third layer: PR rooms draw it their own way",
+    "no layout": "the SNES map has no such layer",
+    "no SNES layout": "the SNES map has no such layer",
+    "no PR tiles": "the PR room isn't drawn after this SNES map",
+}
+GAME_OVER = ("Map_40012", 1, "sc_e_0258_1")          # the PR's game over for a scene the player fails: room, point, script
 
 
 FACING_STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))     # the tile in front of the party facing up, right, down, left (1B0-1B3)
@@ -891,7 +905,6 @@ class Translator:
         self.grafted = {}                        # PR script name -> its Main label here
         self.extra_locals, self.extra_anims = [], []
         self._dk = None
-        self.bit_use = collections.defaultdict(set)   # own flags: (bit, "set" / "clear" / "test") -> addresses
         self.sub_case = {}                       # called routine -> the case word it leaves (None: the caller's)
         self._exits = None                       # the case word at each return of the routine being translated
         self.guests = {}                         # guest slot (0E, 0F) -> the properties this script gave it (40)
@@ -1446,7 +1459,6 @@ class Translator:
             return ok([], "a bit no event tests")
         if n in ("bit_set", "bit_clear"):
             cat, idx = self.flag(a["bit"][0])
-            self.note_use(a["bit"][0], "set" if a["bit"][1] else "clear", ins.off)
             if cat.endswith("Variable"):               # the PR keeps it while the party stays in the room or the area
                 return ok([op("Calc", i=[idx, 1 if a["bit"][1] else 0], s=[cat, "←", "imm"],
                               comment=f"SNES bit {a['bit'][0]:03X}")])
@@ -1497,6 +1509,11 @@ class Translator:
             # after a battle: "lost -> the game-over scene" (US CA/5EA9, a mod CA/5E9F); the PR's
             # Encount ends in its own game over, and its after-battle script only runs on a win
             return ok([], "game over check")
+        if n == "call" and self.game_over_scene(a["event"]):
+            # a scene the player failed (a timer ran out, the opera): the PR's own game over, as its scenes go there
+            stops = [o for t in self.game_over_scene(a["event"]) if t.name == "timer_reset" for o in self.instr(t, sub, last)[0]]
+            return ok(stops + [op("ChangeMap", i=[map_ids()[0][GAME_OVER[0]], GAME_OVER[1]], s=[GAME_OVER[2]],
+                                  comment=f"SNES call {E.fmt(a['event'])}: game over"), op("Exit")], "game over")[0], False
         if n == "call":
             return ok([op("Call", i=[self.sub_label(a["event"])], comment=f"SNES call {E.fmt(a['event'])}")])
         if n == "call_times":
@@ -1738,11 +1755,6 @@ class Translator:
         ops = [op(name, i=[PR_CONDITIONS[k], who], comment=raw) for k in range(8) if bits >> k & 1]
         return ok(owned(ops), "status" if ops else "a status of battles alone")
 
-    def note_use(self, bit, how, off):
-        """Notes a set, clear or test of a bit kept in a flag of the mod's own (half_tied)."""
-        if not maps()["flags"].get(bit):
-            self.bit_use[(bit, how)].add(off)
-
     def props_given(self, c, first, end):
         """[(address, properties)] of the 40s that give SNES character c properties in the code from `first` to `end`."""
         return [(o, i.args["props"]) for o in range(first, end) if (i := self.prog.code.get((o, "field"))) is not None
@@ -1963,7 +1975,7 @@ class Translator:
             self.report[("map", "tiles -> %s %s" % (self.tiles_command, p["tag"]))] += 1
             return [op("SysCall", s=[tiles_call(self.tiles_command, p["cells"])],
                        comment="SNES %02X %s on map %d" % (ins.op, p["tag"], m))], True
-        return None
+        return self.left(ins, NO_TILES[p["tag"]]) if p["tag"] in NO_TILES else None
 
     def _same_room(self, m, x, y):
         """A warp to the event's own SNES map, to a tile inside the PR room the event runs in: that room. One SNES
@@ -2338,13 +2350,14 @@ class Translator:
             elif b in maps()["either"] and b not in self.own_bits:
                 tests.append((maps()["either"][b], want))
             else:
-                self.note_use(b, "test", ins.off)
                 tests.append(([self.flag(b)], want))
         if any(x is None for x in tests):
             # a test of the engine's bits (the case word after DE-E4 or a word compare; the field
             # code's own bits) or an NPC's: dropped from the condition (an "all" takes it as met, an "any" as
             # not met), noted
-            out.append(op("SysCall", s=["SNES:case_test"], comment=f"{E.fmt(ins.off)} {ins.raw.hex(' ').upper()}"))
+            why = "; ".join("%03X: %s" % (b, "whether somebody shows, which PR rooms keep in their entity layers" if b in NPC_BITS
+                                           else "the field engine's own bit") for (b, _), x in zip(bits, tests) if x is None)
+            out.append(op("SysCall", s=["SNES:case_test"], comment=f"{E.fmt(ins.off)} {ins.raw.hex(' ').upper()} {why}"))
             tests = [x for x in tests if x is not None]
             if not tests:
                 return out
@@ -2465,8 +2478,6 @@ class Translator:
         """Adds a continuation script's counts and needs to this script's."""
         for k in ("report", "stubs", "done", "stub_at", "needs_formations", "needs_npcs"):
             getattr(self, k).update(getattr(t, k))
-        for use, at in t.bit_use.items():
-            self.bit_use[use] |= at
 
     def game_over_check(self, t):
         """True when the routine at `t` is the battle loss check: `if_battle_bit_clear 40 -> R;
@@ -2479,6 +2490,18 @@ class Translator:
         r = code.get((a.targets[0][1], "field")) if a.targets else None
         return (b is not None and b.name == "call" and r is not None and r.name == "return"
                 and a.targets[0][1] == t + a.size + b.size)
+
+    def game_over_scene(self, t):
+        """The game-over scene's commands when the routine at `t` is that scene: it ends by loading the saved game (4F).
+        None for any other. (US CC/E566: found by what it does, so a mod that moved it is found too.)"""
+        out = []
+        ins = self.prog.code.get((t, "field"))
+        while ins is not None and ins.flow != "end" and len(out) < 100:
+            out.append(ins)
+            if ins.name == "game_restore":
+                return out
+            ins = self.prog.code.get((ins.off + ins.size, "field"))
+        return None
 
     # a mod's own song commands (e.g. 76, 9E, 9F on its second sound driver): played like F0/EF/F1
     song_commands = frozenset()
@@ -2694,21 +2717,27 @@ def party_run(prog, off, mode="field"):
     return start, run
 
 
-def half_tied(prog, uses):
-    """What stays open about the story bits kept in flags of a mod's own: {bit: (the tests, the events that set or clear it
-    but weren't translated)}, for bits the translated scripts test and none of them changes. Such a test always sees the
-    flag as it starts: vanilla's PR scenes don't know the flag (the bit wants a tie, or its event a translation).
-    `uses`: the translators' bit_use tables."""
-    seen = collections.defaultdict(set)
-    for table in uses:
-        for use, at in table.items():
-            seen[use] |= at
-    out = {}
-    for bit in sorted({bit for bit, how in seen if how == "test"}):
-        if (bit, "set") not in seen and (bit, "clear") not in seen:
-            where = prog.bit_uses().get(bit, {})
-            out[bit] = (sorted(seen[(bit, "test")]), sorted(where.get("set", []) + where.get("clear", [])))
-    return out
+def half_tied(prog, flags, scripts):
+    """What stays open about the story bits kept in flags of a mod's own: {bit: (the scripts that test its flag, the SNES
+    events that set the bit)}, for flags a built mod's scripts test and none of them sets. Such a test always sees the flag
+    as it starts: the remaster's own scenes don't know it (the bit wants a tie, its event a translation, or the plugin sets it).
+    `flags`: a FlagAlloc table {bit: (category, index)}; `scripts`: {name: PR script}, the whole built mod's."""
+    bits = {tuple(flag[:2]): bit for bit, flag in flags.items()}
+    tested, given = collections.defaultdict(set), set()
+    for name, script in scripts.items():
+        for m in script["Mnemonics"]:
+            values, names = m["operands"].get("iValues"), m["operands"].get("sValues")
+            bit = bits.get((names[0], values[0])) if values and names else None
+            if bit is not None and m["mnemonic"] == "SetFlag":
+                given.add(bit)
+            elif bit is not None and m["mnemonic"] == "Branch":
+                tested[bit].add(name)
+    return {bit: (sorted(at), sorted(prog.bit_uses().get(bit, {}).get("set", []))) for bit, at in sorted(tested.items()) if bit not in given}
+
+
+def built_scripts(root):
+    """{name: script} of every PR event script under a built mod's folder."""
+    return {os.path.basename(f)[:-5]: read_json(f) for f in sorted(glob.glob(os.path.join(root, "**", "sc_*.json"), recursive=True))}
 
 
 def unequip_run(prog, off, mode="field"):
@@ -2901,7 +2930,6 @@ def add_map_root(root):
     """Read PR rooms from a port's Magicite folder `root` before the extract (its new rooms, and its copies of
     vanilla rooms whose entities or tiles it changed): pr_entities, pr_points, tile_regions and map_ids see them; a
     room only the port has is added to snes_maps.pr_tilemaps. Caches of rooms already read are cleared."""
-    import glob
     import snes_maps
     root = os.path.abspath(root)
     if root not in MAP_ROOTS:
@@ -3193,6 +3221,11 @@ def _main(argv):
             print(line + NL + f"    stubs {stubs}")
         print("translated by class:", dict(tot_d))
         print("stubs by class:", dict(tot_s))
+    elif cmd == "half-tied":
+        prog = E.Program(E.load(argv[1])).walk_all()
+        for bit, (at, given) in half_tied(prog, FlagAlloc(argv[2]).table, built_scripts(argv[3])).items():
+            print(f"{bit:03X}: tested in {', '.join(at[:4])}{'...' if len(at) > 4 else ''}; set by "
+                  + (", ".join(E.fmt(o) for o in given) or "no event"))
     else:
         sys.exit(__doc__)
 
