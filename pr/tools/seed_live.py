@@ -112,6 +112,40 @@ def full_messages(port_txt=None, name="system_en"):
     return text, changed
 
 
+def message_file(folder, name):
+    return os.path.join(folder, *MESSAGE_PATH.split("/"), name + ".txt")
+
+
+def added_lines(port_dir):
+    """The story lines a port adds of its own (keys the game doesn't have, such as a scripted gil gift's "Obtained
+    (KINGAKU) gil!") and their name boxes: {message file: {key: text}}. The port's scripts name them, so a seed that
+    keeps only MESSAGE_FILES of its port needs these too, or the game shows the key itself."""
+    game = P.messages("story_mes", "en")
+    out = {}
+    for name in ("story_mes_en", "story_cha_en"):
+        lines = {k: v for k, v in read_messages(message_file(port_dir, name)).items() if k not in game}
+        if lines:
+            out[name] = lines
+    return out
+
+
+def read_messages(path):
+    """{key: text} of a message file ({} without it)."""
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return dict(line.split("\t", 1) for line in f.read().splitlines() if "\t" in line)
+
+
+def merge_messages(folder, name, lines):
+    """{key: text} merged into the message file `name` of a seed folder (several steps may write the same file)."""
+    path = message_file(folder, name)
+    lines = {**read_messages(path), **lines}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write("".join(f"{k}\t{v}\r\n" for k, v in lines.items()))
+
+
 def write_baseline(out, more_maps=(), extra=None, baseline_name="baseline.json", files=None):
     """A seed mod's Magicite folder: every file a seed may change, vanilla content. `more_maps`:
     the mod's own map files (copied like the chest maps); `extra(out, add)`: writes the mod's
