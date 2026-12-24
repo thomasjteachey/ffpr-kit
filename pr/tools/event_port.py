@@ -102,6 +102,8 @@ def compile_scene(translator, entry, *, kind, object_type=None, mode="field", pr
     scripts.extend((room or translator.pr_map, name, script) for name, script, room in translator.after)
     blockers = [f"formation {f} has no PR party" for f in sorted(translator.needs_formations)]
     review = []
+    if translator.pressed_a is False and T.needs_action(translator.prog, entry, mode):
+        blockers.append("the event only answers the action button: bind an object to examine (type 5 or 10)")
     for (command_class, how), count in sorted(translator.report.items()):
         message = f"{command_class}: {how} ({count})"
         if how.startswith("stub:"):

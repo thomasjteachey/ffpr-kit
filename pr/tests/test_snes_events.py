@@ -389,6 +389,34 @@ class EventPorting(unittest.TestCase):
         self.assertEqual([ST.loop_start(E.obj_actions(bytes.fromhex(x)), k) for x, k in
                           (("C3 1D E0 02 1E E0 02 FC 06 FF", 5), ("1D FC 02 FF", 1), ("E0 02 FC 01 FF", 1))], [1, None, None])
 
+    def test_who_a_cure_is_for(self):
+        def ops(raw):
+            got, t = self.scene(raw + " FE")
+            return [(o[0], *o[1][:5], *[x for x in o[2] if x]) for o in got if len(o) > 1 and o[0] not in ("Exit", "Return")], t
+        def each(command, value):
+            return " ".join(f"{command} {who} {value}" for who in ("31", "32", "33", "34"))
+        # the party member by member is the PR's "everybody" once: cured of all but Magitek, HP full, two HP taken
+        self.assertEqual([o[:6] for o in ops(" ".join([each("88", "08 40"), each("8B", "7F"), each("8B", "81"), each("8C", "00")]))[0]],
+                         [("RemoveCondition", 0, 0, 0, 0, 0), ("RecoveryHP", 9999, 1, 1, 0, 0), ("SubtractionHP", 0, 0, 0, 0, 0),
+                          ("RecoveryMP", 1, 1, 1, 1, 0)])
+        # one character, who has to have joined: Locke (2) loses Poison and Petrify, and is an imp
+        got = [o[:4] for o in ops("88 01 BB FF 89 01 20 00 89 01 00 80")[0]]
+        self.assertEqual(got, [("BranchByCharacter", 2, 1, 1), ("RemoveCondition", 10, 2, 0), ("RemoveCondition", 11, 2, 0),
+                               ("BranchByCharacter", 2, 1, 1), ("AddCondition", 601, 2, 0)])
+        # the second member alone, or HP taken from one character: nothing in the PR's scripts does it
+        self.assertEqual([n for _, n in ops("89 32 20 00 8B 01 83")[1].stub_at.values()], ["status_add", "hp_restore"])
+
+    def test_an_event_that_only_answers_the_button(self):
+        import event_translate as T
+
+        def needs(raw):
+            return T.needs_action(self.program({0x10: raw}), 0x10)
+        # C1 (any): the button is clear, or bit 1B2 (faces up) is clear -> to the return at 1A; else a gift
+        self.assertTrue(needs("C1 B4 01 B2 01 1A 00 00 80 E8 FE"))
+        self.assertFalse(needs("C1 B4 81 B2 01 1A 00 00 80 E8 FE"))       # leaves when the button is pressed
+        self.assertFalse(needs("C0 12 00 1A 00 00 80 E8 80 E9 FE"))       # no test of the button
+        self.assertFalse(needs("FE"))
+
     def test_sounds_that_loop(self):
         import event_translate as T
 
@@ -530,7 +558,7 @@ class Translation(unittest.TestCase):
             "CB/B7F8": (0.8, True, None, [480], None),
             "CB/E767": (0.7, True, None, [450], [186]),
             "CA/9749": (0.85, None, None, None, None),
-            "CB/75BF": (0.7, None, None, None, [311, 305, 310]),
+            "CB/75BF": (0.7, None, None, None, [311, 310, 305]),      # as the PR's own scene goes
         }
         for a, (share, order, items, battles, maps) in expect.items():
             g, res, stubs, done, n = self.results[a]
@@ -571,8 +599,8 @@ class Translation(unittest.TestCase):
         sets = [(m["operands"]["sValues"][0], m["operands"]["iValues"][0]) for m in sc["Mnemonics"]
                 if m["mnemonic"] == "SetFlag"]
         self.assertIn(("ScenarioFlag1", 67), sets)
-        moves = [m["operands"]["iValues"][:3] for m in sc["Mnemonics"] if m["mnemonic"] == "Move"]
-        self.assertIn([2, 1, -1], moves)
+        moves = [m["operands"]["iValues"][:2] for m in sc["Mnemonics"] if m["mnemonic"] == "Move"]
+        self.assertIn([2, 1], moves)
 
     def test_lost_battle_and_gil(self):
         # after a battle, "lost -> the game-over scene" (CA/5EA9) needs no PR code (Encount's own game

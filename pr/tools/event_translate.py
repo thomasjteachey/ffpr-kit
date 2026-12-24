@@ -186,6 +186,7 @@ LOOP_SLOT = 1             # the environment sound slot of a scene's looping soun
 # the PR Move's speed index (0 as it walks, 1 half, 2 double, 3 a quarter, 4 four times, -1 the entity's own) for the
 # SNES's speeds 0-5: what the PR's own scenes use where their event sets one
 MOVE_SPEED = (3, 1, 0, 2, 4, 4)
+PR_CONDITIONS = (9, 34, 10, 607, 604, 601, 11, 5)     # status 1's bits: Dark, Zombie, Poison, Magitek, Clear, Imp, Petrify, Wound
 WALK_ANIM = {"up": "WalkB", "right": "WalkR", "down": "Default", "left": "WalkL"}
 WALK_PICTURES = ("Default_", "WalkB_", "WalkL_", "WalkR_")
 OWN_POSES = 0x29          # SNES poses from here on aren't a full character sheet's: each sprite's own
@@ -770,6 +771,33 @@ def stub(ins, why=""):
 def trigger_uses_action(kind, object_type=None):
     """Whether an entrance, NPC talk or tile binding starts with the action button."""
     return kind == "npc" or (kind == "tile" and object_type in EXAMINE_OBJECT_TYPES)
+
+
+def needs_action(prog, entry, mode="field"):
+    """Whether the event at `entry` does nothing unless the action button starts it (it tests the button and leaves).
+    Its place is then a thing to examine (EXAMINE_OBJECT_TYPES), not a tile to step on."""
+    def acts(pressed):
+        seen, todo = set(), [(entry, mode)]
+        while todo:
+            key = todo.pop()
+            ins = prog.code.get(key)
+            if key in seen or ins is None:
+                continue
+            seen.add(key)
+            if ins.cls not in ("flow", "wait"):
+                return True
+            ways = [(t, key[1]) for kind, t in ins.targets if kind != "timer"]
+            onward = ins.flow not in ("end", "choice") and ins.name != "return" and key[0] not in prog.dead
+            met = [w == pressed for b, w in ins.args.get("bits", ()) if b == ACTION_BUTTON_BIT]
+            if met:                                # the button's terms decide the branch, alone or with the rest
+                any_of, alone = E.matches_any(ins.op), len(met) == len(ins.args["bits"])
+                if any(met) if any_of else alone and all(met):
+                    onward = False
+                elif alone if any_of else not all(met):
+                    ways = []
+            todo += ways + ([(key[0] + ins.size, key[1])] if onward else [])
+        return False
+    return not acts(False) and acts(True)
 
 
 class BattleContinuations:
@@ -1538,17 +1566,12 @@ class Translator:
             if ops is None:
                 return self.left(ins, f"shop {a['shop']}")
             return ok(ops)
-        if n in ("hp_restore", "mp_restore"):
-            return ok([op("RecoveryHP" if n == "hp_restore" else "RecoveryMP", i=[9999, 1, 1] if n == "hp_restore" else [9999, 1, 1, 1])])
+        if n in ("hp_restore", "mp_restore", "status_remove", "status_add", "status_toggle"):
+            return self.condition(ins)
         if n in ("tiles_set", "tiles_set_later", "tiles_refresh") and self.pr_map:
             r = self.tiles(ins)
             if r is not None:
                 return r
-        if n == "status_remove":
-            # 88 <char> <statuses>: the PR's own cure, RemoveCondition [0, 0, 0, 0] (its form in 223 vanilla scripts,
-            # next to RecoveryHP/MP: the whole party's statuses)
-            return ok([op("RemoveCondition", i=[0, 0, 0, 0], comment="SNES 88 %s" % ins.raw[1:].hex(" ").upper())],
-                      "status cure")
         if n == "party_active" and 1 <= a["party"] <= 3:
             # 46 n: party n takes over (multi-party scenes) -> the PR's ChangePartySlot [n, 1, 0] (its form where
             # paired vanilla scenes keep the switch)
@@ -1597,6 +1620,56 @@ class Translator:
                  "obj_touch_on", "obj_touch_off"):
             return ok([], "no-op")
         return self.left(ins)
+
+    def patient(self, ins):
+        """Whom a status, HP or MP command is for, as the PR's instructions count them: 0 the whole party, a character's
+        id, () nobody new, None when the PR has no such character. SNES scripts take the party member by member
+        (31-34, one command each): the first stands for all."""
+        c = ins.args["char"]
+        if c == 0x31:
+            return 0
+        if 0x32 <= c <= 0x34:
+            prev = self.prog.code.get((ins.off - ins.size * (c - 0x31), ins.mode))
+            return () if prev is not None and prev.op == ins.op and prev.args["char"] == 0x31 else None
+        return self.party_id(c, ins.off) if c < 0x10 else None
+
+    def condition(self, ins):
+        """88-8A: a character's statuses (two bytes: status 1, status 4), 8B/8C: their HP or MP."""
+        a, n, who = ins.args, ins.name, self.patient(ins)
+        raw = f"SNES {ins.op:02X} {ins.raw[1:].hex(' ').upper()}"
+
+        def ok(ops, how):
+            self.done[ins.cls] += 1
+            self.report[(ins.cls, how)] += 1
+            return ops, True
+        if who is None:
+            return self.left(ins, "a party member by place: PR scripts name the character or the whole party")
+        if who == ():
+            return ok([], "with the party's first")
+
+        def owned(ops):
+            """The PR's instructions fail (and end the scene) on a character who hasn't joined; the SNES's do nothing seen."""
+            if not who or not ops:
+                return ops
+            skip = f"cu_{ins.off:06X}"
+            return [op("BranchByCharacter", i=[who, 1, 1, "@" + skip], comment="not joined yet")] + ops + [lab(skip)]
+        if n in ("hp_restore", "mp_restore"):
+            # 7F: all of it; else a power of two (C0/AED8), given, or taken with bit 7 (never the last one)
+            amount = a["amount"]
+            if amount & 0x80 and (who or n == "mp_restore"):
+                return self.left(ins, "taken from one character: PR scripts take HP from the whole party alone")
+            if amount & 0x80:
+                return ok([op("SubtractionHP", r=[1 << (amount & 0x7F)], comment=raw)], "HP taken")
+            return ok(owned([op("RecoveryHP" if n == "hp_restore" else "RecoveryMP", comment=raw,
+                                i=[9999 if amount == 0x7F else 1 << amount, 1, 1, int(n == "mp_restore"), who])]), "ok")
+        bits = a["status"] >> 8
+        if n == "status_remove":
+            if not bits & 0xF7:                    # (scripts spare Magitek, which nobody has outside its scenes)
+                return ok(owned([op("RemoveCondition", i=[0, who], comment=raw)]), "status cure")
+            bits ^= 0xFF
+        name = "RemoveCondition" if n == "status_remove" else "AddCondition"
+        ops = [op(name, i=[PR_CONDITIONS[k], who], comment=raw) for k in range(8) if bits >> k & 1]
+        return ok(owned(ops), "status" if ops else "a status of battles alone")
 
     def note_use(self, bit, how, off):
         """Notes a set, clear or test of a bit kept in a flag of the mod's own (half_tied)."""
@@ -2214,7 +2287,8 @@ class Translator:
         body, off = [], ins.off + ins.size
         for _ in range(64):
             i = self.prog.code.get((off, "field"))
-            if i is None or i.name == "repeat_end" or i.flow != "next":
+            if i is None or i.name == "repeat_end" or not (i.flow == "next" or (
+                    i.name in ("call", "call_times") and not self.call_crosses_battle(i.args["event"], "field"))):
                 break
             body.append(i)
             off += i.size
