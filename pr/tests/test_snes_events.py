@@ -223,7 +223,7 @@ class EventPorting(unittest.TestCase):
         program = self.program({**rows, 0x10 + 0x20 * tests: "FE"})
 
         class Scene(T.Translator):
-            def battle_party(self, pack):
+            def battle_party(self, pack, which=0):
                 return pack, 100 + pack
 
             def flag(self, bit):
