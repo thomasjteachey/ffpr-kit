@@ -622,10 +622,10 @@
   ],
   "391": [
    {
-    "pr": "Map_30871_29",
-    "dx": 8,
-    "dy": 15,
-    "note": "Kefka's Tower's outer stair (16x32, reached from 384): the PR room's 9-wide platform and its one-tile stair lie exactly on the SNES map's walkable platform and stair at this offset (walk 0.96 over 48 cells, tiles share 1.0 / 0.75); confirmed 2026-11-20 by overlaying the two. A mod's map 435 copies this layout."
+    "pr": "Map_40034",
+    "dx": 6,
+    "dy": 1,
+    "note": "2026-12-24: The Sealed Gate: map 384's last cave leads here, as the PR's sc_e_0460 leaves Map_30531_7 for this room; arrival (8,21) = (14,22), the gate's two halves (7,6) and (9,6) = (13,7) and (15,7), stairs and platform on the PR's picture. The PR made the room for the scene alone: every cell is wall. Kefka's Tower's last room (Map_30871_29), paired by its walls before, is maps 336, 356 and 357"
    }
   ],
   "395": [

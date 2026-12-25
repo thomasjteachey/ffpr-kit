@@ -443,22 +443,26 @@ class Finder:
                     known[s.ins.off] = s.ins
         for run in runs:
             self._repeats([s.ins for s in run.steps if kinds(s.ins) == "Msg"], known)
+        both = False                # whether a battle is a landmark for the lines around it, and the other way round
         while True:                 # what one round ties can be the landmark of the next
             had, claimed = len(self.by_place), {p for ins in known.values() for p in self.found(ins)}
             for run in runs:
                 here = self._here(run)
                 for kind in ("Msg", "Encount"):
-                    row, gap, before = [s.ins for s in here if kinds(s.ins) == kind], [], None
+                    row, gap, before = [s.ins for s in here if kinds(s.ins) and (both or kinds(s.ins) == kind)], [], None
                     for ins in [*row, None]:
                         place = self.one(ins) if ins else None
                         if ins and not self.found(ins):
-                            gap.append(ins)
+                            if kinds(ins) == kind:
+                                gap.append(ins)
                             continue
                         if gap:
                             self._pair(gap, kind, before, place, run, claimed)
                         gap, before = [], place or before
             if len(self.by_place) == had:
-                return
+                if both:
+                    return
+                both = True
 
     def _repeats(self, lines, known):
         """A line one run says several times ("..."), as often as the PR's script does: each in its turn."""
@@ -507,6 +511,12 @@ class Finder:
             self._marks[ins.off] = self._marks_of(ins)
         return self._marks[ins.off]
 
+    def parties(self, ins):
+        """The PR's parties for the two formations of vanilla's pack a battle names."""
+        import idmap
+        rom = types.SimpleNamespace(rom=self.base.rom)
+        return [idmap.party(T.Translator.pack_formation(rom, ins.args["pack"], which)) for which in (0, 1)]
+
     def _marks_of(self, ins):
         import idmap
         a, n = ins.args, ins.name
@@ -526,8 +536,7 @@ class Finder:
         if n == "gil_add":
             return [("gil", a["gil"])]
         if n in ("battle", "battle_nogameover"):
-            f = T.Translator.pack_formation(types.SimpleNamespace(rom=self.base.rom), a["pack"])
-            return [("battle", idmap.party(f))]
+            return [("battle", self.parties(ins)[0])]
         if n in ("map", "map_fade"):
             learned = T.maps()["arrivals"].get((a["map"], a["x"], a["y"]))
             return [("map", learned[0])] if learned else []
@@ -774,8 +783,8 @@ class Plan:
         for run, k in self.comparison.joins.values():
             q = run.steps[k].ins
             if q.name in ("battle", "battle_nogameover") and self.finder.found(q):
-                now, was = self.probe.battle_party(q.args["pack"])[1], self.finder.marks(q)[0][1]
-                if now is not None and now != was:
+                now, was = self.probe.battle_parties(q.args["pack"]), self.finder.parties(q)
+                if now[0] is not None and set(now) != set(was):
                     self.swaps.append(self._swap(q, q))
 
     def _regrouped(self):
@@ -933,10 +942,10 @@ class Plan:
         if len(places) > 1 and p is not q and q.name not in ("bit_set", "bit_clear") and self.finder.one(q) is None:
             raise CannotPlace(f"{q.name} of {E.fmt(q.off)} is in {len(places)} places")
         if SWAPS[q.name] == "Encount":
-            party = self.probe.battle_party(p.args["pack"])[1]
-            if party is None:
+            parties = self.probe.battle_parties(p.args["pack"])
+            if parties[0] is None:
                 raise CannotPlace(f"no PR party for pack {p.args['pack']:02X}")
-            return places, "battle", party
+            return places, "battle", parties
         ops, _ = self.probe.instr(p, False, None)
         if len(ops) != 1:
             raise CannotPlace(f"{p.name} of {E.fmt(p.off)} is {len(ops)} instructions")
@@ -1137,7 +1146,10 @@ class Natives:
             elif kind == "timer":
                 o["rValues"][0] = new
             elif kind == "battle":
-                o["iValues"][0] = new
+                if m["mnemonic"] == "EncountBoss":          # one party, then its field and song
+                    o["iValues"][0] = new[0]
+                else:
+                    o["iValues"][:4] = (new + [0] * 4)[:4]
             else:
                 m["mnemonic"], m["operands"] = new["mnemonic"], copy.deepcopy(new["operands"])
             m["comment"] = "the mod's " + kind

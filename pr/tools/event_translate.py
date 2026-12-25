@@ -2410,7 +2410,7 @@ class Translator:
         return ops, True
 
     def battle(self, ins, sub):
-        """4D/4C: the pack's first formation's PR party; the code after it goes in a script of its
+        """4D/4C: the pack's PR party (battle_parties); the code after it goes in a script of its
         own (Encount names it)."""
         f, party = self.battle_party(ins.args["pack"])
         if f is None:
@@ -2433,7 +2433,7 @@ class Translator:
                 after = f"{registry.prefix}_{len(registry.scripts) + 1}"
                 registry.scripts[key] = after
                 self.add_battle_script(after, cont, returns)
-        return [op("Encount", i=[party], s=[after], comment=f"SNES pack {ins.args['pack']} formation {f}"),
+        return [op("Encount", i=self.battle_parties(ins.args["pack"]), s=[after], comment=f"SNES pack {ins.args['pack']} formation {f}"),
                 op("Exit")], False
 
     def add_battle_script(self, name, entry, returns):
@@ -2514,11 +2514,18 @@ class Translator:
         numbers aren't vanilla's (more songs, a second driver) overrides this."""
         return song_bgm(song)
 
-    def battle_party(self, pack):
-        """An event battle's pack -> (its formation, the PR party to fight or None). A mod whose packs
+    def battle_party(self, pack, which=0):
+        """An event battle's pack -> (its first or second formation, the PR party to fight or None). A mod whose packs
         map straight to parties of its own overrides this (a mod's EX data: packs 0-12 -> 30768+)."""
-        f = self.pack_formation(pack)
+        f = self.pack_formation(pack, which)
         return f, (None if f is None else self.party_for(f))
+
+    def battle_parties(self, pack):
+        """The PR parties an Encount draws from for a pack. The SNES fights the pack's second formation one time in four
+        (C0/A5B1: a random byte of C0 or more), the PR any of the up to four parties given, all alike (its own
+        sc_e_0404_1: 112, 112, 112, 118)."""
+        first, second = self.battle_party(pack)[1], self.battle_party(pack, 1)[1]
+        return [first] if second in (None, first) else [first] * 3 + [second]
 
     def shop_ops(self, shop):
         """9B <shop> -> PR ops that open it, or None (a stub): `shop_command` with the PR product group the porter
@@ -2540,10 +2547,10 @@ class Translator:
         import idmap
         return idmap.party(formation)
 
-    def pack_formation(self, pack):
+    def pack_formation(self, pack, which=0):
         import port_chests as C
         d = self.rom.data
-        a = C.PACK2 + 4 * pack
+        a = C.PACK2 + 4 * pack + 2 * which
         return (d[a] | d[a + 1] << 8) & 0x7FFF
 
     def parent_map(self, m):

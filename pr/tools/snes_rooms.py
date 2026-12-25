@@ -31,6 +31,7 @@ New map ids and script ids must not be the game's (map.csv, map_script.csv): the
 """
 import collections
 import copy
+import functools
 import json
 import os
 import sys
@@ -1443,11 +1444,12 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
     BG1 tile's SNES properties} for the cells other tile changes write (put back when this one restores them).
 
     A changed cell's source: a cell (sx, sy) of the same PR map that shows the new look as the map loads (cells of
-    the SNES layout with the same new (BG1, BG2), with the same 4 neighbours if any, where `drawn` agrees; else a cell
-    with the stack the model draws for it); else that stack as gids (("gids", (b, g, u, c))); else None. A cell the
-    PR map already shows that way is left out unless `writes` has it (then its own cell: put back). Passability: a
-    BG1 change between tiles with different SNES properties (walls, z-level, bridges, stairs, exits: the field code
-    walks on BG1's only); attr = the model's PR collision for the new tile (a put-back cell: the map's own)."""
+    the SNES layout with the same new (BG1, BG2), with the same 4 neighbours if any, where `drawn` agrees; for a BG1
+    change on a mod's map one with the same BG1 alone; else a cell with the stack the model draws for it); else that
+    stack as gids (("gids", (b, g, u, c))); else None. A cell the PR map already shows that way is left out unless
+    `writes` has it (then its own cell: put back). Passability: a BG1 change between tiles with different SNES
+    properties (walls, z-level, bridges, stairs, exits: the field code walks on BG1's only), or where the SNES has a
+    floor and the PR a wall; attr = the model's PR collision for the new tile (a put-back cell: the map's own)."""
     layer, y = y >> 6, y & 0x3F
     why = collections.Counter()
     if layer > 1:
@@ -1465,6 +1467,20 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
     H, W = len(cells), len(cells[0])
     writes = writes or {}
     out, passab, mdl = [], False, None
+
+    @functools.lru_cache(None)
+    def shows():
+        """The SNES cells by (BG1, BG2) and by BG1 as the map loads, where `drawn` agrees."""
+        pairs, ones = collections.defaultdict(list), collections.defaultdict(list)
+        two = drawn if drawn is not None and drawn[0] is not None else None
+        for sy, row in enumerate(bg1):
+            for sx, t1 in enumerate(row):
+                pair = (t1, at(bg2, sx, sy))
+                if two is None or (at(two[0], sx, sy), at(two[1], sx, sy)) == pair:
+                    pairs[pair].append((sx, sy))
+                if two is None or at(two[0], sx, sy) == t1:
+                    ones[t1].append((sx, sy))
+        return pairs, ones
     for j in range(h):
         for i in range(w):
             cx, cy = (x + i) % len(L[0]), (y + j) % len(L)
@@ -1485,18 +1501,19 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
                 continue
             around = _around(a1, cx, cy)
             src, how = None, None
-            for rule in ("ctx", "pair"):
+            # floor nobody can get to on the vanilla map (its empty tiles are often floor), which the PR made a wall
+            shut = drawn is not None and old[0] != new[0] and props[old[0]][0] != SM.WALL and cells[py][px][1] != 0
+            alike = shows()
+            rules = {"ctx": [q for q in alike[0][new] if _around(bg1, *q) == around], "pair": alike[0][new]}
+            if drawn is not None and layer == 0:    # a floor or wall under other scenery: without it, rather than a hole
+                rules["bg1"] = alike[1][new[0]]
+            for rule, places in rules.items():
                 cand, pos = collections.Counter(), collections.defaultdict(list)
-                for sy in range(len(bg1)):
-                    for sx in range(len(bg1[0])):
-                        if (bg1[sy][sx], at(bg2, sx, sy)) != new or (rule == "ctx" and _around(bg1, sx, sy) != around):
-                            continue
-                        if drawn is not None and drawn[0] is not None and (at(drawn[0], sx, sy), at(drawn[1], sx, sy)) != new:
-                            continue
-                        qx, qy = sx + dx, sy + dy
-                        if 0 <= qx < W and 0 <= qy < H and any(cells[qy][qx][0]):
-                            cand[cells[qy][qx][0]] += 1
-                            pos[cells[qy][qx][0]].append((qx, qy))
+                for sx, sy in places:
+                    qx, qy = sx + dx, sy + dy
+                    if 0 <= qx < W and 0 <= qy < H and any(cells[qy][qx][0]):
+                        cand[cells[qy][qx][0]] += 1
+                        pos[cells[qy][qx][0]].append((qx, qy))
                 if cand:
                     st = cand.most_common(1)[0][0]
                     src, how = min(pos[st], key=lambda q: abs(q[0] - px) + abs(q[1] - py)), rule
@@ -1514,7 +1531,7 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
                 why["PR already shows it"] += 1
                 continue
             attr = None
-            if layer == 0 and props[old[0]] != props[new[0]]:
+            if layer == 0 and (shut or props[old[0]] != props[new[0]]):
                 passab = True
                 if model is not None:
                     mdl = mdl or model()
