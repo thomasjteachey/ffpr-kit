@@ -99,6 +99,14 @@ class Lint(Tmp):
         self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0001.json:1:line", "lint/script/Map_1_1/sc_e_0001.json:2:jump",
                                 "lint/script/Map_1_1/sc_e_0001.json:4:script"])
 
+    def test_a_fight_needs_its_party(self):
+        self.table(self.van, "monster_party", [{"id": 1, "monster1": 5}])
+        self.table(self.port, "monster_party", [{"id": 2000, "monster1": 6}])
+        script(self.van, "Map_1_1", "sc_e_0003", [op("Encount", i=[77])])
+        script(self.port, "Map_1_1", "sc_e_0003", [op("Encount", i=[n], s=["sc_e_0003"]) for n in (1, 2000, 77, 4065)])
+        keys = [f["key"] for f in lint.run(model.Port(self.port, self.van))]
+        self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0003.json:3:party"])
+
     def test_what_the_games_own_copy_names_too_is_the_games_business(self):
         script(self.van, "Map_1_1", "sc_e_0002", [op("Msg", s=["THEIRS"]), op("Exit")])
         script(self.port, "Map_1_1", "sc_e_0002", [op("Msg", s=["THEIRS"]), op("Msg", s=["OURS"]), op("Exit")])

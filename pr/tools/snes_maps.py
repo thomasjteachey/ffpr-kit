@@ -1246,6 +1246,30 @@ def pr_maps(snes_map):
     return table().get(snes_map, [])
 
 
+_owners = {}
+
+
+def foreign(snes_map, pr_map):
+    """Whether the PR room is another SNES map's: a lookalike, or a pair by tiles alone where doors, chests or a hand gave the
+    room to another map and this one has rooms of its own (two towns' inns drawn alike, one door each to their own town)."""
+    if not _owners:
+        for m, rows in table().items():
+            for mt in rows:
+                if mt.how in STRUCTURAL:
+                    _owners.setdefault(mt.pr, set()).add(m)
+    rows = pr_maps(snes_map)
+    mt = next((mt for mt in rows if mt.pr == pr_map), None)
+    if mt is None or mt.how in STRUCTURAL:
+        return False
+    return mt.lookalike or bool(_owners.get(pr_map, set()) - {snes_map}) and any(x.how in STRUCTURAL for x in rows)
+
+
+def own_rooms(snes_map, found, room=lambda row: row[0]):
+    """`found` (rows with a PR room each: where an object of the SNES map turned up) without the other maps' rooms (foreign),
+    or all of them where no room of its own is among them."""
+    return [row for row in found if not foreign(snes_map, room(row))] or list(found)
+
+
 _drawn, _paths = {}, None
 
 

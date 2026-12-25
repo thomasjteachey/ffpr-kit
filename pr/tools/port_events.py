@@ -273,3 +273,95 @@ def redirect(out_dir, remap, keys_name):
         with open(os.path.join(kdir, keys_name), "w", encoding="utf-8") as fh:
             json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
     return written
+
+
+def story_parties(van, mod, called, party_of):
+    """({PR party: [the mod's]}, {PR party: the parties it could be}) for the PR's story battles whose event pack holds
+    another fight in the mod, monster-in-a-box scripts aside. A mod can hand a boss a new number and leave the event as it
+    was: only the pack tells, for the old number is another monster now. Two of the mod's where the pack's two places
+    held the same fight in vanilla. called: the packs vanilla's event code calls (two
+    packs can hold one formation; one nothing calls counts only where no other does); party_of(the mod's formation,
+    vanilla's in the same place of the pack) -> the PR party that fights it, or None."""
+    entries = defaultdict(list)
+    for p in range(256):
+        for i, f in enumerate(pack2(van, p)):
+            entries[M.party(f)].append((p, i, f))
+    boxes, anchors = set(C.miab_scripts()), anchored_packs(van, mod)
+    out, unclear = {}, {}
+    for party, scripts in sorted(event_battles().items()):
+        if boxes.issuperset(scripts):
+            continue
+        for packs in (called, anchors, range(256)):
+            held = defaultdict(list)                    # pack -> the mod's parties in it
+            for p, i, f in entries.get(party, ()):
+                if p in packs:
+                    now = party_of(pack2(mod, p)[i], f)
+                    held[p] += [now] * (now is not None and now not in held[p])
+            if held:
+                break
+        fights = {tuple(x) for x in held.values() if x}
+        if len(fights) > 1:
+            unclear[party] = sorted(fights)
+        elif fights and fights != {(party,)}:
+            out[party] = list(fights.pop())
+    return out, unclear
+
+
+def refight(out_dir, folders, parties, keys_name="story_fights.json"):
+    """The PR's own battle commands (the ones without a comment: a builder's carry one) start story_parties' parties: in
+    every script `folders` and out_dir ship, and in copies in out_dir of the PR's scripts that none of them does (a later
+    run takes those back first). -> [relative paths changed]."""
+    import glob
+    import pr_script as Sc
+    boxes, keys, done = set(C.miab_scripts()), C.asset_keys(), []
+    for listed in glob.glob(os.path.join(out_dir, "map_*", "keys", keys_name)):
+        with open(listed, encoding="utf-8") as fh:
+            old = json.load(fh)["values"]
+        for stem in old:
+            os.remove(os.path.join(os.path.dirname(os.path.dirname(listed)), *stem.split("/")) + ".json")
+        os.remove(listed)
+
+    def swap(sc):
+        n = 0
+        for m in sc.get("Mnemonics", ()):
+            if m.get("mnemonic") in BATTLES and not m.get("comment"):
+                iv = m["operands"]["iValues"]
+                for k in [k for k in battle_slots(m) if k < len(iv) and iv[k] in parties]:
+                    iv[k], *more = parties[iv[k]]
+                    for k2, party in zip([k2 for k2 in battle_slots(m) if k2 < len(iv) and not iv[k2]], more):
+                        iv[k2] = party                  # (an Encount picks one of its parties)
+                    m["comment"] = "the mod's battle"
+                    n += 1
+        return n
+
+    def save(sc, dest):
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(sc, ensure_ascii=False, separators=(",", ":")))
+    for folder in (*folders, out_dir):
+        for f in glob.glob(os.path.join(folder, "map_*", "**", "sc_*.json"), recursive=True):
+            if os.path.basename(f)[:-5] in boxes:
+                continue
+            with open(f, encoding="utf-8") as fh:
+                text = fh.read()
+            sc = json.loads(text) if '"Encount' in text else {}
+            if swap(sc):
+                save(sc, f)
+                done.append(os.path.relpath(f, folder).replace(os.sep, "/"))
+    battles, written = event_battles(), defaultdict(dict)
+    for name in sorted({s for party in parties for s in battles.get(party, ())} - boxes):
+        for f in Sc.all_paths(name):
+            rel = os.path.relpath(f, P.VANILLA).replace(os.sep, "/")
+            sc = Sc.load_path(f)
+            if any(os.path.exists(os.path.join(d, *rel.split("/"))) for d in (*folders, out_dir)) or not swap(sc):
+                continue
+            save(sc, os.path.join(out_dir, *rel.split("/")))
+            done.append(rel)
+            group, path = rel.split("/", 1)
+            stem = os.path.splitext(path)[0]
+            written[group][keys.get((group, stem), "/".join(stem.split("/")[-2:]))] = stem
+    for group, kv in written.items():
+        os.makedirs(os.path.join(out_dir, group, "keys"), exist_ok=True)
+        with open(os.path.join(out_dir, group, "keys", keys_name), "w", encoding="utf-8") as fh:
+            json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
+    return done
