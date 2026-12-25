@@ -208,6 +208,40 @@ class EventPorting(unittest.TestCase):
             self.assertEqual([op["operands"]["iValues"][0]
                               for op in script["Mnemonics"] if op["mnemonic"] == "SetFlag"], flags)
 
+    def test_ways_that_meet_again_share_their_scripts(self):
+        """Six tests in a row, each with a battle on either way (an ending with a scene per character): twelve scripts,
+        not one per way through (126), under the names they had before."""
+        import event_translate as T
+
+        tests = 6
+        rows = {}
+        for k in range(tests):
+            at = 0x10 + 0x20 * k
+            go = f"C0 27 01 {at + 0x20:02X} 00 00 FE"
+            rows[at] = f"C0 {k + 1:02X} 00 {at + 0x10:02X} 00 00 4D 00 FF {go}"
+            rows[at + 0x10] = f"4D 01 FF {go}"
+        program = self.program({**rows, 0x10 + 0x20 * tests: "FE"})
+
+        class Scene(T.Translator):
+            def battle_party(self, pack):
+                return pack, 100 + pack
+
+            def flag(self, bit):
+                return "ScenarioFlag1", bit
+
+        t = Scene(program.rom, "sc", snes_map=20, prog=program, pr_map="Map_Example")
+        main = t.translate(0x10)
+        made = {name: sc for name, sc, _ in t.after}
+        self.assertEqual(len(t.after), len(made))
+        self.assertEqual(len(made), 2 * tests)
+        self.assertEqual(t.nth() - 1, 2 ** (tests + 1) - 2)
+        self.assertLessEqual({"sc_b1", "sc_b1_b1"}, set(made))
+        for sc in (main, *made.values()):
+            self.assertEqual(T.check(sc), [])
+            for o in sc["Mnemonics"]:
+                if o["mnemonic"] == "Encount":
+                    self.assertIn(o["operands"]["sValues"][0], made)
+
     def scene(self, raw, at=0x10, data=(), **flags):
         """The Main ops of a made-up event as [(mnemonic, iValues, sValues)], jump targets as the labels they are, with
         its translator. Every bit is the PR's ScenarioFlag1 of its own number unless `untied`."""
