@@ -31,19 +31,25 @@ namespace PrKit.Ff6
     }
 
     // An item as both its weapon or armor id and its content id. The game uses either space, table by table.
+    // An ItemId of 0 marks a replacement the game's own list can't name (the effect on a weapon, where the list
+    // holds accessories by armor id): a verified reader counts it by its content id.
     public readonly record struct ItemRef(int ItemId, int ContentId, string Name = "");
 
-    // One of the game's hard-coded item tables, the items the caller expects it to hold, and their replacement.
+    // One of the game's hard-coded item tables, the items the caller expects it to hold, and their replacement. An
+    // id the game writes in code without a field goes by the reading method's name (ItemTables.Relics.cs lists them).
     public sealed record ItemTable(string TypeName, string Member, ItemTableKind Kind, int? Key,
                                    ItemRef[] Expected, ItemRef[] Replacement)
     {
         public string Name => TypeName.Split('.').Last() + "." + Member + (Key is int k ? $"[{k}]" : "");
+
+        // The effect the table decides, as tools/item_tables.py names it.
+        public string Effect { get; init; } = "";
     }
 
     // FF6 keys some item effects on ids in code. A static field the game reads at run time can be rewritten once;
     // a compile-time constant is inlined into its readers and is remapped by a hook there. Remap classifies the
     // table and does whichever applies. Callers keep their data; the kit owns the interop.
-    public static class ItemTables
+    public static partial class ItemTables
     {
         const string Key = "pr.ff6.item-tables.v1";
         const int FieldStatic = 0x10, FieldLiteral = 0x40;   // IL2CPP FIELD_ATTRIBUTE_*
@@ -101,11 +107,54 @@ namespace PrKit.Ff6
         public static bool Release(string owner, ItemTable table) =>
             table != null && Game.Is(PrGame.FF6) && Command("release", new object[] { owner ?? "", table.TypeName, table.Member, table.Key }) is true;
 
+        // Makes tables the whole of owner's claims: a table it no longer names goes back to the game's own, the others are
+        // claimed again. For a mod whose items change with the seed.
+        public static void Claim(Harmony h, string owner, IReadOnlyList<ItemTable> tables, int priority = 0)
+        {
+            if (!Game.Is(PrGame.FF6)) return;
+            tables ??= System.Array.Empty<ItemTable>();
+            lock (claims)
+            {
+                if (claims.TryGetValue(owner ?? "", out var before))
+                    foreach (var t in before.Where(b => !tables.Any(n => n.TypeName == b.TypeName && n.Member == b.Member && n.Key == b.Key))) Release(owner, t);
+                foreach (var t in tables) Remap(h, owner, t, priority);
+                claims[owner ?? ""] = tables.ToArray();
+            }
+        }
+
+        static readonly Dictionary<string, ItemTable[]> claims = new Dictionary<string, ItemTable[]>();
+
+        // The list tools/item_tables.py writes into a mod's data file.
+        public static List<ItemTable> Read(System.Text.Json.JsonElement list)
+        {
+            var tables = new List<ItemTable>();
+            if (list.ValueKind != System.Text.Json.JsonValueKind.Array) return tables;
+            foreach (var row in list.EnumerateArray())
+            {
+                ItemRef[] Items(string name) => row.GetProperty(name).EnumerateArray().Select(i =>
+                    new ItemRef(i.GetProperty("item_id").GetInt32(), i.GetProperty("content_id").GetInt32(), i.GetProperty("name").GetString())).ToArray();
+                var kind = row.GetProperty("kind").GetString();
+                tables.Add(new ItemTable(row.GetProperty("type").GetString(), row.GetProperty("member").GetString(),
+                    kind == "dict" ? ItemTableKind.Dict : kind == "array" ? ItemTableKind.Array : ItemTableKind.Id,
+                    row.TryGetProperty("key", out var key) && key.ValueKind == System.Text.Json.JsonValueKind.Number ? key.GetInt32() : null, Items("game"), Items("mod"))
+                    { Effect = row.GetProperty("effect").GetString() });
+            }
+            return tables;
+        }
+
         // Retries pending tables and rewrites a table whose class initialised late. Call every few seconds.
         public static int Update() => Game.Is(PrGame.FF6) && Command("update", System.Array.Empty<object>()) is int n ? n : 0;
 
         public static int State(string owner, ItemTable table) =>
             table != null && Command("state", new object[] { owner ?? "", table.TypeName, table.Member, table.Key }) is int s ? s : ItemTableState.Missing;
+
+        // Items a character counts as wearing although no equipment slot holds them (an innate relic), by content id.
+        // Every table with a claim counts them, one whose items stay the game's own too, so claim each table whose
+        // effect the innate item may have. One provider at a time; null clears it.
+        public static void SetInnate(Harmony h, Func<OwnedCharacterData, int[]> contentIds)
+        {
+            if (Game.Is(PrGame.FF6)) Command("innate", new object[] { h, contentIds });
+        }
 
         // One line per claim: "<table> <owner> <state>: <detail>".
         public static string[] Report() => Command("report", System.Array.Empty<object>()) as string[] ?? System.Array.Empty<string>();
@@ -155,6 +204,7 @@ namespace PrKit.Ff6
             static readonly Dictionary<string, Table> tables = new Dictionary<string, Table>();
             static int order;
             static Harmony harmony;
+            internal static Func<OwnedCharacterData, int[]> Innate;
 
             internal static object Command(string op, object[] a)
             {
@@ -176,6 +226,11 @@ namespace PrKit.Ff6
                             var c = t.Claims.FirstOrDefault(x => x.Owner == (string)a[0]);
                             return c?.State ?? ItemTableState.Missing;
                         }
+                        case "innate":
+                            harmony ??= a[0] as Harmony;
+                            Innate = a[1] as Func<OwnedCharacterData, int[]>;
+                            foreach (var t in tables.Values) { t.Settled = false; Apply(t); }
+                            return true;
                         case "report":
                             return tables.Values.SelectMany(t => t.Claims.Select(c =>
                                 $"{t.Id} {c.Owner} {ItemTableState.Name(c.State)}: {c.Detail}")).ToArray();
@@ -244,6 +299,13 @@ namespace PrKit.Ff6
                 }
                 try
                 {
+                    var reader = Readers.Find(t.TypeName, t.Member);
+                    if (reader?.Literal != null)
+                    {
+                        t.Storage = ItemTableStorage.Constant;
+                        ApplyReader(t, owner, reader, reader.Literal);
+                        return;
+                    }
                     var type = FindType(t.TypeName);
                     var prop = type?.GetProperty(t.Member, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
                     t.Storage = type == null ? ItemTableStorage.Missing : Classify(type, t.Member);
@@ -252,7 +314,15 @@ namespace PrKit.Ff6
                         Settle(t, owner, ItemTableState.Missing, t.Storage == ItemTableStorage.Instance ? "an instance field" : "not in the game");
                         return;
                     }
-                    if (t.Storage == ItemTableStorage.Constant) { ApplyConstant(t, owner, prop); return; }
+                    if (t.Storage == ItemTableStorage.Constant)
+                    {
+                        int constant;
+                        try { constant = (int)prop.GetValue(null); }
+                        catch (Exception e) { reader?.Set(null); Settle(t, owner, ItemTableState.Failed, "constant unreadable: " + e.Message); return; }
+                        ApplyReader(t, owner, reader, new[] { constant });
+                        return;
+                    }
+                    reader?.Set(null);
                     InitClass(type);
                     var cur = Read(t, prop);
                     if (cur == null) return;   // the class or its dictionary key is not ready: retry
@@ -282,6 +352,7 @@ namespace PrKit.Ff6
                         Settle(t, owner, why.StartsWith("empty") ? ItemTableState.Unchanged : ItemTableState.Unexpected, why);
                         return;
                     }
+                    if (reader != null && Beyond(t, owner) && reader.Install(harmony)) reader.Set(owner.RepContent.Where(v => v > 0).ToArray());
                     if (want.SequenceEqual(t.Native))
                     {
                         if (t.Written != null) Write(t, prop, t.Native);
@@ -329,14 +400,26 @@ namespace PrKit.Ff6
                     why = $"holds [{string.Join(", ", native)}], not the expected [{Names(c.ExpNames, c.ExpItem)}]";
                     return null;
                 }
-                var want = t.Space == "item" ? c.RepItem : c.RepContent;
+                var want = (t.Space == "item" ? c.RepItem : c.RepContent).Where(v => v > 0).ToArray();
                 if (t.Kind == (int)ItemTableKind.Id)
                 {
-                    if (want.Length > 1) Kit.Warn($"[kit] item table {t.Id}: one id, {want.Length} replacements; using {c.RepNames[0]}");
+                    if (want.Length > 1 && Readers.Find(t.TypeName, t.Member) == null)
+                        Kit.Warn($"[kit] item table {t.Id}: one id, {want.Length} replacements; using {c.RepNames[0]}");
                     return new[] { want.Length > 0 ? want[0] : -1 };
                 }
-                return want.ToArray();
+                int mark = Readers.AccessoryMark(t.Member, t.DictKey);
+                if (mark != 0 && Beyond(t, c) && Readers.AccessoryCount.Install(harmony))
+                {
+                    Readers.AccessoryContent[mark] = c.RepContent.Where(v => v > 0).ToArray();
+                    want = want.Append(mark).ToArray();
+                }
+                return want;
             }
+
+            // Whether the game's own list can't express the claim: an item it can't name, a second item for one id,
+            // or an innate item.
+            static bool Beyond(Table t, Claim c) =>
+                Innate != null || c.RepItem.Any(i => i <= 0) || (t.Kind == (int)ItemTableKind.Id && c.RepContent.Length > 1);
 
             static int[] Read(Table t, PropertyInfo prop)
             {
@@ -369,43 +452,42 @@ namespace PrKit.Ff6
 
             // --- constants: remapped at a verified reader -------------------------------------------------------
 
-            static void ApplyConstant(Table t, Claim owner, PropertyInfo prop)
+            static bool Same(int[] a, int[] b) => a.OrderBy(v => v).SequenceEqual(b.OrderBy(v => v));
+
+            static void ApplyReader(Table t, Claim owner, Readers reader, int[] native)
             {
-                var reader = Readers.Find(t.TypeName, t.Member);
                 if (owner == null) { reader?.Set(null); t.Settled = true; return; }
-                int native;
-                try { native = (int)prop.GetValue(null); }
-                catch (Exception e) { reader?.Set(null); Settle(t, owner, ItemTableState.Failed, "constant unreadable: " + e.Message); return; }
-                t.Native = new[] { native };
+                t.Native = native;
+                string held = "constant " + string.Join(", ", native);
                 var want = Want(t, owner, t.Native, out var why);
                 if (want == null) { reader?.Set(null); Settle(t, owner, ItemTableState.Unexpected, "constant " + why); return; }
-                bool same = (t.Space == "item" ? owner.ExpItem : owner.ExpContent).Where(v => v > 0).OrderBy(v => v)
-                    .SequenceEqual((t.Space == "item" ? owner.RepItem : owner.RepContent).Where(v => v > 0).OrderBy(v => v));
-                if (same) { reader?.Set(null); Settle(t, owner, ItemTableState.Unchanged, $"constant {native}, already [{Names(owner.RepNames, owner.RepItem)}]"); return; }
+                bool same = Innate == null && Same(owner.ExpItem, owner.RepItem) && Same(owner.ExpContent, owner.RepContent);
+                if (same) { reader?.Set(null); Settle(t, owner, ItemTableState.Unchanged, $"{held}, already [{Names(owner.RepNames, owner.RepItem)}]"); return; }
                 if (reader == null)
                 {
-                    Settle(t, owner, ItemTableState.Unsupported, $"constant {native} inlined in its readers; no verified reader hook (the game's own check stays)");
+                    Settle(t, owner, ItemTableState.Unsupported, $"{held} inlined in its readers; no verified reader hook (the game's own check stays)");
                     return;
                 }
                 if (!reader.Install(harmony))
                 {
-                    Settle(t, owner, ItemTableState.Failed, $"constant {native}: reader hook {reader.Site} not installed (the game's own check stays)");
+                    Settle(t, owner, ItemTableState.Failed, $"{held}: reader hook {reader.Site} not installed (the game's own check stays)");
                     return;
                 }
-                reader.Set(owner.RepContent.Where(v => v > 0).ToArray(), native);
-                Settle(t, owner, ItemTableState.Reader, $"constant {native} at {reader.Site}: [{Names(owner.ExpNames, owner.ExpItem)}] -> [{Names(owner.RepNames, owner.RepItem)}]");
+                reader.Set(owner.RepContent.Where(v => v > 0).ToArray(), native[0]);
+                Settle(t, owner, ItemTableState.Reader, $"{held} at {reader.Site}: [{Names(owner.ExpNames, owner.ExpItem)}] -> [{Names(owner.RepNames, owner.RepItem)}]");
             }
         }
 
         // Reader hooks for FF6 constants, verified against the decompiled readers (tools/decomp/item_constants).
         // Each hook abstains (the game's own check runs) while no claim owns its constant.
-        internal sealed class Readers
+        internal sealed partial class Readers
         {
             internal string TypeName, Member, Site;
+            internal int[] Literal;   // the ids themselves, when the game has them in code only (no constant to read)
             Func<Harmony, bool> install;
             bool? installed;
             internal int[] Content;   // replacement content ids while a claim owns the constant, else null
-            internal int Native;      // the constant's own value while a claim owns it
+            internal int Native;      // the constant's own value while a claim owns it (the content id a lend reports)
 
             internal bool Install(Harmony h)
             {
@@ -416,13 +498,13 @@ namespace PrKit.Ff6
 
             internal void Set(int[] content, int native = 0) { Content = content; Native = native; }
 
-            static readonly List<Readers> all = new List<Readers>();
+            static List<Readers> all;   // made by the first Add: the class's initializers run in no fixed order across its files
             internal static Readers Find(string type, string member) => all.FirstOrDefault(r => r.TypeName == type && r.Member == member);
 
-            static Readers Add(string type, string member, string site, Func<Harmony, bool> install)
+            static Readers Add(string type, string member, string site, Func<Harmony, bool> install, params int[] literal)
             {
-                var r = new Readers { TypeName = type, Member = member, Site = site, install = install };
-                all.Add(r);
+                var r = new Readers { TypeName = type, Member = member, Site = site, install = install, Literal = literal.Length > 0 ? literal : null };
+                (all ??= new List<Readers>()).Add(r);
                 return r;
             }
 
@@ -505,16 +587,28 @@ namespace PrKit.Ff6
             internal const int SuperBallItemId = 19;
         }
 
-        static bool Wears(OwnedCharacterData c, int[] content)
+        // The items a character has without wearing them, or none.
+        static int[] InnateOf(OwnedCharacterData c)
         {
-            var equipment = c?.EquipmentData;
-            if (equipment == null || content == null || content.Length == 0) return false;
-            foreach (var it in equipment.Values)
-                if (it != null && content.Contains(it.ContentId)) return true;
-            return false;
+            if (Engine.Innate == null || c == null) return System.Array.Empty<int>();
+            try { return Engine.Innate(c) ?? System.Array.Empty<int>(); }
+            catch (Exception e) { Hooks.WarnOnce("item-tables.innate", e); return System.Array.Empty<int>(); }
         }
 
-        static class ReaderHooks
+        // How many of a character's items, worn in any slot or innate, are among content.
+        static int Count(OwnedCharacterData c, int[] content)
+        {
+            var equipment = c?.EquipmentData;
+            if (equipment == null || content == null || content.Length == 0) return 0;
+            int n = InnateOf(c).Count(content.Contains);
+            foreach (var it in equipment.Values)
+                if (it != null && content.Contains(it.ContentId)) n++;
+            return n;
+        }
+
+        static bool Wears(OwnedCharacterData c, int[] content) => Count(c, content) > 0;
+
+        static partial class ReaderHooks
         {
             // A remapped item may be another kind of armor, so every equipment slot counts.
             public static void Horn_Postfix(Last.Battle.BattleUnitData battleUnitData, ref bool __result)
@@ -574,31 +668,48 @@ namespace PrKit.Ff6
             internal static List<Lent> Lend(params Readers[] readers)
             {
                 if (lending > 0 || !readers.Any(r => r.Content != null)) return null;
-                List<Lent> lent = null;
                 var owned = Last.Management.UserDataManager.Instance()?.OwnedCharacterList;
                 if (owned == null) return null;
-                foreach (var c in owned)
-                {
-                    var equipment = c?.EquipmentData;
-                    if (equipment == null) continue;
-                    foreach (var kv in equipment)
-                    {
-                        var item = kv.Value;
-                        var was = item?.Content;
-                        if (was == null) continue;
-                        int id = item.ContentId, to = id;
-                        var r = readers.FirstOrDefault(x => x.Content != null && x.Content.Contains(id));
-                        if (r != null) to = r.Native;
-                        else if (readers.Any(x => x.Content != null && x.Native == id)) to = Neutral;
-                        if (to == id) continue;
-                        var now = ContentMaster(to);
-                        if (now == null) continue;
-                        item.Content = now;
-                        (lent ??= new List<Lent>()).Add(new Lent { Item = item, Character = c.Id, Slot = kv.Key, Was = was, Now = now });
-                    }
-                }
+                List<Lent> lent = null;
+                foreach (var c in owned) LendOne(c, readers, ref lent);
                 if (lent != null) lending++;
                 return lent;
+            }
+
+            // The same for one character only.
+            internal static List<Lent> LendTo(OwnedCharacterData c, params Readers[] readers)
+            {
+                if (lending > 0 || !readers.Any(r => r.Content != null)) return null;
+                List<Lent> lent = null;
+                LendOne(c, readers, ref lent);
+                if (lent != null) lending++;
+                return lent;
+            }
+
+            static void LendOne(OwnedCharacterData c, Readers[] readers, ref List<Lent> lent)
+            {
+                var equipment = c?.EquipmentData;
+                if (equipment == null) return;
+                // an innate item has no slot: a slot whose item no reader looks for reports its id
+                var innate = InnateOf(c);
+                var spare = innate.Length == 0 ? null
+                    : new Queue<int>(readers.Where(r => r.Content != null && innate.Any(r.Content.Contains)).Select(r => r.Native));
+                foreach (var kv in equipment)
+                {
+                    var item = kv.Value;
+                    var was = item?.Content;
+                    if (was == null) continue;
+                    int id = item.ContentId, to = id;
+                    var r = readers.FirstOrDefault(x => x.Content != null && x.Content.Contains(id));
+                    if (r != null) to = r.Native;
+                    else if (spare != null && spare.Count > 0) to = spare.Dequeue();
+                    else if (readers.Any(x => x.Content != null && x.Native == id)) to = Neutral;
+                    if (to == id) continue;
+                    var now = ContentMaster(to);
+                    if (now == null) continue;
+                    item.Content = now;
+                    (lent ??= new List<Lent>()).Add(new Lent { Item = item, Character = c.Id, Slot = kv.Key, Was = was, Now = now });
+                }
             }
 
             // Put the Content masters back, in the owned items and in copies of the party made while they were lent.
@@ -669,6 +780,7 @@ namespace PrKit.Ff6
                     if (targetDatum != null)
                         foreach (var c in targetDatum)
                         {
+                            worn.UnionWith(InnateOf(c));
                             var equipment = c?.EquipmentData;
                             if (equipment == null) continue;
                             foreach (var it in equipment.Values) if (it != null) worn.Add(it.ContentId);

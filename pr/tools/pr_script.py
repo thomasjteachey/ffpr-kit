@@ -89,6 +89,13 @@ def load(name):
     return json.load(open(path(name), encoding="utf-8"))
 
 
+# the PR's instructions whose iValues hold jump targets (mnemonic indices), by operand position:
+# every vanilla use of these lands on a labelled Nop (checked over all 2846 vanilla scripts)
+JUMP_OPERANDS = {"Jump": (0,), "Call": (0,), "Branch": (2,), "SetPuppet": (2,), "BranchByCharacter": (3,),
+                 "BranchByPlayerDirection": (0, 1, 2, 3), "BranchByLeader": (1,), "BranchByOriginalAudioType": (0,),
+                 "BranchByNumOfMember": (2,), "BranchByEntityActive": (2,)}
+
+
 def op(mnemonic, i=(), s=(), r=(), label="", kind=1):
     """One instruction. A jump target in `i` may be "@name": the index of label(name) in the
     same block (resolved by append/hook)."""
@@ -212,6 +219,47 @@ def list_in_map(out_root, group, folder, sub, names=(), *, entities=()):
 
 _MAP_FILES = "map_*/Assets/GameAssets/Serial/Res/Map"
 _MAP_CSV = "master/Assets/GameAssets/Serial/Data/Master/map.csv"
+
+
+PARTY = -1001                                           # SetPuppet's entity for the character one walks with
+STEPS = {0: (0, -1), 1: (1, 0), 2: (0, 1), 3: (-1, 0)}    # Move's directions
+
+
+def party_moves(script):
+    """Where a scene's puppet moves take the character one walks with: [("by", dx, dy) or ("to", x, y)], in order."""
+    ops, out = script["Mnemonics"], []
+    for o in ops:
+        i = o["operands"]["iValues"]
+        if o["mnemonic"] != "SetPuppet" or i[1] != PARTY:
+            continue
+        for p in ops[i[2] + 1:]:
+            v = p["operands"]["iValues"]
+            if p["mnemonic"] == "Exit":
+                break
+            if p["mnemonic"] == "Move":
+                out.append(("by", STEPS[v[0]][0] * v[1], STEPS[v[0]][1] * v[1]))
+            elif p["mnemonic"] in ("SetPos", "Lerp"):
+                relative = p["mnemonic"] == "SetPos" and v[3] == 1       # an offset from an entity
+                out.append(("by" if relative else "to", v[0], v[1]))
+    return out
+
+
+def journeys(name, _seen=(), read=None):
+    """The places an event may leave the party in: [(PR map id, PointIn id, its moves there)], following the scenes a
+    map change goes on with (a fall through two rooms is one journey). [] for a script that changes no map.
+    read: a function (name) -> the script or None, for scripts that aren't the game's."""
+    read = read or (lambda n: load(n) if path(n) else None)
+    script = None if name in _seen else read(name)
+    if not script:
+        return []
+    out = []
+    for o in script["Mnemonics"]:
+        if o["mnemonic"] != "ChangeMap":
+            continue
+        (m, point), then = o["operands"]["iValues"][:2], o["operands"]["sValues"][0]
+        after = read(then) if then else None
+        out += (after and journeys(then, _seen + (name,), read)) or [(m, point, party_moves(after) if after else [])]
+    return out
 
 
 def field_scripts(out_root, paths=None):

@@ -325,7 +325,7 @@ class SpellPorter:
         self.profile = profile or profiles.Profile()
         self.van, self.bnw, self.log = van, bnw, log
         # the spell bits the template's row used to decide (effect_fields, Reflect, the menu): profiles.rom_battle_bits
-        self.spell_bits = bool(getattr(self.profile, "rom_battle_bits", False))
+        self.spell_bits = getattr(self.profile, "rom_battle_bits", False) is True
         self.ab = tables.setdefault("ability", P.Table("ability"))
         self.vab = P.Table("ability")  # untouched vanilla rows: templates must never see ported data
         self.fg = tables.setdefault("function_group", P.Table("function_group"))

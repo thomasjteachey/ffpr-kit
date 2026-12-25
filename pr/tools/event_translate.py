@@ -164,11 +164,7 @@ TINTS = {0: (0, 0, 0), 1: (255, 0, 0), 2: (0, 255, 0), 3: (255, 255, 0), 4: (0, 
          6: (0, 255, 255), 7: (255, 255, 255)}
 FRAME = 1 / 60
 WORLD = {0: "Map_10010", 1: "Map_10020"}   # the World of Balance / Ruin
-# the PR's instructions whose iValues hold jump targets (mnemonic indices), by operand position:
-# every vanilla use of these lands on a labelled Nop (checked over all 2846 vanilla scripts)
-JUMP_OPERANDS = {"Jump": (0,), "Call": (0,), "Branch": (2,), "SetPuppet": (2,), "BranchByCharacter": (3,),
-                 "BranchByPlayerDirection": (0, 1, 2, 3), "BranchByLeader": (1,), "BranchByOriginalAudioType": (0,),
-                 "BranchByNumOfMember": (2,), "BranchByEntityActive": (2,)}
+JUMP_OPERANDS = S.JUMP_OPERANDS
 RANDOM_LOCAL = "$random_local"
 NL = chr(10)
 

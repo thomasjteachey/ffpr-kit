@@ -56,6 +56,18 @@ namespace PrKit.Ff6
     public static class StatusChanges
     {
         public const string Native = "native", Unregistered = "unregistered";
+
+        // Whether a status can't touch the target: the engine's own test (its resistance table answers 1). Forced adds
+        // (BattleConditionController.InterruptAddCondition) skip that test, so a caller that means to respect immunity
+        // asks here first.
+        public static bool Immune(CharacterParameterBase target, Last.Defaine.ConditionType type)
+        {
+            var resisted = target?.ConfirmedResistanceCondtionList();
+            if (resisted == null) return false;
+            foreach (var row in resisted)
+                if (row.Value == 1 && Master.Get<Condition>(row.Key)?.ConditionType == (int)type) return true;
+            return false;
+        }
         const string Key = "pr.ff6.status-changes.v1";
         static readonly HashSet<(string Kind, Delegate Caller)> registered = new HashSet<(string, Delegate)>();
 

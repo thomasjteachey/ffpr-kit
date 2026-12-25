@@ -306,6 +306,46 @@ objects, your doors). `render` and `snes_picture` draw the PR and SNES sides as 
 `python tools/snes_rooms.py eval` measures it on held-out vanilla rooms (collision 98%).
 `tools/mod_maps.py` (next section) is the full use for any mod; `tools/ted_rooms.py` the one-room example.
 
+### Copies of the game's rooms and moved doors (FF6: `tools/room_clones.py`)
+
+For a mod or a randomizer that builds a place out of the game's rooms: a copy of a room under a map number the game
+doesn't use, with doors of its own, and rooms whose doors lead somewhere else. It needs no ROM of the game's when it
+runs (the player's generator reads its tables from the seed's image).
+
+```python
+import ff6snes as S, room_clones as RC, port_encounters as E
+c = RC.Cloner(vanilla, mod, {403: 75}, rewired={334: None})     # SNES map 403 is a copy of 75; 334's doors changed
+S.extend(mod, own_rooms=c.own_rooms())      # before the port: 403's battles go to the copy, not to the room that had 403
+...                                         # the port (port_encounters fills E.ROOM_SETS: {PR map id: monster_set id})
+files = c.write(out, E.ROOM_SETS)           # the rooms' files, their key lists, the changed files of rewired rooms
+c.map_rows, c.script_rows, c.door_rows      # rows for map.csv, map_script.csv and script.csv
+c.boxes                                     # {PR map id: {treasure flag: event battle pack}}: seed_info.box_parties
+c.problems                                  # what found no place: empty for a layout that works
+```
+
+`copies` and `rewired` come from the mod (its own list, or a comparison of the two images' exit tables). `groups` says
+which of a copy's entrances one can walk between, when the mod knows; `map_row(copy)` gives columns of its map.csv row
+over the source room's (`RC.settings(vanilla, mod, map)` reads the song and the Warp flag from the SNES map's settings).
+A copy keeps the room's tiles, collision, layer changes, lights and animated tiles; it has no people, events or save
+points. New map ids start at `mod_maps.FIRST_MAP_ID`, new treasure flags at `mod_maps.CHEST_FLAGS`.
+
+- `data/snes_room_doors.json` (`python tools/room_doors.py build`, needs the ROM) says for each entrance of each SNES
+  map which PR object it is, where one stands having come in by it, and which PR room holds it. A door is never placed
+  by a tile offset alone: the PR moved many.
+- `room_clones.game_files(rewired)` lists the game's files a copy may need, for a mod's player bundle.
+- A moved door (`tools/moved_doors.py`) is a plain GotoMap where one arrival point will do. Some need more: two SNES maps
+  that are one PR room at different times (Narshe before and after the ruin), a house the PR has once for each world, an
+  event on the door's own tile, a scene that waits where one lands, flags the mod sets on the way in. Those become doors
+  with a script of their own, as the game has them; no plugin code runs for them. `rules=moved_doors.Rules(...)` gives the
+  script ids and names, the flags per map (`enters`), the first free flag for the versions and the walls the mod opens.
+  `c.doors.left` lists the entrances the PR has no place for, each with its reason.
+- `door_check.DoorCheck(c, files)` reads the written files back and compares every door with the mod's table, in both
+  worlds, every version of the room and every outcome of the event on its tile: `.wrong` must be empty. `.walk(landings,
+  story)` gives every entrance one can get to from some landings, through all the doors.
+- `room_clones.world(files, c.report()["rooms"])` is the finished layout for `prkit/room_walk.World.explore`, which
+  walks it on the game's collision, through doors, layer changes and scripts that move the party: which cells a party
+  reaches from a start, and which doors lead nowhere. A mod's test should compare that with the mod's own table.
+
 ### A mod's new and changed maps (FF6: `tools/mod_maps.py`)
 
 The porter's map step. A `--rom X --name Y` port runs it after the data (`profile.port_maps`; `--no-maps` leaves
@@ -1394,7 +1434,8 @@ by its graphics pointer, not its pixels) for an input with no graphics.
   `<PrKitSeeds>true</PrKitSeeds>`): `FlagSet`/`FlagValues` (flags JSON from a mod's exporter: WC's
   `-flag value` or BC's `name:value` style), `SeedGenerator` (the mod's `<mod>_seed.py` in a hidden
   process, "[tag] ..." progress), `SeedLibrary` (seeds/<id>/ with full tables + text + changed files,
-  `LiveData` apply, Magicite file swaps, the save hooks that remember each save's seed; the mod's rules as
+  `LiveData` apply, Magicite file swaps (a file the baseline hasn't, such as a new room's, is put in with the seed
+  and deleted with it), the save hooks that remember each save's seed; the mod's rules as
   callbacks), `SeedScreen` (the options screen; subclass it), `TitleMenuEntry`, `PadInput`, `ModDataDir`,
   `ChestBattles`. Python: `seed_live.py` (managed tables/files, the baseline) and `seed_info.py`. Worlds
   Collide's classes are facades over these; Beyond Chaos (`plugin/BcPlugin`) is built on them.

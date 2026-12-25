@@ -189,6 +189,16 @@ class Sprites:
         raw = self.rom.b(self.comp8 + 8 * k, 8)
         return list(raw), 8
 
+    def picture(self, i):
+        """Monster i's picture as (where its tiles are, 3bpp, big stencil, stencil rows, the tiles' bytes): equal for
+        two monsters, or in two images, only when they're drawn from the same picture. No palette."""
+        ptr, big, _, sk = self.entry(i)
+        offset, bpp3 = ptr if isinstance(ptr, tuple) else (ptr & 0x7FFF, bool(ptr & 0x8000))
+        rows, _ = self.stencil(big, sk)
+        at = self.layout.tiles(i) + offset * 8
+        size = (24 if bpp3 else 32) * sum(bin(r).count("1") for r in rows)
+        return at, bpp3, big, tuple(rows), bytes(self.rom.b(at, size))
+
     def sprite(self, i):
         ptr, big, pal_index, sk = self.entry(i)
         if isinstance(ptr, tuple):        # a wide layout's 16-bit pointer and its own 3bpp flag

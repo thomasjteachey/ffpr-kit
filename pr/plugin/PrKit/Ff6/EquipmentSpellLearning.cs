@@ -20,12 +20,19 @@ namespace PrKit.Ff6
         static System.Func<bool> active;
         static bool On => active == null || active();
 
+        static System.Func<OwnedCharacterData, int[]> innate;
+
         // on: while it answers false the game's own learning stands (null: always on)
-        public static bool Apply(Harmony harmony, System.Func<bool> on = null)
+        // unworn: items (content ids) that teach a character their spells though no slot holds them (an innate relic)
+        public static bool Apply(Harmony harmony, System.Func<bool> on = null, System.Func<OwnedCharacterData, int[]> unworn = null)
         {
             if (!Game.Require(PrGame.FF6)) return false;
             active = on;
-            return new HookGroup(harmony, typeof(EquipmentSpellLearning), "equipment spell learning")
+            innate = unworn;
+            var hooks = new HookGroup(harmony, typeof(EquipmentSpellLearning), "equipment spell learning");
+            if (unworn != null)
+                hooks.Add(typeof(Last.Systems.StatusUpProvider), "Execution", prefix: nameof(TeachUnworn), finalizer: nameof(TaughtUnworn));
+            return hooks
                 .Add(typeof(EquipmentMagicData), "GetAcquisitionMagnification", postfix: nameof(Rate))
                 .Add(typeof(EquipmentMagicData), "GetAbilityIdByEquipContentId", postfix: nameof(Spell))
                 .Add(typeof(KeyWindow), "CreateCommandList", postfix: nameof(KeyMagic))
@@ -71,7 +78,7 @@ namespace PrKit.Ff6
         {
             if (!On) return;
             var row = Row(__0);
-            if (row != null) __result = row.Value2;
+            if (row != null) __result = twice.Contains(__0) ? 2 * row.Value2 : row.Value2;
         }
 
         public static void Spell(int __0, ref int __result)
@@ -81,6 +88,55 @@ namespace PrKit.Ff6
             if (row == null) return;
             __result = row.Value2 > 0 ? SpellId(MasterManager.Instance, row) : 0;
         }
+
+        // The battle result walks learning.csv and asks the character's slots for each row's item, so while it runs a
+        // slot whose own item teaches nothing reports the unworn item's content.
+        public sealed class Lent { public OwnedItemData Item; public Content Was, Now; }
+        static readonly HashSet<int> twice = new HashSet<int>();   // worn and innate: both count
+
+        public static void TeachUnworn(OwnedCharacterData target, out List<Lent> __state)
+        {
+            __state = null;
+            try
+            {
+                if (!On || innate == null || target?.EquipmentData == null) return;
+                var teaching = new Queue<int>();
+                foreach (int id in innate(target) ?? System.Array.Empty<int>())
+                {
+                    if (!Teaches(id)) continue;
+                    bool worn = false;
+                    foreach (var slot in target.EquipmentData) worn |= slot.Value?.ContentId == id;
+                    if (worn) twice.Add(id);
+                    else teaching.Enqueue(id);
+                }
+                if (teaching.Count == 0) return;
+                foreach (var slot in target.EquipmentData)
+                {
+                    var item = slot.Value;
+                    if (teaching.Count == 0 || item?.Content == null || Teaches(item.ContentId)) continue;
+                    var now = MasterManager.Instance.GetData<Content>(teaching.Dequeue());
+                    if (now == null) continue;
+                    (__state ??= new List<Lent>()).Add(new Lent { Item = item, Was = item.Content, Now = now });
+                    item.Content = now;
+                }
+            }
+            catch (System.Exception e) { Hooks.WarnOnce("equipment-learning.unworn", e); }
+        }
+
+        public static System.Exception TaughtUnworn(List<Lent> __state, System.Exception __exception)
+        {
+            twice.Clear();
+            try
+            {
+                if (__state != null)
+                    foreach (var l in __state)
+                        if (l.Item.Content?.Pointer == l.Now.Pointer) l.Item.Content = l.Was;
+            }
+            catch (System.Exception e) { Hooks.WarnOnce("equipment-learning.unworn-return", e); }
+            return __exception;
+        }
+
+        static bool Teaches(int item) => Row(item)?.Value2 > 0;
 
         static int SpellId(MasterManager mm, Learning row)
         {
