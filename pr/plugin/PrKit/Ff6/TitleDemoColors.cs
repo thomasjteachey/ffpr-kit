@@ -11,7 +11,7 @@ namespace PrKit.Ff6
     // a lit texture per cloud.
     //
     //   TitleDemoColors.Install(harmony);      once, in the plugin's Load
-    //   TitleDemoColors.Use(change);           null: the game's own colours; a demo on screen changes at once
+    //   TitleDemoColors.Use(grade);            null: the game's own colours; a demo on screen changes at once
     //
     // The logos keep theirs. So do the flames in the title's letters: their red comes from a particle system's
     // colour over its lifetime, and the calls that read or set that curve aren't in the game's assemblies.
@@ -19,7 +19,7 @@ namespace PrKit.Ff6
     {
         static readonly SceneColors colors = new SceneColors("[title demo]");
         static readonly string[] BoltColors = { "_GradientBlackColor", "_GradientWhiteColor", "_AlphaEdgeColor" };
-        static Func<Color32, Color32> change;
+        static ColorGrade change;
         static bool installed;
 
         public static string Status { get; private set; } = "off";
@@ -30,7 +30,7 @@ namespace PrKit.Ff6
             installed = Hooks.Patch(h, typeof(Advertisement), "Start", typeof(TitleDemoColors), postfix: nameof(Started));
         }
 
-        public static void Use(Func<Color32, Color32> to)
+        public static void Use(ColorGrade to)
         {
             colors.Prune();
             colors.Restore();
