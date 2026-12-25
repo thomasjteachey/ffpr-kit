@@ -2487,6 +2487,10 @@ class Translator:
         f, party = self.battle_party(ins.args["pack"])
         if f is None:
             return self.left(ins, "pack")
+        if self.battle_scene(f):               # nobody to fight: the event goes on as it does after the scene
+            self.done["battle"] += 1
+            self.report[("battle", "a scene, no fight")] += 1
+            return [], True
         if party is None:                      # a formation the PR has no party for yet
             self.needs_formations.add(f)
             return self.left(ins, f"formation {f} has no PR party yet")
@@ -2604,6 +2608,12 @@ class Translator:
         map straight to parties of its own overrides this (a mod's EX data: packs 0-12 -> 30768+)."""
         f = self.pack_formation(pack, which)
         return f, (None if f is None else self.party_for(f))
+
+    def battle_scene(self, formation):
+        """True for a formation whose monsters only run battle events (snes_ai.directs): a scene the SNES stages as a
+        battle. The PR stages its own where the story has it, so no fight starts. A mod whose events start one of them
+        anywhere else says which (its formations and scripts are where its ROM has them)."""
+        return False
 
     def battle_parties(self, pack):
         """The PR parties an Encount draws from for a pack. The SNES fights the pack's second formation one time in four
