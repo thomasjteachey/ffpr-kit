@@ -44,6 +44,8 @@ static class Program
         Test("spell effects: hits, targets, statuses and amounts by the rules", SpellEffectChecks.Math);
         Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
+        Test("SNES AI: a formation change, animation commands, a free cell", SnesFormationChange);
+        Test("recorded sounds: once, endless, stopped", RecordedVoices);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
         Test("battle ledger: the ring keeps the newest rows", LedgerChecks.Ring);
@@ -73,6 +75,50 @@ static class Program
         byte[] script = { 0xF5, 0x04, 0x00, 0x08, 0xF1, 0x33, 0xD9, 0xFF };
         var spell = SnesAi.RunMain(SnesAiMonster.FromScript(script), 4, battle).Single(a => a.Op == SnesAiOp.Attack);
         Expect(SnesAi.MaskOf(7), spell.Targets, "the spell targets the member that F5 just revealed");
+    }
+
+    static void SnesFormationChange()
+    {
+        // main script (attack, end), then the counter: at 0 HP it brings in formation 0x1BB (F2), or only plays F5
+        byte[] next = { 0xF0, 0x33, 0x33, 0x33, 0xFF, 0xFC, 0x12, 0x00, 0x00, 0xF2, 0x00, 0xBB, 0x01, 0xFF };
+        byte[] none = { 0xF0, 0x33, 0x33, 0x33, 0xFF, 0xFC, 0x12, 0x00, 0x00, 0xF5, 0x01, 0x00, 0xFF, 0xFF };
+        byte[] inMain = { 0xF2, 0x00, 0xBB, 0x01, 0xFF, 0xFF };
+        Eq((true, false, false), (SnesAi.CounterChangesFormation(next), SnesAi.CounterChangesFormation(none),
+                                  SnesAi.CounterChangesFormation(inMain)), "only a counter script's F2");
+        Eq((1180, 1541, 0), (SnesAi.AnimationAbility(0x00), SnesAi.AnimationAbility(0x07), SnesAi.AnimationAbility(0x0D)),
+           "FA's animations by ability row; Kefka's death has none");
+        Eq((4, 1, 5, 0), (SnesAi.NearestCell(4, c => true), SnesAi.NearestCell(4, c => c != 4), SnesAi.NearestCell(4, c => c == 5 || c == 9),
+                          SnesAi.NearestCell(4, c => false)), "its own cell, else the nearest free one, else none");
+    }
+
+    static void RecordedVoices()
+    {
+        static PrKit.Snes.RecordedSounds.Voice Voice(int loop) => new PrKit.Snes.RecordedSounds.Voice
+        {
+            Right = 0.5f,
+            Clip = new PrKit.Snes.RecordedSounds.Clip { LoopFrom = loop, Samples = new short[] { 10, 100, 20, 200, 30, 300 } },
+        };
+        static string Play(PrKit.Snes.RecordedSounds.Voice v, int frames)
+        {
+            var got = new List<string>();
+            for (int i = 0; i < frames; i++)
+            {
+                float left = 0, right = 0;
+                bool on = v.Next(1f, ref left, ref right);
+                got.Add($"{left:0}/{right:0}" + (on ? "" : "."));
+                if (!on) break;
+            }
+            return string.Join(" ", got);
+        }
+        Eq("10/50 20/100 30/150.", Play(Voice(-1), 9), "once, the right side at half");
+        Eq("10/50 20/100 30/150 20/100 30/150 20/100", Play(Voice(1), 6), "endless from its second frame");
+        var stopped = Voice(0);
+        stopped.Fade(2);
+        Eq("5/25 0/0 0/0.", Play(stopped, 9), "a stop fades out and ends it");
+        var clip = new PrKit.Snes.RecordedSounds.Clip { File = "x.pcm", LoopFrom = 1 };
+        Eq(4, PrKit.Snes.RecordedSounds.Pcm(new byte[8], clip).Length, "stereo frames");
+        try { PrKit.Snes.RecordedSounds.Pcm(new byte[4], clip); throw new Exception("a loop past the end was accepted"); }
+        catch (System.IO.InvalidDataException) { }
     }
 
     // PrKit/Ff6/BattleCalcRules.cs: the phase order BattleCalcs applies to one calculator result
