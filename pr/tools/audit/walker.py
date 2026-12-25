@@ -380,7 +380,8 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     record can be of the same event on another map: its "map"). rewards: what the event's own commands give
     (rewards_of): with a fight, the two records also hold what each game's fight dropped and taught, so there the
     event's rewards are looked for in the game's record instead of the two compared whole. case: what the walker
-    was asked (its flags and gil the SNES run may not have had, the trigger's cell; swaps: the event changes the party)."""
+    was asked (its flags and gil the SNES run may not have had, the trigger's cell; swaps: the event changes the party;
+    chance: it goes by a draw, a monster in a chest or none)."""
     case = case or {}
     s = compare.shape(rec["trace"], False)
     if s["stuck"]:
@@ -389,14 +390,15 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     held = "held" in (g["stuck"] or "")
     if g["stuck"] and not held:
         out.append(g["stuck"])
-    if s["fights"] != g["fights"]:
+    if s["fights"] != g["fights"] and not case.get("chance"):
         out.append(f"the SNES fights {s['fights']} time(s), the game {g['fights']}")
     items = seed.pkg.get("items") or {}
     want = {int(items[str(i)]) for kind, i in s["got"] if kind == "item" and str(i) in items}
     # (a key item is a flag on the SNES and content in the remaster: the flags below compare it, not the bag)
     bag = {int(v) for v in items.values()}
     have = {c for c, n in g["items"].items() if n > 0 and (c in bag or not bag)}
-    if s["fights"]:
+    fought = s["fights"] or g["fights"]         # (what a fight drops and teaches isn't the event's)
+    if fought:
         want = {int(items[str(v)]) for k, v in rewards if k == "item" and str(v) in items}
         have &= want
     if case.get("swaps"):           # (members who leave or join take their gear out of the count and bring it back)
@@ -408,7 +410,7 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
         a, b = count(s["got"], kind), count(g["got"], kind)
         if kind == "ability":           # the remaster keeps a spell as an ability too: one of each per spell learned
             b = max(0, b - count(g["got"], "spell"))
-        if s["fights"]:
+        if fought:
             a = count(rewards, kind)
             b = min(a, b)
         if a != b:
@@ -477,7 +479,8 @@ def judge(seed, case, lines, records, reads):
         if not rec:
             continue
         home = case["snes_map"]
-        case = dict(case, swaps=bool(Events(seed).effects(e).party))
+        ev = Events(seed)
+        case = dict(case, swaps=bool(ev.effects(e).party), chance=ev.by_chance(e))
         diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e), case)
         if diffs is None:
             continue

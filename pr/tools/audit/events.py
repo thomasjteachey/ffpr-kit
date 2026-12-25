@@ -163,6 +163,11 @@ class Events:
                     out.unsupported.append(("warp with no PR arrival", c.pos))
         return out
 
+    def by_chance(self, e):
+        """Whether event e, or one it calls, goes one way or another by a random draw."""
+        return any((self.ops.get(c.op) or {}).get("prim") in ("random_skip", "random_jump")
+                   for x in self.calls(e) for c in self.cmds(x))
+
     def bytes_of(self, e):
         """Event e's own bytes in the package's code."""
         cs = self.cmds(e)

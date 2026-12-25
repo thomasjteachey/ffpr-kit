@@ -977,6 +977,15 @@ class LoadsAs(unittest.TestCase):
         rec = {"trace": ["item 98 1"], "map": 393}                      # what the event does give is still looked for
         self.assertEqual(len(walker.against_snes(Seed(), g, rec, 393, set(), (), {"swaps": True})), 1)
 
+    def test_an_event_that_goes_by_a_draw_may_fight_or_not(self):
+        class Seed:
+            pkg, dl = {"items": {"98": 27, "242": 176}}, {}
+        g = walker.game_shape(["routed tile", "item 27 1", "battle", "bit +9"])
+        rec = {"trace": ["item 242 1", "bit +9"], "map": 361}
+        asked = lambda **more: walker.against_snes(Seed(), g, rec, 361, {9}, [("item", 98)], more)      # noqa: E731
+        self.assertEqual(asked(chance=True), [])
+        self.assertEqual(asked(), ["the SNES fights 0 time(s), the game 1"])
+
     def test_a_flag_set_and_cleared_again_is_no_change(self):
         class Seed:
             pkg, dl = {"items": {}}, {}
