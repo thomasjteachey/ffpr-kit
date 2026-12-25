@@ -66,8 +66,8 @@
     1
    ],
    "C9": [
-    "c9",
-    0
+    "vehicle",
+    1
    ],
    "CA": [
     "ca",
@@ -122,7 +122,7 @@
     0
    ],
    "D7": [
-    "camera_center",
+    "to_leader",
     0
    ],
    "D8": [
@@ -154,19 +154,31 @@
     1
    ],
    "E1": [
-    "e1",
-    0
+    "bit_set0",
+    1
    ],
    "E2": [
-    "e2",
+    "bit_set1",
+    1
+   ],
+   "E3": [
+    "bit_set2",
+    1
+   ],
+   "E4": [
+    "bit_clear0",
     1
    ],
    "E5": [
-    "e5",
+    "bit_clear1",
+    1
+   ],
+   "E6": [
+    "bit_clear2",
     1
    ],
    "F9": [
-    "f9",
+    "event",
     3
    ],
    "FA": [
@@ -1858,81 +1870,9 @@
    "prim": "if_bits",
    "size": "cond",
    "bits": 1,
-   "any": false
-  },
-  "C1": {
-   "name": "if_all2",
-   "flow": "cond",
-   "cls": "flow",
-   "prim": "if_bits",
-   "size": "cond",
-   "bits": 2,
-   "any": false
-  },
-  "C2": {
-   "name": "if_all3",
-   "flow": "cond",
-   "cls": "flow",
-   "prim": "if_bits",
-   "size": "cond",
-   "bits": 3,
-   "any": false
-  },
-  "C3": {
-   "name": "if_all4",
-   "flow": "cond",
-   "cls": "flow",
-   "prim": "if_bits",
-   "size": "cond",
-   "bits": 4,
-   "any": false
-  },
-  "C4": {
-   "name": "if_all5",
-   "flow": "cond",
-   "cls": "flow",
-   "prim": "if_bits",
-   "size": "cond",
-   "bits": 5,
-   "any": false
-  },
-  "C5": {
-   "name": "if_all6",
-   "flow": "cond",
-   "cls": "flow",
-   "prim": "if_bits",
-   "size": "cond",
-   "bits": 6,
-   "any": false
-  },
-  "C6": {
-   "name": "if_all7",
-   "flow": "cond",
-   "cls": "flow",
-   "prim": "if_bits",
-   "size": "cond",
-   "bits": 7,
-   "any": false
-  },
-  "C7": {
-   "name": "if_all8",
-   "flow": "cond",
-   "cls": "flow",
-   "prim": "if_bits",
-   "size": "cond",
-   "bits": 8,
-   "any": false
-  },
-  "C8": {
-   "name": "if_any1",
-   "flow": "cond",
-   "cls": "flow",
-   "prim": "if_bits",
-   "size": "cond",
-   "bits": 1,
    "any": true
   },
-  "C9": {
+  "C1": {
    "name": "if_any2",
    "flow": "cond",
    "cls": "flow",
@@ -1941,7 +1881,7 @@
    "bits": 2,
    "any": true
   },
-  "CA": {
+  "C2": {
    "name": "if_any3",
    "flow": "cond",
    "cls": "flow",
@@ -1950,7 +1890,7 @@
    "bits": 3,
    "any": true
   },
-  "CB": {
+  "C3": {
    "name": "if_any4",
    "flow": "cond",
    "cls": "flow",
@@ -1959,7 +1899,7 @@
    "bits": 4,
    "any": true
   },
-  "CC": {
+  "C4": {
    "name": "if_any5",
    "flow": "cond",
    "cls": "flow",
@@ -1968,7 +1908,7 @@
    "bits": 5,
    "any": true
   },
-  "CD": {
+  "C5": {
    "name": "if_any6",
    "flow": "cond",
    "cls": "flow",
@@ -1977,7 +1917,7 @@
    "bits": 6,
    "any": true
   },
-  "CE": {
+  "C6": {
    "name": "if_any7",
    "flow": "cond",
    "cls": "flow",
@@ -1986,7 +1926,7 @@
    "bits": 7,
    "any": true
   },
-  "CF": {
+  "C7": {
    "name": "if_any8",
    "flow": "cond",
    "cls": "flow",
@@ -1994,6 +1934,78 @@
    "size": "cond",
    "bits": 8,
    "any": true
+  },
+  "C8": {
+   "name": "if_all1",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 1,
+   "any": false
+  },
+  "C9": {
+   "name": "if_all2",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 2,
+   "any": false
+  },
+  "CA": {
+   "name": "if_all3",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 3,
+   "any": false
+  },
+  "CB": {
+   "name": "if_all4",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 4,
+   "any": false
+  },
+  "CC": {
+   "name": "if_all5",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 5,
+   "any": false
+  },
+  "CD": {
+   "name": "if_all6",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 6,
+   "any": false
+  },
+  "CE": {
+   "name": "if_all7",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 7,
+   "any": false
+  },
+  "CF": {
+   "name": "if_all8",
+   "flow": "cond",
+   "cls": "flow",
+   "prim": "if_bits",
+   "size": "cond",
+   "bits": 8,
+   "any": false
   },
   "D0": {
    "name": "bit_set",

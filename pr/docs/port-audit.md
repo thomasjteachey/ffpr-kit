@@ -245,9 +245,6 @@ NPC keeps the show switch of its own script (`npc_switch`). The package lists bo
 
 ## Known gaps
 
-- T-Edition's port only runs in the workshop: the kit's `rom_dialog.py` imports the workshop's `bnw_dialog.py`, which
-  neither the kit nor T-Edition's repository holds. Its audit reads a port made there (`TED_PORT_DIR`), without
-  `columns`, and has no train step.
 - Beyond Chaos's `tests/test_bc_events.py` runs its scripts in Worlds Collide's `tests/test_wc.py` script machine, so
   it only runs in the workshop; its audit leaves it out.
 - `compare` is FF V only. An FF IV or FF VI event-VM port needs its own recorder (`snes_ff5.py` is the pattern: a
