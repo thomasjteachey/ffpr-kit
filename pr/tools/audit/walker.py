@@ -58,14 +58,23 @@ def content(f):
 
 # --- cases -----------------------------------------------------------------------------------------------------------
 
-def _point(seed, room):
-    """An arrival point of a PR room (its first), or 1."""
+def _point(seed, room, cell=None):
+    """The arrival point of a PR room nearest to a cell of it (cell None: its first), or 1. A room can have two floors,
+    one over the other, and an object answers on its own: the way in that is nearest is the likeliest to be on it."""
     try:
         from .events import _kit
         pts = _kit().points(room)
-        return pts[0][0] if pts else 1
+        return min(pts, key=lambda p: abs(p[1] - cell[0]) + abs(p[2] - cell[1]) if cell else 0)[0] if pts else 1
     except Exception:  # noqa: BLE001  (a room with no point list: the game's default)
         return 1
+
+
+def _goal(seed, room, target):
+    """The PR cell a case's target is on, or None: "c<x>,<y>", or the first of "e<entity>[/<entity>]"."""
+    if target[0] == "c":
+        return tuple(int(v) for v in target[1:].split(","))
+    ids = [int(v) for v in target[1:].split("/")] if target[0] == "e" and target != "enter" else []
+    return next(((o["x"], o["y"]) for o in seed.room_objects(room) if o["props"].get("entity_id") in ids), None)
 
 
 def _tied(seed, m, x, y, entry=None, event=None):
@@ -167,7 +176,7 @@ def cases(seed, findings, evidence, jobs=None):
         if room not in ids:
             return
         out.append({"key": f["key"], "content": content(f), "kind": kind, "room": room, "map": ids[room],
-                    "point": _point(seed, room), "snes_map": -1 if snes_map is None else snes_map, "target": target,
+                    "point": _point(seed, room, _goal(seed, room, target)), "snes_map": -1 if snes_map is None else snes_map, "target": target,
                     "events": list(events), "near": near, "cell": cell, "at": at, "text": f["text"]})
         if entry is not None and events:
             out[-1]["set"], out[-1]["face"] = conditions(seed, entry, list(events))

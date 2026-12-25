@@ -809,7 +809,7 @@ class Recheck(unittest.TestCase):
     def cases(self, seed, evidence, target, listed=()):
         with mock.patch.object(walker, "Events", lambda seed: None), \
                 mock.patch.object(walker, "target_event", lambda seed, ev, entry: target), \
-                mock.patch.object(walker, "_point", lambda seed, room: 1):
+                mock.patch.object(walker, "_point", lambda seed, room, cell=None: 1):
             return walker.recheck_cases(seed, evidence, listed)
 
     def test_cut_and_tied_objects(self):
@@ -976,6 +976,14 @@ class LoadsAs(unittest.TestCase):
         self.assertEqual(len(walker.against_snes(Seed(), g, rec, 393, set())), 1)
         rec = {"trace": ["item 98 1"], "map": 393}                      # what the event does give is still looked for
         self.assertEqual(len(walker.against_snes(Seed(), g, rec, 393, set(), (), {"swaps": True})), 1)
+
+    def test_a_case_arrives_by_the_way_in_nearest_to_its_target(self):
+        class Seed:
+            room_objects = staticmethod(lambda room: [{"x": 22, "y": 18, "props": {"entity_id": 6}}])
+        kit = SimpleNamespace(points=lambda room: [(1, 17, 3), (2, 22, 18)])
+        with unittest.mock.patch("audit.events._kit", lambda: kit):
+            self.assertEqual([walker._point(Seed, "R", walker._goal(Seed, "R", t)) for t in ("e6", "e9/6", "c17,5", "e9", "enter")],
+                             [2, 2, 1, 1, 1])
 
     def test_an_event_that_goes_by_a_draw_may_fight_or_not(self):
         class Seed:
