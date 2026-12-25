@@ -668,7 +668,7 @@ class Builder:
     def gaps(self, mdl, pair, cells, bg1, bg2):
         """The SNES cells to redraw with `cells` on a copy of `pair`'s PR room though the mod didn't change them: the
         remaster draws them in another of the vanilla map's rooms and leaves them void here, among the changed ones."""
-        void, base = mdl.every.void(), self.R.pr_cells(pair.pr)[0]
+        void, base = mdl.void(), self.R.pr_cells(pair.pr)[0]
         cells, out = set(cells), []
 
         def missing(x, y):

@@ -356,6 +356,10 @@ castle, without drawing a tile. The remaster's tiles are painted, one atlas for 
   holds the same picture (`twin`: the castles repeat most of theirs); furniture on BG2 comes from other cells with that
   BG2 tile (`_over`); a ledge's see-through edge gets the wall behind it (`backed`). A copy of a room is void where the
   remaster draws those cells in another of the vanilla map's rooms: `Builder.gaps` redraws the ones among changed cells.
+- One atlas name can be another image in each map group that has it (67 of the game's: the first tiles agree, the lamps,
+  furniture and moving tiles after them don't, so tile 253 is a chair in one castle and a sword in the next). The learned
+  tables name such a tile after its group (`snes_rooms.variants`, `_learned`), and a room takes it only in that group or
+  as a `twin`.
 - What no rule knows, a mod sets by hand: `Builder.adjust_patch` (a copied room's cells) and `adjust_convert`.
 - **In the plugin** (FF IV, V, VI): `RoomColors.Install(harmony, file)` once and `RoomColors.Tick()` every frame. The
   atlases are repainted in place on the GPU (`PrKit/PaintedTextures.cs`) while the party is in such a room, and put back

@@ -198,7 +198,7 @@ class Redrawn(unittest.TestCase):
         base = [[((0, r, 0, 0), 1) for r in row] for row in ([floor, void, floor, void, void],)]
         b = mod_maps.Builder.__new__(mod_maps.Builder)
         b.R = types.SimpleNamespace(pr_cells=lambda pr: (base, None))
-        mdl = types.SimpleNamespace(every=Every, drawn=lambda a, b: a != 0)
+        mdl = types.SimpleNamespace(void=Every.void, drawn=lambda a, b: a != 0)
         pair = types.SimpleNamespace(pr="a", dx=0, dy=0)
         self.assertEqual(b.gaps(mdl, pair, [(0, 0), (2, 0)], [[1, 1, 1, 1, 0]], None), [(1, 0)], "among the changed ones only")
 

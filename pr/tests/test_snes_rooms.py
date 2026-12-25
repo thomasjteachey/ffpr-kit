@@ -117,5 +117,50 @@ class TilePlan(unittest.TestCase):
         self.assertIsNone(self.R.stack_gids([{"name": "b", "firstgid": 1}], self.WALL))
 
 
+class AtlasVariants(unittest.TestCase):
+    """One atlas name can be another image in each map group: a tile learned there never stands for this group's."""
+
+    def setUp(self):
+        import snes_rooms as R
+        self.R, self.was = R, R._variants
+        R._variants = {"castle": {"map_2": frozenset({253})}}
+
+    def tearDown(self):
+        self.R._variants = self.was
+
+    def test_names(self):
+        R = self.R
+        self.assertEqual(R._learned(("castle", 253), "map_2"), ("castle@map_2", 253))
+        for ref, group in ((("castle", 253), "map_1"), (("castle", 7), "map_2"), (("cave", 253), "map_2"), (0, "map_2")):
+            self.assertEqual(R._learned(ref, group), ref)
+        self.assertEqual(R._mine(("castle@map_2", 253), "map_2"), ("castle", 253))
+        self.assertIsNone(R._mine(("castle@map_2", 253), "map_1"), "a sword there, a chair here")
+        self.assertIsNone(R._mine(("castle", 253), "map_2"))
+        self.assertEqual(R._mine(("castle", 7), "map_2"), ("castle", 7))
+
+    def test_a_room_takes_its_own_groups_drawing(self):
+        def model(group):
+            m = self.R.Model.__new__(self.R.Model)
+            m.group, m.textures, m._mines = group, {"castle"}, {}
+            return m
+        chair, sword = (0, ("castle", 253), 0, 0), (0, ("castle@map_2", 253), 0, 0)
+        self.assertTrue(model("map_1").ok(chair) and model("map_2").ok(sword))
+        self.assertFalse(model("map_1").ok(sword) or model("map_2").ok(chair))
+        self.assertEqual(model("map_2").twin(sword[1]), ("castle", 253), "named as the group's rooms name it")
+
+    def test_same_drawing(self):
+        import numpy as np
+        tile = np.zeros((256, 4), np.uint8)
+        tile[:, 3], tile[::2, :3] = 255, 200
+        dim, other, hole = tile.copy(), tile.copy(), tile.copy()
+        dim[:, :3] = tile[:, :3] // 2 + 20
+        other[:, :3] = 0
+        other[:128, :3] = 200
+        hole[:64, 3] = 0
+        same = self.R._same_drawing
+        self.assertTrue(same(tile, tile) and same(tile, dim) and same(None, None))
+        self.assertFalse(same(tile, other) or same(tile, hole) or same(tile, None))
+
+
 if __name__ == "__main__":
     unittest.main()

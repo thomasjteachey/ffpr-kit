@@ -31,6 +31,7 @@ New map ids and script ids must not be the game's (map.csv, map_script.csv): the
 """
 import collections
 import copy
+import functools
 import json
 import os
 import sys
@@ -118,6 +119,90 @@ def group_textures(group):
 
 
 atlas_of = P.atlas_of
+
+
+# One atlas can be another image in each map group that has it: its first tiles are the same, the lamps, furniture and
+# moving tiles added past them often aren't. So a tile that is another drawing in a group than in the atlas's first group
+# is learned as ("map057@map_20371", 253); `_mine` gives it back to the groups that have it.
+def variants():
+    """{atlas: {map group: the tiles that are another drawing there}} (kept with vcache's files)."""
+    global _variants
+    if _variants is None:
+        import pr_images
+        import vcache
+        game = os.path.isdir(P.VANILLA) and os.path.isdir(os.path.join(GAME, pr_images.BUNDLES))
+        doc = vcache.cached("atlas_variants", _find_variants) if game else {}
+        _variants = {name: {g: frozenset(ns) for g, ns in groups.items()} for name, groups in doc.items()}
+    return _variants
+
+
+_variants = None
+
+
+def _find_variants():
+    import pr_images
+    groups_of = collections.defaultdict(list)
+    for group in sorted({group_of(pr) for pr in SM.pr_tilemaps()}):
+        for name in group_textures(group):
+            groups_of[name].append(group)
+    shared = {name for name, groups in groups_of.items() if len(groups) > 1}
+    images = collections.defaultdict(dict)          # atlas -> {its picture: the groups with it}
+    for group in sorted({g for name in shared for g in groups_of[name]}):
+        try:
+            found = pr_images.textures(pr_images.bundle_for(GAME, group))
+        except FileNotFoundError:
+            continue
+        for name in shared & set(found):
+            images[name].setdefault(found[name], []).append(group)
+    out = {}
+    for name, pictures in images.items():
+        if len(pictures) > 1:
+            first, *others = pictures.items()
+            base = dict(_atlas_tiles(first[0]))
+            for picture_, groups in others:
+                own = dict(_atlas_tiles(picture_))
+                other = sorted(n for n in set(base) | set(own) if not _same_drawing(base.get(n), own.get(n)))
+                if other:
+                    out.setdefault(name, {}).update({g: other for g in groups})
+    return out
+
+
+def _same_drawing(a, b):
+    """Whether two tiles (_atlas_tiles) are one drawing, in whatever colors."""
+    if a is None or b is None:
+        return a is b
+    both = (a[:, 3] > 127) & (b[:, 3] > 127)
+    if ((a[:, 3] > 127) != (b[:, 3] > 127)).mean() > .1:
+        return False
+    if not both.any():
+        return True
+    x, y = (t[both, :3].mean(1) for t in (a, b))
+    x, y = x - x.mean(), y - y.mean()
+    if max(x.std(), y.std()) < 8:       # flat
+        return True
+    return float((x * y).mean()) > .5 * float(x.std() * y.std())
+
+
+def _learned(ref, group):
+    """A tile of a map group's as the learned tables name it."""
+    return (f"{ref[0]}@{group}", ref[1]) if ref and ref[1] in variants().get(ref[0], {}).get(group, ()) else ref
+
+
+def _image(name):
+    """The atlas texture a learned tile's atlas name means."""
+    name, _, group = name.partition("@")
+    others = variants().get(name)
+    if others and not group:
+        group = min(g for g in {group_of(pr) for pr in SM.pr_tilemaps()} if name in group_textures(g) and g not in others)
+    return group_atlas(group, name) if group else atlas(name)
+
+
+def _mine(ref, group):
+    """The tile that a learned name stands for in `group`, if the group has that drawing; None if not."""
+    name, _, origin = ref[0].partition("@")
+    if group and origin != group and (origin or ref[1] in variants().get(name, {}).get(group, ())):
+        return None
+    return name, ref[1]
 
 
 def _tsets(tm):
@@ -433,6 +518,7 @@ def samples(rom, m, pr, dx, dy, t=None):
         _reach_log.append(pr)
     cells, _ = _cells(pr)
     group = group_of(pr)
+    named = functools.lru_cache(None)(lambda ref: _learned(ref, group))
     wk = SM.pr_walkable(pr)
     lk = look_of(rom, m, t)
     for (x, y) in active(cells):
@@ -444,6 +530,7 @@ def samples(rom, m, pr, dx, dy, t=None):
         a = bg1[sy][sx]
         if coll != 0 and cut(bg1, tp, wk, sx, sy, dx, dy):
             coll = None
+        refs = tuple(named(ref) for ref in refs)
         tiles.add(a, b, _around(bg1, sx, sy), tp[a], refs, coll, group, _shape(bg1, tp, sx, sy),
                   (lk.key(a, b), lk.signature(a, b)))
     return tiles
@@ -664,16 +751,28 @@ class Model:
         self.cells = sum(t.cells for _, t in tier_tiles)
         self.formation = formation
         self.look = look               # the room's own Look: cells matched by their SNES picture
-        self._alike, self._near, self._within, self._opened, self._overs = {}, {}, {}, {}, {}
+        self._alike, self._near, self._within, self._opened, self._overs, self._mines = {}, {}, {}, {}, {}, {}
 
     def ok(self, stack):
-        return self.textures is None or all(not r or r[0] in self.textures for r in stack)
+        return self.textures is None or all(not r or self.mine(r) for r in stack)
+
+    def mine(self, ref):
+        """The tile of this group's atlases that a learned name stands for, or None."""
+        if ref not in self._mines:
+            tile = _mine(ref, self.group)
+            self._mines[ref] = tile if tile and (self.textures is None or tile[0] in self.textures) else None
+        return self._mines[ref]
+
+    def void(self):
+        """The void's tiles, as the tables and as this group's rooms name them."""
+        void = self.every.void()
+        return void | {tile for tile in map(self.mine, void) if tile}
 
     def twin(self, ref):
-        """`ref` in this group: itself, or the same picture (as good as) in one of its atlases (the remaster's castles
-        repeat most of their tiles in atlases of their own), or None."""
-        if not ref or self.textures is None or ref[0] in self.textures:
-            return ref
+        """A learned `ref` in this group: its own tile, or the same picture (as good as) in one of its atlases (the
+        remaster's castles repeat most of their tiles in atlases of their own), or None."""
+        if not ref or self.mine(ref):
+            return ref and self.mine(ref)
         twins = _twins_of.setdefault((self.group, frozenset(self.textures)), {})
         if ref not in twins:
             import numpy as np
@@ -684,8 +783,7 @@ class Model:
                 twins[None] = [k for k, _ in own], pictures, pictures.mean(1)
             refs, pictures, means = twins[None]
             if ref[0] not in _tiles_of:
-                # "tileset" is another image in each group
-                _tiles_of[ref[0]] = {} if ref[0] == "tileset" else dict(_atlas_tiles(atlas(ref[0])))
+                _tiles_of[ref[0]] = dict(_atlas_tiles(_image(ref[0])))
             mine, twins[ref] = _tiles_of[ref[0]].get(ref[1]), None
             if mine is not None and refs:
                 near = np.flatnonzero(np.abs(means - mine.mean(0)).mean(1) <= TWIN)      # no other can be
@@ -712,7 +810,7 @@ class Model:
         atlases = frozenset(atlases)
         if atlases not in self._within:
             m = copy.copy(self)
-            m.textures, m._alike, m._near, m._within, m._overs = atlases, {}, {}, {}, {}
+            m.textures, m._alike, m._near, m._within, m._overs, m._mines = atlases, {}, {}, {}, {}, {}
             m.__dict__.pop("_pics", None)
             self._within[atlases] = m
         return self._within[atlases]
@@ -836,7 +934,7 @@ class Model:
         if s is not None and how < 30 and how % 3 == 2 and b is not None and self.look and not any(s[2:]) and self._beside(a, b):
             over = self._over(b, self.ok) or self._over(b, self.twins_ok)
             if over:
-                s = s[:2] + tuple(self.twin(r) for r in over[2:])
+                s = s[:2] + over[2:]
         return s, how
 
     def _ruled(self, a, b, around, shape, vis, ok):
@@ -854,13 +952,17 @@ class Model:
         (with which neighbours are walls, then alone: any vanilla room); the tile rules (`_stack`);
         a better one of these from a room of another atlas, where this group has the same tiles (`twin`);
         the nearest picture; the most alike tile."""
+        s, how = self._found(a, b, around, shape)
+        return s and tuple(self.twin(ref) for ref in s), how
+
+    def _found(self, a, b, around, shape):
         ok = self.shows(a, b)
         vis = self.look.key(a, b) if self.look else None
         s, how = self._known(a, b, around, shape, vis, ok)
         if self.group and self.textures is not None and _rank(s, how):
             s2, how2 = self._known(a, b, around, shape, vis, self.shows(a, b, self.twins_ok))
             if _rank(s2, how2) < _rank(s, how):
-                s, how = tuple(self.twin(r) for r in s2), how2
+                s, how = s2, how2
         if s is None and vis is not None:
             sig = self.look.signature(a, b)
             if not any(sig):                # black: nothing is drawn there
@@ -912,7 +1014,7 @@ class Model:
                 s, how = self.stack(bg1[y][x], b, _around(bg1, x, y), _shape(bg1, props, x, y))
                 if (x, y) in void:
                     coll[y][x] = 1
-                    if s is None or any(r and r not in self.every.void() for r in s):
+                    if s is None or any(r and r not in self.void() for r in s):
                         continue
                     void.discard((x, y))
                     dark[s] += 1
@@ -989,7 +1091,7 @@ class Model:
 
         def picture_at(x, y):
             return self.look.signature(bg1[y][x], bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None)
-        out, void = {}, self.every.void()
+        out, void = {}, self.void()
         for y in range(h):
             for x in range(w):
                 if stack[y][x][0] or not any(stack[y][x]) or not self._open(stack[y][x]):
@@ -1014,7 +1116,7 @@ class Model:
     def coverage(self, rows, group):
         """How many of the cells in `rows` (BG1) some tier can draw with `group`'s atlases."""
         tex = group_textures(group)
-        ok = lambda st: all(not r or r[0] in tex for r in st)
+        ok = lambda st: all(not r or (_mine(r, group) or (None,))[0] in tex for r in st)
         counts = collections.Counter(v for row in rows for v in row)
         return sum(n for a, n in counts.items()
                    if any(c and any(ok(st) for st in c)
@@ -1097,7 +1199,7 @@ def group_by_pictures(lk, rows, rows2, every, k=12):
         near = sorted(pics, key=lambda p: sum((x - y) * (x - y) for x, y in zip(sig, p[0])))[:k]
         for rank, (_, key) in enumerate(near):
             if key not in groups_of:
-                groups_of[key] = {r[0] for st in every.vis[key] for r in st if r}
+                groups_of[key] = {r[0].partition("@")[0] for st in every.vis[key] for r in st if r}
             for atlas in groups_of[key]:
                 votes[atlas] += k - rank
     if not votes:

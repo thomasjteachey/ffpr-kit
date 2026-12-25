@@ -105,6 +105,7 @@ def blocks(cells, group, dx, dy, bg1, bg2, look, known):
     for y, row in enumerate(cells):
         for x, stack in enumerate(row):
             sx, sy = x - dx, y - dy
+            stack = tuple(R._learned(ref, group) for ref in stack)
             if stack in known and 0 <= sy < len(bg1) and 0 <= sx < len(bg1[0]):
                 sig = look.signature(bg1[sy][sx], bg2[sy][sx] if bg2 and sy < len(bg2) and sx < len(bg2[0]) else None)
                 if _rough(sig) < FLAT * _rough(known[stack]):     # the sky, where the remaster's room goes on
