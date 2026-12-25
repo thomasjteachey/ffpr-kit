@@ -231,6 +231,15 @@ class Placed(unittest.TestCase):
         plan.probe, plan.base_probe = numbered(600), numbered(500)
         self.assertEqual([plan._same(gift(0x100, n), gift(0x100, 107)) for n in (7, 8)], [True, False])
 
+    def test_a_battle_that_only_stages_a_scene_stays_the_prs(self):
+        with mock.patch.object(N.Finder, "parties", lambda self, i: [9, 9]):
+            plan = self.plan(program(ins(0x100, "battle", 0x4D, cls="battle", pack=9), end(0x102)), script(S.op("Encount", i=[9])))
+            for scene, swaps in ((False, [([("sc_e_1", 0)], "battle", [30009])]), (True, [])):
+                plan.swaps = []
+                plan.probe = NS(battle_parties=lambda pack: [30009], pack_formation=lambda pack: 612, battle_scene=lambda f: scene)
+                plan._parties()
+                self.assertEqual(plan.swaps, swaps)
+
     def test_a_question_has_its_own_answers(self):
         """A merchant's first talk and the later ones: two questions close together, whose "no" is the same goodbye."""
         ask = ins(0x102, "choice", cls="dialog", flow="choice", targets=[("choice", 0x110), ("choice", 0x120)])

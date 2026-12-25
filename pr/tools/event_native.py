@@ -896,12 +896,14 @@ class Plan:
         return all(staging(s.ins) for run in self._runs() for s in run.steps)
 
     def _parties(self):
-        """The battles both events have, against the enemies the mod's formation of that number holds."""
+        """The battles both events have, against the enemies the mod's formation of that number holds. One that only stages a
+        scene (Translator.battle_scene) has none: the PR's own battle stages it."""
         for run, k in self.comparison.joins.values():
             q = run.steps[k].ins
             if q.name in ("battle", "battle_nogameover") and self.finder.found(q):
                 now, was = self.probe.battle_parties(q.args["pack"]), self.finder.parties(q)
-                if now[0] is not None and set(now) != set(was):
+                if now[0] is not None and set(now) != set(was) and \
+                        not self.probe.battle_scene(self.probe.pack_formation(q.args["pack"])):
                     self.swaps.append(self._swap(q, q))
 
     def _regrouped(self):
