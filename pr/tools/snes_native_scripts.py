@@ -92,8 +92,7 @@ class NativeScripts:
     def left_behind(self, rom, vrom, maps, owned):
         """Writes each room row's "gone": the remaster's people (entity ids) who stand where the original game has an NPC
         and the mod's map has none, and who stand for no NPC of the mod's elsewhere. On the SNES nobody is there; in the
-        game they would stand in the way, on a step trigger's cell too (FF V's Exdeath, whom Career Day's map doesn't
-        have: nobody could step where his fight starts). -> how many."""
+        game they would stand in the way, and on a step trigger's cell nobody could set it off. -> how many."""
         mine, theirs, count = rom.npcs(), vrom.npcs(), 0
         for m in owned:
             if self.g.is_world(m):
