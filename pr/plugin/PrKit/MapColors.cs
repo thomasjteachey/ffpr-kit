@@ -92,7 +92,10 @@ namespace PrKit
                 foreach (var key in gone) shown.Remove(key);
                 Open(__2);
                 sheet = tiles.name;
-                int n = Take(tiles) + Take(__2?.paletteAnimTex);
+                int n = Take(tiles);
+#if !FF4_BUILD      // FF IV's rooms have no texture for their palette's animation
+                n += Take(__2?.paletteAnimTex);
+#endif
                 if (__1?.scenerySpriteList != null)
                     foreach (var sprite in __1.scenerySpriteList) n += Take(sprite.Value?.texture);
                 foreach (var m in layers) Water(m);
