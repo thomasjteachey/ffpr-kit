@@ -507,7 +507,8 @@ namespace PrKit.Events
             return steps;
         }
 
-        readonly System.Random rng = new System.Random();     // which of a battle group's two formations
+        // which of a battle group's two formations, and the VM's random jumps: one generator for the whole game
+        public readonly System.Random Rng = new System.Random();
 
         // --- battle: the scene so far plays, then EncountBoss with the pack's PR monster party; back on the field
         // the wait's Value says lost (1) or won (0) for the VM's battle-lost bit
@@ -519,7 +520,7 @@ namespace PrKit.Events
                 Note($"battle pack {pack} (no PR party)");
                 return null;
             }
-            int party = pp.Choose(rng);
+            int party = pp.Choose(Rng);
             int stage = 0, frame = 0;
             bool lost = false;
             SnesEventWait w = null;
