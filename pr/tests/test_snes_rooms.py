@@ -133,6 +133,25 @@ class TilePlan(unittest.TestCase):
         self.cells[1][1] = (self.FLOOR, 0)                            # (drawn as the mod's map loads)
         self.assertEqual(self.plan(1, 1, [2])["tag"], "passability")
 
+    def test_a_closed_door_on_an_exit_is_floor(self):
+        """A door drawn where the map has an exit: a wall tile on the SNES like the wall before it, floor in the remaster."""
+        self.props[3] = (0xF7, 0)                                    # tile 3: a closed door
+        drawn = [row[:] for row in self.bg1], self.bg2
+        self.assertEqual([c[3] for c in self.plan(1, 1, [3], drawn=drawn)["cells"]], [None])
+        p = self.plan(1, 1, [3], drawn=drawn, exits={(1, 1)})
+        self.assertEqual((p["tag"], [c[3] for c in p["cells"]]), ("passability", [0]))
+
+    def test_the_fill_of_unseen_parts_is_no_look(self):
+        """The remaster fills what nobody sees with one black tile; the SNES map may have a room there."""
+        black = (("a", 9), 0, 0, 0)
+        for tile in (1, 1, 1, 4):                                    # (what borders the floor is seen)
+            self.cells.append([(black, 1)] * 4)
+            self.bg1.append([tile, 1, 1, 1])
+            self.bg2.append([0] * 4)
+        drawn = [row[:] for row in self.bg1], self.bg2
+        (_, _, src, _), = self.plan(1, 1, [4], drawn=drawn)["cells"]
+        self.assertIsNone(src)
+
     def test_layers(self):
         self.assertEqual(self.plan(1, 1 | 2 << 6, [1])["tag"], "bg3")
         self.assertEqual(self.R.stack_gids([{"name": "a", "firstgid": 10}], self.WALL), (0, 12, 0, 0))

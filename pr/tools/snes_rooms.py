@@ -1490,6 +1490,14 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
                 if two is None or at(two[0], sx, sy) == t1:
                     ones[t1].append((sx, sy))
         return pairs, ones
+
+    @functools.lru_cache(None)
+    def unseen():
+        """(what the PR fills the parts of its map with that nobody sees, the cells it shows): the SNES map may have a
+        whole room there, and the fill (a black tile, on some maps) says nothing of its look."""
+        seen = active(cells)
+        fill = collections.Counter(cells[qy][qx][0] for qy in range(H) for qx in range(W) if (qx, qy) not in seen)
+        return fill.most_common(1)[0][0] if fill else None, seen
     for j in range(h):
         for i in range(w):
             cx, cy = (x + i) % len(L[0]), (y + j) % len(L)
@@ -1520,7 +1528,8 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
                 cand, pos = collections.Counter(), collections.defaultdict(list)
                 for sx, sy in places:
                     qx, qy = sx + dx, sy + dy
-                    if 0 <= qx < W and 0 <= qy < H and any(cells[qy][qx][0]):
+                    if 0 <= qx < W and 0 <= qy < H and any(cells[qy][qx][0]) and \
+                            (drawn is None or cells[qy][qx][0] != unseen()[0] or (qx, qy) in unseen()[1]):
                         cand[cells[qy][qx][0]] += 1
                         pos[cells[qy][qx][0]].append((qx, qy))
                 if cand:
