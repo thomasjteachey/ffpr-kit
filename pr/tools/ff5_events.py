@@ -1174,6 +1174,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     flags = native_flags(rom=rom)
     if vrom is not None:
         tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed))
+        tally["people_gone"] = NS.left_behind(rom, vrom, maps, owned)
     tally["room_changes"] = NS.room_changes(rom, maps, owned, entries)
     # warps and PR ops, per command
     warps, ops = {}, {}
@@ -1265,7 +1266,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                "bad_condition_lists": notes.get("bad", 0),
                "scene_actors": tally["actors"], "added_npcs": tally["added_npcs"],
                "step_cells": tally["step_cells"], "door_triggers": tally["door_triggers"],
-               "actor_talks": tally["actor_talks"], "stand_ins": tally["stand_ins"], "unanswered": tally["unanswered"],
+               "people_gone": tally["people_gone"], "actor_talks": tally["actor_talks"], "stand_ins": tally["stand_ins"], "unanswered": tally["unanswered"],
                "character_slots": tally["chars"],
                "moved_tables": {k: (f"{v:06X}" if isinstance(v, int) else [f"{x:06X}" for x in v[:2]])
                                 for k, v in rom.moved.items()},

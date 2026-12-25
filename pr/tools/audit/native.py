@@ -8,8 +8,9 @@ event when the package ties that object to an SNES trigger or NPC; any other obj
             that is the vanilla story: its reward, its scene, its party change (Worlds Collide's "needs Strago in the
             party" reports, Career Day's Tycoon return). Listed by what the script can do from the story state a port
             leaves the remaster in.
-  unfired   an SNES trigger or NPC of an owned map that no PR object stands for: the mod's event there can never
-            start (a check that gives nothing, a lock that doesn't block).
+  unfired   an SNES trigger or NPC of an owned map that no PR object stands for, or a step trigger with a person of the
+            remaster's in its place: the mod's event there can never start (a check that gives nothing, a lock that
+            doesn't block).
 
 The story state: the remaster's own flags stay as a new game has them, except the ones the port maps to the mod's
 bits or reads as set because the mod cut their scene (the package's native_flags), and the ones a script that still
@@ -245,6 +246,17 @@ def _objects_on(seed, d, kind, x, y):
     return out[:6]
 
 
+def _in_the_way(seed, r, x, y):
+    """The entity of a person of the remaster's who stands on a step trigger's cell for no NPC of the mod's, or None:
+    nobody can step there."""
+    at, tied = C.row_cell(r, x, y), {t[6] for t in r["triggers"]} | set(r.get("gone", ()))
+    for o in seed.room_objects(r["name"]):
+        e = o["props"].get("entity_id") or 0
+        if o["type"] == NPC and (o["x"], o["y"]) == at and e > 0 and e not in tied and True in seed.met(r["name"], e):
+            return e
+    return None
+
+
 def unfired(seed, rooms=None):
     """SNES triggers and NPCs of owned maps that no PR object stands for."""
     ev = (rooms.events if rooms else None) or Events(seed)
@@ -268,9 +280,17 @@ def unfired(seed, rooms=None):
         lines_only = 0
         left = []
         for kind, x, y, entry in rows:
-            if (kind, x, y, entry) in tied:
-                continue
             fx = ev.entry_effects(entry)
+            if (kind, x, y, entry) in tied:
+                block = {r["name"]: e for r in d["rooms"] for e in [_in_the_way(seed, r, x, y)] if e} if kind == "tile" else {}
+                if block and fx.progress():
+                    out.append(finding(AUDIT, "unfired", f"m{m}:{kind}:{x},{y}", "high",
+                                       f"{seed.place(m)}: nobody can step on the mod's tile at ({x},{y}): "
+                                       + ", ".join(f"object {e} of {n}" for n, e in block.items())
+                                       + f" stands there: {fx.summary()}",
+                                       snes_map=m, cell=[x, y], entry=entry, rewards=sorted(set(fx.rewards)),
+                                       events=sorted(fx.events)[:8], objects=[]))
+                continue
             if not fx.progress():
                 lines_only += bool(fx.lines)
                 continue

@@ -183,6 +183,10 @@ mod gives nothing but its ROM:
    room row's `cut` (`NativeScripts.cut_objects`), and the router starts nothing for it. Left alone: chests (the chest tables decide those), an object on one
    of the map's exits, one parked off the room, and the world maps.
 
+   A person of the original game's whom the mod took off the map is hidden in the room (the row's `gone`,
+   `NativeScripts.left_behind`). FF V's Exdeath stands on the cell that starts his fight; Career Day's map doesn't have him,
+   and while the remaster's figure stood there nobody could finish the game. `native/unfired` lists a step trigger with
+   such a figure on its cell.
 5. **Maps the mod left alone can still be the port's.** One whose own objects give, fight or play a scene by the
    remaster's story flags (`NativeScripts.flag_driven`: a port sets those only where the mod's bits say so), and one an event of an
    owned map warps the party onto a step trigger of (`NativeScripts.landed_on`: FF V's Fork Tower sets each half of the party up

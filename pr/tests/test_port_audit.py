@@ -587,6 +587,14 @@ class NeverShown(unittest.TestCase):
         ev.reachable = lambda: frozenset()
         keys = [f["key"] for f in native.unfired(seed, SimpleNamespace(events=ev)) if "/unfired/" in f["key"]]
         self.assertEqual(sorted(k.split(":")[-1] for k in keys), ["1,1", "2,2"])
+        # a step trigger with a person of the remaster's in its place: unless the package says they are gone
+        room = {"name": "R", "dx": 1, "dy": 0, "entities": {}, "steps": [[8, 8, 100]], "triggers": []}
+        seed.pkg["maps"]["5"] = {"tiles": [[8, 8, 100]], "npcs": [], "rooms": [room]}
+        seed.room_objects = lambda name: [{"type": 6, "x": 9, "y": 8, "props": {"entity_id": 4}}]
+        found = lambda: [f["key"] for f in native.unfired(seed, SimpleNamespace(events=ev))]      # noqa: E731
+        self.assertEqual(found(), ["native/unfired/m5:tile:8,8"])
+        room["gone"] = [4]
+        self.assertEqual(found(), [])
         del seed.pkg["init_bits"]                                                   # not told: every one counts
         self.assertIsNone(Events.written_bits(Events(seed)))
 

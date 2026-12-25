@@ -304,7 +304,8 @@ namespace PrKit.Events
         const int NpcObject = 6;      // a PR map object's type: an NPC
 
         // The party is in a room and its own load script is done: the remaster's NPCs whose SNES NPCs all have their
-        // switch off are taken off, as the SNES leaves them out when it loads a map (a boss beaten, a guard who left).
+        // switch off are taken off, as the SNES leaves them out when it loads a map (a boss beaten, a guard who left), and
+        // so are those whose SNES NPC the mod took off the map (the room's Gone).
         // From here on the events show and hide them (SnesEventPrHost.Mirror). Only where the package says which
         // switches a new game starts with (init_bits): without, the VM's state doesn't know an NPC that is there.
         public static void Settle()
@@ -327,12 +328,13 @@ namespace PrKit.Events
                     var prop = e?.Property;
                     if (prop == null || prop.EntityId <= 0 || (int)prop.ObjectType != NpcObject || p.IsAdded(MapScripts.MapId, prop.EntityId)) continue;
                     var mine = here.Pr.Triggers.FindAll(t => t.EntityId == prop.EntityId);
-                    if (mine.Count == 0 || mine.Exists(t => t.Kind != "npc" || t.Role != SnesEventPackage.TriggerRole.Plain || Shown(here.Room, t))) continue;
+                    if (!here.Pr.Gone.Contains(prop.EntityId) &&
+                        (mine.Count == 0 || mine.Exists(t => t.Kind != "npc" || t.Role != SnesEventPackage.TriggerRole.Plain || Shown(here.Room, t)))) continue;
                     if (e.gameObject == null || !e.gameObject.activeInHierarchy) continue;
                     e.Hide(0f);
                     gone.Add(prop.EntityId);
                 }
-                if (gone.Count > 0) Kit.Info($"[snesev] SNES map {here.SnesMap}: NPC switches off, not here: entities {string.Join(", ", gone)}");
+                if (gone.Count > 0) Kit.Info($"[snesev] SNES map {here.SnesMap}: not here (switch off, or no NPC of the mod's): entities {string.Join(", ", gone)}");
             }
             catch (Exception e) { Hooks.WarnOnce("snesev-settle", e); }
         }
