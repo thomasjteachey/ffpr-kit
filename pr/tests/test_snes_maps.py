@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
@@ -188,6 +189,24 @@ class Rooms(unittest.TestCase):
         walk = {(1, 1)}
         self.assertTrue(R.cut(bg1, props, walk, 2, 1, 0, 0))
         self.assertFalse(R.cut(bg1, props, walk, 0, 0, 0, 0))   # a wall
+
+    def test_a_door_the_mod_cut_into_a_wall(self):
+        """It is in the room its way leads to (each PR room draws the whole map), over the mod's floor."""
+        import mod_maps
+        import types
+        bg1 = [[9] * 7, [9, 1, 1, 1, 1, 1, 9], [9] * 7]
+        props = [(0, 0)] * 256
+        props[9] = (SM.WALL, 0xFF)
+        rooms = [types.SimpleNamespace(pr=name, dx=dx, dy=0) for name, dx in (("Map_1", 0), ("Map_2", 10))]
+        floors = {"Map_1": {(0, 2)}, "Map_2": {(15, 1)}}
+        b = types.SimpleNamespace(shown=lambda m: (bg1, None), tile_props=lambda m: props)
+        with mock.patch.object(SM, "pr_maps", lambda m: rooms), mock.patch.object(SM, "pr_walkable", floors.get), \
+                mock.patch.object(SM, "to_pr", lambda *a: "as the map is"):
+            self.assertEqual(mod_maps.Builder.door_spot(b, 20, 1, 1), "as the map is")      # a room's floor is next to it
+            floors["Map_1"] = set()
+            self.assertEqual(mod_maps.Builder.door_spot(b, 20, 1, 1), ("Map_2", 11, 1))
+            bg1[1][3] = 9                                                                   # no way to that floor
+            self.assertEqual(mod_maps.Builder.door_spot(b, 20, 1, 1), "as the map is")
 
     def test_picture(self):
         rom = us_rom()
