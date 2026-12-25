@@ -140,7 +140,7 @@ namespace PrKit.Ff6
         static void EndWithOnlyHidden(Fight f)
         {
             if (f.HiddenKeepingCore.Count == 0 || f.ErasingAll || f.Creating.Count > 0 || f.InFlightCell != 0 ||
-                f.Deferred.Count > 0 || f.AtZero.Count > 0 || f.FollowupParty != 0 || !AllGone(f)) { f.OnlyHiddenSince = -1; return; }
+                f.Deferred.Count > 0 || f.AtZero.Count > 0 || f.Next != null || !AllGone(f)) { f.OnlyHiddenSince = -1; return; }
             if (f.OnlyHiddenSince < 0) { f.OnlyHiddenSince = f.Clock; return; }
             if (f.Clock - f.OnlyHiddenSince < 1.0) return;
             var ec = BattlePlugManager.Instance()?.EventCommand;
@@ -175,117 +175,6 @@ namespace PrKit.Ff6
             bm?.BattleEndJugment?.SetEnabled(false);
             f.HoldEnd = true;
             f.HoldUntil = Math.Max(f.HoldUntil, f.Clock + seconds);
-        }
-
-        // Death-triggered F2 00 replaces the enemy wave while the native encounter and its field return stay active.
-        static bool HoldsFormationDeath(Fight f, BattleEnemyData self, int snesId)
-        {
-            if (!D.FormationChanges.ContainsKey(f.Formation)) return false;
-            if (D.FormationFinalOnly.Contains(snesId)) return true;
-            foreach (var enemy in BattlePlugManager.Instance().GetEnemyUnits())
-                if (enemy != null && enemy.UniqueId != self.UniqueId && !IsDead(f, enemy)) return false;
-            return true;
-        }
-
-        static bool QueueFormationChange(Fight f, SnesAiAction action, BattleEnemyData source)
-        {
-            int formation = action.B2 | (action.B3 & 0x7F) << 8;
-            var data = D;
-            if (action.B1 != 0 || source == null || data == null || !data.FormationChanges.TryGetValue(f.Formation, out var routes) ||
-                !routes.TryGetValue(formation, out int party) || !data.PartyMembers.TryGetValue(party, out var members) ||
-                !data.PartySlots.ContainsKey(party) || !Array.Exists(members, member => member != null && member[2] == 1)) return false;
-            if (f.FollowupParty != 0) return true;
-            f.FollowupParty = party;
-            f.FollowupSource = source.UniqueId;
-            f.FollowupAt = f.Clock + 2; // Give the departing enemy's final action time to start.
-            Hold(f, BattlePlugManager.Instance(), 15);
-            if (Verbose) Log($": formation change {f.Formation:x3} -> {formation:x3}, staging party {party}");
-            return true;
-        }
-
-        static void RunFormationChange(Fight f, BattlePlugManager bm)
-        {
-            if (f.FollowupParty == 0 || f.Clock < f.FollowupAt) return;
-            int party = f.FollowupParty;
-            var enemies = bm.GetEnemyUnits();
-            BattleEnemyData source = null;
-            foreach (var enemy in enemies)
-                if (enemy != null && enemy.UniqueId == f.FollowupSource) source = enemy;
-            if (!f.HoldEnd)
-            {
-                f.FollowupParty = 0;
-                if (source != null && f.AtZero.ContainsKey(source.UniqueId)) Kill(f, source, "formation change timed out");
-                if (Verbose) Log($": formation change to party {party} timed out");
-                return;
-            }
-            if (f.FollowupSlots == null)
-            {
-                QueueFormationMembers(f, party, source, bm);
-                return;
-            }
-            if (f.Creating.Count != 0 || f.InFlightCell != 0) return;
-            bool arrived = false;
-            foreach (var enemy in enemies)
-            {
-                if (enemy == null || enemy.UniqueId == f.FollowupSource || IsDead(f, enemy)) continue;
-                int cell = enemy.UniqueId;
-                int slot = cell > 0 && cell < f.FollowupSlots.Length ? f.FollowupSlots[cell] : -1;
-                if (slot >= 0 && enemy.GetMonster()?.Id == PrMonsterOf(D.PartyMembers[party][slot][0])) arrived = true;
-            }
-            if (!arrived) return;
-
-            // Keep the last enemy in the native roster at 1 HP until a member of the next wave is active.
-            // A native battle script can otherwise end its main core and commit victory during the load.
-            if (source != null && f.AtZero.ContainsKey(source.UniqueId)) Kill(f, source, "its formation changed");
-
-            var data = D;
-            var next = new Fight
-            {
-                Formation = data.Formations[party],
-                Members = data.PartyMembers[party],
-                CellSlots = f.FollowupSlots,
-                Clock = f.Clock,
-                BattleTime = f.BattleTime,
-                Rng = f.Rng
-            };
-            Array.Copy(f.Vars, next.Vars, f.Vars.Length);
-            // The native AI can still execute SyncAI while a defeated unit's death animation plays.
-            // The game keeps those units for cleanup, while the SNES interpreter moves on to the new slots.
-            foreach (var enemy in enemies)
-                if (enemy != null && IsDead(f, enemy)) next.RetiredWaveUnits.Add(enemy.Pointer);
-            Current = next;
-            for (int slot = 0; slot < next.Members.Length; slot++)
-            {
-                var member = next.Members[slot];
-                if (member != null && member[2] == 0) next.Hidden.Add(slot);
-            }
-            bm.BattleEndJugment?.SetEnabled(true);
-            if (Verbose) Log($": formation {next.Formation:x3}, party {party} is entering");
-        }
-
-        static void QueueFormationMembers(Fight f, int party, BattleEnemyData source, BattlePlugManager bm)
-        {
-            var data = D;
-            var cells = (int[])data.PartySlots[party].Clone();
-            var members = data.PartyMembers[party];
-            for (int slot = 0; slot < members.Length; slot++)
-            {
-                var member = members[slot];
-                if (member == null || member[2] == 0) continue;
-                int cell = member[1];
-                if (source != null && cell == source.UniqueId)
-                {
-                    // InBattleEnemy cannot replace a living cell. Use an empty cell for an overlapping entrance.
-                    int free = Array.FindIndex(cells, 1, value => value < 0);
-                    if (free < 1) continue;
-                    cells[cell] = -1;
-                    cells[free] = slot;
-                    cell = free;
-                }
-                f.Creating.Enqueue((PrMonsterOf(member[0]), cell, false, 0, 0));
-            }
-            f.FollowupSlots = cells;
-            Hold(f, bm, 15);
         }
 
         static void RunDeferred(Fight f)
@@ -633,7 +522,7 @@ namespace PrKit.Ff6
                 }
                 if (Verbose && f.GoneOnArrival.Count > 0) Log($" entry/exit: unique {string.Join(", ", f.GoneOnArrival.ConvertAll(x => x.uid))} out (a replacement arrived)");
                 f.GoneOnArrival.Clear();
-                if (f.Creating.Count == 0 && f.HoldEnd && f.FollowupParty == 0)
+                if (f.Creating.Count == 0 && f.HoldEnd && f.Next == null)
                 {
                     bm.BattleEndJugment?.SetEnabled(true);
                     f.HoldEnd = false;
@@ -641,7 +530,7 @@ namespace PrKit.Ff6
             }
             if (f.Creating.Count == 0) return;
             var (prId, cell, untargetable, animation, morphFrom) = f.Creating.Dequeue();
-            if (f.FollowupParty == 0)
+            if (f.Next == null || LeftBehind(f, bm, cell))
             {
                 try { bm.BattleStatusControl?.BattleStatusControlInfo?.RemoveEnemyData(cell); }
                 catch (Exception e) { Hooks.WarnOnce("enemy-ai-remove", e); }

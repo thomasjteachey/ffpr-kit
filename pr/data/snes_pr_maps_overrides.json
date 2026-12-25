@@ -1,25 +1,5 @@
 {
- "_about": "Hand-confirmed SNES map -> PR map pairs (US v1.0 map ids; PR (x, y) = SNES (x + dx, y + dy)). tools/snes_maps.py lists them first and its build follows exits from them, so one confirmed room can place its neighbours. Add a pair when you have confirmed it in the game or by its objects; rebuild with: python tools/snes_maps.py build. \"scene\": true marks a room the PR made for one scene: the two maps are the same place, but its picture isn't the SNES map's, so it is no model for tiles or copies. \"unused\": the SNES maps with no PR room because the game never shows them.",
- "_unused": "No exit of any map, no event code (walked or not, searched byte by byte for 6A, 6B, 79 and the vehicle loads D2, D3) and no start map of the program leads to them (2026-12-24)",
- "unused": {
-  "45": "No layout and nothing placed on it",
-  "46": "No layout and nothing placed on it",
-  "118": "Built (the Imperial camp's name and a 128x64 layout) but never shown",
-  "199": "No layout and nothing placed on it",
-  "222": "No layout and nothing placed on it",
-  "223": "No layout and nothing placed on it",
-  "224": "No layout and nothing placed on it",
-  "227": "No layout and nothing placed on it",
-  "228": "No layout and nothing placed on it",
-  "229": "No layout and nothing placed on it",
-  "230": "No layout and nothing placed on it",
-  "275": "Built (a 16x16 room named B3) but never shown",
-  "286": "No layout and nothing placed on it",
-  "333": "Built (a 32x32 layout) but never shown",
-  "380": "Built (a sky backdrop, BG2 only) but never shown",
-  "414": "Built (a 16x32 cave named Serpent Trench) but never shown",
-  "415": "Past the game's last map: its properties are leftover bytes"
- },
+ "_about": "Hand-confirmed SNES map -> PR map pairs (US v1.0 map ids; PR (x, y) = SNES (x + dx, y + dy)). tools/snes_maps.py lists them first and its build follows exits from them, so one confirmed room can place its neighbours. Add a pair when you have confirmed it in the game or by its objects; rebuild with: python tools/snes_maps.py build",
  "maps": {
   "0": [
    {

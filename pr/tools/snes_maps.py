@@ -49,6 +49,7 @@ LAYOUT_PTRS = 0x19CD90    # D9/CD90: 3-byte offsets into LAYOUT_DATA
 LAYOUT_DATA = 0x19D1B0    # D9/D1B0: LZSS layouts
 DATA_FILE = os.path.join(HERE, "..", "data", "snes_pr_maps.json")
 OVERRIDES_FILE = os.path.join(HERE, "..", "data", "snes_pr_maps_overrides.json")
+UNUSED_FILE = os.path.join(HERE, "..", "data", "snes_unused_maps.json")
 SIZES = (16, 32, 64, 128)
 
 Match = namedtuple("Match", "pr pr_id dx dy how share share_pr coverage bits entities size walk world cross lookalike "
@@ -1214,8 +1215,9 @@ def scene_rooms():
 
 
 def unused():
-    """{SNES map: why}: the SNES maps the game never shows, so no PR room is missing for them."""
-    return {int(m): why for m, why in _overrides_doc().get("unused", {}).items()}
+    """{SNES map: why} (data/snes_unused_maps.json): the SNES maps the game never shows, so no PR room is missing for them."""
+    with open(P.data_file(os.path.basename(UNUSED_FILE)), encoding="utf-8") as f:
+        return {int(m): why for m, why in json.load(f)["maps"].items()}
 
 
 def _overrides_doc():

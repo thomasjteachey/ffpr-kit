@@ -132,7 +132,7 @@ other files a port names itself. Set it in the profile to what the mod's release
 still works for tools that write those files outside a port.
 
 Opt-in text a profile can ask for: `monster_names = True` (`tools/port_names.py`: the mod's monster
-names onto the PR's keys, a key of its own for a monster whose PR key another monster shares; with
+names onto the PR's keys, a key of its own for a monster whose PR key another monster keeps or that has none; with
 `rename_all` every monster's, else only those the mod renamed); a `rage_descriptions()` method
 (`{SNES monster: (first attack, second attack)}`: each Rage's description, `port_dances.describe_rages`;
 other Rages get their two attacks' names); `dance_descriptions = True` (each dance lists its steps).
@@ -479,6 +479,10 @@ port gets it):
 - Poses, speeds, diagonals, jumps, sounds that loop, volumes, statuses and HP per character, the mosaic, battle bits
   nothing tests: translated (2026-12-24). A command the PR has no form for keeps its stub with the reason
   (`NO_PR_FORM`, and `left(ins, why)` at the place that decides).
+- FF VI's "songs" that are a place's noise (wind, windy shore, waterfall, explosions, the burning house) play as the PR's
+  environment sounds, as its own scenes do (`snes_event_overrides.json` `song_env`). F6 82 lowers the effects through
+  `KIT:sound_volume` (`PrKit/Events/SceneSounds.cs`; the scripts' own SetVolume takes the player's music setting for them),
+  and F5's and F6 83's place is PlaySE's pan.
 - A mod's dialogue: `index_dialog_hook(<port_checks>/<Mod>_dialogue.json)` gives its own dialogues'
   keys and choice keys, and the PR's keys for a dialogue the index doesn't list (the porter wrote the
   mod's text onto the PR's own lines).
@@ -1061,6 +1065,14 @@ code's own readers (every copy of the loader), keeps vanilla's songs on the game
 with `bgm.json` (area songs, battle songs, 1000 + n ids) and `song_bgm.json` for the event translator; a blind
 `port.py --rom` runs it into `<port>/music`, and `PrKit/Snes/SnesModMedia.cs` loads it (docs/porter.md "Songs and
 art"). Beyond Chaos and T-Edition read their drivers through it.
+
+**A mod's own sound effects** (`tools/recorded_sounds.py`, `PrKit/Snes/RecordedSounds.cs`, FF IV, V, VI): the mod's
+`data/snes_sounds.json` lists the cues its hack changed (`replace`: PR sound id -> cue) and the ones no PR sound is tied to
+(`cues`, and `loops` for the endless ones, `silent`). `write(rom, folder)` records them from the hack's ROM with the
+windowless SNES core (an endless one is cut to whole rounds), `add_rows` gives the new ids their `se_asset` rows, and the
+event translator and the AI porter tie the cues to them. The plugin calls `RecordedSounds.Load(harmony, folder)`: the ids
+then play from the recordings in battle, from event scripts and as looping environment sounds, with the game's volumes,
+pan, stops and pauses.
 
 Songs in FF6's SNES sound format (its "AKAO" sequences, as mfvitools/johnnydmad compile MML) play in game
 on the kit's player: an S-DSP and FF6's sound driver re-implemented in C# (no SPC700, no Square code or

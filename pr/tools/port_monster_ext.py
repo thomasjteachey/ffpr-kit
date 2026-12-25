@@ -108,6 +108,31 @@ def ext_formations(rom):
     return out
 
 
+def next_forms(rom, rows):
+    """The formations only a boss's script fields, as its next form (F2), that no party stands for yet (profile
+    snes_ai_formation_routes)."""
+    import port_ai as PA
+    import snes_ai as A
+    scripted = {f for e in PA.monster_ids() for section in A.script(rom, e) for f in PA.formation_targets(section)}
+    return [f for f in PA.partyless(rom, scripted - set(ext_formations(rom)), rows) if E.formation(rom, f)]
+
+
+def in_their_cells(row, fight, renumbered):
+    """A fight that goes on with the PR's battle script keeps the PR's places: the script names a monster by its cell
+    (whose mode to read, whom to act on). renumbered: {the PR monster of vanilla's fight: the mod's id for it}. Only
+    where the line-up is the same otherwise."""
+    if not renumbered:
+        return
+    cells = range(1, 10)
+    theirs = {k: renumbered.get(int(fight[f"monster{k}"]), int(fight[f"monster{k}"])) for k in cells}
+    if sorted(theirs.values()) != sorted(int(row[f"monster{k}"]) for k in cells):
+        return
+    for k in cells:
+        row[f"monster{k}"] = str(theirs[k])
+        for col in ("_x_position", "_y_position", "_group"):
+            row[f"monster{k}{col}"] = fight[f"monster{k}{col}"]
+
+
 def random_monsters(rom):
     """Monsters a random battle can show (the packs of the places with random battles)."""
     out = set()
@@ -354,7 +379,7 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     routines = {r["id"]: r["script_name"] for r in P.Table("script")}
     KEPT_ROUTINES.clear()
     made = []
-    for f in ext_formations(mod):
+    for f in ext_formations(mod) + (next_forms(mod, mp.rows) if getattr(profile, "snes_ai_formation_routes", False) else []):
         ids = E.party_ids(f, mp.rows)
         # a story fight of vanilla's with other monsters keeps its look and settings, but the background or song the mod gave it
         was = event_fights.get(f)
@@ -377,14 +402,17 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
             tmpl["script_name"] = fight["script_name"]          # its battle script fits the mod's monsters too
             if own_routine.intersection(mons):
                 KEPT_ROUTINES.add(routines.get(fight["script_name"]))
+        renumbered = {vmo_id: M.monster(e) for e in own_routine.intersection(mons) for vmo_id in [art[e][1] + 1]} if fight else {}
         if ids:                                                 # the random battles' party has their look: one more
             export["story_parties"][ids[0]] = pid = encounters.party_for(f, tmpl)
+            in_their_cells(mp.rows[pid], fight, renumbered)
             changed["monster_party"].add(pid)
             continue
         pid = E.first_party_id(f)
         if pid in vmp.rows:
             raise ValueError(f"party {pid} would overwrite one of the game's")
         row = encounters.party_row(f, tmpl, pid)
+        in_their_cells(row, fight, renumbered)
         if any(mod.data[0x0F0000 + 32 * e + 19] & 0x08 for e in mons if e < 384) or \
                 any(record(mod, "monsters", e)[19] & 0x08 for e in mons if e >= 384):
             row["not_escape"] = "2"
@@ -510,7 +538,7 @@ def snes_ai_extend(sa, limit=512, formations_to=768):
         if e >= limit:
             continue
         main, counter = A.script(mod, e)
-        why = PA.snes_ai_unsupported(main, counter)
+        why = PA.snes_ai_unsupported(main, counter, formation_ok=PA.routable(mod, main + counter, mp.rows))
         tmpl = info["template"]
         battle = sa["battle"].get(tmpl, 1)
         same = [j for j in sorted(shims) if sa["battle"].get(j) == battle]
@@ -578,6 +606,7 @@ def snes_ai_extend(sa, limit=512, formations_to=768):
         sa.setdefault("party_members", {}).pop(p, None)
     sa["party_slots"].update(slots)
     sa["party_members"].update(members)
+    PA.formation_routes(mod, sa, sa["plugin"])
     export["snes_ai"] = {"on_plugin": on, "kept": {e: why for e, why in kept.items()}, "parties": len(forms),
                          "slots_redone": len(redo)}
     folder = _STATE["out_dir"]

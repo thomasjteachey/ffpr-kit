@@ -124,5 +124,13 @@
  "se_loops": {
   "165": [117, "the rumble of CC/59E8 and sc_e_0402; PR scripts play it as an environment sound and stop it"],
   "223": [145, "CC/DA5E and sc_e_0403, sc_e_0381, 0384, 0390: played, then stopped"]
+ },
+ "_song_env_doc": "SNES songs (decimal) that are a place's noise -> the PR's environment sound, why: PR scenes stop the music and play it in slot 0 (event_translate.song_noise).",
+ "song_env": {
+  "30": [944, "waterfall: the PR rooms of Baren Falls and the Lete River (map.csv environmental_se_id)"],
+  "57": [949, "wind: CB/39CA and sc_e_0460_1-3, CA/A78F and sc_e_0412, CC/BCA0 and sc_e_0259_2"],
+  "58": [917, "windy shore: CB/C03F and sc_e_0218_2, CC/66C7 and sc_e_0219_1"],
+  "72": [117, "explosions: CC/1A41 and sc_e_0885"],
+  "74": [157, "the burning house: CB/E767 and the PR's Map_30541 rooms"]
  }
 }

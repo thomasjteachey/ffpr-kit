@@ -605,7 +605,9 @@ def maps():
                  "arrivals": {tuple(int(x) for x in k.split(",")): tuple(v[0]) for k, v in d.get("arrivals", {}).items()},
                  "maps": {int(k): v[0] for k, v in d.get("maps", {}).items()},
                  "either": {},                      # bit -> the PR flags that mean it is set when any of them is
-                 "se_loops": {}}                    # SNES sound -> the PR SE that loops as it does
+                 "se_loops": {},                    # SNES sound -> the PR SE that loops as it does
+                 "se_silent": set(),                # SNES sounds that play nothing
+                 "song_env": {}}                    # SNES song that is a place's noise -> the PR's environment sound
         if os.path.exists(OVERRIDES_FILE):          # ties confirmed by hand win
             o = _json(OVERRIDES_FILE)
             for k, v in o.get("flags", {}).items():
@@ -615,6 +617,14 @@ def maps():
                 if not k.startswith("_"):
                     _maps["se"].setdefault(int(k), v)
             _maps["se_loops"] = {int(k): v[0] for k, v in o.get("se_loops", {}).items()}
+            _maps["song_env"] = {int(k): v[0] for k, v in o.get("song_env", {}).items()}
+        import recorded_sounds                      # the mod's own recordings, for the sounds the PR has none for
+        once, loops, _maps["se_silent"] = recorded_sounds.ties()
+        for cue, se in once.items():
+            if cue not in _maps["se_loops"]:
+                _maps["se"].setdefault(cue, se)
+        for cue, se in loops.items():
+            _maps["se_loops"].setdefault(cue, se)
     return _maps
 
 
@@ -627,22 +637,43 @@ FREE_FLAG_RANGES = (("ScenarioFlag4", 0, 131), ("ScenarioFlag3", 80, 255), ("Sce
                     ("ScenarioFlag3", 23, 31))
 
 
-def loop_stop(comment=""):
-    return op("StopEnvSe", i=[LOOP_SLOT], comment=comment)
+def loop_stop(comment="", slot=LOOP_SLOT):
+    return op("StopEnvSe", i=[slot], comment=comment)
 
 
-def end_sounds(ops, loop, quiet):
-    """`ops` of an event that starts a looping sound (`loop`) or turns the music down (`quiet`), with both undone where
-    the scene leaves off (a map, a battle, its end), so that neither outlives it. The next sound ends the loop too: on
-    the SNES it takes its channel."""
+SOUND_VOLUME = "KIT:sound_volume"   # PrKit/Events/SceneSounds.cs: <0-255 of the player's setting> <seconds>
+
+
+def sound_volume(level, seconds, comment=""):
+    return op("SysCall", s=[f"{SOUND_VOLUME} {level} {seconds}"], comment=comment)
+
+
+def _env_slot(o):
+    """The environment slot an op plays a sound in, None for any other op."""
+    return o["operands"]["iValues"][2] if o["mnemonic"] == "PlayEnvSe" else None
+
+
+def _low_sounds(o):
+    call = (o["operands"]["sValues"] or [""])[0] if o["mnemonic"] == "SysCall" else ""
+    return call.startswith(SOUND_VOLUME) and call.split()[1] != "255"
+
+
+def end_sounds(ops, loop=False, quiet=False, noise=False, low=False):
+    """`ops` of an event that starts a looping sound (`loop`), a place's noise for a song (`noise`) or turns the music
+    (`quiet`) or the effects (`low`) down, with it undone where the scene leaves off (a map, a battle, its end), so that
+    none outlives it. The next sound ends the loop too: on the SNES it takes its channel; the next song ends the noise."""
     out = []
-    for o in ops:
+    for k, o in enumerate(ops):
         n = o["mnemonic"]
         leaves = n in ("ChangeMap", "Encount", "Exit")
-        if loop and (leaves or n in ("PlaySE", "PlayEnvSe")):
+        if loop and (leaves or n == "PlaySE" or _env_slot(o) == LOOP_SLOT):
             out.append(loop_stop("the looping sound ends"))
+        if noise and (n in ("PlayBGM", "ReplayBgm") or n == "StopBGM" and not (k + 1 < len(ops) and _env_slot(ops[k + 1]) == 0)):
+            out.append(loop_stop("the next song ends the noise", 0))
         if quiet and leaves:
             out.append(op("SetVolume", i=[0, 1], r=[0, 1], comment="the music as loud as it was"))
+        if low and leaves:
+            out.append(sound_volume(255, 0, "the effects as loud as they were"))
         out.append(o)
     return out
 
@@ -1148,10 +1179,12 @@ class Translator:
         sc["Animations"] = list(self.extra_anims)
         ops = []
         segs = [("Main", main)] + blocks
-        loop = any(o["mnemonic"] == "PlayEnvSe" for _, block in segs for o in block)
-        quiet = any(o["mnemonic"] == "SetVolume" and o["operands"]["rValues"][1] < 1 for _, block in segs for o in block)
-        if loop or quiet:
-            segs = [(label, end_sounds(block, loop, quiet)) for label, block in segs]
+        every = [o for _, block in segs for o in block]
+        undo = {"loop": any(_env_slot(o) == LOOP_SLOT for o in every), "noise": any(_env_slot(o) == 0 for o in every),
+                "quiet": any(o["mnemonic"] == "SetVolume" and o["operands"]["rValues"][1] < 1 for o in every),
+                "low": any(_low_sounds(o) for o in every)}
+        if any(undo.values()):
+            segs = [(label, end_sounds(block, **undo)) for label, block in segs]
         for label, block in segs:
             sc["Segments"].append({"Label": label, "EntryPoint": len(ops), "Count": len(block)})
             ops.extend(block)
@@ -1584,6 +1617,8 @@ class Translator:
             if n == "song" and song == 0:
                 return ok([op("StopBGM", r=[0.0], comment="SNES F0: explicit silence")])
             b = self.song_bgm(song, n)
+            if b is None and song in maps()["song_env"]:
+                return ok(self.song_noise(song), "song -> environment sound")
             if b is None:
                 return self.left(ins, "song not tied")
             return ok([op("PlayBGM", i=[b, 1], comment=f"SNES song {song}")])
@@ -1604,10 +1639,14 @@ class Translator:
             loop = maps()["se_loops"].get(a["sound"])
             if loop is not None:
                 return ok([op("PlayEnvSe", i=[loop, 1, LOOP_SLOT], comment=f"SNES sound {a['sound']:02X}, loops")], "sound loop")
+            if a["sound"] in maps()["se_silent"]:
+                return ok([], "silent sound")
             se = maps()["se"].get(a["sound"])
             if se is None:
                 return self.left(ins, "sound not tied")
-            return ok([op("PlaySE", i=[se, 1], comment=f"SNES sound {a['sound']:02X}")])
+            pan = a.get("pan", self.effects_pan)      # F5's own, else where F6 83 put the effects
+            return ok([op("PlaySE", i=[se, 1], comment=f"SNES sound {a['sound']:02X}",
+                          **({"r": [0, 0, round((pan - 0x80) / 128, 2)]} if pan != 0x80 else {}))])
         if n in ("battle", "battle_nogameover"):
             return self.battle(ins, sub)
         if n in ("item_add", "item_remove"):
@@ -2477,6 +2516,14 @@ class Translator:
         self.shared_n += t.shared_n
         self.take_counts(t)
 
+    effects_pan, effects_low = 0x80, False      # F6 83 / 82: where and whether lower the sounds after it play
+
+    def song_noise(self, song):
+        """The ops of a SNES "song" that is a place's noise (wind, waves, a fire): the PR's scenes stop the music and
+        play the noise in the room's environment slot, where the next room's own replaces it."""
+        return [op("StopBGM", r=[0.0]),
+                op("PlayEnvSe", i=[maps()["song_env"][song], 1, 0], comment=f"SNES song {song}: a noise")]
+
     def sound_command(self, ins):
         """F6: a command straight to the SNES's sound program, with its two parameters."""
         c, time, level = ins.args["a"], round(ins.args["b"] * VOLUME_TIME, 2), round(ins.args["c"] / 255, 2)
@@ -2490,6 +2537,8 @@ class Translator:
             return op("SetVolume", i=[0, 1], r=[seconds, level], comment=f"SNES F6 {c:02X}: song volume {ins.args['c']:02X}")
         if c in (0x10, 0x11):                      # a song from the start, at a volume
             b = self.song_bgm(ins.args["b"], "song")
+            if b is None and ins.args["b"] in maps()["song_env"]:
+                return ok(self.song_noise(ins.args["b"]), "song -> environment sound")
             if b is None:
                 return self.left(ins, "song not tied")
             return ok([op("PlayBGM", i=[b, 1], comment=f"SNES song {ins.args['b']}"), volume(0)], "song at a volume")
@@ -2500,11 +2549,15 @@ class Translator:
                       + ([op("StopSE", i=[0]), loop_stop()] if c != 0xF1 else []), "stop")
         if c == 0x82 and ins.args["c"] == 0:       # the effects fade out: what plays then is a loop
             return ok([loop_stop("SNES F6 82: the effects fade out")], "effects fade out")
-        if c == 0x82 and ins.args["c"] == 0xFF:
-            return ok([], "effects at full volume, as the PR always plays them")
-        return self.left(ins, {0x82: "volume of the effects: PR scripts set the music's alone",
-                               0x83: "panning of the effects: PR scripts have none"}.get(
-                                   c, "tempo or pitch of the song: PR scripts have none"))
+        if c == 0x82:
+            low, self.effects_low = self.effects_low, ins.args["c"] != 0xFF
+            if not low and not self.effects_low:
+                return ok([], "effects at full volume, as the PR always plays them")
+            return ok([sound_volume(ins.args["c"], time, f"SNES F6 82: effects at {ins.args['c']:02X}")], "volume of the effects")
+        if c == 0x83:
+            self.effects_pan = ins.args["c"]
+            return ok([], "panning of the effects: on the sounds after it")
+        return self.left(ins, "tempo or pitch of the song: PR scripts have none")
 
     def take_counts(self, t):
         """Adds a continuation script's counts and needs to this script's."""
