@@ -51,6 +51,7 @@ WORLD_BIT = 0xA4            # set in the World of Ruin
 CASE_WORD = range(0x1A0, 0x1B0)     # what the case commands ask, and the switch after them reads
 NATIVE = "native"           # a jump to a place in the middle of a PR script, until every edit of it is in
 STORY_FLAGS = ("ScenarioFlag", "TreasureFlag")
+UNSEEN = {"bg": 0, "mapflags": 0x800}   # arguments the PR has no use for: a battle's background, a warp's "show its name"
 # the PR's SysCalls a story goes on by; the others are staging, sound or the machine's own
 STORY_CALLS = (T.JOIN, T.LEAVE, T.NAMING, T.RESERVE, "パーティ編成", "全員の装備を外す", "控えメンバーの装備を外す")
 
@@ -87,6 +88,79 @@ def decided(ins, known):
 def returns_to(prog, stack):
     """A stack of return addresses without those where the code only returns again."""
     return tuple(r for r in stack if getattr(prog.code.get((r, "field")), "name", "") != "return")
+
+
+def songs(prog, entry, known=None):
+    """{((event bit, its value), ...): the song an event leaves playing or None}, for each way through it that the song
+    depends on, up to a question or another map: which song a room's entrance event picks, and when. known: the bits'
+    values that are settled already."""
+    ahead, met = {}, {}
+
+    def later(off):                     # (whether a song may still come from here on, the bits tested)
+        if off not in ahead:
+            scene = T.scene(prog, off)
+            ahead[off] = (any(i.args.get("song") is not None for i in scene),
+                          {b for i in scene if 0xC0 <= i.op <= 0xCF for b, _ in i.args["bits"]})
+        return ahead[off]
+
+    def way(off, stack, bits, song, left):
+        """The rest of the event: {the tests its song depends on from here on: the song}."""
+        while left:
+            left -= 1
+            ins = prog.code.get((off, "field"))
+            if ins is None or not any(later(o)[0] for o in (off, *stack)) or ins.flow in ("end", "choice") or \
+                    ins.name in ("map", "map_fade") or ins.name == "return" and not stack:
+                break
+            nxt = off + ins.size
+            if ins.name == "return":
+                nxt, stack = stack[-1], stack[:-1]
+            elif ins.name == "call" and len(stack) < CALL_DEPTH:
+                nxt, stack = ins.args["event"], (*stack, nxt)
+            elif ins.flow == "cond":
+                test = 0xC0 <= ins.op <= 0xCF
+                passes = True if off in prog.dead else decided(ins, bits) if test else None
+                if passes is None and test:
+                    bits = {b: v for b, v in bits.items() if any(b in later(o)[1] for o in (off, *stack))}
+                    key = off, stack, song, frozenset(bits.items())
+                    if key not in met:
+                        bit = next(b for b, _ in ins.args["bits"] if b not in bits)
+                        no, yes = (way(off, stack, {**bits, bit: v}, song, left) for v in (False, True))
+                        met[key] = no if no == yes else {((bit, v), *k): x for v, part in ((False, no), (True, yes))
+                                                         for k, x in part.items()}
+                    return met[key]
+                nxt = ins.targets[0][1] if passes else nxt
+            elif ins.args.get("song") is not None:
+                song = ins.args["song"]
+            off = nxt
+        return {(): song}
+    return way(entry, (), dict(known or {}), None, RUN_LIMIT)
+
+
+def room_songs(prog, base, entry, base_entry, song, base_song, known=None):
+    """[({event bit: its value}, vanilla's song, the mod's)] of a room: its entrance events' choice, else the song of its map
+    (song, base_song). entry, base_entry: the entrance events, or None."""
+    known, out = dict(known or {}), []
+    for bits, mine in (songs(prog, entry, known) if entry is not None else {(): None}).items():
+        state = {**known, **dict(bits)}
+        for more, theirs in (songs(base, base_entry, state) if base_entry is not None else {(): None}).items():
+            out.append(({**dict(bits), **dict(more)}, base_song if theirs is None else theirs, song if mine is None else mine))
+    return out
+
+
+def decisions(ways):
+    """([(bit, value, result)], the result otherwise): [({bit: value}, result)] as a list of single tests, the first that
+    passes decides; None when single tests don't tell the results apart."""
+    out, left = [], list(ways)
+    while len({r for _, r in left}) > 1:
+        for bit, value in sorted({t for bits, _ in left for t in bits.items()}):
+            there = [(bits, r) for bits, r in left if bits.get(bit, value) == value]
+            if len({r for _, r in there}) == 1:
+                out.append((bit, value, there[0][1]))
+                left = [(bits, r) for bits, r in left if bits.get(bit) != value]
+                break
+        else:
+            return None
+    return out, left[0][1] if left else None
 
 
 def flatten(prog, off, stack=(), mode="field", taken=None, known=None, whole=()):
@@ -133,7 +207,8 @@ def _key(ins):
         return "choice", ins.args.get("n")
     if "dlg" in ins.args:           # without where its window stands
         return ins.name, E.dialog_key(ins)
-    return ins.name, tuple((k, repr(v)) for k, v in ins.args.items() if k not in ("event", "events", "targets", "cases"))
+    return ins.name, tuple((k, repr(v & ~UNSEEN[k] if UNSEEN.get(k) else v)) for k, v in ins.args.items()
+                           if k not in ("event", "events", "targets", "cases") and UNSEEN.get(k) != 0)
 
 
 def _weight(ins):
@@ -483,22 +558,42 @@ class Finder:
             for s in run.steps:
                 if kinds(s.ins):
                     known[s.ins.off] = s.ins
+        for run in runs:
+            self._repeats([s.ins for s in run.steps if kinds(s.ins) == "Msg"], known)
+        both = False                # whether a battle is a landmark for the lines around it, and the other way round
         while True:                 # what one round ties can be the landmark of the next
             had, claimed = len(self.by_place), {p for ins in known.values() for p in self.found(ins)}
             for run in runs:
                 here = self._here(run)
                 for kind in ("Msg", "Encount"):
-                    row, gap, before = [s.ins for s in here if kinds(s.ins) == kind], [], None
+                    row, gap, before = [s.ins for s in here if kinds(s.ins) and (both or kinds(s.ins) == kind)], [], None
                     for ins in [*row, None]:
                         place = self.one(ins) if ins else None
                         if ins and not self.found(ins):
-                            gap.append(ins)
+                            if kinds(ins) == kind:
+                                gap.append(ins)
                             continue
                         if gap:
                             self._pair(gap, kind, before, place, run, claimed)
                         gap, before = [], place or before
             if len(self.by_place) == had:
-                return
+                if both:
+                    return
+                both = True
+
+    def _repeats(self, lines, known):
+        """A line one run says several times ("..."), as often as the PR's script does: each in its turn."""
+        told = collections.defaultdict(list)
+        for ins in lines:
+            if len(self.marks(ins)) == 1:
+                told[self.marks(ins)[0]].append(ins)
+        for mark, row in told.items():
+            places = self.scene.marks.get(mark, ())
+            if len(places) == len(row) == len({i.off for i in row}) > 1 and len({s for s, _ in places}) == 1 and \
+                    {i.off for i in row} == {off for off, i in known.items() if mark in self.marks(i)}:
+                for ins, place in zip(row, sorted(places, key=lambda p: p[1])):
+                    self.by_place.setdefault(ins.off, [place])
+                    self._one.pop(ins.off, None)
 
     def _pair(self, gap, kind, before, after, run, claimed):
         if before:
@@ -533,6 +628,12 @@ class Finder:
             self._marks[ins.off] = self._marks_of(ins)
         return self._marks[ins.off]
 
+    def parties(self, ins):
+        """The PR's parties for the two formations of vanilla's pack a battle names."""
+        import idmap
+        rom = types.SimpleNamespace(rom=self.base.rom)
+        return [idmap.party(T.Translator.pack_formation(rom, ins.args["pack"], which)) for which in (0, 1)]
+
     def _marks_of(self, ins):
         import idmap
         a, n = ins.args, ins.name
@@ -552,8 +653,7 @@ class Finder:
         if n == "gil_add":
             return [("gil", a["gil"])]
         if n in ("battle", "battle_nogameover"):
-            f = T.Translator.pack_formation(types.SimpleNamespace(rom=self.base.rom), a["pack"])
-            return [("battle", idmap.party(f))]
+            return [("battle", self.parties(ins)[0])]
         if n in ("map", "map_fade"):
             learned = T.maps()["arrivals"].get((a["map"], a["x"], a["y"]))
             return [("map", learned[0])] if learned else []
@@ -750,15 +850,17 @@ class Plan:
     """What a port does with one scene: `how` is keep, edit or replace (`why`). `swaps`: the instructions that change where
     they stand, `gone`: those that go, `adds`: (Hunk, Spot), the mod's own steps."""
 
-    def __init__(self, comparison, script, translator, pr_map=None):
+    def __init__(self, comparison, script, translator, pr_map=None, same=()):
         """script: the PR script the trigger runs, or None (the PR has none there: "keep" says the mod changed only
-        staging); translator(name, snes_map, pr_map) -> the mod's Translator; pr_map: the trigger's room."""
-        self.comparison, self.script, self.translator = comparison, script, translator
+        staging); translator(name, snes_map, pr_map) -> the mod's Translator; pr_map: the trigger's room; same: commands
+        (their SNES addresses) whose difference means nothing to the PR's scene."""
+        self.comparison, self.script, self.translator, self.same = comparison, script, translator, same
         pr_map = pr_map or room_of(script)
         self.scene = Scene(script)
         self.finder = Finder(comparison.base, self.scene)
         self.finder.learn(self._runs())
         self.swaps, self.gone, self.adds, self.left_out, self.how, self.why = [], [], [], [], "keep", ""
+        self.own = set()                # the PR scripts with an edit another event of the same SNES code doesn't bring
         self.probe = translator("probe", comparison.snes_map, pr_map)
         self.base_probe = T.Translator(comparison.base.rom, "probe", comparison.snes_map, prog=comparison.base, pr_map=pr_map)
         self.twins = twins(comparison, self.scene)
@@ -798,8 +900,8 @@ class Plan:
         for run, k in self.comparison.joins.values():
             q = run.steps[k].ins
             if q.name in ("battle", "battle_nogameover") and self.finder.found(q):
-                now, was = self.probe.battle_party(q.args["pack"])[1], self.finder.marks(q)[0][1]
-                if now is not None and now != was:
+                now, was = self.probe.battle_parties(q.args["pack"]), self.finder.parties(q)
+                if now[0] is not None and set(now) != set(was):
                     self.swaps.append(self._swap(q, q))
 
     def _regrouped(self):
@@ -815,6 +917,8 @@ class Plan:
     def material(self, s, mine):
         """Whether a command (Step) does more than staging. `mine`: it is the mod's."""
         ins = s.ins
+        if ins.off in self.same:
+            return False
         if ins.name == "party_char" and ins.args["char"] in self.regrouped:
             return False
         bits = [ins.args["bit"][0]] if ins.name in ("bit_set", "bit_clear") else \
@@ -872,7 +976,11 @@ class Plan:
         theirs = [s.ins for k, s in enumerate(h.base) if self.material(s, False) and not self._skip(h.base, k, None)]
         # a flag the mod sets a moment later may as well be set where the PR sets it
         later = {_key(p) for p in mine if p.name in ("bit_set", "bit_clear")}
-        theirs = [q for q in theirs if _key(q) not in later]
+        theirs = [q for q in theirs if _key(q) not in later and not self._never_had(q)]
+        # what the PR takes for the same thing: an item under the mod's new number
+        for p, q in [(p, q) for p, q in zip(mine, theirs) if len(mine) == len(theirs) and self._same(p, q)]:
+            mine.remove(p)
+            theirs.remove(q)
         if not mine and not theirs:
             self.left_out.append(h)
             return
@@ -880,12 +988,27 @@ class Plan:
             timers = [q for q in theirs if q.name == "timer_start"]
             if any(self.finder.found(q) for q in timers):       # the PR runs the others in its own way
                 mine, theirs = zip(*((p, q) for p, q in zip(mine, theirs) if q not in timers or self.finder.found(q)))
-            self.swaps.extend(self._swap(p, q) for p, q in zip(mine, theirs))
+            for p, q in zip(mine, theirs):
+                self.swaps.append(self._swap(p, q))
+                if p.off != q.off:
+                    self.own |= {script for script, _ in self.swaps[-1][0]}
             return
         for q in theirs:
             self.gone.extend(self._remove(q))
         if mine:
             self.adds.append(self._place(h))
+        self.own |= {script for script, _, _ in self.gone} | {spot.script for _, spot in self.adds}
+
+    def _never_had(self, q):
+        """A gift of vanilla's that the PR's scene doesn't make: the mod's instead of it is one more."""
+        return q.name in ("item_add", "gil_add") and bool(self.finder.marks(q)) and not self.finder.found(q)
+
+    def _same(self, p, q):
+        """Whether two gifts are the same one to the PR."""
+        if p.name != q.name or p.name not in ("item_add", "item_remove"):
+            return False
+        mine, theirs = self.probe.instr(p, False, None)[0], self.base_probe.instr(q, False, None)[0]
+        return [step(m) for m in mine] == [step(m) for m in theirs] != []
 
     def _place(self, h):
         """(Hunk, Spot) for the mod's own steps."""
@@ -936,10 +1059,10 @@ class Plan:
         if len(places) > 1 and p is not q and q.name not in ("bit_set", "bit_clear") and self.finder.one(q) is None:
             raise CannotPlace(f"{q.name} of {E.fmt(q.off)} is in {len(places)} places")
         if SWAPS[q.name] == "Encount":
-            party = self.probe.battle_party(p.args["pack"])[1]
-            if party is None:
+            parties = self.probe.battle_parties(p.args["pack"])
+            if parties[0] is None:
                 raise CannotPlace(f"no PR party for pack {p.args['pack']:02X}")
-            return places, "battle", party
+            return places, "battle", parties
         ops, _ = self.probe.instr(p, False, None)
         if len(ops) != 1:
             raise CannotPlace(f"{p.name} of {E.fmt(p.off)} is {len(ops)} instructions")
@@ -1140,7 +1263,10 @@ class Natives:
             elif kind == "timer":
                 o["rValues"][0] = new
             elif kind == "battle":
-                o["iValues"][0] = new
+                if m["mnemonic"] == "EncountBoss":          # one party, then its field and song
+                    o["iValues"][0] = new[0]
+                else:
+                    o["iValues"][:4] = (new + [0] * 4)[:4]
             else:
                 m["mnemonic"], m["operands"] = new["mnemonic"], copy.deepcopy(new["operands"])
             m["comment"] = "the mod's " + kind
@@ -1387,11 +1513,12 @@ class Scenes:
     """What a port does with vanilla's scenes, trigger by trigger. `natives`: the PR scripts it changes; `rows`: each
     decision, for the report and the port's tests."""
 
-    def __init__(self, prog, base, translator, owned=(), whole=()):
+    def __init__(self, prog, base, translator, owned=(), whole=(), same=()):
         """prog, base: the mod's and vanilla's Program; translator(name, SNES map, PR map, entity layer, whether the
         trigger takes the A button) -> the mod's Translator (of a joining() class); owned: Natives'; whole: the
-        routines (SNES addresses) those scripts are for."""
+        routines (SNES addresses) those scripts are for; same: Plan's."""
         self.prog, self.base, self.translator, self.owned, self.whole = prog, base, translator, owned, whole
+        self.same = frozenset(same)
         self.natives, self.rows, self._plans, self.twins = Natives(owned), [], {}, {}
         self.how = None                 # what the last take() or native() came to
 
@@ -1401,7 +1528,7 @@ class Scenes:
         key = entry, base_entry, script, snes_map, pr_map, layer, action
         if key not in self._plans:
             plan = Plan(Comparison(self.prog, self.base, entry, base_entry, snes_map, known=settled(pr_map), whole=self.whole), script,
-                        lambda name, m, room: self.translator(name, m, room, layer, action), pr_map)
+                        lambda name, m, room: self.translator(name, m, room, layer, action), pr_map, self.same)
             for bit, flag in plan.twins.items():        # two flags for one bit: nothing tells which
                 self.twins[bit] = flag if self.twins.get(bit, flag) == flag else None
             own = Natives(self.owned)
@@ -1413,7 +1540,7 @@ class Scenes:
                         others = triggers()[name] - triggers()[script]
                         if tells(self.base, base_entry, name):      # the same event's in the room's other layers
                             others = {t for t in others if t[0] != pr_map or t[1] == layer}
-                        if others:
+                        if others and name in plan.own:     # (a change where the code stands is those events' too)
                             raise CannotPlace(f"{name} also plays for {sorted(others)[0]}")
                     missing = lost(plan, own.all(script), self.owned)
                     if missing:

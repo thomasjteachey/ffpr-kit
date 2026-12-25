@@ -31,6 +31,10 @@
   "17A": ["ScenarioFlag2", 192, "CB/8EC1 and PR sc_e_0929: the same tile, the one flag it sets"],
   "18C": ["ScenarioFlag2", 153, "CB/807E and PR sc_e_0857: the same tile, the one flag it sets"],
   "197": ["ScenarioFlag2", 186, "CB/9335 and PR sc_e_0903: the same tile, the one flag it sets"],
+  "1D2": ["ScenarioFlag2", 45, "CA/575C and PR sc_e_0611: a fish caught at Cid's island, the one flag it sets (with key item 41)"],
+  "1D3": ["ScenarioFlag2", 46, "CA/5763 and PR sc_e_0612: as 1D2 (key item 42)"],
+  "1D4": ["ScenarioFlag2", 47, "CA/576A and PR sc_e_0613: as 1D2 (key item 43)"],
+  "1D5": ["ScenarioFlag2", 48, "CA/5771 and PR sc_e_0614: as 1D2 (key item 44)"],
   "23A": ["ScenarioFlag1", 210, "CC/D424 and PR sc_e_0433: the same tile, the one flag it sets"],
   "23D": ["ScenarioFlag1", 213, "CC/D4A8 and PR sc_e_0436: the same tile, the one flag it sets"],
   "24D": ["ScenarioFlag1", 220, "CB/30CF and PR sc_e_0450: the same tile, the one flag it sets"],
@@ -69,6 +73,7 @@
  "se": {
   "2": 182,
   "6": 123,
+  "13": 114,
   "18": 191,
   "21": 237,
   "23": 105,

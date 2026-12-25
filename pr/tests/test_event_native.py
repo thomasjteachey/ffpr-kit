@@ -87,6 +87,15 @@ class Compared(unittest.TestCase):
             steps = N.flatten(program(*code), 0x100, known={N.WORLD_BIT: world})
             self.assertEqual([s.ins.args["bit"][0] for s in steps if s.ins.name == "bit_set"], [sets])
 
+    def test_what_the_pr_has_no_use_for_is_no_difference(self):
+        """A battle's background, and a warp that shows the map's name."""
+        base = program(ins(0x100, "battle", 0x4D, pack=5, bg=1), ins(0x103, "map", 0x6B, map=7, mapflags=0x400), end(0x109))
+        for bg, flags, hunks in ((2, 0xC00, 0), (1, 0x000, 1)):
+            mod = program(ins(0x100, "battle", 0x4D, pack=5, bg=bg), ins(0x103, "map", 0x6B, map=7, mapflags=flags), end(0x109))
+            for code in (base, mod):
+                code.code[0x100, "field"].size, code.code[0x103, "field"].size = 3, 6
+            self.assertEqual(len(N.Comparison(mod, base, 0x100, 0x100).hunks), hunks)
+
     def test_a_routine_taken_whole_isnt_looked_into(self):
         base = program(call(0x100, 0x800), end(0x104), bit(0x800, 0x10), end(0x802))
         mod = program(call(0x100, 0x800), end(0x104), bit(0x800, 0x11), end(0x802))
@@ -167,7 +176,7 @@ class Placed(unittest.TestCase):
         with mock.patch.object(S, "index", lambda: dict.fromkeys(scripts, "")), mock.patch.object(S, "load", lambda n: scripts[n]):
             scene = N.Scene("sc_e_1")
         plan = object.__new__(N.Plan)
-        plan.scene, plan.finder, plan.regrouped = scene, N.Finder(base, scene), set()
+        plan.scene, plan.finder, plan.regrouped, plan.same = scene, N.Finder(base, scene), set(), ()
         plan.comparison = N.Comparison(base, base, 0x100, 0x100)
         plan.finder.learn(plan._runs())
         return plan
@@ -191,6 +200,36 @@ class Placed(unittest.TestCase):
                 mock.patch.object(E, "dialog_key", lambda i: i.args["dlg"]):
             finder = self.plan(base, inn).finder
         self.assertEqual({off: [at for _, at in places] for off, places in finder.by_place.items()}, {0x110: [1]})
+
+    def lines(self, said, keys, *code, native):
+        """The PR's places for the SNES commands of a run: {address: [index in the script]}."""
+        with mock.patch.object(T, "dialog_keys", lambda: keys), mock.patch.object(E, "dialog_key", lambda i: i.args["dlg"]), \
+                mock.patch.object(N.Finder, "parties", lambda f, i: [i.args["pack"]] * 2):
+            finder = self.plan(program(*code), native).finder
+        return {off: [at for _, at in places] for off, places in finder.by_place.items() if off in said}
+
+    def test_a_line_said_twice(self):
+        """"..." and "...": each in its turn, when the PR's script says it as often."""
+        code = [ins(0x100, "dialog", cls="dialog", dlg=1), wait(0x102), ins(0x104, "dialog", cls="dialog", dlg=1), end(0x106)]
+        dots = S.op("Msg", s=["DOTS"])
+        self.assertEqual(self.lines((0x100, 0x104), {1: ["DOTS"]}, *code, native=script(dots, S.op("Wait"), dots)), {0x100: [1], 0x104: [3]})
+        self.assertEqual(self.lines((0x100, 0x104), {1: ["DOTS"]}, *code, native=script(dots, S.op("Wait"))), {})
+
+    def test_a_battle_is_a_landmark_for_lines(self):
+        """Two lines the PR words its own way, one before and one after a battle it has."""
+        code = [ins(0x100, "dialog", cls="dialog", dlg=1), ins(0x102, "battle", 0x4D, cls="battle", pack=9),
+                ins(0x104, "dialog", cls="dialog", dlg=2), end(0x106)]
+        native = script(S.op("Msg", s=["OWN_1"]), S.op("Encount", i=[9]), S.op("Msg", s=["OWN_2"]))
+        self.assertEqual(self.lines((0x100, 0x104), {1: ["FAR"], 2: ["FAR_2"]}, *code, native=native), {0x100: [1], 0x104: [3]})
+
+    def test_gifts_the_scene_never_had_and_gifts_that_are_the_same(self):
+        gift = lambda off, item: ins(off, "item_add", 0x80, cls="item", item=item)
+        plan = self.plan(program(gift(0x100, 7), end(0x102)), script(flag(5)))
+        plan.finder._marks[0x100] = [("item", 507)]
+        self.assertTrue(plan._never_had(gift(0x100, 7)))
+        numbered = lambda base: NS(instr=lambda i, *a: ([S.op("GetItem", i=[i.args["item"] + base, 1])], True))
+        plan.probe, plan.base_probe = numbered(600), numbered(500)
+        self.assertEqual([plan._same(gift(0x100, n), gift(0x100, 107)) for n in (7, 8)], [True, False])
 
     def test_a_question_has_its_own_answers(self):
         """A merchant's first talk and the later ones: two questions close together, whose "no" is the same goodbye."""
@@ -259,11 +298,21 @@ class Scripts(unittest.TestCase):
     def test_two_events_cant_change_one_instruction_two_ways(self):
         natives = N.Natives()
         natives.scripts["sc_e_1"] = script(S.op("Encount", i=[9]))
-        plan = lambda party: NS(swaps=[([("sc_e_1", 1)], "battle", party)], gone=[], adds=[])  # noqa: E731
+        plan = lambda party: NS(swaps=[([("sc_e_1", 1)], "battle", [party])], gone=[], adds=[])  # noqa: E731
         natives.apply(plan(20))
         self.assertIsNone(natives.clash(plan(20)))
         self.assertEqual(natives.clash(plan(21)), ("sc_e_1", 1))
         self.assertEqual(natives.scripts["sc_e_1"]["Mnemonics"][1]["operands"]["iValues"][0], 20)
+
+    def test_a_battle_with_two_line_ups(self):
+        natives = N.Natives()
+        natives.scripts["sc_e_1"] = script(S.op("Encount", i=[66, 67]), S.op("Encount", i=[66, 67]), S.op("EncountBoss", i=[5, 15, 39]))
+        for at, parties in ((1, [70, 70, 70, 71]), (2, [70]), (3, [6])):
+            natives.apply(NS(swaps=[([("sc_e_1", at)], "battle", parties)], gone=[], adds=[]))
+        self.assertEqual([m["operands"]["iValues"][:4] for m in natives.scripts["sc_e_1"]["Mnemonics"][1:4]],
+                         [[70, 70, 70, 71], [70, 0, 0, 0], [6, 15, 39, 0]])      # (a boss's: its field and song)
+        t = NS(battle_party=lambda pack, which=0: (None, {1: (9, 9), 2: (9, 8), 3: (9, None)}[pack][which]))
+        self.assertEqual([T.Translator.battle_parties(t, pack) for pack in (1, 2, 3)], [[9], [9, 9, 9, 8], [9]])
 
     def test_a_removed_command_leaves_its_place(self):
         natives = N.Natives()
@@ -287,6 +336,61 @@ class Scripts(unittest.TestCase):
         self.assertEqual(([(m["mnemonic"], m["operands"]["sValues"][0], m["operands"]["iValues"][0]) for m in ops], on),
                          ([("SetFlag", "ScenarioFlag2", 160)], True))
         self.assertEqual(t.instr(bit(0x100, 0x6C3, True), False, None), ([], True))
+
+
+class RoomSongs(unittest.TestCase):
+    """The song a room's entrance event picks."""
+    ENTRANCE = program(test_bit(0x100, 0x20, True, 0x200), test_bit(0x102, 0x21, True, 0x110), ins(0x104, "song", song=7),
+                       test_bit(0x106, 0x22, True, 0x108), end(0x108), ins(0x110, "song", song=9), end(0x112), end(0x200))
+
+    def test_only_the_tests_a_song_depends_on(self):
+        self.assertEqual(N.songs(self.ENTRANCE, 0x100), {((0x20, False), (0x21, False)): 7, ((0x20, False), (0x21, True)): 9,
+                                                         ((0x20, True),): None})
+        self.assertEqual(N.songs(self.ENTRANCE, 0x100, {0x20: False, 0x21: True}), {(): 9})
+
+    def test_beside_vanillas(self):
+        base = program(test_bit(0x100, 0x21, True, 0x104), ins(0x102, "song", song=7), end(0x104))
+        self.assertEqual(N.room_songs(self.ENTRANCE, base, 0x100, 0x100, 1, 2, {0x20: False}),
+                         [({0x21: False}, 7, 7), ({0x21: True}, 2, 9)])
+        self.assertEqual(N.room_songs(self.ENTRANCE, base, None, None, 1, 2), [({}, 2, 1)])
+
+    def test_single_tests_that_tell_the_songs(self):
+        ways = [({1: False}, "a"), ({1: True, 2: False}, "b"), ({1: True, 2: True}, "c")]
+        self.assertEqual(N.decisions(ways), ([(1, False, "a"), (2, False, "b")], "c"))
+        self.assertEqual(N.decisions([({1: True}, "a"), ({}, "a")]), ([], "a"))
+        self.assertIsNone(N.decisions([({1: False, 2: False}, "a"), ({1: True, 2: True}, "a"),
+                                       ({1: False, 2: True}, "b"), ({1: True, 2: False}, "b")]))
+
+
+class Recast(unittest.TestCase):
+    """pr_script.recast: the same scene, played by other people."""
+
+    def scene(self, layer="ev_e_1"):
+        return script(S.op("SetEntities", s=[layer]), S.op("SetPuppet", i=[0, 7, 20]), S.op("SetPuppet", i=[0, 8, 30]))
+
+    def layer(self, *people):
+        who = lambda e, asset: {"id": e, "properties": [{"name": "entity_id", "value": e}, {"name": "asset_id", "value": asset}]}
+        return {"layers": [{"objects": [who(e, a) for e, a in people]}]}
+
+    def cast(self, doc):
+        return [tuple(q["value"] for q in o["properties"]) for o in doc["layers"][0]["objects"]]
+
+    def test_a_layer_of_the_scenes_own(self):
+        was, doc = self.scene(), self.layer((7, 127), (8, 130))
+        new, people = S.recast(was, "sc_mod_1", doc, {7: 122}, room_layers=("ev_e_1",))
+        self.assertEqual((new["Name"], new["Mnemonics"][1]["operands"]["sValues"][0]), ("sc_mod_1", "ev_mod_1"))
+        self.assertEqual(self.cast(people), [(7, 122), (8, 130)])
+        self.assertEqual((was["Mnemonics"][1]["operands"]["sValues"][0], self.cast(doc)), ("ev_e_1", [(7, 127), (8, 130)]))
+
+    def test_people_of_the_room_itself(self):
+        """The default layer stays: a stand-in of its own, whom the copy moves."""
+        new, people = S.recast(self.scene(), "sc_mod_1", self.layer((7, 127), (8, 130)), {7: 122})
+        self.assertEqual(self.cast(people), [(5900, 122)])
+        self.assertEqual([m["operands"]["iValues"][1] for m in new["Mnemonics"][2:4]], [5900, 8])
+
+    def test_somebody_who_isnt_there(self):
+        with self.assertRaises(ValueError):
+            S.recast(self.scene(), "sc_mod_1", self.layer((8, 130)), {7: 122})
 
 
 if __name__ == "__main__":

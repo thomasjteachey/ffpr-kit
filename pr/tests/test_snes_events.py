@@ -100,7 +100,7 @@ class EventPorting(unittest.TestCase):
         program = self.program({0x10: "B2 30 00 00 FE", 0x30: "4D 00 FF FE"})
 
         class Scene(T.Translator):
-            def battle_party(self, pack):
+            def battle_party(self, pack, which=0):
                 return pack, 100
 
         def translator():
@@ -177,7 +177,7 @@ class EventPorting(unittest.TestCase):
                                 0x70: "B2 50 00 00 B2 90 00 00 D0 42 FE", 0x90: "FE"})
 
         class Scene(T.Translator):
-            def battle_party(self, pack):
+            def battle_party(self, pack, which=0):
                 return pack, 100
 
             def flag(self, bit):
@@ -223,7 +223,7 @@ class EventPorting(unittest.TestCase):
         program = self.program({**rows, 0x10 + 0x20 * tests: "FE"})
 
         class Scene(T.Translator):
-            def battle_party(self, pack):
+            def battle_party(self, pack, which=0):
                 return pack, 100 + pack
 
             def flag(self, bit):

@@ -94,9 +94,9 @@ class TilePlan(unittest.TestCase):
         self.props[2] = (0xF7, 0)                                    # tile 2: a wall
         self.cells = [[(self.WALL if t == 2 else self.FLOOR, 1 if t == 2 else 0) for t in row] for row in self.bg1]
 
-    def plan(self, x, y, tiles, writes=None):
+    def plan(self, x, y, tiles, writes=None, **kw):
         return self.R.tile_plan(self.cells, (0, 0), self.bg1, self.bg2, self.props, x, y, len(tiles), 1, bytes(tiles),
-                                writes=writes)
+                                writes=writes, **kw)
 
     def test_open_a_wall(self):
         p = self.plan(1, 1, [1])
@@ -111,10 +111,63 @@ class TilePlan(unittest.TestCase):
         p = self.plan(1, 1, [2], writes={(0, 1, 1): True})           # another event opens it: put back as loaded
         self.assertEqual(p["cells"], [(1, 1, (1, 1), 1)])
 
+    def test_a_part_the_remaster_left_out(self):
+        """A mod's room has a floor (tile 1, seen under other scenery there: BG2 5) where vanilla's empty tile is a floor nobody
+        gets to: the remaster drew nothing and made it a wall. It opens, with the floor's look rather than a hole."""
+        drawn = [[3, 1, 1, 1], *self.bg1[1:]], self.bg2
+        self.cells[0][0] = ((0, 0, 0, 0), 1)
+        self.bg1[0][0], self.bg2 = 3, [[5, 0, 0, 0], *self.bg2[1:]]
+        model = type("Model", (), {"collision": lambda *a: 0, "stack": lambda *a: (None, None)})
+        p = self.plan(0, 0, [1], drawn=drawn, model=model)
+        (px, py, src, attr), = p["cells"]
+        self.assertEqual((p["tag"], (px, py), self.cells[src[1]][src[0]][0], attr), ("passability", (0, 0), self.FLOOR, 0))
+        self.assertEqual(dict(p["why"]), {"bg1": 1})
+        # without what the remaster drew, there is nothing to tell the look by and nothing to open
+        self.assertEqual([(c[2], c[3]) for c in self.plan(0, 0, [1])["cells"]], [(None, None)])
+
+    def test_what_is_drawn_already(self):
+        """An entrance event's tiles that vanilla's map has, and the mod's doesn't: the remaster shows them."""
+        drawn = [row[:] for row in self.bg1], self.bg2
+        self.bg1[1][1] = 1
+        self.assertEqual(dict(self.plan(1, 1, [2], drawn=drawn)["why"]), {"unchanged": 1})
+        self.cells[1][1] = (self.FLOOR, 0)                            # (drawn as the mod's map loads)
+        self.assertEqual(self.plan(1, 1, [2])["tag"], "passability")
+
+    def test_a_closed_door_on_an_exit_is_floor(self):
+        """A door drawn where the map has an exit: a wall tile on the SNES like the wall before it, floor in the remaster."""
+        self.props[3] = (0xF7, 0)                                    # tile 3: a closed door
+        drawn = [row[:] for row in self.bg1], self.bg2
+        self.assertEqual([c[3] for c in self.plan(1, 1, [3], drawn=drawn)["cells"]], [None])
+        p = self.plan(1, 1, [3], drawn=drawn, exits={(1, 1)})
+        self.assertEqual((p["tag"], [c[3] for c in p["cells"]]), ("passability", [0]))
+
+    def test_the_fill_of_unseen_parts_is_no_look(self):
+        """The remaster fills what nobody sees with one black tile; the SNES map may have a room there."""
+        black = (("a", 9), 0, 0, 0)
+        for tile in (1, 1, 1, 4):                                    # (what borders the floor is seen)
+            self.cells.append([(black, 1)] * 4)
+            self.bg1.append([tile, 1, 1, 1])
+            self.bg2.append([0] * 4)
+        drawn = [row[:] for row in self.bg1], self.bg2
+        (_, _, src, _), = self.plan(1, 1, [4], drawn=drawn)["cells"]
+        self.assertIsNone(src)
+
     def test_layers(self):
         self.assertEqual(self.plan(1, 1 | 2 << 6, [1])["tag"], "bg3")
         self.assertEqual(self.R.stack_gids([{"name": "a", "firstgid": 10}], self.WALL), (0, 12, 0, 0))
         self.assertIsNone(self.R.stack_gids([{"name": "b", "firstgid": 1}], self.WALL))
+
+    def test_a_floor_in_a_room_made_for_a_scene(self):
+        """The remaster gives a room nobody walks in no collision at all: a patch that opens a floor there brings the layer."""
+        tm = {"tilesets": [], "width": 3, "height": 2, "layers": []}
+        coll = {"id": 6, "name": "CollisionGroup", "type": "group", "layers": []}
+        self.R._put_patch(tm, coll, {(0, 0): ((0, 0, 0, 0), 1)})
+        self.assertEqual(coll["layers"], [])                          # (another look only: nothing to open)
+        self.R._put_patch(tm, coll, {(1, 1): ((0, 0, 0, 0), 0)}, level="UpperObject")
+        layer, = coll["layers"]
+        self.assertEqual((layer["name"], layer["data"]), ("UpperCollision", [1, 1, 1, 1, 0, 1]))
+        self.R._put_patch(tm, coll, {(2, 1): ((0, 0, 0, 0), 0)})
+        self.assertEqual([lay["data"] for lay in coll["layers"]], [[1, 1, 1, 1, 0, 0]])
 
 
 class AtlasVariants(unittest.TestCase):
