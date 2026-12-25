@@ -235,7 +235,7 @@ START = ["titlesettle",
          r"until \[snesev\] start: New Game on map \d+ 120 check logfile",
          "until done: 150 check snesev status every 2 repeat press action",
          r"until scene field; map \d+;(?!.*title window) 90 every 2 repeat press action",
-         "sleep 3", "skipmsg on", "keepalive on", "snesev walk base"]
+         "sleep 3", "skipmsg on", "keepalive on", "kitshops off", "snesev walk base"]
 FAIL = r"walk error|error: snesev|error: walk"
 
 
@@ -462,6 +462,12 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
         # (with something of the event's to see after the fight, and all of it seen, the fight's end was no matter)
         out.insert(0, g["stuck"] + " (ended by force, not won: what the event gives after the fight wasn't seen)")
     return out
+
+
+def unplayed(lines):
+    """Whether the game never got to the case, held by what the case before left (a battle the walker couldn't end, a
+    screen over the field): no record, the case is the next walk's."""
+    return any(x.startswith(("error the game is held", "stuck on entering: no field map")) for x in lines)
 
 
 def judge(seed, case, lines, records, reads):
@@ -793,8 +799,7 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         for log in logs:
             seen.update(read_log(log))
         reads = read_bits(port)
-        # (a case the game never played, held in a battle the walker couldn't end, has no record: the next walk's)
-        seen = {k: v for k, v in seen.items() if not (v and v[0].startswith("error the game is held"))}
+        seen = {k: v for k, v in seen.items() if not unplayed(v)}
         done = [(c, seen[c["id"]], *judge(port, c, seen[c["id"]], records, reads)) for c in todo if c["id"] in seen]
         again = [d for d in done if d[0]["content"] == ""]
         for key, rows in sorted(settle_rechecks(evidence, again).items()):
