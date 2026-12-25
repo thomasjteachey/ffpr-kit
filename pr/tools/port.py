@@ -85,6 +85,17 @@ SNES_CMD = {0: 1, 1: 3, 2: 7, 3: 9, 4: 9, 5: 10, 6: 11, 7: 12, 8: 13, 9: 14, 10:
             27: 28, 28: 29, 29: 26}
 
 
+def port_starting_gear(cv, cb, row, changed):
+    """The slots of a character's starting equipment the mod changed."""
+    # SNES order rhand, lhand, head, body, relic, relic; the PR's content_id1-6 is rhand, lhand,
+    # body, head, relic, relic, and an empty slot is its own "empty" item (93 hands, 198 body,
+    # 199 head, 200 relics), not 0
+    for k, (iv, ib) in enumerate(zip(cv.equip, cb.equip)):
+        if iv != ib:
+            slot = PR_EQUIP_SLOT[k]
+            setv(row, f"content_id{slot}", M.item_content(ib) if ib != 0xff else PR_EMPTY_SLOT[slot], changed)
+
+
 def pr_commands(snes, vanilla_pr, unknown):
     """SNES command list -> PR command_id1..6, keeping the PR's shape: Attack, the
     hidden Magitek slot (if the character had it), specials, Magic (if the PR gave
@@ -132,13 +143,7 @@ def port_characters(van, bnw, tables, messages=None):
         setv(row, "magic_evasion_rate", cb.mblock, changed)
         setv(row, "hp", cb.hp + sum(hp_b[:lv - 1]), changed)
         setv(row, "mp", cb.mp + sum(mp_b[:lv - 1]), changed)
-        # SNES order rhand, lhand, head, body, relic, relic; the PR's content_id1-6 is rhand, lhand,
-        # body, head, relic, relic, and an empty slot is its own "empty" item (93 hands, 198 body,
-        # 199 head, 200 relics), not 0
-        for k, (iv, ib) in enumerate(zip(cv.equip, cb.equip)):
-            if iv != ib:
-                slot = PR_EQUIP_SLOT[k]
-                setv(row, f"content_id{slot}", M.item_content(ib) if ib != 0xff else PR_EMPTY_SLOT[slot], changed)
+        port_starting_gear(cv, cb, row, changed)
         if cv.commands != cb.commands:
             unknown = Counter()
             vpr = [int(row[f"command_id{k}"]) for k in range(1, 7)]
@@ -150,11 +155,14 @@ def port_characters(van, bnw, tables, messages=None):
         if messages is not None and cb.name and cb.name.lower() != cv.name.lower():
             messages[f"MSG_CHAR_NAME_{cb.id + 1:02d}"] = cb.name
     # profile.guest_commands (a mod's `o`): the guests' commands too (SNES 16-27: Ghosts, Moogles, ...;
-    # PR rows 17-28), commands only
-    if getattr(PROFILE, "guest_commands", False):
+    # PR rows 17-28); profile.guest_gear: their starting equipment
+    guest_gear, guest_commands = (getattr(PROFILE, f"guest_{k}", False) for k in ("gear", "commands"))
+    if guest_gear or guest_commands:
         for cv, cb in zip(S.characters(van)[16:28], S.characters(bnw)[16:28]):
             row = cs.rows.get(M.character(cb.id))
-            if row is None or cv.commands == cb.commands:
+            if row is not None and guest_gear:
+                port_starting_gear(cv, cb, row, changed)
+            if row is None or not guest_commands or cv.commands == cb.commands:
                 continue
             unknown = Counter()
             vpr = [int(row[f"command_id{k}"]) for k in range(1, 7)]
@@ -1241,6 +1249,8 @@ def follow_moved_tables(profile):
     for t, why in problems:
         log(f"  NOT FOLLOWED {t}: {why}")
     if copied or layout:
+        if id(mod) in S.EXTENDED and S.EXTENDED[id(mod)].get("_image") is mod:   # what the profile said of its image
+            S.extend(image, **{k: v for k, v in S.EXTENDED[id(mod)].items() if k != "_image"})
         S.MEMORY[key] = image
         layout["_image"] = image
         S.LAYOUT[id(image)] = layout
@@ -1311,7 +1321,9 @@ def _main(profile):
     M.SPELL_OVERRIDES.update(getattr(profile, "spell_relocations", None) or {})
     import port_specials
     port_specials.SNES_AI = bool(getattr(profile, "snes_ai", False))   # before anything plans the specials
-    port_specials.ROM_BITS = bool(getattr(profile, "rom_battle_bits", False))   # profiles.rom_battle_bits
+    bits = getattr(profile, "rom_battle_bits", False)   # profiles.rom_battle_bits: all of them, or the parts it names
+    port_specials.ROM_BITS = bits is True
+    port_specials.SNES_BYTES = bits is True or "specials" in (bits or ())
     port_specials._PLANS.clear()
     if M.SPELL_OVERRIDES:
         log(f"spells relocated to abilities of their own: {M.SPELL_OVERRIDES}")

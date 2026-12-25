@@ -15,6 +15,14 @@ picks, for every slot of the mod:
   * its template: the vanilla item whose look the row gets (the identity; for a new item the
     vanilla item of the same kind and icon with the closest power, the row's own when it fits).
 
+A mod that keeps FF6's list but turns a few slots into something their row can't hold asks for
+`item_identity = "changed"` instead (`changed_slots`): a consumable that became a weapon gets a new
+row, every other slot keeps its own.
+
+A Tool or scroll a mod lets the battle's Item list cast a spell with needs both: its own `item` row
+(the Tools and Throw commands read it) and an armor row, which alone can say what using it casts.
+`usable_twin` adds that second row; the plugin's Ff6/BattleItemCasts offers it in the Item list.
+
 port.py applies it when a profile asks (`item_identity = True`): idmap.ITEM_OVERRIDES for slots
 whose row isn't the default one, a vanilla baseline per row (each row diffed against the vanilla
 item it held, so the porters' slot-by-slot diffs write every difference), and the look columns
@@ -37,6 +45,7 @@ import prdata as P  # noqa: E402
 # SNES item kind (ff6snes.ITEM_TYPES) -> PR table; armor rows' equip slot (parts_group_id)
 TABLE = {"weapon": "weapon", "armor": "armor", "shield": "armor", "helmet": "armor", "relic": "armor",
          "tool": "item", "item": "item"}
+ARMOR_CONTENT = "3"    # content.csv type_id of an armor row
 PARTS = {"shield": "2", "helmet": "3", "armor": "4", "relic": "5"}
 
 # what makes a row look like its item (never what it does: the porters write that from the mod's data)
@@ -188,6 +197,56 @@ def identify(mod_items, van=None, log=print):
     return slots
 
 
+WEAPON_ANIMATIONS = 0x2CE408, 8, 90   # per weapon: right and left hand picture, palette, effect, its palette, ..., sound
+
+
+def changed_slots(rom, animation=None, van=None, log=print):
+    """[Slot] for a mod that keeps FF6's item list but for a few slots: every slot on its own row, except one whose
+    item became equipment of another PR table (a consumable made a weapon) or whose weapon became armor: a new row,
+    with the look of the vanilla item of its kind most like it (a weapon by its battle pictures, `animation`:
+    slot -> the mod's 8 bytes; then icon, then power)."""
+    van = van or Vanilla()
+    raw_names, vdata = rom.table(*S.ITEM_NAMES), S.rom_bytes(P.VANILLA_ROM)
+    base, size, count = WEAPON_ANIMATIONS
+    pictures = {v: vdata[base + size * v:base + size * (v + 1)] for v in range(count)}
+
+    def like(it):
+        same = [v.id for v in van.items if v.type == it.type and M.default_item(v.id)]
+        want = bytes(animation(it.id)) if animation and it.type == "weapon" else None
+
+        def far(v):
+            p = pictures.get(v)
+            return (want is not None and (p is None or p[0] != want[0]), van.icons[v] != raw_names[it.id][0],
+                    want is not None and (p is None or p[6] != want[6]), abs(van.items[v].power - it.power), v)
+        return min(same, key=far)
+
+    out, new_ids, notes = [], {}, []
+
+    def new_row(table):
+        new_ids[table] = new_ids.get(table, max(P.Table(table).rows)) + 1
+        return new_ids[table]
+    for vi, mi in zip(van.items, S.items(rom)):
+        s, own = vi.id, M.default_item(vi.id)
+        if not own:
+            continue
+        table = TABLE.get(mi.type)
+        if mi.type in PARTS or mi.type == "weapon":
+            if table != own[0]:
+                out.append(Slot(s, mi.type, table, new_row(table), None, like(mi), None, "new row", [mi.name.strip()]))
+            elif mi.type != vi.type:
+                out.append(Slot(s, mi.type, *own, None, like(mi), s, "own row", [mi.name.strip()]))
+            else:
+                out.append(Slot(s, vi.type, *own, s, s, s, "pr"))
+        else:
+            out.append(Slot(s, vi.type, *own, s, s, s, "pr"))
+        if out[-1].how != "pr":
+            x = out[-1]
+            notes.append(f"{s} {van.pr_names[s]} -> {x.table} {x.pr_id} ({x.names[0]}, {x.kind}, like {van.pr_names[x.template]})")
+    if notes:
+        log("item identity: slots on a row of their own: " + "; ".join(notes))
+    return out
+
+
 def overrides(slots):
     """{slot: (table, PR id)} for slots whose row isn't idmap's default."""
     return {s.slot: (s.table, s.pr_id) for s in slots if (s.table, s.pr_id) != M.default_item(s.slot)}
@@ -288,6 +347,21 @@ def make_rows(tables, slots, messages, log=print):
     return changed
 
 
+TWIN_KEEPS = ("id", "sort_id", "type_id", "parts_group_id", "invalid_reflection", "process_prog")
+
+
+def usable_twin(armor, content, item_content, ability, destroy_rate):
+    """An armor row (and its content row) that stands for the item `item_content` in the battle's Item list: using
+    it casts `ability` and uses it up `destroy_rate` times in 100. The content row carries the item's own name and
+    description. Nobody owns or wears it. Returns its content id."""
+    pid, cid = max(armor.rows) + 1, max(content.rows) + 1
+    body = next(r for _, r in sorted(armor.rows.items()) if r["parts_group_id"] == PARTS["armor"] and r["process_prog"] == "None")
+    armor.rows[pid] = {k: v if k in TWIN_KEEPS else "0" for k, v in body.items()}
+    armor.rows[pid].update(id=str(pid), trigger_ability_id=str(ability), destroy_rate=str(destroy_rate))
+    content.rows[cid] = dict(content[item_content], id=str(cid), type_id=ARMOR_CONTENT, type_value=str(pid))
+    return cid
+
+
 def apply_looks(tables, slots, log=print):
     """Copy each template's look columns onto its slot's row (an armor row also gets the equip slot
     of the mod's kind). Returns {table: changed ids}."""
@@ -315,10 +389,17 @@ def prepare(profile, van, mod, tables, messages, log=print):
     M.ITEM_OVERRIDES.clear()
     for t in ("weapon", "armor", "item", "content"):
         P.ADDED_ROWS.pop(t, None)
-    if not getattr(profile, "item_identity", False):
+    mode = getattr(profile, "item_identity", False)
+    if not mode:
         return van, {}, []
-    items = profile.item_mod_items(mod) if hasattr(profile, "item_mod_items") else mod_items_from(mod)
-    slots = identify(items, Vanilla(), log)
+    if mode == "changed":
+        pictures = getattr(profile, "weapon_animation", None)
+        slots = changed_slots(mod, (lambda s: pictures(mod, s)) if pictures else None, log=log)
+        if all(s.how == "pr" for s in slots):
+            return van, {}, []
+    else:
+        items = profile.item_mod_items(mod) if hasattr(profile, "item_mod_items") else mod_items_from(mod)
+        slots = identify(items, Vanilla(), log)
     M.ITEM_OVERRIDES.update(overrides(slots))
     changed = collections.defaultdict(set)
     for part in (make_rows(tables, slots, messages, log), apply_looks(tables, slots, log)):
