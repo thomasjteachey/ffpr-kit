@@ -685,7 +685,7 @@ class EncounterPorter:
         if made:
             self.stats["parties for another look"] += 1
         row = self.party_row(f, template_row, pid)
-        if row.get("not_escape") != "3" and P_SPECIALS.ROM_BITS:
+        if row.get("not_escape") != "3" and "run" in P_SPECIALS.ROM_BITS:
             # running away as the formation's monsters say (SNES byte 19 bit 3, as port.port_escape), not as the
             # template's party: a mod's Cultists' Tower mages could not be run from, its Pug could (audit 2026-12-18)
             norun = any(self.mod.data[0x0F0000 + 32 * e + 19] & 0x08 for e, _, _ in formation(self.mod, f))

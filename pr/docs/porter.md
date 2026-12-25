@@ -318,6 +318,10 @@ Partial TXT: only edited lines.
   blew up the Bomb's own Conjurers, 2026-11-28). Status effects live in
   `battle_function_group_id` → `function_group` (function 9 = add status, value1 =
   condition id; function 3 = damage).
+- A mod that rewrote the special effect routines (record byte 9) names them in its profile's `effect_routines`,
+  and every ability row is built from what the record does under them (`tools/snes_spell_effects.py`; what no
+  function does goes to the plugin, hooks.md "FF6 spell effects"). Without it the vanilla meanings are taken
+  piece by piece from the templates.
 - Learning (`learning.csv`): type 1 = level-up (job = character), type 2 = esper
   spells (value1 = esper content id 61+n, value2 = rate), type 3 = Mog dances,
   type 4 = equipment-taught spells (value1 = equipment content id).

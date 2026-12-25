@@ -466,7 +466,7 @@ class Vanilla:
                 continue
             for mt in ms:
                 walk = mt.walk or [None, 0]
-                if mt.how != "layout" and mt.pr in SM.pr_tilemaps() and                         (walk[0] is None or walk[1] < 8 or walk[0] >= TRAIN_WALK):
+                if mt.how != "layout" and not mt.scene and mt.pr in SM.pr_tilemaps() and                         (walk[0] is None or walk[1] < 8 or walk[0] >= TRAIN_WALK):
                     self.pairs[m].append((m, mt.pr, mt.dx, mt.dy))
             if self.pairs[m]:
                 for key in tiers(graphics(self.us, m)):

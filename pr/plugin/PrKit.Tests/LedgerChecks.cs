@@ -63,7 +63,7 @@ static class LedgerChecks
         int fixedColumns = LedgerCsv.FixedColumns.Length;
         Eq(fixedColumns + 1, LedgerCsv.Header().Split(',').Length, "header: the fixed columns and notes");
         Eq(true, LedgerCsv.Header().StartsWith("seq,time,frame,battle,party,kind,"), "header order");
-        Eq(true, LedgerCsv.Header(new[] { "bnw_factor" }).EndsWith(",text,bnw_factor,notes"), "a mod's column sits before notes");
+        Eq(true, LedgerCsv.Header(new[] { "mod_factor" }).EndsWith(",text,mod_factor,notes"), "a mod's column sits before notes");
         Eq(fixedColumns, LedgerCsv.FixedColumns.Distinct().Count(), "no column twice");
 
         var empty = new LedgerEntry { Kind = "hit", Time = new DateTime(2026, 12, 23, 15, 30, 12, 345) };
@@ -80,10 +80,10 @@ static class LedgerChecks
             TgtSide = "E", TgtId = 12, TgtSlot = 0, Tgt = "Guard", Result = "crit", HitType = "Critical", Value = -340, ValueKind = "hp",
             HpBefore = 500, HpAfter = 160, HpMax = 500, StAdded = "Poison Sleep", Flags = "counter",
         };
-        hit.Note("bnw_factor", "1.5");
+        hit.Note("mod_factor", "1.5");
         hit.Note("native", "227");
         hit.Note("why", "a, b");
-        string line = LedgerCsv.Row(hit, new[] { "bnw_factor", "unused" });
+        string line = LedgerCsv.Row(hit, new[] { "mod_factor", "unused" });
         var parsed = Parse(line);
         Eq(fixedColumns + 3, parsed.Count, "fixed columns, two declared, notes");
         string Cell(string column) => parsed[Array.IndexOf(LedgerCsv.FixedColumns, column)];
@@ -99,10 +99,10 @@ static class LedgerChecks
         Eq("", parsed[fixedColumns + 1], "a declared column this row has no note for");
         Eq("native=227; why=a, b", parsed[fixedColumns + 2], "the other notes share the notes cell");
 
-        string text = LedgerCsv.Text(new[] { empty, hit }, new[] { "bnw_factor" });
+        string text = LedgerCsv.Text(new[] { empty, hit }, new[] { "mod_factor" });
         var lines = text.Split(new[] { "\r\n" }, StringSplitOptions.None);
         Eq(4, lines.Length, "a header, two rows, a final line break");
-        Eq(LedgerCsv.Header(new[] { "bnw_factor" }), lines[0], "the header comes first");
+        Eq(LedgerCsv.Header(new[] { "mod_factor" }), lines[0], "the header comes first");
         Eq("", lines[3], "ends with a line break");
     }
 
@@ -260,12 +260,12 @@ static class LedgerChecks
             BattleLedger.Note("key", "value");
             BattleLedger.Record("note", "text", "k", "v");
             Eq(null, BugReport.Create("test"), "no report without a running game");
-            BattleLedger.Column("bnw_factor");
-            BattleLedger.Column("bnw_factor");
+            BattleLedger.Column("mod_factor");
+            BattleLedger.Column("mod_factor");
             BattleLedger.Column("value");    // a fixed column's name
             BattleLedger.Column("notes");
             BattleLedger.Column(" ");
-            Eq("bnw_factor", string.Join(",", BattleLedger.Columns()), "a mod's column, once; fixed names refused");
+            Eq("mod_factor", string.Join(",", BattleLedger.Columns()), "a mod's column, once; fixed names refused");
             BugReport.AddInfo("seed", () => "abc");
             BugReport.AddFile("seed.json", () => null);
         }
