@@ -47,6 +47,8 @@ class Profile:
                          # Off for the released mods (their maps are their own tools')
     rom_dialogue = True   # the mod's dialogue from its ROM (tools/rom_dialog.py); False: the mod brings its own
                           # (its own scripts or dialog tool) or keeps the PR's
+    native_bits = True    # changes to event bits the PR keeps in its own scripts and items (tools/port_native_bits.py);
+                          # False: the mod brings its own
     dialog_reviewed = {}  # tools/dialog_lint.py findings on the mod's dialogue looked at and kept ({PR key: why});
                           # an open error (a page count that can soft-lock a scene) stops the port
     file_tag = None       # the tag in the mod's own generated file names (sc_ai_<tag>_NNN, <tag>_chests.json ...;
