@@ -117,6 +117,25 @@ def next_forms(rom, rows):
     return [f for f in PA.partyless(rom, scripted - set(ext_formations(rom)), rows) if E.formation(rom, f)]
 
 
+def in_their_cells(row, fight, renumbered):
+    """A fight that goes on with the PR's battle script keeps the PR's places: the script names a monster by its cell
+    (whose mode to read, whom to act on). renumbered: {the PR monster of vanilla's fight: the mod's id for it}. Only
+    where the line-up is the same otherwise."""
+    if not renumbered:
+        return
+    cells = range(1, 10)
+    theirs = {k: renumbered.get(int(fight[f"monster{k}"]), int(fight[f"monster{k}"])) for k in cells}
+    if sorted(theirs.values()) != sorted(int(row[f"monster{k}"]) for k in cells):
+        return
+    for k in cells:
+        row[f"monster{k}"] = str(theirs[k])
+        for col in ("_x_position", "_y_position", "_group"):
+            row[f"monster{k}{col}"] = fight[f"monster{k}{col}"]
+
+
+_STATE = {}   # the last port's (for snes_ai_extend, which runs after port_ai)
+
+
 def random_monsters(rom):
     """Monsters a random battle can show (the packs of the places with random battles)."""
     out = set()
@@ -423,25 +442,6 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     _STATE.clear()
     _STATE.update(van=van, mod=mod, tables=tables, export=export, out_dir=out_dir, ai_from=placeholders_ai)
     return {k: v for k, v in changed.items() if v}
-
-
-def in_their_cells(row, fight, renumbered):
-    """A fight that goes on with the PR's battle script keeps the PR's places: the script names a monster by its cell
-    (whose mode to read, whom to act on). renumbered: {the PR monster of vanilla's fight: the mod's id for it}. Only
-    where the line-up is the same otherwise."""
-    if not renumbered:
-        return
-    cells = range(1, 10)
-    theirs = {k: renumbered.get(int(fight[f"monster{k}"]), int(fight[f"monster{k}"])) for k in cells}
-    if sorted(theirs.values()) != sorted(int(row[f"monster{k}"]) for k in cells):
-        return
-    for k in cells:
-        row[f"monster{k}"] = str(theirs[k])
-        for col in ("_x_position", "_y_position", "_group"):
-            row[f"monster{k}{col}"] = fight[f"monster{k}{col}"]
-
-
-_STATE = {}   # the last port's (for snes_ai_extend, which runs after port_ai)
 
 
 def map_sets(mod, tables, encounters, map_packs, looks, changed, log):
