@@ -49,7 +49,8 @@ LAYERS = ("BottomLayer", "GroundLayer", "UpperLayer", "CeilLayer")
 RES = "Assets/GameAssets/Serial/Res/Map"
 MASTER = "Assets/GameAssets/Serial/Data/Master"
 FLIPS = 0xE0000000   # Tiled's flip bits on a gid
-TWIN = 3        # two tiles whose pixels differ by less on average (of 255, by alpha) are one picture
+TWIN = 3        # two tiles whose pixels differ by less on average (of 255, by alpha) are one picture,
+SPARSE = 20     # and the ones that show anything by less than this: a tile of a few pixels is mostly like any other
 DARK = 40           # an SNES picture with no brighter color shows nothing: the void around a room
 
 
@@ -131,7 +132,7 @@ def variants():
         import pr_images
         import vcache
         game = os.path.isdir(P.VANILLA) and os.path.isdir(os.path.join(GAME, pr_images.BUNDLES))
-        doc = vcache.cached("atlas_variants", _find_variants) if game else {}
+        doc = vcache.cached("atlas_variants_v2", _find_variants) if game else {}
         _variants = {name: {g: frozenset(ns) for g, ns in groups.items()} for name, groups in doc.items()}
     return _variants
 
@@ -168,9 +169,10 @@ def _find_variants():
 
 
 def _same_drawing(a, b):
-    """Whether two tiles (_atlas_tiles) are one drawing, in whatever colors."""
+    """Whether two tiles (_atlas_tiles; None: an empty one) are one drawing, in whatever colors. A tile with next to
+    nothing on it, a rail's last pixels, passes for an empty one."""
     if a is None or b is None:
-        return a is b
+        return all(t is None or (t[:, 3] > 127).mean() <= .1 for t in (a, b))
     both = (a[:, 3] > 127) & (b[:, 3] > 127)
     if ((a[:, 3] > 127) != (b[:, 3] > 127)).mean() > .1:
         return False
@@ -788,7 +790,9 @@ class Model:
             if mine is not None and refs:
                 near = np.flatnonzero(np.abs(means - mine.mean(0)).mean(1) <= TWIN)      # no other can be
                 if len(near):
-                    far = np.abs(pictures[near] - mine).mean((1, 2))
+                    seen = ((pictures[near][..., 3] > 0) | (mine[:, 3] > 0)).sum(1)
+                    far = np.abs(pictures[near] - mine).mean(2).sum(1)
+                    far = np.where(far <= SPARSE * seen, far / 256, 255)
                     if far.min() <= TWIN:
                         twins[ref] = refs[int(near[far.argmin()])]
         return twins[ref]
@@ -1064,9 +1068,10 @@ class Model:
             out[x, y] = next((s for s, same in near if same), near[0][0] if near else None)
         return out
 
-    def _open(self, stack):
-        """The 4x4 blocks (0-15, as Look.signature's) a stack's tiles leave see-through."""
-        if stack not in self._opened:
+    def _open(self, stack, solid_at=.5):
+        """The 4x4 blocks (0-15, as Look.signature's) a stack's tiles leave see-through (less than `solid_at` of them
+        is there)."""
+        if (stack, solid_at) not in self._opened:
             import numpy as np
             solid = np.zeros((4, 4))
             for ref in stack:
@@ -1078,12 +1083,13 @@ class Model:
                     alpha = np.frombuffer(a[2], np.uint8).reshape(a[1], a[0], 4)[::-1, :, 3]    # from the top
                     tile = alpha[n // cols * 16:n // cols * 16 + 16, n % cols * 16:n % cols * 16 + 16]
                     solid = np.maximum(solid, tile.reshape(4, 4, 4, 4).mean((1, 3)) / 255)
-            self._opened[stack] = frozenset(int(i) for i in np.flatnonzero(solid.ravel() < .5))
-        return self._opened[stack]
+            self._opened[stack, solid_at] = frozenset(int(i) for i in np.flatnonzero(solid.ravel() < solid_at))
+        return self._opened[stack, solid_at]
 
     def backed(self, bg1, bg2, layers):
         """{a cell: the tile to put behind it}: a ledge's edge the mod sets before a rock wall came from a room with the
-        sky there, and is clear where the SNES shows the wall (its BG2). The near cell most like it there gives its tile."""
+        sky there, and is clear where the SNES shows the wall (its BG2). The near cell most like it there gives its tile.
+        A gap of a pixel or two counts where the SNES shows no dark beside it."""
         if not self.look:
             return {}
         h, w = len(bg1), len(bg1[0])
@@ -1094,10 +1100,13 @@ class Model:
         out, void = {}, self.void()
         for y in range(h):
             for x in range(w):
-                if stack[y][x][0] or not any(stack[y][x]) or not self._open(stack[y][x]):
+                loose = self._open(stack[y][x], .9) if any(stack[y][x]) and not stack[y][x][0] else ()
+                if not loose:
                     continue
                 sig = picture_at(x, y)
-                gaps = [i for i in self._open(stack[y][x]) if max(sig[3 * i:3 * i + 3]) >= DARK]
+                gaps = [i for i in loose if max(sig[3 * i:3 * i + 3]) >= DARK]
+                if len(gaps) < len(loose):
+                    gaps = [i for i in gaps if i in self._open(stack[y][x])]
                 if len(gaps) < 2:
                     continue
                 best = None

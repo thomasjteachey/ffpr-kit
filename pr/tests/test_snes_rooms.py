@@ -160,6 +160,9 @@ class AtlasVariants(unittest.TestCase):
         same = self.R._same_drawing
         self.assertTrue(same(tile, tile) and same(tile, dim) and same(None, None))
         self.assertFalse(same(tile, other) or same(tile, hole) or same(tile, None))
+        tip = tile.copy()
+        tip[20:, 3] = 0
+        self.assertTrue(same(tip, None) and same(None, tip), "a rail's last pixels")
 
 
 if __name__ == "__main__":

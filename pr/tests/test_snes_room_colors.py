@@ -153,6 +153,11 @@ class Redrawn(unittest.TestCase):
                 mock.patch.object(Every, "void", staticmethod(lambda: set())):
             self.assertEqual(sorted(m._open((0, ("m", 0), 0, 0))), list(range(8)))
             self.assertEqual(m.backed([[1, 2, 3]], [[5, 5, 0]], layers), {(1, 0): ("m", 1)}, "but the sky stays the sky")
+        thin = b"".join(bytes([90, 80, 70, 255] * 13 + [0] * 12 + [90, 80, 70, 255] * 16) for _ in range(16))     # 3 clear columns
+        with mock.patch.object(R, "group_atlas", lambda group, name: (32, 16, thin)), \
+                mock.patch.object(Every, "void", staticmethod(lambda: set())):
+            m._opened.clear()
+            self.assertEqual(m.backed([[1, 2, 3]], [[5, 5, 0]], layers), {(1, 0): ("m", 1)}, "no black line in a wall")
 
     def test_the_same_picture_in_the_groups_atlas(self):
         """A tile only another atlas has been seen with is drawn by the group's own atlas where that holds its picture."""
@@ -171,6 +176,22 @@ class Redrawn(unittest.TestCase):
             self.assertEqual((m.twin(("there", 0)), m.twin(("there", 1)), m.twin(0)), (("here", 1), None, 0))
             self.assertFalse(m.twins_ok(water))
             self.assertEqual(m.stack(1, 2, None), ((0, ("here", 1), 0, 0), 1), "better known than BG1 alone")
+
+    def test_a_few_pixels_are_not_like_any_other_few(self):
+        """Two tiles that are clear but for a few pixels are no pair for being clear together."""
+        def dots(*pixels):
+            sheet = bytearray(16 * 16 * 4)
+            for i in pixels:
+                sheet[i * 4:i * 4 + 4] = bytes((200, 160, 90, 255))
+            return 16, 16, bytes(sheet)
+        for mine, same in ((dots(0, 1, 2, 3), True), (dots(200, 201, 202, 203), False)):
+            m = R.Model([], None, "group")
+            m.textures = {"here"}
+            with mock.patch.object(R, "group_atlas", lambda group, name: dots(0, 1, 2, 3)), \
+                    mock.patch.object(R, "atlas", lambda name: mine), \
+                    mock.patch.object(R, "_group_entry", lambda name, group: {"name": name}), \
+                    mock.patch.dict(R._tiles_of, clear=True), mock.patch.dict(R._twins_of, clear=True):
+                self.assertEqual(m.twin(("there", 0)), ("here", 0) if same else None)
 
     def test_a_table_on_the_back_layer(self):
         """A cell known by its BG1 tile alone takes what other cells with its BG2 tile have over them."""
