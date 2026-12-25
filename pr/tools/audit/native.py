@@ -246,10 +246,13 @@ def _objects_on(seed, d, kind, x, y):
     return out[:6]
 
 
-def _in_the_way(seed, r, x, y):
-    """The entity of a person of the remaster's who stands on a step trigger's cell for no NPC of the mod's, or None:
-    nobody can step there."""
+def _in_the_way(seed, r, m, x, y):
+    """The entity of a person who stands on SNES map m's step trigger's cell for no NPC of the mod's, or None: nobody can
+    step there. (A person the port added to a shared room for another SNES map shows only while the room is that map:
+    the package's "added", SnesEventRouter.)"""
     at, tied = C.row_cell(r, x, y), {t[6] for t in r["triggers"]} | set(r.get("gone", ()))
+    tied |= {a["entity"] for rows in seed.pkg.get("added", {}).values() for a in rows
+             if a["room"] == r["name"] and a["snes_map"] != m}
     for o in seed.room_objects(r["name"]):
         e = o["props"].get("entity_id") or 0
         if o["type"] == NPC and (o["x"], o["y"]) == at and e > 0 and e not in tied and True in seed.met(r["name"], e):
@@ -282,7 +285,7 @@ def unfired(seed, rooms=None):
         for kind, x, y, entry in rows:
             fx = ev.entry_effects(entry)
             if (kind, x, y, entry) in tied:
-                block = {r["name"]: e for r in d["rooms"] for e in [_in_the_way(seed, r, x, y)] if e} if kind == "tile" else {}
+                block = {r["name"]: e for r in d["rooms"] for e in [_in_the_way(seed, r, m, x, y)] if e} if kind == "tile" else {}
                 if block and fx.progress():
                     out.append(finding(AUDIT, "unfired", f"m{m}:{kind}:{x},{y}", "high",
                                        f"{seed.place(m)}: nobody can step on the mod's tile at ({x},{y}): "

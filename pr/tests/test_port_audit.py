@@ -605,6 +605,12 @@ class NeverShown(unittest.TestCase):
         seed.room_objects = lambda name: [{"type": 6, "x": 9, "y": 8, "props": {"entity_id": 4}}]
         found = lambda: [f["key"] for f in native.unfired(seed, SimpleNamespace(events=ev))]      # noqa: E731
         self.assertEqual(found(), ["native/unfired/m5:tile:8,8"])
+        # (one the port added for another map that shares the room shows only while the room is that map)
+        seed.pkg["added"] = {"31": [{"room": "R", "snes_map": 6, "entity": 4}]}
+        self.assertEqual(found(), [])
+        seed.pkg["added"]["31"][0]["snes_map"] = 5
+        self.assertEqual(found(), ["native/unfired/m5:tile:8,8"])
+        del seed.pkg["added"]
         room["gone"] = [4]
         self.assertEqual(found(), [])
         del seed.pkg["init_bits"]                                                   # not told: every one counts
