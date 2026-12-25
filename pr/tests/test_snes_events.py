@@ -804,6 +804,13 @@ class Translation(unittest.TestCase):
                 if isinstance(tgt, int) and (k > 0 or tgt > 0 or m["mnemonic"] in ("Jump", "Call")):
                     self.assertEqual(ms[base + n]["operands"]["iValues"][k], base + tgt, f"[{n}] {m['mnemonic']}")
 
+    def test_a_room_with_two_rows_is_the_first_s(self):
+        """The Floating Continent has two rows in the game's map table (431, and 631 with other monsters and music for its
+        last scene), and the game's scenes lead to 431."""
+        ids, names = self.T.map_ids()
+        self.assertEqual(ids["Map_30600"], 431)
+        self.assertEqual({names[431], names[631]}, {"Map_30600"})
+
 
 if __name__ == "__main__":
     unittest.main()

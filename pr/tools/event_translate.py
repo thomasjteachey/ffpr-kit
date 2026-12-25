@@ -3078,17 +3078,21 @@ _ids = None
 
 
 def map_ids():
-    """({PR map name: id}, {id: name}) from map.csv."""
+    """({PR map name: id}, {id: name}) from map.csv. A room with two rows (the Narshe mines, the Floating Continent: other
+    monsters and music at one point of the story) is the first one's: the game's scenes lead there."""
     global _ids
     if _ids is None:
-        a = {row["map_name"]: int(row["id"]) for row in P.Table("map")}
+        a, names = {}, {}
+        for row in P.Table("map"):
+            a.setdefault(row["map_name"], int(row["id"]))
+            names[int(row["id"])] = row["map_name"]
         for root in MAP_ROOTS[::-1]:       # a port folder's own map rows (its new rooms)
             path = os.path.join(root, "master", "Assets", "GameAssets", "Serial", "Data", "Master", "map.csv")
             if os.path.exists(path):
                 import csv
                 with open(path, encoding="utf-8-sig", newline="") as f:
                     a.update({row["map_name"]: int(row["id"]) for row in csv.DictReader(f)})
-        _ids = (a, {v: k for k, v in a.items()})
+        _ids = (a, {**names, **{v: k for k, v in a.items()}})
     return _ids
 
 
