@@ -133,9 +133,6 @@ def in_their_cells(row, fight, renumbered):
             row[f"monster{k}{col}"] = fight[f"monster{k}{col}"]
 
 
-_STATE = {}   # the last port's (for snes_ai_extend, which runs after port_ai)
-
-
 def random_monsters(rom):
     """Monsters a random battle can show (the packs of the places with random battles)."""
     out = set()
@@ -442,6 +439,9 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     _STATE.clear()
     _STATE.update(van=van, mod=mod, tables=tables, export=export, out_dir=out_dir, ai_from=placeholders_ai)
     return {k: v for k, v in changed.items() if v}
+
+
+_STATE = {}   # the last port's (for snes_ai_extend, which runs after port_ai)
 
 
 def map_sets(mod, tables, encounters, map_packs, looks, changed, log):
