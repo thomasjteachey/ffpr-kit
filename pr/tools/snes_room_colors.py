@@ -2,16 +2,18 @@
 tiles by them, on the player's machine.
 
 An SNES map names one of 48 palettes. A mod makes a new place of an old one by naming another (a snowfield of a green
-field, a cave in another stone): its new map is a copy of the remaster's room (mod_maps), and a vanilla map it recolors
-stays the remaster's room, so both would show the game's colors.
+field, a cave in another stone): its new map is a copy of the remaster's room, or drawn with its tiles (mod_maps), and
+a vanilla map it recolors stays the remaster's room, so all would show the game's colors.
 
-  sources(...)          which vanilla map's painting each room's tiles are, and so in which palette they were painted
-  change(...)           the colors the room draws whose palette entry the mod's palette changes: [(old, new), ...], or none
-  fitted(...)           the same for a converted room (snes_rooms.Model), whose tiles are the nearest of other vanilla
-                        rooms: the SNES picture each tile was drawn for -> the picture the mod's cell shows
+  recolored(...)        the vanilla maps a mod shows in another palette
+  pictures(...)         what each of the remaster's stacks of tiles is on the SNES
+  blocks(...)           a room's cells three ways: the remaster's picture, that SNES picture, the mod's
+  fitted(...)           the colors to move, [(the remaster's, the room's, how many blocks show it)], or none
   write(path, rooms)    {"grades": {name: <ColorGrade>}, "rooms": {PR map id: {"map": PR map, "grade": name}}}
 
-A palette moves only when it is another *of the same drawing*: the two maps must load the same graphics sets. mod_maps.Builder writes the file beside the maps (room_colors.json).
+The remaster painted some rooms in colors of its own (a purple cave yellow), so the change of the SNES palette can't be
+put on its picture: a color moves to the mod's, with the light and shade the remaster gave it. Where the mod's cell is
+in the colors those tiles have on the SNES anyway, the remaster's stay. mod_maps.Builder writes the file beside the maps.
 
     python tools/snes_room_colors.py MOD.sfc        the vanilla maps a mod shows in other colors
 """
@@ -27,45 +29,53 @@ import snes_maps as SM  # noqa: E402
 import snes_rooms as R  # noqa: E402
 
 SHOWS = 3.0     # the room's mean change (CIE Lab distance over its pixels) that is worth repainting
+BIN, MOST = 8, 256      # colors this near in RGB are one; and the most a grade is made from
+NEAR = 3.0              # its color_grade softness: a wall and a floor of one brown can become two colors
+DARK = 24               # a color this dark is the void around a room: it isn't counted, and becomes the mod's as it is
+BETTER = 0.75           # a grade must bring the room's colors this much nearer (their distance after / before)
+FLAT = 0.25             # a cell this much less rough than the tile there on the SNES is another drawing
+VOID = 8                # and this dark, nothing is drawn there
 
 
 def sets(rom, m, t):
     return R.look(R.graphics(rom, m, t.props))["sets"]
 
 
-def painted_for(pr_map):
-    """The vanilla maps whose painting a remaster's room is, best match first."""
-    return [m for m, mt in sorted(SM.snes_maps(pr_map), key=lambda x: (x[1].lookalike, -x[1].share))]
-
-
-def change(mod, t, m, vanilla, v, vt=None, bg1=None, bg2=None):
-    """The mod's map m drawn with vanilla map v's tiles: [(old color, new color)] of the colors m draws that differ,
-    the most drawn first, and the room's mean change; ([], 0.0) when they are other drawings or look the same."""
+def change(mod, t, m, vanilla, v, vt=None, alike=4):
+    """How far the colors the mod's map m shows are from what vanilla map v's palette has in their place, on average; None
+    when fewer than `alike` of their four graphics sets are the same, or not the first (half of the tiles)."""
     import numpy as np
     vt = vt or SM.US
+    a, b = sets(mod, m, t), sets(vanilla, v, vt)
+    if a[0] != b[0] or sum(x == y for x, y in zip(a, b)) < alike:
+        return None
     old = R.map_palette(vanilla, SM.properties(vanilla, v, vt.props)["palette"], vt)
     new = R.map_palette(mod, SM.properties(mod, m, t.props)["palette"], t)
-    if (old == new).all() or sets(vanilla, v, vt) != sets(mod, m, t):
-        return [], 0.0
-    drawn = R.snes_colors(mod, m, bg1, bg2, t)
-    if drawn is None:
-        return [], 0.0
-    count = np.bincount(drawn.ravel(), minlength=128)
+    if (old == new).all():
+        return 0.0
+    shown = R.snes_colors(mod, m, t=t)
+    count = np.bincount(shown.ravel(), minlength=128)[:128] if shown is not None else np.zeros(128)
     count[0] = 0
-    used = [i for i in np.argsort(-count, kind="stable") if count[i]]
-    if not used:
-        return [], 0.0
-    far = np.sqrt(((color_grade.to_lab(new[used]) - color_grade.to_lab(old[used])) ** 2).sum(1))
-    mean = float((far * count[used]).sum() / count[used].sum())
-    if mean < SHOWS:
-        return [], mean
-    return [(tuple(int(c) for c in old[i]), tuple(int(c) for c in new[i])) for i in used], mean
+    if not count.any():
+        return 0.0
+    far = np.sqrt(((color_grade.to_lab(new) - color_grade.to_lab(old)) ** 2).sum(1))
+    return float((far * count).sum() / count.sum())
 
 
-BIN, MOST = 8, 128      # fitted(): colors this near in RGB are one; and the most a grade is made from
-NEAR = 4.0              # its color_grade softness: a wall and a floor of one brown can become two colors
-DARK = 24               # a color this dark is the void around a room: it keeps its place, and isn't counted below
-BETTER = 0.75           # a fitted grade must bring the room's colors this much nearer (their distance after / before)
+def painted(maps=range(416)):
+    """{map group of the remaster: the vanilla maps its rooms are}."""
+    out = collections.defaultdict(list)
+    for m in maps:
+        for group in {R.group_of(mt.pr) for mt in SM.pr_maps(m) if not mt.lookalike}:
+            out[group].append(m)
+    return out
+
+
+def own_look(mod, t, m, vanilla, maps, vt=None):
+    """Whether the mod's map m has a look none of the vanilla `maps` has (a map group's: painted()). Else the
+    remaster has painted it: a room it draws browner than the SNES stays so."""
+    found = (change(mod, t, m, vanilla, v, vt, alike=3) for v in maps)
+    return not any(c is not None and c < SHOWS for c in found)
 
 
 def pictures(every):
@@ -78,38 +88,61 @@ def pictures(every):
     return {stack: every.signatures[key] for stack, (_, key) in best.items() if key in every.signatures}
 
 
-def fitted(rooms, look, known):
-    """Converted rooms of one look, [(snes_rooms.Room, dx, dy, bg1, bg2)] with PR = SNES + (dx, dy), in the colors their
-    SNES cells show: (pairs with how many blocks show them, the colors' mean distance before, after); no pairs when a
-    grade doesn't bring them nearer. `known`: pictures()."""
+def _rough(signature):
+    """How much a cell's coarse picture varies."""
+    light = [sum(signature[i:i + 3]) for i in range(0, len(signature), 3)]
+    return max(light) - min(light)
+
+
+def blocks(cells, group, dx, dy, bg1, bg2, look, known):
+    """A room's 4x4 pixel blocks, three rows of colors: as the remaster draws them (`cells`: rows of stacks of map group
+    `group`), as the SNES showed those tiles (`known`: pictures()), and as the mod's map does (its `look`, BG1 and BG2,
+    PR = SNES + (dx, dy))."""
     import numpy as np
-    old, new = [], []
-    for room, dx, dy, bg1, bg2 in rooms:
-        for y in range(room.height):
-            for x in range(room.width):
-                was = known.get(tuple(room.layers[n][y][x] for n in R.LAYERS))
-                sx, sy = x - dx, y - dy
-                if was is None or not (0 <= sy < len(bg1) and 0 <= sx < len(bg1[0])):
+    own = R.picture(cells, group)
+    own = own.reshape(own.shape[0] // 4, 4, own.shape[1] // 4, 4, 3).mean((1, 3))
+    at, was, now = [], [], []
+    for y, row in enumerate(cells):
+        for x, stack in enumerate(row):
+            sx, sy = x - dx, y - dy
+            if stack in known and 0 <= sy < len(bg1) and 0 <= sx < len(bg1[0]):
+                sig = look.signature(bg1[sy][sx], bg2[sy][sx] if bg2 and sy < len(bg2) and sx < len(bg2[0]) else None)
+                if _rough(sig) < FLAT * _rough(known[stack]):     # the sky, where the remaster's room goes on
                     continue
-                b = bg2[sy][sx] if bg2 and sy < len(bg2) and sx < len(bg2[0]) else None
-                old.append(was)
-                new.append(look.signature(bg1[sy][sx], b))
-    if not old:
+                at.append(own[y * 4:y * 4 + 4, x * 4:x * 4 + 4])
+                was.append(known[stack])
+                now.append(sig)
+    return tuple(np.array(v, float).reshape(-1, 3) for v in (at, was, now))
+
+
+def fitted(rooms):
+    """The rooms of one place (blocks() of each) in the mod's colors: (pairs with how many blocks show them, the colors'
+    mean distance to go before, after); no pairs when it shows the game's, or a grade doesn't bring them nearer."""
+    import numpy as np
+    own, was, now = (np.concatenate(v) for v in zip(*rooms))
+    room = (own.max(1) >= VOID) | (now.max(1) < DARK)       # not the void the SNES fills up with some tile
+    own, was, now = own[room], was[room], now[room]
+    seen = (own.max(1) >= DARK) & (now.max(1) >= DARK)
+    if not seen.any():
         return [], 0.0, 0.0
-    old, new = np.array(old, float).reshape(-1, 3), np.array(new, float).reshape(-1, 3)
-    drawn = (old.max(1) >= DARK) & (new.max(1) >= DARK)
-    if not drawn.any():
+    lab, old, new = (color_grade.to_lab(v) for v in (own, was, now))
+    far = np.sqrt(((old - new) ** 2).sum(1))
+    if far[seen].mean() < SHOWS:
         return [], 0.0, 0.0
+    light = np.clip(new[:, 0] + lab[:, 0] - old[:, 0], 0, 100)      # what the remaster drew darker stays darker
+    pale = np.clip(light / np.maximum(new[:, 0], 1), 0, 1)
+    aim = color_grade.from_lab(np.column_stack([light, new[:, 1] * pale, new[:, 2] * pale])).astype(float)
+    aim = np.where((now.max(1) < DARK)[:, None], now, aim)
+    aim = np.where((far >= SHOWS)[:, None], aim, own)
     bins = collections.defaultdict(list)
-    for i, k in enumerate(map(tuple, (old // BIN).astype(int))):
+    for i, k in enumerate(map(tuple, (own // BIN).astype(int))):
         bins[k].append(i)
-    pairs = [tuple(tuple(int(round(c)) for c in side[at].mean(0)) for side in (old, new)) + (len(at),)
+    pairs = [tuple(tuple(int(round(c)) for c in side[at].mean(0)) for side in (own, aim)) + (len(at),)
              for at in sorted(bins.values(), key=len, reverse=True)[:MOST]]
-    old, new = old[drawn], new[drawn]
-    lab = color_grade.to_lab(new)
-    before = float(np.sqrt(((color_grade.to_lab(old) - lab) ** 2).sum(1)).mean())
-    after = float(np.sqrt(((color_grade.to_lab(color_grade.move(old, pairs, NEAR)) - lab) ** 2).sum(1)).mean())
-    return (pairs if before >= SHOWS and after <= BETTER * before else []), before, after
+    goal = color_grade.to_lab(aim[seen])
+    before = float(np.sqrt(((lab[seen] - goal) ** 2).sum(1)).mean())
+    after = float(np.sqrt(((color_grade.to_lab(color_grade.move(own[seen], pairs, NEAR)) - goal) ** 2).sum(1)).mean())
+    return (pairs if after <= BETTER * before else []), before, after
 
 
 def write(path, rooms):
@@ -132,15 +165,14 @@ def write(path, rooms):
 
 
 def recolored(mod, t, vanilla, vt=None, maps=range(416)):
-    """{vanilla map: its pairs} the mod shows in other colors than vanilla with the same drawings."""
-    out = {}
+    """The vanilla maps the mod shows in other colors than vanilla with the same drawings."""
+    out = []
     for m in maps:
         try:
-            pairs, _ = change(mod, t, m, vanilla, m, vt)
+            if (change(mod, t, m, vanilla, m, vt) or 0) >= SHOWS:
+                out.append(m)
         except (IndexError, ValueError):       # a slot without a map
             continue
-        if pairs:
-            out[m] = pairs
     return out
 
 
@@ -150,20 +182,20 @@ def walked(vanilla, m, vt=None):
     return bool(SM.exits(vanilla, m, vt) or SM.event_tiles(vanilla, m, vt))
 
 
-def vanilla_rooms(found, ids, vanilla, vt=None, log=print):
-    """The recolored vanilla maps' PR rooms as write()'s rows (without the softness). A PR room the player also walks in as a map the mod left
+def vanilla_rooms(found, vanilla, vt=None, log=print):
+    """{recolored vanilla map: its PR rooms (snes_maps.Match)}. A PR room the player also walks in as a map the mod left
     alone keeps the game's colors."""
-    out, seen = [], collections.OrderedDict()
+    out, seen = collections.OrderedDict(), collections.OrderedDict()
     for m in sorted(found):
         for mt in SM.pr_maps(m):
-            if not mt.lookalike and mt.pr in ids:
-                seen.setdefault(mt.pr, m)
-    for pr, m in seen.items():
+            if not mt.lookalike:
+                seen.setdefault(mt.pr, (m, mt))
+    for pr, (m, mt) in seen.items():
         others = [o for o, _ in SM.snes_maps(pr) if o not in found and SM.pr_maps(o)[0].pr == pr and walked(vanilla, o, vt)]
         if others:
             log(f"room colors: {pr} is map {', '.join(map(str, others))} too, which keeps the game's colors")
             continue
-        out.append((ids[pr], pr, str(m), found[m]))
+        out.setdefault(m, []).append(mt)
     return out
 
 
@@ -172,8 +204,8 @@ def main(argv):
     import prdata as P
     mod, van = MM._bytes(argv[0]), MM._bytes(P.VANILLA_ROM)
     t, _ = MM.locate(mod, van)
-    for m, pairs in recolored(mod, t, van).items():
-        print(m, ", ".join(mt.pr for mt in SM.pr_maps(m)) or "no PR room", f"{len(pairs)} colors")
+    for m in recolored(mod, t, van):
+        print(m, ", ".join(mt.pr for mt in SM.pr_maps(m)) or "no PR room")
 
 
 if __name__ == "__main__":

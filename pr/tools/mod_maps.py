@@ -665,6 +665,27 @@ class Builder:
                 if vb1 and (y >= len(vb1) or x >= len(vb1[0]) or bg1[y][x] != vb1[y][x] or
                             (bg2 and vb2 and y < len(vb2) and x < len(vb2[0]) and bg2[y][x] != vb2[y][x]))]
 
+    def gaps(self, mdl, pair, cells, bg1, bg2):
+        """The SNES cells to redraw with `cells` on a copy of `pair`'s PR room though the mod didn't change them: the
+        remaster draws them in another of the vanilla map's rooms and leaves them void here, among the changed ones."""
+        void, base = mdl.every.void(), self.R.pr_cells(pair.pr)[0]
+        cells, out = set(cells), []
+
+        def missing(x, y):
+            px, py = x + pair.dx, y + pair.dy
+            return (x, y) not in cells and 0 <= y < len(bg1) and 0 <= x < len(bg1[0]) and 0 <= py < len(base) and \
+                0 <= px < len(base[0]) and all(not r or r in void for r in base[py][px][0]) and \
+                mdl.drawn(bg1[y][x], bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None)
+        beside = lambda x, y: ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
+        todo = [q for p in sorted(cells) for q in beside(*p)]
+        while todo:
+            x, y = todo.pop()
+            if missing(x, y) and sum(q in cells for q in beside(x, y)) >= 2:
+                cells.add((x, y))
+                out.append((x, y))
+                todo += beside(x, y)
+        return sorted(out)
+
     def patch_cells(self, mdl, pr, dx, dy, cells, bg1, bg2, props):
         """{(PR x, PR y): (stack, collision)}: SNES cells redrawn by model `mdl` on PR map `pr`."""
         R = self.R
@@ -690,13 +711,18 @@ class Builder:
             changed = self.clone_changed(m, v, t, bg1, bg2)
             if changed:
                 mdl = R.model(self.data, m, self.t.props, group=group, t=self.t)
-                patch = self.patch_cells(mdl, t.pr, t.dx, t.dy, changed, bg1, bg2, props)
+                changed = list(changed) + self.gaps(mdl, t, changed, bg1, bg2)
+                patch = self.adjust_patch(m, t, self.patch_cells(mdl, t.pr, t.dx, t.dy, changed, bg1, bg2, props), bg1, bg2)
                 wk = set(wk) | {p for p, (_, c) in patch.items() if c == 0}
                 wk -= {p for p, (_, c) in patch.items() if c != 0}
             mid, name, sid = self.room_ids(m, t.pr, group, folder)
             self.rooms[m].append(Room(m, "clone", group, name, mid, sid, t.dx, t.dy, wk, src=t.pr, patch=patch))
         info.update({"how": "clone", "source": {"snes_map": v, "pr_maps": [r.src for r in self.rooms[m]]},
                      "patched_cells": sum(len(r.patch) for r in self.rooms[m])})
+
+    def adjust_patch(self, m, pair, patch, bg1, bg2):
+        """A copied room's redrawn cells {(PR x, y): (stack, collision)} after a mod's own touches."""
+        return patch
 
     def convert_model(self, m, bg1, bg2):
         return self.R.model(self.data, m, self.t.props, rows=bg1, t=self.t, rows2=bg2)
@@ -1121,34 +1147,39 @@ class Builder:
         """Every room that shows the game's tiles in other colors: [(PR map id, PR map, grade name, pairs, softness)]."""
         import color_grade
         import snes_room_colors as C
-        ids = {r["map_name"]: int(r["id"]) for r in self.R.P.Table("map")}
-        found = C.recolored(self.data, self.t, self.us)
-        rows = [row + (color_grade.SOFT,) for row in C.vanilla_rooms(found, ids, self.us, log=self.log)]
-        alike = collections.defaultdict(list)       # converted rooms no vanilla map draws in its own colors, by their look
+        R, ids = self.R, {r["map_name"]: int(r["id"]) for r in self.R.P.Table("map")}
+        rows, places = [], collections.defaultdict(list)    # a place: rooms of one look and one painting, which share a grade
+        for m, found in C.vanilla_rooms(C.recolored(self.data, self.t, self.us), self.us, log=self.log).items():
+            for mt in found:
+                if mt.pr in ids:
+                    places["", m, R.group_of(mt.pr)].append((m, ids[mt.pr], mt.pr, mt.pr, None, self.patches.get(mt.pr), mt.dx, mt.dy))
+        painted = C.painted()
         for m in self.new:
-            source = self.info.get(m, {}).get("source")
             for r in self.rooms[m]:
-                painted = [source["snes_map"]] if source else C.painted_for(r.src)
-                same = next((v for v in painted if C.sets(self.us, v, C.SM.US) == C.sets(self.data, m, self.t)), None)
                 if m in self.room_pairs:
-                    pairs = self.room_pairs[m]
-                elif same is not None:
-                    pairs, _ = C.change(self.data, self.t, m, self.us, same)
-                elif source:
-                    pairs = []
-                else:
+                    rows.append((r.pr_id, r.name, r.name, self.room_pairs[m], color_grade.SOFT))
+                elif C.own_look(self.data, self.t, m, self.us, painted[r.group]):
                     look = SM.properties(self.data, m, self.t.props)["palette"], C.sets(self.data, m, self.t)
-                    alike[look].append((m, r))
-                    continue
-                if pairs:
-                    rows.append((r.pr_id, r.name, str(m), pairs, color_grade.SOFT))
-        known = C.pictures(self.R.vanilla().every()) if alike else None
-        for look, found_rooms in alike.items():     # the rooms of one place take one change
-            pairs, _, _ = C.fitted([(r.room, r.dx, r.dy, *self.shown(m)[:2]) for m, r in found_rooms],
-                                   self.R.look_of(self.data, found_rooms[0][0], self.t), known)
+                    places[look, r.group, r.src if r.kind == "clone" else ""].append(
+                        (m, r.pr_id, r.name, r.src, r.room, r.patch, r.dx, r.dy))
+        known = C.pictures(R.vanilla().every())
+        for place in places.values():
+            drawn = [C.blocks(self.cells_of(src, room, patch), R.group_of(src), dx, dy, *self.shown(m)[:2],
+                              R.look_of(self.data, m, self.t), known)
+                     for m, _, _, src, room, patch, dx, dy in place]
+            pairs, _, _ = C.fitted(drawn)
             if pairs:
-                rows += [(r.pr_id, r.name, str(found_rooms[0][0]), pairs, C.NEAR) for _, r in found_rooms]
-        self.log(f"rooms in the mod's own colors: {len(rows)} ({len(found)} vanilla maps recolored)")
+                rows += [(pr_id, name, place[0][2], pairs, C.NEAR) for _, pr_id, name, *_ in place]
+        self.log(f"rooms in the mod's own colors: {len(rows)}, {len({r[2] for r in rows})} color tables")
+        return rows
+
+    def cells_of(self, src, room=None, patch=None):
+        """The rows of stacks a room draws: a converted `room`'s, else PR map `src`'s with its redrawn cells."""
+        if room is not None:
+            return [[tuple(room.layers[n][y][x] for n in self.R.LAYERS) for x in range(room.width)] for y in range(room.height)]
+        rows = [[tuple(stack) for stack, _ in row] for row in self.R.pr_cells(src)[0]]
+        for (x, y), (stack, _) in (patch or {}).items():
+            rows[y][x] = tuple(stack)
         return rows
 
     def report_about(self):

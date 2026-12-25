@@ -341,11 +341,22 @@ it out), and `python tools/mod_maps.py MOD.sfc [--json report.json] [--build OUT
 An SNES map names one of the ROM's palettes, so a mod makes a snowfield of a green field, or a blue palace of a brown
 castle, without drawing a tile. The remaster's tiles are painted, one atlas for all rooms of a group.
 - **In the map step**: `Builder.room_colors` finds every room whose tiles were painted for other colors, and writes
-  `room_colors.json` beside the maps: a table of colors per SNES map (`tools/color_grade.py`) and the PR maps that use
-  it. A copy of a vanilla room, or a vanilla map the mod recolored: from vanilla's palette to the mod's, by the colors
-  the room draws (`change`; the graphics sets must be the same). A converted room: from the SNES pictures its tiles were
-  drawn for to the pictures its cells show (`fitted`), when that brings it clearly nearer. `room_pairs` {map: pairs}
-  sets a room's colors by hand. `python tools/snes_room_colors.py MOD.sfc` lists the vanilla maps a mod recolored.
+  `room_colors.json` beside the maps: a table of colors per place (one look, one group of tiles; `tools/color_grade.py`)
+  and the PR maps that use it. The table is fitted from the remaster's own painting of the room to the colors the mod's
+  SNES picture shows in the same cells (`fitted`), because the remaster paints some rooms in other colors than the
+  SNES had: vanilla's palette against the mod's would grade those wrong. It keeps the remaster's light and shade, leaves
+  a color that didn't change alone, and is dropped when it doesn't bring the room clearly nearer. A look the remaster
+  has painted itself in that group needs none (`own_look`). `room_pairs` {map: pairs} sets a room's colors by hand.
+  `python tools/snes_room_colors.py MOD.sfc` lists the vanilla maps a mod recolored.
+- The SNES picture of a room honors the priority bit: a BG2 tile with it (a column's shaft, a curtain, the dark beyond a
+  door) lies over a BG1 tile without it.
+- A converted room is drawn as far as the screen reaches from a cell the party can stand on (`SCREEN`), so high walls and
+  cliffs don't end in black, and the void's own tile reaches as far as the remaster's.
+- Which tile a cell gets (`snes_rooms.Model.stack`): a tile seen only in another atlas is drawn by the group's atlas that
+  holds the same picture (`twin`: the castles repeat most of theirs); furniture on BG2 comes from other cells with that
+  BG2 tile (`_over`); a ledge's see-through edge gets the wall behind it (`backed`). A copy of a room is void where the
+  remaster draws those cells in another of the vanilla map's rooms: `Builder.gaps` redraws the ones among changed cells.
+- What no rule knows, a mod sets by hand: `Builder.adjust_patch` (a copied room's cells) and `adjust_convert`.
 - **In the plugin** (FF IV, V, VI): `RoomColors.Install(harmony, file)` once and `RoomColors.Tick()` every frame. The
   atlases are repainted in place on the GPU (`PrKit/PaintedTextures.cs`) while the party is in such a room, and put back
   in the next. No picture ships. An add-on with room art of its own leaves a room to the mod while

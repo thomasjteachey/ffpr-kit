@@ -6,11 +6,14 @@ import json
 import os
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "tools")))
 import color_grade as G  # noqa: E402
+import numpy as np  # noqa: E402
 import prdata as P  # noqa: E402
 import snes_maps as SM  # noqa: E402
 import snes_room_colors as C  # noqa: E402
@@ -25,6 +28,11 @@ def tiles(image, name, first, count=1024):
 
 def one_layer(name, w, h):
     return {"type": "tilelayer", "name": name, "width": w, "height": h, "data": [9] * (w * h)}
+
+
+class Every:
+    """Every vanilla room's tiles, as far as a Model asks: the void's."""
+    void = staticmethod(lambda: {("m", 0)})
 
 
 class Colors(unittest.TestCase):
@@ -48,19 +56,35 @@ class Colors(unittest.TestCase):
             C.write(path, [])
             self.assertFalse(os.path.exists(path), "a build without such rooms leaves no old file")
 
-    def test_a_converted_rooms_colors(self):
-        class Look:                                     # the mod's cells: a blue floor where vanilla's is brown
-            def signature(self, a, b):
-                return ((60, 80, 130) if a else (0, 0, 0)) * 16
-        floor, void = (0, ("m", 5), 0, 0), (0, ("m", 1), 0, 0)
-        layers = {n: [[s[i] for s in (void, floor, floor, void)]] for i, n in enumerate(R.LAYERS)}
-        room = R.Room(4, 1, layers, [[1, 0, 0, 1]], 0)
-        known = {floor: (120, 85, 60) * 16, void: (16, 16, 16) * 16}
-        pairs, before, after = C.fitted([(room, 0, 0, [[0, 1, 1, 0]], None)], Look(), known)
-        self.assertEqual(sorted(pairs), [((16, 16, 16), (0, 0, 0), 32), ((120, 85, 60), (60, 80, 130), 32)],
-                         "the floor's color and the void's place, by how many blocks show them")
+    def test_a_rooms_colors(self):
+        """The remaster's yellow cave for the SNES's purple one, in a mod's green; its lamp, which the mod left alone; the void."""
+        yellow, dim, purple, green = (120, 100, 40), (60, 50, 20), (110, 80, 120), (40, 110, 40)
+        lamp, void = (250, 220, 120), (30, 22, 8)
+        own = np.array([yellow] * 40 + [dim] * 20 + [lamp] * 4 + [void] * 64, float)
+        was = np.array([purple] * 60 + [(240, 200, 100)] * 4 + [(0, 0, 16)] * 64, float)
+        now = np.array([green] * 60 + [(240, 200, 100)] * 4 + [(8, 8, 8)] * 64, float)
+        pairs, before, after = C.fitted([(own, was, now)])
+        to = {old: new for old, new, _ in pairs}
+        self.assertEqual({old: n for old, _, n in pairs}, {yellow: 40, dim: 20, lamp: 4, void: 64})
         self.assertLess(after, before)
-        self.assertEqual(C.fitted([(room, 0, 0, [[0, 1, 1, 0]], None)], Look(), {floor: (60, 80, 130) * 16})[0], [], "already so")
+        self.assertGreater(to[yellow][1], max(to[yellow][0], to[yellow][2]) + 30, "green")
+        self.assertLess(max(to[dim]), max(to[yellow]) - 30, "what the remaster drew darker stays darker")
+        self.assertEqual((to[lamp], to[void]), (lamp, (8, 8, 8)))
+        self.assertEqual(C.fitted([(own, was, was)])[0], [], "the game's own look")
+
+    def test_a_rooms_blocks(self):
+        class Look:
+            def signature(self, a, b):
+                return (a, a, b or 0) * 16
+        floor, other = (0, ("m", 5), 0, 0), (0, ("m", 9), 0, 0)
+        drawn = R.picture
+        R.picture = lambda cells, group: np.full((16, 48, 3), 7.0)
+        try:
+            own, was, now = C.blocks([[floor, other, floor]], "g", 1, 0, [[3, 4]], None, Look(), {floor: (1, 2, 3) * 16})
+        finally:
+            R.picture = drawn
+        self.assertEqual(own.shape, (16, 3), "the first column is outside the map, the second a tile the SNES has none for")
+        self.assertEqual((tuple(own[0]), tuple(was[0]), tuple(now[0])), ((7, 7, 7), (1, 2, 3), (4, 4, 0)))
 
     @unittest.skipUnless(HAVE, "needs pr/vanilla and the vanilla ROM")
     def test_a_vanilla_map_in_another_palette(self):
@@ -68,12 +92,15 @@ class Colors(unittest.TestCase):
         import ff6snes
         rom = bytearray(ff6snes.rom_bytes(P.VANILLA_ROM))
         van = bytes(rom)
-        self.assertEqual(C.recolored(van, us, van, maps=(176, 177)), {})
+        self.assertEqual(C.recolored(van, us, van, maps=(176, 177)), [])
+        self.assertFalse(C.own_look(van, us, 176, van, [177]), "the next room has its look")
         rom[us.props + 33 * 176 + 25] = 47
-        found = C.recolored(bytes(rom), us, van, maps=(176, 177))
-        self.assertEqual(list(found), [176])
-        rows = C.vanilla_rooms(found, {"Map_30670": 471}, van)
-        self.assertEqual([r[:3] for r in rows], [(471, "Map_30670", "176")], "map 214, its unused copy, doesn't keep it")
+        mod = bytes(rom)
+        self.assertEqual(C.recolored(mod, us, van, maps=(176, 177)), [176])
+        self.assertTrue(C.own_look(mod, us, 176, van, [176, 177]))
+        rooms = C.vanilla_rooms([176], van)
+        self.assertEqual({m: [r.pr for r in found] for m, found in rooms.items()}, {176: ["Map_30670"]},
+                         "map 214, its unused copy, doesn't keep it")
 
 
 class Redrawn(unittest.TestCase):
@@ -92,6 +119,88 @@ class Redrawn(unittest.TestCase):
         self.assertEqual([(t["image"], t["firstgid"]) for t in tm["tilesets"]], [("map105.png", 1), ("map024.png", 1025)])
         self.assertEqual([lay["data"][1] for lay in tm["layers"]], [0, 1025 + 147, 9, 0], "an atlas of no map of the group: kept")
         self.assertEqual(coll["layers"][0]["data"], [9, 0])
+
+    def test_a_high_wall_is_drawn_to_its_top(self):
+        class Look:
+            def signature(self, a, b):
+                return ((90, 80, 70) if a else (16, 16, 16)) * 16
+
+            def key(self, a, b):
+                return a
+        near = R._reached([[1, 1, 1, 1], [1, 1, 1, 0]], 2, 1)
+        self.assertEqual(near, {(1, 0), (2, 0), (3, 0), (1, 1), (2, 1), (3, 1)})
+        m = R.Model([], Every, None)
+        m.look, m.tiers = Look(), ["a tier"]
+        m.collision = lambda a, b, prop: 0 if a == 2 else 1
+        m.stack = lambda a, b, around, shape=None: ((0, ("m", a), 0, 0), 0)
+        room = m.convert([[0]] * 2 + [[1]] * 6 + [[2]])
+        self.assertEqual([row[0] for row in room.layers["GroundLayer"]], [("m", 0)] * 2 + [("m", 1)] * 6 + [("m", 2)],
+                         "and the void's own tile as far")
+        self.assertEqual([row[0] for row in room.collision], [1] * 8 + [0])
+
+    def test_the_wall_behind_a_ledge(self):
+        """A ledge's edge came from a room with the sky behind it; here the SNES has a wall there (its BG2)."""
+        class Look:
+            def signature(self, a, b):
+                return ((90, 80, 70) if b else (0, 0, 0)) * 16
+        half = bytes([200, 100, 50, 255] * 128 + [0] * 512)              # the ledge: its lower half (an atlas' rows go up)
+        sheet = b"".join(half[y * 64:y * 64 + 64] + bytes([90, 80, 70, 255] * 16) for y in range(16))
+        m = R.Model([], Every, "group")
+        m.look = Look()
+        layers = {n: [[0] * 3] for n in R.LAYERS}
+        layers["GroundLayer"] = [[("m", 1), ("m", 0), ("m", 0)]]
+        with mock.patch.object(R, "group_atlas", lambda group, name: (32, 16, sheet)), \
+                mock.patch.object(Every, "void", staticmethod(lambda: set())):
+            self.assertEqual(sorted(m._open((0, ("m", 0), 0, 0))), list(range(8)))
+            self.assertEqual(m.backed([[1, 2, 3]], [[5, 5, 0]], layers), {(1, 0): ("m", 1)}, "but the sky stays the sky")
+
+    def test_the_same_picture_in_the_groups_atlas(self):
+        """A tile only another atlas has been seen with is drawn by the group's own atlas where that holds its picture."""
+        def tiles(*colors):
+            return 16 * len(colors), 16, b"".join(bytes([*c, 255]) * 16 for _ in range(16) for c in colors)
+        here, there = tiles((10, 10, 10), (200, 0, 40)), tiles((201, 1, 40), (0, 0, 255))
+        m = R.Model([], None, "group")
+        m.textures = {"here"}
+        carpet, water = (0, ("there", 0), 0, 0), (0, ("there", 1), 0, 0)
+        m.shows = lambda a, b, ok=None: ok or m.ok
+        m._ruled = lambda a, b, around, shape, vis, ok: (carpet, 1) if ok(carpet) else ((0, ("here", 0), 0, 0), 2)
+        with mock.patch.object(R, "group_atlas", lambda group, name: here), \
+                mock.patch.object(R, "atlas", lambda name: there), \
+                mock.patch.object(R, "_group_entry", lambda name, group: {"name": name}), \
+                mock.patch.dict(R._tiles_of, clear=True), mock.patch.dict(R._twins_of, clear=True):
+            self.assertEqual((m.twin(("there", 0)), m.twin(("there", 1)), m.twin(0)), (("here", 1), None, 0))
+            self.assertFalse(m.twins_ok(water))
+            self.assertEqual(m.stack(1, 2, None), ((0, ("here", 1), 0, 0), 1), "better known than BG1 alone")
+
+    def test_a_table_on_the_back_layer(self):
+        """A cell known by its BG1 tile alone takes what other cells with its BG2 tile have over them."""
+        class Look:
+            def signature(self, a, b):
+                return ((90, 80, 70) if b else (0, 0, 0)) * 16
+
+            def key(self, a, b):
+                return a, b
+        tier = R.Tiles()
+        table = ("m", 9)
+        for a, over in ((3, table), (4, table), (5, ("m", 8)), (6, ("m", 0)), (7, ("m", 0)), (8, ("m", 0))):   # 0: the void's black
+            tier.add(a, 7, (0,) * 4, 0, (0, ("m", a), 0, over), 0)
+        tier.add(1, 0, (0,) * 4, 0, (0, ("m", 1), 0, 0), 0)
+        every = R.Tiles()
+        every.void = Every.void
+        m = R.Model([(("sets", 0), tier)], every, None, look=Look())
+        self.assertEqual(m.stack(1, 7, None), ((0, ("m", 1), 0, table), 2))
+        self.assertEqual(m.stack(1, 6, None)[0], (0, ("m", 1), 0, 0), "a BG2 tile no room has")
+
+    def test_a_copy_without_the_rooms_beside(self):
+        """The remaster splits a map into rooms: cells the mod kept are void on the copy of another room."""
+        import mod_maps
+        void, floor = ("m", 0), ("m", 1)
+        base = [[((0, r, 0, 0), 1) for r in row] for row in ([floor, void, floor, void, void],)]
+        b = mod_maps.Builder.__new__(mod_maps.Builder)
+        b.R = types.SimpleNamespace(pr_cells=lambda pr: (base, None))
+        mdl = types.SimpleNamespace(every=Every, drawn=lambda a, b: a != 0)
+        pair = types.SimpleNamespace(pr="a", dx=0, dy=0)
+        self.assertEqual(b.gaps(mdl, pair, [(0, 0), (2, 0)], [[1, 1, 1, 1, 0]], None), [(1, 0)], "among the changed ones only")
 
     def test_a_gap_in_a_wall_is_that_wall(self):
         wall, floor = ("m", 7), ("m", 2)

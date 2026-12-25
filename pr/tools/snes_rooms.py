@@ -48,6 +48,8 @@ LAYERS = ("BottomLayer", "GroundLayer", "UpperLayer", "CeilLayer")
 RES = "Assets/GameAssets/Serial/Res/Map"
 MASTER = "Assets/GameAssets/Serial/Data/Master"
 FLIPS = 0xE0000000   # Tiled's flip bits on a gid
+TWIN = 3        # two tiles whose pixels differ by less on average (of 255, by alpha) are one picture
+DARK = 40           # an SNES picture with no brighter color shows nothing: the void around a room
 
 
 # --- SNES side -------------------------------------------------------------------------------------
@@ -142,13 +144,20 @@ _reach = {}           # samples() key -> the PR map it read (_cells), or absent
 _reach_log = None     # a list while a learning step records
 
 
+def _back_to_front(b, a, forms):
+    """BG2's and BG1's tile as the SNES draws them: [(tile, its formations, the priority bit of the quarters to draw)]."""
+    return [(tile, form, front) for front in (0, 1) for tile, form in ((b, forms[1]), (a, forms[0]))
+            if tile is not None and 0 <= tile < 256]
+
+
 class Look:
     """What an SNES map's tiles look like: its graphics sets in VRAM as the field code loads them
     (C0/2690: set 0 at chars 0-255, 1 at 256-383, 2 at 384-511, 3 at 512-767; data DF/DB00 + the
     3-byte pointers at the ROM's gfx_ptrs), its palette (props byte 25: 128 colours at `palettes`)
     and its two tilesets' 16x16 formations (DF/BA00). `cell(a, b)`: the 16x16 picture of a cell (BG2
-    tile b under BG1 tile a) as RGB bytes, black where both are clear; `key(a, b)` a short hash of
-    it: two cells with one key look the same on the SNES, whatever their tile numbers."""
+    tile b under BG1 tile a, but over it where only b has the priority bit: a pillar's shaft, the
+    dark past a door) as RGB bytes, black where both are clear; `key(a, b)` a short hash of it: two
+    cells with one key look the same on the SNES, whatever their tile numbers."""
 
     def __init__(self, rom, m, t=None):
         t = t or SM.US
@@ -183,12 +192,12 @@ class Look:
         k = (a, b)
         if k not in self._cells:
             img = [bytes(3)] * 256
-            for tile, form in ((b, self.forms[1]), (a, self.forms[0])):
-                if tile is None or not 0 <= tile < 256:
-                    continue
+            for tile, form, front in _back_to_front(b, a, self.forms):
                 f = form[tile]
                 for q in range(4):
                     w = f[q] | f[q + 4] << 8
+                    if w >> 13 & 1 != front:
+                        continue
                     px = self._char(w & 0x3FF)
                     pal = (w >> 10 & 7) * 16
                     for y in range(8):
@@ -348,6 +357,15 @@ class Tiles:
         self.cells += 1
         if group:
             self.groups[group] += 1
+
+    def void(self):
+        """The tiles that alone make a cell the SNES shows dark."""
+        if not hasattr(self, "_void"):
+            self._void = set()
+            for key, counter in self.vis.items():
+                if max(self.signatures.get(key) or (255,)) < DARK:
+                    self._void |= {refs.pop() for refs in ({r for r in stack if r} for stack in counter) if len(refs) == 1}
+        return self._void
 
     def merge(self, other):
         for n in self.TABLES:
@@ -629,6 +647,11 @@ def vanilla():
     return _vanilla
 
 
+def _rank(stack, how):
+    """How well a rule of Model's knows a cell: 0 its neighbours too, 1 its picture, 2 its two tiles, 3 BG1's alone."""
+    return 9 if stack is None else 1 if how >= 30 else (0, 2, 3)[how % 3]
+
+
 class Model:
     """A room's converter: tiers of Tiles (closest look first) writing into one map group. A tile
     no tier shows is drawn as the most alike tile that one does (`formation`: the room's SNES
@@ -641,17 +664,55 @@ class Model:
         self.cells = sum(t.cells for _, t in tier_tiles)
         self.formation = formation
         self.look = look               # the room's own Look: cells matched by their SNES picture
-        self._alike, self._near, self._within = {}, {}, {}
+        self._alike, self._near, self._within, self._opened, self._overs = {}, {}, {}, {}, {}
 
     def ok(self, stack):
         return self.textures is None or all(not r or r[0] in self.textures for r in stack)
+
+    def twin(self, ref):
+        """`ref` in this group: itself, or the same picture (as good as) in one of its atlases (the remaster's castles
+        repeat most of their tiles in atlases of their own), or None."""
+        if not ref or self.textures is None or ref[0] in self.textures:
+            return ref
+        twins = _twins_of.setdefault((self.group, frozenset(self.textures)), {})
+        if ref not in twins:
+            import numpy as np
+            if None not in twins:
+                own = [((name, n), px) for name in sorted(self.textures) if _group_entry(name, self.group)     # a map can load it
+                       for n, px in _atlas_tiles(group_atlas(self.group, name))]
+                pictures = np.array([px for _, px in own]).reshape(-1, 256, 4)
+                twins[None] = [k for k, _ in own], pictures, pictures.mean(1)
+            refs, pictures, means = twins[None]
+            if ref[0] not in _tiles_of:
+                # "tileset" is another image in each group
+                _tiles_of[ref[0]] = {} if ref[0] == "tileset" else dict(_atlas_tiles(atlas(ref[0])))
+            mine, twins[ref] = _tiles_of[ref[0]].get(ref[1]), None
+            if mine is not None and refs:
+                near = np.flatnonzero(np.abs(means - mine.mean(0)).mean(1) <= TWIN)      # no other can be
+                if len(near):
+                    far = np.abs(pictures[near] - mine).mean((1, 2))
+                    if far.min() <= TWIN:
+                        twins[ref] = refs[int(near[far.argmin()])]
+        return twins[ref]
+
+    def twins_ok(self, stack):
+        return all(not r or self.twin(r) for r in stack)
+
+    def shows(self, a, b, ok=None):
+        """ok() (or that `ok`) for a cell: where the SNES shows more than the dark, a stack that is only the void's tile
+        isn't one (no tile at all can be: the sky behind the map)."""
+        ok = ok or self.ok
+        if not self.look or max(self.look.signature(a, b)) < 96:
+            return ok
+        void = self.every.void()
+        return lambda stack: ok(stack) and (not any(stack) or any(r and r not in void for r in stack))
 
     def within(self, atlases):
         """This model drawing with `atlases` only (those a map loads already)."""
         atlases = frozenset(atlases)
         if atlases not in self._within:
             m = copy.copy(self)
-            m.textures, m._alike, m._near, m._within = atlases, {}, {}, {}
+            m.textures, m._alike, m._near, m._within, m._overs = atlases, {}, {}, {}, {}
             m.__dict__.pop("_pics", None)
             self._within[atlases] = m
         return self._within[atlases]
@@ -666,7 +727,7 @@ class Model:
                 return s2, how2
         return s, how
 
-    def _stack(self, a, b, around, shape=None):
+    def _stack(self, a, b, around, shape=None, ok=None):
         """Each rule over every tier before the next, looser rule: an exact (BG1, BG2) pair from a
         room with the same tilesets beats BG1 alone from one with the same graphics (BG2 can carry
         the wall). Rules that read BG2 only from tiers that share the BG2 tileset."""
@@ -679,7 +740,7 @@ class Model:
                 if table != "single" and key[0] == "bg1":
                     continue
                 c = t._get(table, k, self.exclude.get(key))
-                st = _most(c, self.ok) if c else None
+                st = _most(c, ok or self.ok) if c else None
                 if st is not None:
                     return st, how + 3 * i
         return None, 99
@@ -697,7 +758,7 @@ class Model:
             self._alike[a] = out
         return self._alike[a]
 
-    def _visual(self, vis, shape):
+    def _visual(self, vis, shape, ok=None):
         """A stack for a cell by its SNES picture (with which neighbours are walls, then alone): in
         the rooms that look like this one first (tier by tier), then in every vanilla room."""
         sources = [(key, t) for key, t in self.tiers] + [(None, self.every)]
@@ -706,7 +767,7 @@ class Model:
                 continue
             for i, (key, t) in enumerate(sources):
                 c = t._get(table, k, self.exclude.get(key))
-                st = _most(c, self.ok) if c else None
+                st = _most(c, ok or self.ok) if c else None
                 if st is not None:
                     return st, how + (2 if key is None else 0)
         return None, 99
@@ -742,19 +803,64 @@ class Model:
             self._near[vis] = best[1] if best and (cap is None or best[0] <= cap) else None
         return self._near[vis]
 
+    def _over(self, b, ok):
+        """The upper layers' tiles most vanilla cells with BG2 tile b have, whatever their BG1 (a table, a column)."""
+        if (b, ok) not in self._overs:
+            void, seen, count = set(self.every.void()), collections.defaultdict(set), collections.Counter()
+            for i, (key, t) in enumerate(self.tiers):
+                if key[0] == "bg1" or not hasattr(t, "pair"):
+                    continue
+                if not hasattr(t, "_by_bg2"):
+                    t._by_bg2 = collections.defaultdict(list)
+                    for a2, b2 in t.pair:
+                        t._by_bg2[b2].append(a2)
+                for a2 in t._by_bg2.get(b, ()):
+                    for st, n in (t._get("pair", (a2, b), self.exclude.get(key)) or {}).items():
+                        over = (0, 0) + st[2:]
+                        if any(over) and not void.intersection(over) and ok(over):
+                            seen[over].add(a2)
+                            count[over] += n
+                if count:
+                    break
+            self._overs[b, ok] = max(count, key=lambda o: (len(seen[o]), count[o], str(o)), default=None)
+        return self._overs[b, ok]
+
+    def _beside(self, a, b):
+        """Whether BG2 tile b shows in a cell with BG1 tile a, in more than a corner."""
+        both, alone = self.look.signature(a, b), self.look.signature(a, None)
+        return sum(sum(abs(both[i + k] - alone[i + k]) for k in range(3)) >= 48 for i in range(0, 48, 3)) >= 3
+
+    def _known(self, a, b, around, shape, vis, ok):
+        """The rules that know the cell; one that knows its BG1 tile alone takes what BG2 has over it from other cells."""
+        s, how = self._ruled(a, b, around, shape, vis, ok)
+        if s is not None and how < 30 and how % 3 == 2 and b is not None and self.look and not any(s[2:]) and self._beside(a, b):
+            over = self._over(b, self.ok) or self._over(b, self.twins_ok)
+            if over:
+                s = s[:2] + tuple(self.twin(r) for r in over[2:])
+        return s, how
+
+    def _ruled(self, a, b, around, shape, vis, ok):
+        s, how = self._stack(a, b, around, None, ok) if around else (None, 99)
+        if s is not None and how % 3 == 0:
+            return s, how
+        if vis is not None:
+            s, how = self._visual(vis, shape, ok)
+            if s is not None:
+                return s, how
+        return self._stack(a, b, None, shape, ok)
+
     def stack(self, a, b, around, shape=None):
         """The rules in order: the BG1 tile with its 4 neighbours (same look); the cell's SNES picture
         (with which neighbours are walls, then alone: any vanilla room); the tile rules (`_stack`);
+        a better one of these from a room of another atlas, where this group has the same tiles (`twin`);
         the nearest picture; the most alike tile."""
-        s, how = self._stack(a, b, around, None) if around else (None, 99)
-        if s is not None and how % 3 == 0:
-            return s, how
+        ok = self.shows(a, b)
         vis = self.look.key(a, b) if self.look else None
-        if vis is not None:
-            s, how = self._visual(vis, shape)
-            if s is not None:
-                return s, how
-        s, how = self._stack(a, b, None, shape)
+        s, how = self._known(a, b, around, shape, vis, ok)
+        if self.group and self.textures is not None and _rank(s, how):
+            s2, how2 = self._known(a, b, around, shape, vis, self.shows(a, b, self.twins_ok))
+            if _rank(s2, how2) < _rank(s, how):
+                s, how = tuple(self.twin(r) for r in s2), how2
         if s is None and vis is not None:
             sig = self.look.signature(a, b)
             if not any(sig):                # black: nothing is drawn there
@@ -764,7 +870,7 @@ class Model:
                 return s, 40
         if s is None:
             for k in self.alike(a):
-                s, how = self._stack(k, b, None)
+                s, how = self._stack(k, b, None, None, ok)
                 if s is not None:
                     return s, 50 + how
         return s, how
@@ -779,18 +885,24 @@ class Model:
 
     def convert(self, bg1, bg2=None, props=None, trim=3):
         """A room's PR layers (refs) and collision from its BG1 (and BG2) rows; `props`: its
-        tile_props. Cells more than `trim` tiles from anywhere walkable are left empty (the void
-        around a room: the map's backdrop colour, as the PR leaves it; None keeps them)."""
+        tile_props. Cells more than `trim` tiles from anywhere walkable are left empty (None keeps
+        them), but not a high wall or the rock between two paths, where the screen reaches it and the
+        room's look is known; nor the void's own tile, which the PR draws just as far."""
         h, w = len(bg1), len(bg1[0])
         layers = {n: [[0] * w for _ in range(h)] for n in LAYERS}
         coll = [[self.collision(bg1[y][x], bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None,
                                 props[bg1[y][x]] if props else None) for x in range(w)] for y in range(h)]
-        shown = None
+        shown, void = None, set()
         if trim is not None:
             walk = [(x, y) for y in range(h) for x in range(w) if coll[y][x] == 0]
             shown = {(x + a, y + b) for x, y in walk for a in range(-trim, trim + 1) for b in range(-trim, trim + 1)}
+            if self.look and self.tiers:
+                far = _reached(coll, *self.SCREEN) - shown
+                void = {(x, y) for x, y in far if not self.drawn(
+                    bg1[y][x], bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None)}
+                shown |= far
         unknown = guessed = 0
-        holes = []
+        holes, dark = [], collections.Counter()
         for y in range(h):
             for x in range(w):
                 if shown is not None and (x, y) not in shown:
@@ -798,12 +910,21 @@ class Model:
                     continue
                 b = bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None
                 s, how = self.stack(bg1[y][x], b, _around(bg1, x, y), _shape(bg1, props, x, y))
+                if (x, y) in void:
+                    coll[y][x] = 1
+                    if s is None or any(r and r not in self.every.void() for r in s):
+                        continue
+                    void.discard((x, y))
+                    dark[s] += 1
                 if s is None:
                     holes.append((x, y))
                     continue
                 guessed += how in (2, 5, 8, 11, 32, 33, 40) or how >= 50
                 for n, v in zip(LAYERS, s):
                     layers[n][y][x] = v
+        for x, y in void if dark else ():
+            for n, v in zip(LAYERS, _most(dark)):
+                layers[n][y][x] = v
         for (x, y), s in self.filled(holes, layers, coll, shown).items():
             if s is None:
                 unknown += 1
@@ -811,28 +932,83 @@ class Model:
             guessed += 1
             for n, v in zip(LAYERS, s):
                 layers[n][y][x] = v
+        for (x, y), ref in self.backed(bg1, bg2, layers).items():
+            layers[LAYERS[0]][y][x] = ref
         room = Room(w, h, layers, coll, unknown, guessed)
         room.shown = len(shown & {(x, y) for y in range(h) for x in range(w)}) if shown is not None else w * h
         return room
 
+    SCREEN = 10, 8  # how far from the party the screen reaches, in cells
+
+    def drawn(self, a, b):
+        """Whether the SNES shows something in a cell: not one dark color, the void around a room."""
+        sig = self.look.signature(a, b)
+        return max(sig) >= DARK or any(max(sig[i::3]) != min(sig[i::3]) for i in range(3))
+
     FILL = 3        # how far a cell without a tile looks for one
 
     def filled(self, holes, layers, coll, shown):
-        """{a cell no rule has a tile for: the stack of the nearest cell that is as walkable, its own row's first, or
-        None}: a gap in a wall is that wall, not black."""
+        """{a cell no rule has a tile for: the stack of the nearest cell, its own row's first, or None}: a gap in a wall
+        is that wall, not black. One as walkable, if there is one near."""
         h, w = len(coll), len(coll[0])
         out, holes = {}, set(holes)
+        steps = [(d * s, 0) for d in range(1, self.FILL + 1) for s in (-1, 1)] + \
+                [(0, d * s) for d in range(1, self.FILL + 1) for s in (-1, 1)]
         for x, y in holes:
-            out[x, y] = None
-            for ax, ay in [(d * s, 0) for d in range(1, self.FILL + 1) for s in (-1, 1)] + \
-                          [(0, d * s) for d in range(1, self.FILL + 1) for s in (-1, 1)]:
-                qx, qy = x + ax, y + ay
-                if not (0 <= qx < w and 0 <= qy < h) or (qx, qy) in holes or (shown is not None and (qx, qy) not in shown):
+            near = [(tuple(layers[n][y + b][x + a] for n in LAYERS), (coll[y + b][x + a] == 0) == (coll[y][x] == 0))
+                    for a, b in steps if 0 <= x + a < w and 0 <= y + b < h and (x + a, y + b) not in holes
+                    and (shown is None or (x + a, y + b) in shown)]
+            near = [(s, same) for s, same in near if any(s)]
+            out[x, y] = next((s for s, same in near if same), near[0][0] if near else None)
+        return out
+
+    def _open(self, stack):
+        """The 4x4 blocks (0-15, as Look.signature's) a stack's tiles leave see-through."""
+        if stack not in self._opened:
+            import numpy as np
+            solid = np.zeros((4, 4))
+            for ref in stack:
+                a = group_atlas(self.group, ref[0]) if ref and self.group else None
+                if ref and a is None:       # no picture of it: taken as whole
+                    solid[:] = 1
+                elif ref:
+                    cols, n = a[0] // 16, ref[1] & ~FLIPS
+                    alpha = np.frombuffer(a[2], np.uint8).reshape(a[1], a[0], 4)[::-1, :, 3]    # from the top
+                    tile = alpha[n // cols * 16:n // cols * 16 + 16, n % cols * 16:n % cols * 16 + 16]
+                    solid = np.maximum(solid, tile.reshape(4, 4, 4, 4).mean((1, 3)) / 255)
+            self._opened[stack] = frozenset(int(i) for i in np.flatnonzero(solid.ravel() < .5))
+        return self._opened[stack]
+
+    def backed(self, bg1, bg2, layers):
+        """{a cell: the tile to put behind it}: a ledge's edge the mod sets before a rock wall came from a room with the
+        sky there, and is clear where the SNES shows the wall (its BG2). The near cell most like it there gives its tile."""
+        if not self.look:
+            return {}
+        h, w = len(bg1), len(bg1[0])
+        stack = [[tuple(layers[n][y][x] for n in LAYERS) for x in range(w)] for y in range(h)]
+
+        def picture_at(x, y):
+            return self.look.signature(bg1[y][x], bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None)
+        out, void = {}, self.every.void()
+        for y in range(h):
+            for x in range(w):
+                if stack[y][x][0] or not any(stack[y][x]) or not self._open(stack[y][x]):
                     continue
-                s = tuple(layers[n][qy][qx] for n in LAYERS)
-                if any(s) and (coll[qy][qx] == 0) == (coll[y][x] == 0):
-                    out[x, y] = s
-                    break
+                sig = picture_at(x, y)
+                gaps = [i for i in self._open(stack[y][x]) if max(sig[3 * i:3 * i + 3]) >= DARK]
+                if len(gaps) < 2:
+                    continue
+                best = None
+                for b in range(max(0, y - self.FILL), min(h, y + self.FILL + 1)):
+                    for a in range(max(0, x - self.FILL), min(w, x + self.FILL + 1)):
+                        ref = next((r for r in stack[b][a] if r and r not in void and not self._open((r,))), None)
+                        if ref:
+                            other = picture_at(a, b)
+                            far = sum(abs(sig[k] - other[k]) for i in gaps for k in range(3 * i, 3 * i + 3))
+                            if best is None or (far, abs(a - x) + abs(b - y)) < best[0]:
+                                best = (far, abs(a - x) + abs(b - y)), ref
+                if best:
+                    out[x, y] = best[1]
         return out
 
     def coverage(self, rows, group):
@@ -843,6 +1019,21 @@ class Model:
         return sum(n for a, n in counts.items()
                    if any(c and any(ok(st) for st in c)
                           for c in (t._get("single", a, self.exclude.get(key)) for key, t in self.tiers)))
+
+
+def _reached(coll, dx, dy):
+    """The cells within dx across and dy down of a walkable one."""
+    import numpy as np
+    near = np.array(coll) == 0
+    for axis, n in ((1, dx), (0, dy)):
+        out = near.copy()
+        for k in range(1, n + 1):
+            a, b = [slice(None)] * 2, [slice(None)] * 2
+            a[axis], b[axis] = slice(k, None), slice(None, -k)
+            out[tuple(a)] |= near[tuple(b)]
+            out[tuple(b)] |= near[tuple(a)]
+        near = out
+    return {(int(x), int(y)) for y, x in zip(*np.nonzero(near))}
 
 
 def model(rom, m, props=SM.PROPS, group=None, exclude_map=None, min_cells=200, rows=None, t=None, rows2=None):
@@ -1413,6 +1604,24 @@ GAME = os.environ.get("FF6_PR_DIR") or r"D:/SteamLibrary/steamapps/common/FINAL 
 _atlas = {}
 
 
+_tiles_of = {}      # atlas -> {tile number: its pixels}
+_twins_of = {}      # (map group, its atlases) -> {None: their tiles, a ref of another's: its twin} (Model.twin)
+
+
+def _atlas_tiles(texture):
+    """(tile number, its 256 pixels) of an atlas texture, without the empty ones."""
+    if texture is None:
+        return
+    import numpy as np
+    w, h, rgba = texture
+    sheet = np.frombuffer(rgba, np.uint8).reshape(h, w, 4)[::-1]       # Tiled counts tiles from the top
+    for y in range(h // 16):
+        for x in range(w // 16):
+            px = sheet[y * 16:y * 16 + 16, x * 16:x * 16 + 16]
+            if px[..., 3].any():        # colors by their alpha: what shows
+                yield y * (w // 16) + x, np.dstack([px[..., :3] * (px[..., 3:] / 255), px[..., 3]]).reshape(256, 4).astype(np.float32)
+
+
 def group_atlas(group, name, game=GAME):
     """An atlas texture (w, h, rgba) as a map group has it: "tileset" is another image in each of 12 groups."""
     import pr_images
@@ -1447,27 +1656,12 @@ def atlas(name, game=GAME):
     return _atlas.get(name)
 
 
-def render(cells, path, coll=None, scale=1, tint=False, box=None, group=None):
-    """A PNG of map cells: `cells` rows of ref stacks (or a Room, or a PR map name), drawn Bottom to
-    Ceil; with `tint`, blocked cells (`coll` rows) tinted red; `box` (x0, y0, x1, y1): only those
-    cells; `group`: the map group whose atlases they are (a PR map name knows its own). Needs numpy
-    (any Python that has it)."""
+def picture(cells, group=None):
+    """Map cells (rows of ref stacks) as the remaster draws them, Bottom to Ceil: an array of rows of RGB, 16 a cell;
+    `group`: the map group whose atlases they are."""
     import numpy as np
-    import pr_images
-    if isinstance(cells, str):
-        group = group or group_of(cells)
-        rows, _ = pr_cells(cells)
-        cells, coll = [[r[0] for r in row] for row in rows], [[r[1] for r in row] for row in rows]
-    elif isinstance(cells, Room):
-        coll = coll or cells.collision
-        cells = [[tuple(cells.layers[n][y][x] for n in LAYERS) for x in range(cells.width)] for y in range(cells.height)]
-    if box:
-        x0, y0, x1, y1 = box
-        cells = [row[x0:x1] for row in cells[y0:y1]]
-        coll = [row[x0:x1] for row in coll[y0:y1]] if coll else None
     h, w = len(cells), len(cells[0])
-    img = np.zeros((h * 16, w * 16, 4), dtype=np.float32)
-    img[..., 3] = 255
+    img = np.zeros((h * 16, w * 16, 3), dtype=np.float32)
     tiles = {}
 
     def tile(ref):
@@ -1490,18 +1684,41 @@ def render(cells, path, coll=None, scale=1, tint=False, box=None, group=None):
     for y in range(h):
         for x in range(w):
             for ref in cells[y][x]:
-                if not ref:
-                    continue
-                t = tile(ref)
+                t = tile(ref) if ref else None
                 if t is None:
                     continue
                 al = t[..., 3:4] / 255
                 dst = img[y * 16:y * 16 + 16, x * 16:x * 16 + 16]
-                dst[..., :3] = dst[..., :3] * (1 - al) + t[..., :3] * al
-            if tint and coll and coll[y][x] != 0:
-                dst = img[y * 16:y * 16 + 16, x * 16:x * 16 + 16]
-                dst[..., 0] = dst[..., 0] * 0.6 + 255 * 0.4
-    out = img.clip(0, 255).astype(np.uint8)
+                dst[...] = dst * (1 - al) + t[..., :3] * al
+    return img
+
+
+def render(cells, path, coll=None, scale=1, tint=False, box=None, group=None):
+    """A PNG of map cells: `cells` rows of ref stacks (or a Room, or a PR map name), drawn Bottom to
+    Ceil; with `tint`, blocked cells (`coll` rows) tinted red; `box` (x0, y0, x1, y1): only those
+    cells; `group`: the map group whose atlases they are (a PR map name knows its own). Needs numpy
+    (any Python that has it)."""
+    import numpy as np
+    import pr_images
+    if isinstance(cells, str):
+        group = group or group_of(cells)
+        rows, _ = pr_cells(cells)
+        cells, coll = [[r[0] for r in row] for row in rows], [[r[1] for r in row] for row in rows]
+    elif isinstance(cells, Room):
+        coll = coll or cells.collision
+        cells = [[tuple(cells.layers[n][y][x] for n in LAYERS) for x in range(cells.width)] for y in range(cells.height)]
+    if box:
+        x0, y0, x1, y1 = box
+        cells = [row[x0:x1] for row in cells[y0:y1]]
+        coll = [row[x0:x1] for row in coll[y0:y1]] if coll else None
+    img = picture(cells, group)
+    if tint and coll:
+        for y, row in enumerate(coll):
+            for x, blocked in enumerate(row):
+                if blocked != 0:
+                    dst = img[y * 16:y * 16 + 16, x * 16:x * 16 + 16]
+                    dst[..., 0] = dst[..., 0] * 0.6 + 255 * 0.4
+    out = np.dstack([img.clip(0, 255), np.full(img.shape[:2], 255.0)]).astype(np.uint8)
     if scale != 1:
         out = out[::int(1 / scale), ::int(1 / scale)] if scale < 1 else out.repeat(scale, 0).repeat(scale, 1)
     with open(path, "wb") as f:
@@ -1703,12 +1920,14 @@ def snes_colors(rom, m, bg1=None, bg2=None, t=None, box=None):
     else:
         x0, y0, x1, y1 = 0, 0, len(rows0[0]), len(rows0)
     img = np.zeros(((y1 - y0) * 16, (x1 - x0) * 16), dtype=np.uint8)
-    for rows, form in layers:
+    for front, (rows, form) in ((front, layer) for front in (0, 1) for layer in layers):
         for y in range(y0, min(y1, len(rows))):
             for x in range(x0, min(x1, len(rows[0]))):
                 f = form[rows[y][x]]
                 for q in range(4):
                     w = f[q] | f[q + 4] << 8
+                    if w >> 13 & 1 != front:
+                        continue
                     px = char(w & 0x3FF)
                     if w & 0x4000:
                         px = px[:, ::-1]
