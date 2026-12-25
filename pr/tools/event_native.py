@@ -307,6 +307,10 @@ class Comparison:
             if (mod_at, base_at) in done:
                 continue
             done.add((mod_at, base_at))
+            if mod_at in self.joins:
+                run, y = self.joins[mod_at]
+                if (run.steps[y].ins.off, run.steps[y].stack) == base_at:
+                    continue                # the very commands compared already
             b = flatten(base, *base_at, mode, known=self.known, whole=self.whole)
             a = self._path(mod_at, b, mode)
             run, on = Run(b, came), self._maps(a, here)
