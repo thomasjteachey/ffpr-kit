@@ -38,6 +38,8 @@ why).
 `columns` and `native` report candidates: a porter or a mod may leave something on purpose. `compare` reports facts
 about the SNES game (it found that FF V's `gil_add` gives ten times its operand).
 
+`lint` also reports a script's fight (`Encount`) whose party has no row in `monster_party.csv`.
+
 ## Wiring a mod
 
     PROFILE = gate.Profile("my-mod", __file__, PR, SEEDS, make, open_port,

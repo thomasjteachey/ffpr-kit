@@ -343,6 +343,7 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_ca
     listed in battle_script/keys/vanilla_ai_remnants.json. Returns log lines."""
     import port_chests
     import pr_script as Sc
+    from port_monster_ext import KEPT_ROUTINES      # a boss with vanilla's AI goes on with these
     host_entrance_calls = host_entrance_calls or {}
     plugin_monsters = set(plugin_monsters)
     akeys, keys, out = port_chests.asset_keys(), {}, []
@@ -354,7 +355,7 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_ca
     for name in sorted(origins.keys() | host_entrance_calls.keys()):
         s = origins.get(name, {"monsters": (), "events": {}, "ops": ()})
         mons = s["monsters"]
-        if name not in host_entrance_calls and (not mons or not all(m in plugin_monsters for m in mons)):
+        if name in KEPT_ROUTINES or name not in host_entrance_calls and (not mons or not all(m in plugin_monsters for m in mons)):
             continue
         called = set()
         for m in mons:

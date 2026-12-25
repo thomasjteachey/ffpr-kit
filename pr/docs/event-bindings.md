@@ -150,6 +150,40 @@ returns the scripts to ship. `Routes.spawns()`, `owned()`, `rooms(kind)`,
 and `retired()` give a builder what to stage, skip, pin and unregister. T-Edition's is `data/ted_event_bindings.json`, staged by
 `ted_events.stage_route_spawns` and `ted_quests`.
 
+## Scenes a mod changed only in part (`tools/event_native.py`, 2026-12-24)
+
+A mod's ROM holds the whole event even where it changed one line of it, and a translation of the
+whole event loses what only the remaster's scripts do (their own story flags, split rooms, staging).
+A builder that wires a mod's event over a script of the remaster's asks first:
+
+    scenes = event_native.Scenes(program, vanilla, make_translator, owned=...)
+    kept = scenes.take(entry, vanilla_entry, script, snes_map, room, layer, action)
+    ...                             # None: the builder wires its translation, else the trigger keeps its script
+    scenes.finish()                 # -> [(name, script, room)] to ship: the changed remaster scripts and what they lead to
+    scenes.rows                     # each decision, for the mod's report and tests
+
+- `keep`: only staging differs, the remaster's script stays. `edit`: the mod's steps go into it (another
+  line, item or battle in its place, a removed step taken out, added steps in a block with a jump there and
+  back). `replace`: the mod rewrote the scene, and `lost` lists the story steps (flags, battles, warps, joins,
+  items) that the translation no longer does. A mod keeps the rows and fails its tests on a loss without a
+  written reason.
+- A mod's new event that goes on with vanilla's is translated up to there: `scenes.native()` is the script it goes
+  on with.
+- "Ask something before the remaster's innkeeper" needs nothing of its own: a question the mod puts in front
+  of vanilla's event is an `edit`, whose "no" goes on in the remaster's script.
+- Where the remaster gave an event's two ways two rooms (a town on fire and the same town at peace), the
+  room's script tells which way it has, and the mod's change of the other way is left out.
+- `tells` knows a remaster script as an event's by a line the event can open with, where the place and the look don't
+  say it: a rider the remaster moved, a room of the world the map's doors don't lead from.
+- NPCs added for a scene that stayed the remaster's are for nothing: `event_bindings.idle_actors` finds them.
+- `snes_maps.own_rooms` keeps an event out of another town's rooms that are only drawn like its own.
+
+**Story fights** (`port_events.story_parties` / `refight`, `port_monster_ext`): a mod can give a boss a new
+monster number and leave the event as it was. Vanilla's number is another monster then, and the remaster's
+scene, which names its party, fights that one. With `event_formations` in the profile the port makes
+a party for each such formation (vanilla's own look, song and escape rule), and `refight` puts it into every script of the
+remaster's that starts the old one.
+
 ## Mod build integration
 
 An adapter can export `rooms` as a mapping of room names to `(map_group, map_folder)`,
