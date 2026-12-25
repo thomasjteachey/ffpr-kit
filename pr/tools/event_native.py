@@ -342,8 +342,7 @@ class Comparison:
         a = flatten(self.prog, *at, mode, known=self.known, whole=self.whole)
         theirs, best = {(s.ins.name, s.ins.off) for s in b}, _likeness(a, b)
         told = collections.Counter(_key_of(s.ins) for s in b if not staging(s.ins))
-        everything = _most(b, told)
-        while best < everything:
+        while True:
             top = None
             for s in a:
                 if s.ins.flow in ("cond", "choice") and s.ins.off not in taken and (s.ins.name, s.ins.off) not in theirs:
@@ -353,12 +352,9 @@ class Comparison:
                         floor = top[0] if top else best
                         if _most(other, told) > floor and (like := _likeness(other, b)) > floor:
                             top = like, by, other
-                            if like == everything:
-                                return other
             if top is None:
-                break
+                return a
             best, taken, a = top
-        return a
 
     @staticmethod
     def _maps(steps, here):
