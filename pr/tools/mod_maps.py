@@ -918,6 +918,26 @@ class Builder:
         """Fields a mod adds to a new map's record (its song, battles...)."""
         rec["monster_set_id"], rec["bgm_id"] = 0, None
 
+    def door_spot(self, v, x, y):
+        """A mod's door on vanilla map v at SNES (x, y) -> (PR room, x, y). A SNES map's rooms are PR rooms of their own,
+        each drawing the whole map: a door the mod cut into a wall is no room's floor, so it goes in the room its way
+        leads to, over the cells the mod walks on (as its entrance event leaves them)."""
+        near = [mt for mt in SM.pr_maps(v) if any((x + mt.dx + a, y + mt.dy + b) in SM.pr_walkable(mt.pr)
+                                                  for a in (-1, 0, 1) for b in (-1, 0, 1))]
+        bg1 = self.shown(v)[0] if not near and v not in WORLD_MAPS else None
+        if bg1:
+            props, seen, todo = self.tile_props(v), {(x, y)}, collections.deque([(x, y)])
+            while todo:
+                cx, cy = todo.popleft()
+                for mt in SM.pr_maps(v):
+                    if (cx + mt.dx, cy + mt.dy) in SM.pr_walkable(mt.pr):
+                        return mt.pr, x + mt.dx, y + mt.dy
+                for q in ((cx, cy + 1), (cx, cy - 1), (cx - 1, cy), (cx + 1, cy)):
+                    if q not in seen and 0 <= q[1] < len(bg1) and 0 <= q[0] < len(bg1[0]) and props[bg1[q[1]][q[0]]][0] != SM.WALL:
+                        seen.add(q)
+                        todo.append(q)
+        return SM.to_pr(v, x, y)
+
     def into_hit(self, v, e, x, y, hit):
         """A door on vanilla map v into a new map: its PR spot, or None for no door there."""
         return hit
@@ -1013,7 +1033,7 @@ class Builder:
                 tgt = self.point(e["dest"], e["dest_x"], e["dest_y"], facing)
                 placed = []
                 for (x, y) in e["tiles"]:
-                    hit = SM.to_pr(v, x, y)
+                    hit = self.door_spot(v, x, y)
                     door = self.into_hit(v, e, x, y, hit)
                     if door and tgt and door[0] in self.ids:
                         self.additions[door[0]].append(self.goto(door[1], door[2], tgt, facing))

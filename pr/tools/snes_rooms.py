@@ -1468,7 +1468,8 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
     for j in range(h):
         for i in range(w):
             cx, cy = (x + i) % len(L[0]), (y + j) % len(L)
-            old, new = (at(bg1, cx, cy), at(bg2, cx, cy)), (at(a1, cx, cy), at(a2, cx, cy))
+            shown = drawn if drawn is not None and at(drawn[0], cx, cy) is not None else (bg1, bg2)
+            old, new = (at(shown[0], cx, cy), at(shown[1], cx, cy)), (at(a1, cx, cy), at(a2, cx, cy))
             px, py = cx + dx, cy + dy
             if new[0] is None or not (0 <= px < W and 0 <= py < H):
                 why["off the PR map"] += 1
