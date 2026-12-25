@@ -113,7 +113,7 @@ namespace PrKit.Events
         public int LastDialog = -1;
         public int MaxSteps = 200000;
         public bool TraceSteps;               // every instruction into the trace ("step ...")
-        public System.Random Rng = new System.Random(1);
+        public System.Random Rng = new System.Random(1);     // the same draws every run, for the offline ones: a game gives its own
         // choices the run takes without asking the host (tests): consumed in order; empty = the host's
         public readonly Queue<int> Answers = new Queue<int>();
         // the texts of the NPC whose case list started this run (SnesEventPackage.Entry.NpcList; SnesEventArg.NpcList)

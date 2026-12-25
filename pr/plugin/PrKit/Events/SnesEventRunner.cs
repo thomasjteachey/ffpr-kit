@@ -330,7 +330,7 @@ namespace PrKit.Events
 #endif
             Host.Room = room;
             if (room == null && (SnesEventRouter.Current() ?? Package.ByPrMap(MapScripts.MapId)) is { } hit && hit.SnesMap == snesMap) Host.Room = hit.Pr;
-            Vm = new SnesEventVm(Dialect, Package, State, Host) { SnesMap = snesMap };
+            Vm = new SnesEventVm(Dialect, Package, State, Host) { SnesMap = snesMap, Rng = Host.Rng };
             foreach (var a in answers) Vm.Answers.Enqueue(a);
             Vm.Trace.Echo = l => Kit.Info("[snesev] " + l);
             Vm.Start(addr);
@@ -435,7 +435,7 @@ namespace PrKit.Events
                         }
                     case "answer":
                         if (Dialect == null) return "error: snesev load first";
-                        Vm ??= new SnesEventVm(Dialect, Package, State, Host);
+                        Vm ??= new SnesEventVm(Dialect, Package, State, Host) { Rng = Host.Rng };
                         Vm.Answers.Clear();
                         foreach (var x in a.Skip(1)) Vm.Answers.Enqueue(int.Parse(x));
                         return $"answers {string.Join(" ", Vm.Answers)}";

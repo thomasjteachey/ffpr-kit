@@ -8,6 +8,8 @@ remaster's scripts; no list of objects is kept by hand:
              its cell: the kit's router starts nothing there (the room row's "cut").
   shows      (room_changes) the script only shows a change of the room that an SNES event makes to the map's tiles: the
              router starts it when that event is over (the room row's "shows").
+  gone       (left_behind) a person of the original game's whom the mod took off the map: the kit hides them in the room (the
+             room row's "gone").
   owned too  (flag_driven, landed_on) maps the mod left alone that the port must answer for all the same.
 
 A game's event front end (snes_event_common.FrontEnd) is the seam. On top of FrontEnd's, the game's module gives:
@@ -86,6 +88,26 @@ class NativeScripts:
                 for r in d["rooms"]:
                     r.pop("cut", None)
         return landed
+
+    def left_behind(self, rom, vrom, maps, owned):
+        """Writes each room row's "gone": the remaster's people (entity ids) who stand where the original game has an NPC
+        and the mod's map has none, and who stand for no NPC of the mod's elsewhere. On the SNES nobody is there; in the
+        game they would stand in the way, and on a step trigger's cell nobody could set it off. -> how many."""
+        mine, theirs, count = rom.npcs(), vrom.npcs(), 0
+        for m in owned:
+            if self.g.is_world(m):
+                continue
+            here = {(x, y) for _slot, _sc, x, y in mine.get(m, [])}
+            left = {(x, y) for _slot, _sc, x, y in theirs.get(m, [])} - here - {(0, 0)}      # (0,0: an unused slot)
+            for r in (maps.get(str(m)) or {}).get("rooms", []) if left else ():
+                cells = {C.row_cell(r, x, y) for x, y in left}
+                used = {t[6] for t in r["triggers"]} | set(r["entities"].values())
+                gone = sorted({p["entity_id"] for _fn, t, x, y, p in self.fe.room_objects(r["name"])
+                               if t == C.NPC_TYPE and (x, y) in cells and p.get("entity_id", 0) > 0} - used)
+                if gone:
+                    r["gone"] = gone
+                    count += len(gone)
+        return count
 
     def flag_driven(self, maps, owned):
         """The maps the mod left alone that the port must own all the same: an object that stands for one of the map's

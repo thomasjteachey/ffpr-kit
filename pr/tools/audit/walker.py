@@ -58,19 +58,28 @@ def content(f):
 
 # --- cases -----------------------------------------------------------------------------------------------------------
 
-def _point(seed, room):
-    """An arrival point of a PR room (its first), or 1."""
+def _point(seed, room, cell=None):
+    """The arrival point of a PR room nearest to a cell of it (cell None: its first), or 1. A room can have two floors,
+    one over the other, and an object answers on its own: the way in that is nearest is the likeliest to be on it."""
     try:
         from .events import _kit
         pts = _kit().points(room)
-        return pts[0][0] if pts else 1
+        return min(pts, key=lambda p: abs(p[1] - cell[0]) + abs(p[2] - cell[1]) if cell else 0)[0] if pts else 1
     except Exception:  # noqa: BLE001  (a room with no point list: the game's default)
         return 1
 
 
+def _goal(seed, room, target):
+    """The PR cell a case's target is on, or None: "c<x>,<y>", or the first of "e<entity>[/<entity>]"."""
+    if target[0] == "c":
+        return tuple(int(v) for v in target[1:].split(","))
+    ids = [int(v) for v in target[1:].split("/")] if target[0] == "e" and target != "enter" else []
+    return next(((o["x"], o["y"]) for o in seed.room_objects(room) if o["props"].get("entity_id") in ids), None)
+
+
 def _tied(seed, m, x, y, entry=None, event=None):
     """(room row, target, entry) of what answers SNES map m's trigger at (x, y) in the game, or None: "e<entity>", the
-    PR object the package ties to it, else "c<x>,<y>", the PR cell of a step trigger the router answers by cell (a
+    PR object the package ties to it ("e<entity>/<entity>": objects of different story layouts, whichever is there), else "c<x>,<y>", the PR cell of a step trigger the router answers by cell (a
     room's "steps").
     A step cell of the router's comes before an object that can be missing: the router leaves the cell to the object
     only while it is there. Of several objects, the one that stands for the fewest other cells: the others may be a
@@ -90,7 +99,12 @@ def _tied(seed, m, x, y, entry=None, event=None):
     always = [h for h in hits if False not in seed.met(h[0]["name"], int(h[1][1:]))]
     hits = always + steps + [h for h in hits if h not in always]
     holds = [h for h in hits if any(e == event for _c, e in (seed.pkg["entries"].get(str(h[2])) or {}).get("cases", []))]
-    return (holds or hits or [None])[0]
+    first = (holds or hits or [None])[0]
+    if first and first[1][0] == "e" and first not in always:
+        r, t, entry = first
+        rest = [h[1][1:] for h in holds or hits if h[1][0] == "e" and h[1] != t and (h[0]["name"], h[2]) == (r["name"], entry)]
+        first = (r, "/".join([t, *dict.fromkeys(rest)]), entry)
+    return first
 
 
 def shown(seed, m, entry, cell=None):
@@ -138,6 +152,18 @@ def conditions(seed, entry, events):
     return [], None
 
 
+def purse(seed, entry, events):
+    """The gil the party needs for a trigger's case list to run one of `events`: enough for each "less than N gil" case
+    before it to be passed over. 0: none is asked."""
+    out, cases = 0, (seed.pkg["entries"].get(str(entry)) or {}).get("cases", [])
+    for conds, ev in cases:
+        if ev in events:
+            return out
+        less = [c[2][0] for c in conds or [] if isinstance(c, list) and c[:2] == ["gil", "<"] and c[2]]
+        out = max(out, min(less, default=0))
+    return 0
+
+
 def cases(seed, findings, evidence, jobs=None):
     """[case] for a port's findings that have no valid evidence yet. A case: {"key", "content", "kind", "room",
     "map", "point", "snes_map", "target", "events", "near", "why"}; a finding can have two (two objects on a cell)."""
@@ -150,10 +176,11 @@ def cases(seed, findings, evidence, jobs=None):
         if room not in ids:
             return
         out.append({"key": f["key"], "content": content(f), "kind": kind, "room": room, "map": ids[room],
-                    "point": _point(seed, room), "snes_map": -1 if snes_map is None else snes_map, "target": target,
-                    "events": list(events), "near": near, "cell": cell, "text": f["text"]})
+                    "point": _point(seed, room, _goal(seed, room, target)), "snes_map": -1 if snes_map is None else snes_map, "target": target,
+                    "events": list(events), "near": near, "cell": cell, "at": at, "text": f["text"]})
         if entry is not None and events:
             out[-1]["set"], out[-1]["face"] = conditions(seed, entry, list(events))
+            out[-1]["gil"] = purse(seed, entry, list(events))
             if kind == "routed":
                 asked = {s[1:] for s in out[-1]["set"]}
                 out[-1]["set"] = sorted(out[-1]["set"] + [s for s in shown(seed, snes_map, entry, at) if s[1:] not in asked])
@@ -228,6 +255,8 @@ def batch(name, port_dir, dll, todo, bits, per_launch=150, saves=None, seconds=9
                 cmd += " set=" + ",".join(c["set"])
             if c.get("face") is not None:
                 cmd += f" face={c['face']}"
+            if c.get("gil"):
+                cmd += f" gil={c['gil']}"
             if c.get("near"):
                 cmd += f" near={c['near'][0]},{c['near'][1]}"
             reqs.append({"id": c["id"], "from": f"{c['kind']}: {c['key']}",
@@ -345,11 +374,24 @@ def rewards_of(seed, e):
     return [(s["kind"], s["value"]) for s in rows if s["kind"]]
 
 
-def against_snes(seed, g, rec, home, reads, rewards=()):
+def through_door(seed, case, g):
+    """Whether the game's party left through an SNES exit on the trigger's own cell: with a door there too (a PASS
+    row), the exit takes the party once the event is over, and the SNES record ends with the event."""
+    from snes_event_common import PASS
+    m, at, here = str(case.get("snes_map")), case.get("at"), g["here"]
+    return bool(at and here and here[0] in ((seed.pkg.get("exits") or {}).get(m) or ())
+                and any(t[1:3] == list(at) and t[7:8] == [PASS]
+                        for r in seed.pkg["maps"].get(m, {}).get("rooms", []) for t in r["triggers"]))
+
+
+def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     """[difference] between a game record and an SNES record of one event. home: the SNES map the game played it on (the
     record can be of the same event on another map: its "map"). rewards: what the event's own commands give
     (rewards_of): with a fight, the two records also hold what each game's fight dropped and taught, so there the
-    event's rewards are looked for in the game's record instead of the two compared whole."""
+    event's rewards are looked for in the game's record instead of the two compared whole. case: what the walker
+    was asked (its flags and gil the SNES run may not have had, the trigger's cell; swaps: the event changes the party;
+    chance: it goes by a draw, a monster in a chest or none)."""
+    case = case or {}
     s = compare.shape(rec["trace"], False)
     if s["stuck"]:
         return None
@@ -357,15 +399,18 @@ def against_snes(seed, g, rec, home, reads, rewards=()):
     held = "held" in (g["stuck"] or "")
     if g["stuck"] and not held:
         out.append(g["stuck"])
-    if s["fights"] != g["fights"]:
+    if s["fights"] != g["fights"] and not case.get("chance"):
         out.append(f"the SNES fights {s['fights']} time(s), the game {g['fights']}")
     items = seed.pkg.get("items") or {}
     want = {int(items[str(i)]) for kind, i in s["got"] if kind == "item" and str(i) in items}
     # (a key item is a flag on the SNES and content in the remaster: the flags below compare it, not the bag)
     bag = {int(v) for v in items.values()}
     have = {c for c, n in g["items"].items() if n > 0 and (c in bag or not bag)}
-    if s["fights"]:
+    fought = s["fights"] or g["fights"]         # (what a fight drops and teaches isn't the event's)
+    if fought:
         want = {int(items[str(v)]) for k, v in rewards if k == "item" and str(v) in items}
+        have &= want
+    if case.get("swaps"):           # (members who leave or join take their gear out of the count and bring it back)
         have &= want
     if want != have:
         out.append(f"the SNES gives content {sorted(want) or 'nothing'}, the game {sorted(have) or 'nothing'}")
@@ -374,18 +419,19 @@ def against_snes(seed, g, rec, home, reads, rewards=()):
         a, b = count(s["got"], kind), count(g["got"], kind)
         if kind == "ability":           # the remaster keeps a spell as an ability too: one of each per spell learned
             b = max(0, b - count(g["got"], "spell"))
-        if s["fights"]:
+        if fought:
             a = count(rewards, kind)
             b = min(a, b)
         if a != b:
             out.append(f"the SNES gives {a} {kind}(s), the game {b}")
-    if not s["fights"] and not g["fights"] and s.get("gil", 0) != g["gil"]:
+    paid = case.get("gil") and g["gil"] < s.get("gil", 0) < 0
+    if not s["fights"] and not g["fights"] and s.get("gil", 0) != g["gil"] and not paid:
         out.append(f"the SNES party's gil changes by {s.get('gil', 0)}, the game's by {g['gil']}")
     # the SNES names a map by the id it loads under (the package's loads_as)
     ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
     home, began = ids.get(home, home), rec.get("map", home)
     smap = None if s["map"] == ids.get(began, began) else s["map"]
-    if smap is None and g["map"] is not None and home not in _snes_maps(seed, g["map"]):
+    if smap is None and g["map"] is not None and not through_door(seed, case, g) and home not in _snes_maps(seed, g["map"]):
         out.append(f"the SNES stays on map {home}, the game ends on PR map {g['map']}")
     elif smap is not None and g["map"] is None:
         out.append(f"the SNES ends on map {smap}, the game stays in its room")
@@ -403,7 +449,12 @@ def against_snes(seed, g, rec, home, reads, rewards=()):
                        f"({'the mod runs its triggers' if g['here'][1] else 'the remaster’s own objects'})")
     # (not the flags the game clears by itself with the party's next step or map: one record ends before it, one after)
     brief = {b for k in ("step_clears", "load_clears") for b in seed.dl.get(k) or ()}
-    lost = sorted(n for n, d in s["bits"].items() if n in reads - brief and g["bits"].get(n) != d)
+    # (nor a flag the event leaves as it was when the game's began: set and cleared again, or set for the case)
+    start = bytes.fromhex(rec.get("start_bits") or "")
+    first = {n: bool(start[n >> 3] >> (n & 7) & 1) for n in s["bits"] if n >> 3 < len(start)}
+    first.update((int(b[1:]), b[0] == "+") for b in case.get("set") or ())
+    same = {n for n, d in s["bits"].items() if first.get(n) == (d > 0)}
+    lost = sorted(n for n, d in s["bits"].items() if n in reads - brief - same and g["bits"].get(n) != d)
     if lost:
         out.append("flag(s) the port's triggers go by, changed on the SNES and not in the game: "
                    + ", ".join(f"{'+' if s['bits'][n] > 0 else '-'}{n:03X}" for n in lost[:10]))
@@ -429,13 +480,17 @@ def judge(seed, case, lines, records, reads):
         return "harmless", f"in the game ({how}) nothing is given, fought or left{flags}"
     if case["kind"] == "look":
         return "confirmed", f"in the game nothing answers on the cell ({g['near'] or 'no object list'})"
+    if "routed" not in how:
+        return "confirmed", f"in the game ({how}) no event of the mod's answered"
     best = None
     for e in case["events"]:
         rec = records.get(e)
         if not rec:
             continue
         home = case["snes_map"]
-        diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e))
+        ev = Events(seed)
+        case = dict(case, swaps=bool(ev.effects(e).party), chance=ev.by_chance(e))
+        diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e), case)
         if diffs is None:
             continue
         if best is None or len(diffs) < len(best[1]):

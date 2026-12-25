@@ -126,9 +126,14 @@ the finding's, not the whole port's, so a kit change that leaves a finding alone
 ports can word one finding two ways (a legacy seed's events aren't the website's): the entry keeps each wording's
 evidence (`others`), and each port's finding is judged by its own.
 
-A `c<x>,<y>` target is a step trigger the router answers by cell: the party is put on a cell beside it that it can
-walk from and the direction key is held until it stands on the cell, so the game's own step report starts the
-router (`routed map N: step on (x,y) -> ...`). `own nothing answers` is a step no event took, `own action started`
+A `c<x>,<y>` target is a step trigger the router answers by cell, and an `e<entity>` target that is an object the party
+steps on (not one it talks to) is played the same way: the party is put on a cell beside it that it can walk from (each
+side in turn: a door lets the party in from one only) and the direction key is held until it stands on the cell, so the
+game itself starts the router (`routed map N: step on (x,y) -> ...`, `... tile (x,y) object ...`). It has to be a real
+step: the game asks for an object's action in `EventProcedure.RequestEntityAction` when the player talks to it and in
+`ReuqestAction` when the party steps on it, and until 2026-12-24 the router hooked the first alone, which a walker that
+asked by hand never showed (`snesev talk e<entity>` asks by hand still: no proof of a step). `placed` before `routed`
+says no side let the party in and the router was asked for the cell. `own nothing answers` is a step no event took, `own action started`
 one the remaster's own object took, `stuck the party can't step on the cell` a cell the room's collision closes.
 
 What the walker can't do: it starts every case from a New Game's story state, so a script that needs a later state
@@ -179,6 +184,10 @@ mod gives nothing but its ROM:
    room row's `cut` (`NativeScripts.cut_objects`), and the router starts nothing for it. Left alone: chests (the chest tables decide those), an object on one
    of the map's exits, one parked off the room, and the world maps.
 
+   A person of the original game's whom the mod took off the map is hidden in the room (the row's `gone`,
+   `NativeScripts.left_behind`). FF V's Exdeath stands on the cell that starts his fight; Career Day's map doesn't have him,
+   and while the remaster's figure stood there nobody could finish the game. `native/unfired` lists a step trigger with
+   such a figure on its cell.
 5. **Maps the mod left alone can still be the port's.** One whose own objects give, fight or play a scene by the
    remaster's story flags (`NativeScripts.flag_driven`: a port sets those only where the mod's bits say so), and one an event of an
    owned map warps the party onto a step trigger of (`NativeScripts.landed_on`: FF V's Fork Tower sets each half of the party up

@@ -400,6 +400,8 @@ class Walker(Gate):
                          ({251: 1}, {0x1A2: 1}, 1, 131, ["sc_e_0070"]))
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, got["c0007"], {}, set())[0], "confirmed")
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, ["absent", "seconds 1.0"], {}, set())[0], "harmless")
+        # a trigger nothing of the port's answered isn't shown to work, even when its event would leave nothing
+        self.assertEqual(walker.judge(None, {"kind": "routed", "events": [7], "snes_map": 1}, ["absent"], {7: {}}, set())[0], "confirmed")
 
     def test_two_ports_wording_one_finding_two_ways_both_keep_their_evidence(self):
         a = {"key": "a/r/k", "text": "as the website's seeds word it", "detail": {"events": [1]}}
@@ -597,6 +599,14 @@ class NeverShown(unittest.TestCase):
         ev.reachable = lambda: frozenset()
         keys = [f["key"] for f in native.unfired(seed, SimpleNamespace(events=ev)) if "/unfired/" in f["key"]]
         self.assertEqual(sorted(k.split(":")[-1] for k in keys), ["1,1", "2,2"])
+        # a step trigger with a person of the remaster's in its place: unless the package says they are gone
+        room = {"name": "R", "dx": 1, "dy": 0, "entities": {}, "steps": [[8, 8, 100]], "triggers": []}
+        seed.pkg["maps"]["5"] = {"tiles": [[8, 8, 100]], "npcs": [], "rooms": [room]}
+        seed.room_objects = lambda name: [{"type": 6, "x": 9, "y": 8, "props": {"entity_id": 4}}]
+        found = lambda: [f["key"] for f in native.unfired(seed, SimpleNamespace(events=ev))]      # noqa: E731
+        self.assertEqual(found(), ["native/unfired/m5:tile:8,8"])
+        room["gone"] = [4]
+        self.assertEqual(found(), [])
         del seed.pkg["init_bits"]                                                   # not told: every one counts
         self.assertIsNone(Events.written_bits(Events(seed)))
 
@@ -748,6 +758,9 @@ class Unanswered(unittest.TestCase):
         Seed.met = staticmethod(lambda room, entity: {True, False})
         room["steps"].append([5, 6, 200])
         self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("c7,7", 200))            # (e27 may be missing: the router's cell)
+        room["steps"].pop()
+        room["triggers"].append(["npc", 5, 6, 200, -1, -1, 29])
+        self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("e27/29", 200))          # (either layout's object: the one there)
 
 
 class StoryLayouts(unittest.TestCase):
@@ -875,7 +888,7 @@ class Recheck(unittest.TestCase):
     def cases(self, seed, evidence, target, listed=()):
         with mock.patch.object(walker, "Events", lambda seed: None), \
                 mock.patch.object(walker, "target_event", lambda seed, ev, entry: target), \
-                mock.patch.object(walker, "_point", lambda seed, room: 1):
+                mock.patch.object(walker, "_point", lambda seed, room, cell=None: 1):
             return walker.recheck_cases(seed, evidence, listed)
 
     def test_cut_and_tied_objects(self):
@@ -1018,6 +1031,79 @@ class LoadsAs(unittest.TestCase):
         rec = {"trace": ["ability +39", "bit +1FC"], "map": 5}
         got = walker.game_shape(["routed e8", "taught +914"])
         self.assertEqual(walker.against_snes(Seed(), got, rec, 5, {0x1FC}), [])
+
+    def test_the_party_is_given_the_gil_a_case_asks(self):
+        less = lambda n: ["gil", "<", [n]]      # noqa: E731
+
+        class Seed:
+            pkg = {"entries": {"9": {"cases": [[[[12, 1]], 2], [[less(65536), less(10000)], 598], [[[7, 1]], 616]]}},
+                   "items": {}}
+            dl = {}
+        self.assertEqual(walker.purse(Seed(), 9, [616]), 10000)
+        self.assertEqual(walker.purse(Seed(), 9, [598]), 0)
+        rec = {"trace": ["gil -500"], "map": 281}
+        g = walker.game_shape(["routed npc", "gil -10000"])
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 281, set(), (), {"gil": 10000}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 281, set())), 1)
+
+    def test_gear_that_comes_with_a_member_is_no_reward(self):
+        class Seed:
+            pkg, dl = {"items": {"98": 27, "242": 176}}, {}
+        g = walker.game_shape(["routed step", "item 176 1"])
+        rec = {"trace": [], "map": 393}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 393, set(), (), {"swaps": True}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 393, set())), 1)
+        rec = {"trace": ["item 98 1"], "map": 393}                      # what the event does give is still looked for
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 393, set(), (), {"swaps": True})), 1)
+
+    def test_a_case_arrives_by_the_way_in_nearest_to_its_target(self):
+        class Seed:
+            room_objects = staticmethod(lambda room: [{"x": 22, "y": 18, "props": {"entity_id": 6}}])
+        kit = SimpleNamespace(points=lambda room: [(1, 17, 3), (2, 22, 18)])
+        with unittest.mock.patch("audit.events._kit", lambda: kit):
+            self.assertEqual([walker._point(Seed, "R", walker._goal(Seed, "R", t)) for t in ("e6", "e9/6", "c17,5", "e9", "enter")],
+                             [2, 2, 1, 1, 1])
+
+    def test_an_event_that_goes_by_a_draw_may_fight_or_not(self):
+        class Seed:
+            pkg, dl = {"items": {"98": 27, "242": 176}}, {}
+        g = walker.game_shape(["routed tile", "item 27 1", "battle", "bit +9"])
+        rec = {"trace": ["item 242 1", "bit +9"], "map": 361}
+        asked = lambda **more: walker.against_snes(Seed(), g, rec, 361, {9}, [("item", 98)], more)      # noqa: E731
+        self.assertEqual(asked(chance=True), [])
+        self.assertEqual(asked(), ["the SNES fights 0 time(s), the game 1"])
+
+    def test_a_flag_set_and_cleared_again_is_no_change(self):
+        class Seed:
+            pkg, dl = {"items": {}}, {}
+        g = walker.game_shape(["routed step"])
+        rec = {"trace": ["bit +3", "bit -3"], "map": 5, "start_bits": "00"}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 5, {3}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, dict(rec, start_bits="08"), 5, {3})), 1)
+        # nor one the walker set for the case, to get the case list to the event
+        rec = {"trace": ["bit +3"], "map": 5, "start_bits": "00"}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 5, {3}, (), {"set": ["+3"]}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 5, {3}, (), {"set": ["-3"]})), 1)
+
+    def test_a_door_on_the_triggers_cell_takes_the_party_after_the_event(self):
+        class Seed:
+            dl = {}
+            pkg = {"exits": {"207": [160]}, "items": {}, "maps": {"207": {"rooms": [
+                {"triggers": [["tile", 37, 8, 9, -1, -1, 0, 1], ["tile", 45, 8, 9, -1, -1, 0]]}]}}}
+
+            def rooms(self):
+                return {}
+
+            def snes_maps_of(self):
+                return {}
+        g = walker.game_shape(["routed step", "bit +10D", "map 261 10 31", "here 160 unowned"])
+        rec, case = {"trace": ["bit +10D"], "map": 207}, {"snes_map": 207, "at": (37, 8)}
+        door = lambda c, shape: walker.through_door(Seed(), c, shape)      # noqa: E731
+        self.assertTrue(door(case, g))
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 207, {0x10D}, (), case), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 207, {0x10D})), 1)
+        self.assertFalse(door({"snes_map": 207, "at": (45, 8)}, g))      # no door on the cell
+        self.assertFalse(door(case, walker.game_shape(["here 12 owned"])))  # not where its exits lead
 
 
 def contextlib_null():

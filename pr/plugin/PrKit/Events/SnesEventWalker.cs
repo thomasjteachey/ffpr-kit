@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Last.Entity.Field;
 using Last.Interpreter;
 using Last.Management;
 using UnityEngine;
@@ -15,13 +16,14 @@ namespace PrKit.Events
     //
     //   snesev walk base                      the story state every case starts from: the remaster's story and chest
     //                                         flags and the VM's bits as they are now (a new game's, past its opening)
-    //   snesev walk start ID MAP POINT SNESMAP TARGET [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]
-    //                                         TARGET: e<entity id> (its action asked, as talking to it or stepping on
-    //                                         it asks), or `enter` (only the room entered). SNESMAP: the SNES map the
+    //   snesev walk start ID MAP POINT SNESMAP TARGET [bits=HEX] [set=+N,-N] [face=D] [gil=N] [secs=N] [near=X,Y]
+    //                                         TARGET: e<entity id> (its action asked, as talking to it or stepping on it
+    //                                         asks; e<id>/<id>: the first of them that is there), or `enter` (only the room entered). SNESMAP: the SNES map the
     //                                         room stands for (-1: the router chooses). bits: the VM's bits for the case
     //                                         (default: the base's), then set: bits set (+) and cleared (-), the
     //                                         trigger's own conditions. face: the way the party is taken to face (0 up,
-    //                                         1 right, 2 down, 3 left: a case list's "facing"). near: a room cell whose
+    //                                         1 right, 2 down, 3 left: a case list's "facing"; a cell is
+    //                                         stepped onto that way). gil: what the party carries. near: a room cell whose
     //                                         objects are listed.
     //   snesev walk status                    "walk ID: <phase>" while it runs; "walk done ID | line; line; ..." after
     //   snesev walk stop                      the case ended where it is (its record says stuck)
@@ -63,8 +65,10 @@ namespace PrKit.Events
         static Phase phase = Phase.Idle;
         static Picture basePicture, before;
         static string id = "", result = "", target = "", bitsHex;
-        static int prMap, point, snesMap, entity, quiet, fights, frames;
+        static int prMap, point, snesMap, quiet, fights, frames;
+        static int[] entities = Array.Empty<int>();
         static (int X, int Y)? near;
+        static int purse;               // the gil the case's party carries (0: the base's)
         // a step case (target c<x>,<y>: a PR cell): the cell, the key that walks onto it and the router's count before
         static (int X, int Y)? cell;
         static string walkKey;
@@ -200,8 +204,9 @@ namespace PrKit.Events
                     if (want > have) { items.AddOwnedItem(k, want - have); n++; }
                     else if (have > want) { items.RemoveOwnedItem(k, have - want); n++; }
                 }
-                if (now.Gil < basePicture.Gil) items.AddGil(basePicture.Gil - now.Gil);
-                else if (now.Gil > basePicture.Gil) items.RemoveGil(now.Gil - basePicture.Gil);
+                int gil = purse > 0 ? purse : basePicture.Gil;
+                if (now.Gil < gil) items.AddGil(gil - now.Gil);
+                else if (now.Gil > gil) items.RemoveGil(now.Gil - gil);
             }
             catch (Exception e) { Kit.Warn("[walk] the party or the bag wasn't put back: " + e.Message); }
             return n;
@@ -236,16 +241,14 @@ namespace PrKit.Events
         {
             var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
             if (fc?.entityList == null) return "near: not on the field";
-            var (ox, oy) = SnesEventRunner.Origin(fc);
             var sb = new StringBuilder("near");
             foreach (var e in fc.entityList)
             {
                 var p = e?.Property;
                 if (p == null) continue;
-                var c = fc.ConvertWorldPositionToCellPosition(e.transform.position);
-                int x = Mathf.FloorToInt(c.x + 0.5f) + ox, y = Mathf.FloorToInt(c.y + 0.5f) + oy;
+                var (x, y) = CellOf(fc, e);
                 if (Math.Abs(x - cell.X) + Math.Abs(y - cell.Y) > 2) continue;
-                sb.Append($" e{p.EntityId}/{p.ObjectType}@{x},{y}{(e.gameObject != null && !e.gameObject.activeInHierarchy ? " hidden" : "")}");
+                sb.Append($" e{p.EntityId}/{p.ObjectType}@{x},{y}{(Shows(e) ? "" : " hidden")}");
             }
             return sb.ToString();
         }
@@ -273,15 +276,15 @@ namespace PrKit.Events
                             return result = $"walk error {(a.Length > 2 ? a[2] : "?")} | the game is held in a battle the walker can't end";
                         }
                         if (a.Length < 7 || !int.TryParse(a[3], out prMap) || !int.TryParse(a[4], out point) || !int.TryParse(a[5], out snesMap))
-                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [secs=N] [near=X,Y]";
+                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>[/<entity>...]|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [gil=N] [secs=N] [near=X,Y]";
                         id = a[2];
                         target = a[6].ToLowerInvariant();
-                        entity = -1; cell = null;
+                        entities = Array.Empty<int>(); cell = null;
                         if (target.StartsWith("c") && target.Split(',') is { Length: 2 } xy && int.TryParse(xy[0].Substring(1), out int cx) && int.TryParse(xy[1], out int cy))
                             cell = (cx, cy);
-                        else if (target != "enter" && !(target.StartsWith("e") && int.TryParse(target.Substring(1), out entity)))
-                            return "error: walk: the target is e<entity id>, c<x>,<y> (a cell the party steps onto) or enter";
-                        bitsHex = null; limit = 60f; near = null;
+                        else if (target != "enter" && !(target.StartsWith("e") && Array.TrueForAll(entities = target.Substring(1).Split('/').Select(t => int.TryParse(t, out int n) ? n : -1).ToArray(), n => n >= 0)))
+                            return "error: walk: the target is e<entity id>[/<entity id>...] (the first that is there), c<x>,<y> (a cell the party steps onto) or enter";
+                        bitsHex = null; limit = 60f; near = null; purse = 0;
                         setBits.Clear();
                         SnesEventPrHost.WalkFacing = -1;
             heldFights = Harness.InBattle && !Harness.StaleBattle() ? heldFights + 1 : 0;
@@ -292,6 +295,7 @@ namespace PrKit.Events
                                 foreach (var b in x.Substring(4).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
                                     setBits.Add((int.Parse(b.Substring(1)), b[0] == '+'));
                             else if (x.StartsWith("face=")) SnesEventPrHost.WalkFacing = int.Parse(x.Substring(5));
+                            else if (x.StartsWith("gil=")) purse = int.Parse(x.Substring(4));
                             else if (x.StartsWith("secs=")) limit = float.Parse(x.Substring(5), System.Globalization.CultureInfo.InvariantCulture);
                             else if (x.StartsWith("near="))
                             {
@@ -325,6 +329,47 @@ namespace PrKit.Events
             var o = SnesEventRunner.Origin(fc);
             var w = fc.ConvertCellPositionToWorldPosition(new Vector3(x - o.X, y - o.Y, 0));
             fc.player.transform.position = new Vector3(w.x, w.y, fc.player.transform.position.z);
+        }
+
+        static bool Shows(FieldEntity e) => e.gameObject == null || e.gameObject.activeInHierarchy;
+
+        // the tilemap cell an object of the field stands on
+        static (int X, int Y) CellOf(Last.Map.FieldController fc, FieldEntity e)
+        {
+            var (ox, oy) = SnesEventRunner.Origin(fc);
+            var c = fc.ConvertWorldPositionToCellPosition(e.transform.position);
+            return (Mathf.FloorToInt(c.x + 0.5f) + ox, Mathf.FloorToInt(c.y + 0.5f) + oy);
+        }
+
+        // the party put on the next free cell beside the one it is to step onto. -> false: no side is left
+        static readonly (string Key, int X, int Y)[] sides = { ("up", 0, 1), ("down", 0, -1), ("left", 1, 0), ("right", -1, 0) };
+        static int walkSide;
+        // the key that turns the party the way a trigger asks (WalkFacing: 0 up, 1 right, 2 down, 3 left); null: any
+        static string AskedKey => SnesEventPrHost.WalkFacing switch { 0 => "up", 1 => "right", 2 => "down", 3 => "left", _ => null };
+        static bool NextSide(Last.Map.FieldController fc, (int X, int Y) to)
+        {
+            while (walkSide < sides.Length)
+            {
+                var (key, dx, dy) = sides[walkSide++];
+                if (AskedKey is { } asked && asked != key) continue;
+                if (!SnesEventRunner.Walkable(fc, fc.player, to.X + dx, to.Y + dy)) continue;
+                Place(fc, to.X + dx, to.Y + dy);
+                walkKey = key;
+                return true;
+            }
+            return false;
+        }
+
+        // a cell the keys can't step onto: the party is put on it and the router asked as a step would ask it, by the
+        // cell, then by the object that stands there
+        static FieldEntity stepObject;
+        static void Put(Last.Map.FieldController fc, int x, int y)
+        {
+            Place(fc, x, y);
+            bool routed = SnesEventRouter.Stepped("placed") ||
+                          stepObject != null && !SnesEventRouter.Action_Prefix(stepObject) && SnesEventRunner.Busy;
+            lines.Add(routed ? "routed " + SnesEventRouter.LastRoute.Replace(';', ',') : "own nothing answers (placed)");
+            Go(Phase.Run);
         }
 
         static void Go(Phase p)
@@ -444,6 +489,25 @@ namespace PrKit.Events
                         before = Take();
                         var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
                         var ep = UnityEngine.Object.FindObjectOfType<global::MainGame>()?.eventProcedure;
+                        stepObject = null;
+                        FieldEntity hit = null;
+                        if (cell == null)
+                        {
+                            // (of several, the first that shows; else the first that is there at all)
+                            if (fc?.entityList != null)
+                                foreach (int id in entities)
+                                    foreach (var e in fc.entityList)
+                                        if (e?.Property != null && e.Property.EntityId == id &&
+                                            (hit == null || !Shows(hit) && Shows(e))) hit = e;
+                            if (hit == null || ep == null) { lines.Add("absent"); Finish(); return; }
+                            if (!Shows(hit)) lines.Add("hidden");
+                            else if (hit.TryCast<EventTriggerEntity>() != null)
+                            {
+                                // an object the party steps on: walked onto like a bare cell, so the game itself asks for it
+                                stepObject = hit;
+                                cell = CellOf(fc, hit);
+                            }
+                        }
                         if (cell is { } to)
                         {
                             // a step trigger by cell: the party beside the cell, then one step onto it with the key held,
@@ -453,34 +517,21 @@ namespace PrKit.Events
                             walkKey = null;
                             if (!SnesEventRunner.Walkable(fc, fc.player, to.X, to.Y))
                             {
+                                if (stepObject != null) { Put(fc, to.X, to.Y); return; }
                                 lines.Add("stuck the party can't step on the cell (the room's own collision)");
                                 Finish();
                                 return;
                             }
-                            foreach (var (key, dx, dy) in new[] { ("up", 0, 1), ("down", 0, -1), ("left", 1, 0), ("right", -1, 0) })
-                            {
-                                if (!SnesEventRunner.Walkable(fc, fc.player, to.X + dx, to.Y + dy)) continue;
-                                Place(fc, to.X + dx, to.Y + dy);
-                                walkKey = key;
-                                break;
-                            }
-                            if (walkKey == null)
+                            walkSide = 0;
+                            if (!NextSide(fc, to))
                             {
                                 // no cell to step from: the party put on it, and the router asked as a step would
-                                Place(fc, to.X, to.Y);
-                                lines.Add(SnesEventRouter.Stepped("placed") ? "routed " + SnesEventRouter.LastRoute.Replace(';', ',') : "own nothing answers (placed)");
-                                Go(Phase.Run);
+                                Put(fc, to.X, to.Y);
                                 return;
                             }
                             Go(Phase.Walk);
                             return;
                         }
-                        Last.Entity.Field.FieldEntity hit = null;
-                        if (fc?.entityList != null)
-                            foreach (var e in fc.entityList)
-                                if (e?.Property != null && e.Property.EntityId == entity) { hit = e; break; }
-                        if (hit == null || ep == null) { lines.Add("absent"); Finish(); return; }
-                        if (hit.gameObject != null && !hit.gameObject.activeInHierarchy) lines.Add("hidden");
                         // the party beside it, as the player who sets it off stands (a script that turns or steps the party
                         // starts from there)
                         try
@@ -516,17 +567,17 @@ namespace PrKit.Events
                             return;
                         }
                         // one tap a cell: a hold asked again every frame never starts (it begins on the next frame)
-                        if (!there && waited < 4f) { if (walkTaps++ % 45 == 0) Harness.HoldKey(walkKey, 8); return; }
+                        if (!there && waited < 3f) { if (walkTaps++ % 45 == 0) Harness.HoldKey(walkKey, 8); return; }
                         if (there && quiet++ < 30) return;       // on the cell: the step's report comes when it ends
                         if (there) { lines.Add("own nothing answers"); Go(Phase.Run); return; }
-                        // the walk didn't get there (a cell the keys can't reach from its neighbour): the party is put
+                        // (a door's cell lets the party in from one side only)
+                        var wfc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+                        if (cell != null && wfc?.player != null && NextSide(wfc, cell.Value)) { walkTaps = 0; Go(Phase.Walk); return; }
+                        // the walk didn't get there (a cell the keys can't reach from its neighbours): the party is put
                         // on it and the router asked as a step would ask it; the record says so
                         lines.Add($"placed the walk stopped at {at?.X},{at?.Y}");
-                        var wfc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
-                        if (cell != null && wfc != null) Place(wfc, cell.Value.X, cell.Value.Y);
-                        lines.Add(SnesEventRouter.Stepped("placed") ? "routed " + SnesEventRouter.LastRoute.Replace(';', ',')
-                                                                     : "own nothing answers");
-                        Go(Phase.Run);
+                        if (cell != null && wfc != null) Put(wfc, cell.Value.X, cell.Value.Y);
+                        else { lines.Add("own nothing answers"); Go(Phase.Run); }
                         return;
                     }
                 case Phase.Run:
