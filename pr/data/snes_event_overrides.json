@@ -1,15 +1,19 @@
 {
  "_doc": "SNES event bit -> PR flag ties confirmed by hand (tools/event_translate.py reads them over data/snes_event_maps.json's learned ones): bit (hex) -> [PR flag category, index, why]",
  "flags": {
+  "01E": ["ScenarioFlag1", 64, "CA/89D3 and PR sc_e_0086_1: the end of the scene, the one flag it sets"],
+  "044": ["ScenarioFlag1", 135, "CA/8EC2 and PR sc_e_0248_2: the end of the scene, the one flag it sets"],
   "062": ["ScenarioFlag2", 224, "CC/1447 and PR sc_e_0980: the same tile, the one flag it sets"],
   "065": ["ScenarioFlag2", 229, "CC/1598 and PR sc_e_0985: the same tile, the one flag it sets"],
   "066": ["ScenarioFlag2", 228, "CC/15B2 and PR sc_e_0984: the same tile, the one flag it sets"],
   "072": ["ScenarioFlag2", 239, "CC/16D6 and PR sc_e_0996_1: the same tile, the one flag it sets"],
   "073": ["ScenarioFlag2", 240, "CC/1716 and PR sc_e_0997_1: the same tile, the one flag it sets"],
   "07F": ["ScenarioFlag2", 219, "CC/1480 and PR sc_e_0973: the same tile, the one flag it sets"],
+  "083": ["ScenarioFlag2", 9, "CB/CE2F and PR sc_e_0515_2: the last line before the ship, the one flag it sets"],
   "085": ["ScenarioFlag2", 7, "CB/CE17 and PR sc_e_0512"],
   "087": ["ScenarioFlag2", 8, "CC/62A1 and PR sc_e_0514_2"],
   "08E": ["ScenarioFlag2", 16, "CB/DDF7 and PR sc_e_0522_1: set together with 190, and never cleared, as the PR's flag"],
+  "090": ["ScenarioFlag2", 12, "CB/E795 and PR sc_e_0518_1: after the burning house, the flag Thamasa's people then ask for"],
   "0A4": ["ScenarioFlag2", 41, "the World of Ruin: a randomizer's IN_WOR; the PR's merged towns show their WoR state with it (wc_events COLLAPSED)"],
   "0AE": ["ScenarioFlag3", 70, "CA/7674 and PR sc_e_0085_1: the same tile, the one flag it sets"],
   "0AF": ["ScenarioFlag3", 71, "CA/7688 and PR sc_e_0085_2: the same tile, the one flag it sets"],
@@ -48,6 +52,8 @@
   "25A": ["ScenarioFlag2", 130, "CB/4A8E and PR sc_e_0768_1: the same tile, the one flag it sets"],
   "25B": ["ScenarioFlag2", 131, "CB/4ACD and PR sc_e_0769_1: the same tile, the one flag it sets"],
   "25C": ["ScenarioFlag2", 132, "CB/4B0C and PR sc_e_0770_1: the same tile, the one flag it sets"],
+  "25E": ["ScenarioFlag3", 33, "CA/FB99 and PR sc_e_0062: set right after 017 (ScenarioFlag3 32)"],
+  "276": ["ScenarioFlag2", 2, "CC/9207 and PR sc_e_0506: after the banquet's first two lines, before 277 and 278"],
   "277": ["ScenarioFlag2", 3, "CC/921E and PR sc_e_0506: banquet reward tier after the Imperial Base message"],
   "278": ["ScenarioFlag2", 4, "CC/9238 and PR sc_e_0506: banquet reward tier after the bridge message"],
   "27D": ["ScenarioFlag2", 53, "CC/58C8 and PR sc_e_0634 (Map_20330 and its NPC test it)"],
@@ -63,7 +69,8 @@
   "2B6": ["AreaLocalVariable", 1, "CA/42BB, CA/42EC and PR sc_e_0691: where the turtle floats; the PR forgets it with the area"],
   "2B8": ["ScenarioFlag2", 87, "CA/4216 and PR sc_e_0685: the same tile, the one flag it sets"],
   "2D0": ["ScenarioFlag2", 143, "CC/2A1F and PR sc_e_0799: the same tile, the one flag it sets"],
-  "2DC": ["ScenarioFlag2", 165, "CC/55A6 and PR sc_e_0878: the same tile, the one flag it sets"]
+  "2DC": ["ScenarioFlag2", 165, "CC/55A6 and PR sc_e_0878: the same tile, the one flag it sets"],
+  "2DE": ["ScenarioFlag2", 172, "CC/1F91 and PR sc_e_0886: the hidden stairs, asked for by the same two rooms' load scripts"]
  },
  "_either_doc": "SNES event bits the PR has no single flag for: it is set when any of these PR flags is. bit -> [[category, index], ..., why]",
  "either": {
