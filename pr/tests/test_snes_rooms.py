@@ -138,6 +138,18 @@ class TilePlan(unittest.TestCase):
         self.assertEqual(self.R.stack_gids([{"name": "a", "firstgid": 10}], self.WALL), (0, 12, 0, 0))
         self.assertIsNone(self.R.stack_gids([{"name": "b", "firstgid": 1}], self.WALL))
 
+    def test_a_floor_in_a_room_made_for_a_scene(self):
+        """The remaster gives a room nobody walks in no collision at all: a patch that opens a floor there brings the layer."""
+        tm = {"tilesets": [], "width": 3, "height": 2, "layers": []}
+        coll = {"id": 6, "name": "CollisionGroup", "type": "group", "layers": []}
+        self.R._put_patch(tm, coll, {(0, 0): ((0, 0, 0, 0), 1)})
+        self.assertEqual(coll["layers"], [])                          # (another look only: nothing to open)
+        self.R._put_patch(tm, coll, {(1, 1): ((0, 0, 0, 0), 0)}, "UpperObject")
+        layer, = coll["layers"]
+        self.assertEqual((layer["name"], layer["data"]), ("UpperCollision", [1, 1, 1, 1, 0, 1]))
+        self.R._put_patch(tm, coll, {(2, 1): ((0, 0, 0, 0), 0)})
+        self.assertEqual([lay["data"] for lay in coll["layers"]], [[1, 1, 1, 1, 0, 0]])
+
 
 if __name__ == "__main__":
     unittest.main()

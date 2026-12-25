@@ -1207,7 +1207,7 @@ def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch
     with open(os.path.join(src, "collision.json"), encoding="utf-8") as f:
         coll = json.load(f)
     if patch:
-        _put_patch(tm, coll, patch)
+        _put_patch(tm, coll, patch, object_layer(src))
     with open(os.path.join(src, "entity_default.json"), encoding="utf-8") as f:
         ent = json.load(f)
     ids = []
@@ -1243,9 +1243,11 @@ def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch
     return _register(out, group, name, map_id, script_id, src_pr, _map_script(src, src_pr, name), map_row)
 
 
-def _put_patch(tm, coll, patch):
+def _put_patch(tm, coll, patch, level="GroundObject"):
     """Cells of a PR tilemap and its collision redrawn: {(x, y): (refs stack, collision)}. A ref on an
-    atlas the map doesn't load keeps the map's tile on that layer."""
+    atlas the map doesn't load keeps the map's tile on that layer. A room the game made for a scene alone
+    has no collision layer: a patch that opens floor there gives it one, all wall but for the patch, on the
+    level its doors and arrivals are on (`level`: object_layer)."""
     first = {ts["name"]: ts["firstgid"] for ts in tm["tilesets"]}
     W = tm["width"]
 
@@ -1267,6 +1269,10 @@ def _put_patch(tm, coll, patch):
                 for (x, y), (_, c) in patch.items():
                     lay["data"][y * lay["width"] + x] = c
             put_coll(lay.get("layers", []))
+    if any(c != 1 for _, c in patch.values()) and not any(lay.get("type") == "tilelayer" for lay in coll["layers"]):
+        coll["layers"].append({"data": [1] * (W * tm["height"]), "height": tm["height"], "id": coll["id"] + 1,
+                               "name": level.replace("Object", "Collision"), "opacity": 1, "type": "tilelayer",
+                               "visible": True, "width": W, "x": 0, "y": 0})
     put_coll(coll["layers"])
 
 
@@ -1284,7 +1290,7 @@ def patch_map(out, pr, patch, keys_name="mod_maps"):
         here = os.path.join(dest, fname)    # a step's earlier edit of the same file is the one to change
         with open(here if os.path.exists(here) else os.path.join(src, fname), encoding="utf-8") as f:
             docs[fname] = json.load(f)
-    _put_patch(docs["tilemap.json"], docs["collision.json"], patch)
+    _put_patch(docs["tilemap.json"], docs["collision.json"], patch, object_layer(src))
     os.makedirs(dest, exist_ok=True)
     for fname, doc in docs.items():
         with open(os.path.join(dest, fname), "w", encoding="utf-8") as f:
