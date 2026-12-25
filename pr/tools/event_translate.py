@@ -927,6 +927,8 @@ class Translator:
         self.subs = {}                           # SNES call target -> label
         self.puppet_n = 0
         self.after = []                          # [(name, script)] after-battle scripts
+        self.shared_n = 0                        # scripts not made again because another way had made them (continuation)
+        self.passed_on = {}                      # what a continuation got from the script before it (child)
         self.pending_wait = False                # an async puppet call not yet finished
         self.joined = set()                      # characters joined in this scene
         self.stub_at = {}                        # SNES address -> (class, command) left as a stub
@@ -1331,11 +1333,41 @@ class Translator:
         """A translator for a continuation script (after a battle, on arrival after a warp): the
         same class and hooks (a mod's text, entity layers), its own blocks."""
         t = type(self)(self.rom, name, snes_map, self.alloc, self.dialog_hook, self.prog, pr_map)
-        for k, v in vars(self).items():
-            if k not in vars(t):           # a subclass's hooks set on the instance (texts, layers...)
-                setattr(t, k, v)
+        t.passed_on = {k: v for k, v in vars(self).items()
+                       if k not in vars(t)}   # a subclass's hooks set on the instance (texts, layers...)
+        vars(t).update(t.passed_on)
         t.joined = self.joined
         return t
+
+    def nth(self):
+        """The number of this script's next continuation: a shared one counts each time, so sharing renames nothing."""
+        return len(self.after) + self.shared_n + 1
+
+    def continuation(self, letter, entry, snes_map, pr_map, start=None):
+        """The name of the script the scene goes on in (_m: on another map, _b: after a battle). It is made once for a
+        place, a state and what a script passes on: a scene whose ways meet again after each map change (one test per
+        character, each with its own room) would otherwise double at every test."""
+        if getattr(self, "continued", None) is None:
+            self.continued = {}
+        name = f"{self.name}_{letter}{self.nth()}"
+        t = self.child(name, snes_map, pr_map)
+        t.start_tiles = dict(start or {})
+        state = {k: v if isinstance(v, (int, str, tuple, type(None))) else id(v) for k, v in t.passed_on.items()
+                 if k not in ("continued", "timer_scripts", "skip_to")}
+        key = (letter, entry, snes_map, pr_map, tuple(sorted(t.start_tiles.items())), tuple(sorted(self.joined)),
+               repr(sorted(state.items(), key=lambda kv: kv[0])))
+        if key in self.continued:
+            name, size = self.continued[key]
+            self.shared_n += size
+            return name
+        self.continued[key] = name, 1       # (a way back to here while it is being made)
+        script = t.translate(entry)
+        self.after.append((name, script, pr_map))
+        self.after.extend(t.after)
+        self.shared_n += t.shared_n
+        self.take_counts(t)
+        self.continued[key] = name, 1 + len(t.after) + t.shared_n
+        return name
 
     def timer_script(self, event):
         """A0's expiry event -> the name of its script (a continuation in this script's PR room, translated once per
@@ -1345,11 +1377,12 @@ class Translator:
         key = (event, self.pr_map)
         after = self.timer_scripts.get(key)
         if after is None:
-            after = self.timer_scripts[key] = "%s_t%d" % (self.name, len(self.after) + 1)
+            after = self.timer_scripts[key] = "%s_t%d" % (self.name, self.nth())
             t = self.child(after, self.snes_map, self.pr_map)
             script = t.translate(event)
             self.after.append((after, script, self.pr_map))
             self.after.extend(t.after)
+            self.shared_n += t.shared_n
             self.take_counts(t)
         return after
 
@@ -2462,8 +2495,7 @@ class Translator:
         cont = ins.off + ins.size
         registry = self.battle_continuations
         if registry is None:
-            after = f"{self.name}_b{len(self.after) + 1}"
-            self.add_battle_script(after, cont, ())
+            after = self.continuation("b", cont, self.snes_map, self.pr_map)
         else:
             returns = self.battle_returns
             key = (self.pr_map, self.snes_map, self.pressed_a, cont, returns)
@@ -2477,11 +2509,11 @@ class Translator:
 
     def add_battle_script(self, name, entry, returns):
         t = self.child(name, self.snes_map, self.pr_map)
-        if self.battle_continuations is not None:
-            t.fallbacks.update(self.fallbacks)
+        t.fallbacks.update(self.fallbacks)
         script = t.translate(entry, returns=returns)
         self.after.append((name, script, self.pr_map))
         self.after.extend(t.after)
+        self.shared_n += t.shared_n
         self.take_counts(t)
 
     effects_pan, effects_low = 0x80, False      # F6 83 / 82: where and whether lower the sounds after it play
@@ -2636,13 +2668,7 @@ class Translator:
         nxt = self.prog.code.get((cont, "field"))
         after = ""
         if nxt is not None and nxt.flow != "end" and ins.off not in self.prog.map_ends:
-            after = f"{self.name}_m{len(self.after) + 1}"
-            t = self.child(after, a["map"], pr_name)
-            t.start_tiles = {ST.SLOTS[0]: (px, py)}
-            script = t.translate(cont)
-            self.after.append((after, script, pr_name))
-            self.after.extend(t.after)
-            self.take_counts(t)
+            after = self.continuation("m", cont, a["map"], pr_name, {ST.SLOTS[0]: (px, py)})
         iv = [pr_id, point] + ([0, 0, 1 if ins.op == 0x6B else 0, 0] if after else [])
         return [op("ChangeMap", i=iv, s=[after] if after else [],
                    comment=f"SNES map {a['map']} ({a['x']},{a['y']}) -> {pr_name} ({x},{y}), point {point} at ({px},{py})"),
