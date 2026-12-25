@@ -228,6 +228,13 @@ class ArtWriter:
         """A key the game lacks (group + key -> address): ArtSwap adds it to the game's asset list."""
         self.art.setdefault("keys", {}).setdefault(group, {})[key] = address
 
+    def sheet(self, texture, w, h, rgba):
+        """A scene's own sheet, whole and in the game's size: the plugin's SheetArt overwrites the texture of that name."""
+        import pr_images
+        fn = f"sheet_{texture}.png"
+        self.png(fn, pr_images.png(w, h, rgba))
+        self.art.setdefault("sheets", {})[texture] = {"png": fn}
+
     def character(self, group, frames, field=None):
         """A character group's frames ({name: 32x32 rgba}) as one sheet: its battle addresses and, given its field
         group (mo_ff6_...), that SpriteAtlas's frames."""
