@@ -22,6 +22,11 @@ static class Program
         Test("feature switches and isolation", FeatureSwitches);
         Test("snake_case table to master type name", Pascal);
         Test("art new groups: art.json parsing, keys and the atlas address", ArtNewGroupsPlan);
+        Test("whose art shows: a mod's own over an add-on's, a character whole", ArtChecks.Claims);
+        Test("color tables: a picture repainted in another palette", ArtChecks.Grades);
+        Test("effect layers in a ramp's colors, by name", ArtChecks.Ramps);
+        Test("weapon sprites: the mod's colors and pixels over the game's", ArtChecks.Weapons);
+        Test("rooms in a mod's colors: the file", ArtChecks.Rooms);
         Test("SNES encounter rules: vanilla", EncountersVanilla);
         Test("SNES encounter rules: a mod's own roll and tables", EncountersOwn);
         Test("SNES battle openings: weighted layouts, relics and forced layouts", BattleOpenings);
@@ -441,6 +446,12 @@ static class Program
         Eq("MO_X_ATLAS", gs[1].Atlas, "an atlas name given");
         using var none = System.Text.Json.JsonDocument.Parse("{\"sprites\": {}}");
         Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing");
+        Eq(null, gs[0].Grade, "no grade: like's colors");
+        using var graded = System.Text.Json.JsonDocument.Parse(
+            "{\"new_groups\": {\"mo_x\": {\"like\": \"mo_ff6_n001_c00\", \"grade\": \"" + ArtChecks.Swapped() + "\"}}}");
+        var px = new byte[] { 255, 0, 0, 255, 9, 9, 9, 0 };
+        ArtNewGroups.Parse(graded.RootElement)[0].Grade.Apply(px);
+        Eq("0,0,255,255,9,9,9,0", string.Join(",", px), "a grade: like's colors moved, what is see-through left alone");
         const string dir = "Assets/GameAssets/Serial/Res/Chara/Map/MO_FF6_N001_C00/";
         var like = new Dictionary<string, string>
         {

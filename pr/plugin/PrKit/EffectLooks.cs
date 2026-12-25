@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text.Json;
 using HarmonyLib;
 using Last.Data;
 using UnityEngine;
@@ -20,8 +21,10 @@ namespace PrKit
     // A look as data (EffectLook reads from JSON with the names in any case):
     //   { "layers": { "star": { "color": "#FFE040" }, "ring": { "hide": true }, "*": { "size": 0.5 } },
     //     "add": [ { "effect": 3, "layers": { "*": { "hide": true }, "ball_01": { "image": "ball.png" } } } ] }
-    // A layer is named by its particle object ("*": every one the look doesn't name); the harness command `effectlooks`
-    // lists the layers of the last effect built.
+    // A layer is named by its particle object; "Pillar_*" is every one whose name starts so, "*" every other one, and {}
+    // leaves a layer as it is. The harness command `effectlooks` lists the layers of the last effect built.
+    // "ramp" gives a layer other colors and keeps its light and dark (ColorRamp, EffectRamps): for an attack that is one
+    // of the game's in another palette. tools/port_attack_looks.py makes these from an SNES ROM.
     public sealed class EffectLook
     {
         public Dictionary<string, LayerLook> Layers { get; set; }
@@ -30,6 +33,7 @@ namespace PrKit
         public sealed class LayerLook
         {
             public bool Hide { get; set; }
+            public string[] Ramp { get; set; }                      // black to light: the layer's colors by how light they are
             public string Color { get; set; }                       // the particles' start colour (#RRGGBB, the game's opacity kept, or #RRGGBBAA)
             public float Size { get; set; } = 1;                    // times the game's
             public string Image { get; set; }                       // a PNG in the looks' folder, drawn unfiltered
@@ -40,6 +44,22 @@ namespace PrKit
         {
             public int Effect { get; set; }                         // battle_effect_asset id
             public Dictionary<string, LayerLook> Layers { get; set; }
+        }
+
+        // the look a layer's name has: its own, else the longest "start*" it starts with
+        public static T Named<T>(IReadOnlyDictionary<string, T> layers, string name) where T : class
+        {
+            if (layers.TryGetValue(name, out var own)) return own;
+            T best = null;
+            int length = -1;
+            foreach (var row in layers)
+            {
+                int n = row.Key.Length - 1;
+                if (n <= length || !row.Key.EndsWith('*') || !name.StartsWith(row.Key.Substring(0, n), StringComparison.Ordinal)) continue;
+                best = row.Value;
+                length = n;
+            }
+            return best;
         }
     }
 
@@ -62,7 +82,8 @@ namespace PrKit
         static string folder;
         static readonly Dictionary<IntPtr, Load> loads = new Dictionary<IntPtr, Load>();
         // effect id -> the game's prefab it was made from and the copy (rebuilt when the game has unloaded the prefab)
-        static readonly Dictionary<int, (GameObject From, GameObject Copy)> made = new Dictionary<int, (GameObject, GameObject)>();
+        static readonly Dictionary<int, (GameObject From, GameObject Copy, List<Object> Parts)> made =
+            new Dictionary<int, (GameObject, GameObject, List<Object>)>();
         static readonly Dictionary<string, Texture2D> images = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
         static GameObject shelf;
         static bool own;           // our own loader calls (an added effect comes with the game's look)
@@ -78,6 +99,15 @@ namespace PrKit
             Hooks.Patch(h, typeof(EffectAssetLoader), nameof(EffectAssetLoader.GetEffect), typeof(EffectLooks), postfix: nameof(Effect));
             Harness.Register("effectlooks", _ => $"effect looks: {looks.Count} rows; {Built} built; last: {Last}; recent: {string.Join(", ", recent)}",
                 "effectlooks: the battle effects shown with a mod's look, and the last effects the game loaded (L) and showed (S)");
+        }
+
+        // the looks of a mod's data file: { "looks": { "<battle_effect_asset id>": a look } }; none without the file
+        public static Dictionary<int, EffectLook> Read(string file)
+        {
+            if (file == null || !File.Exists(file)) return new Dictionary<int, EffectLook>();
+            using var all = JsonDocument.Parse(File.ReadAllText(file));
+            return all.RootElement.GetProperty("looks").Deserialize<Dictionary<int, EffectLook>>(
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         }
 
         // test runs: the last effects the game loaded (L id) and showed (S asset, * with a look)
@@ -145,16 +175,18 @@ namespace PrKit
                 {
                     if (m.Copy != null && m.From != null && m.From.Pointer == __result.Pointer) { __result = m.Copy; return; }
                     if (m.Copy != null) Object.Destroy(m.Copy);
+                    foreach (var part in m.Parts) if (part != null) Object.Destroy(part);
                     made.Remove(load.Id);
                 }
-                var copy = Build(__result, load);
-                made[load.Id] = (__result, copy);
+                var parts = new List<Object>();      // the materials and pictures made for it
+                var copy = Build(__result, load, parts);
+                made[load.Id] = (__result, copy, parts);
                 __result = copy;
             }
             catch (Exception e) { Hooks.WarnOnce("effectlooks.build", e); }   // the game's own look
         }
 
-        static GameObject Build(GameObject prefab, Load load)
+        static GameObject Build(GameObject prefab, Load load, List<Object> parts)
         {
             if (shelf == null)
             {
@@ -164,7 +196,7 @@ namespace PrKit
             }
             var copy = Object.Instantiate(prefab, shelf.transform);
             copy.name = prefab.name;
-            int changed = Dress(copy, load.Look.Layers);
+            int changed = Dress(copy, load.Look.Layers, parts);
             int added = 0;
             foreach (var (part, loader) in load.Added)
             {
@@ -176,7 +208,7 @@ namespace PrKit
                 if (from == null || to == null) { Kit.Warn($"[effect looks] effect {load.Id}: effect {part.Effect}'s layers aren't there, left out"); continue; }
                 var layer = Object.Instantiate(from.gameObject, to.transform);
                 Object.DestroyImmediate(layer.GetComponent<Last.Battle.EffectPositionInfo>());   // it plays as part of this effect
-                added += Dress(layer, part.Layers);
+                added += Dress(layer, part.Layers, parts);
             }
             Built++;
             var names = new List<string>();
@@ -187,13 +219,14 @@ namespace PrKit
             return copy;
         }
 
-        static int Dress(GameObject root, Dictionary<string, EffectLook.LayerLook> layers)
+        static int Dress(GameObject root, Dictionary<string, EffectLook.LayerLook> layers, List<Object> parts)
         {
             if (layers == null || layers.Count == 0) return 0;
             int n = 0;
             foreach (var ps in root.GetComponentsInChildren<ParticleSystem>(true))
             {
-                if (ps == null || !layers.TryGetValue(ps.gameObject.name, out var look) && !layers.TryGetValue("*", out look)) continue;
+                var look = ps == null ? null : EffectLook.Named(layers, ps.gameObject.name);
+                if (look == null) continue;
                 var renderer = ps.GetComponent<ParticleSystemRenderer>();
                 var main = ps.main;
                 n++;
@@ -203,6 +236,10 @@ namespace PrKit
                     if (renderer != null) renderer.enabled = false;
                     continue;
                 }
+                bool redraws = renderer != null && (look.Image != null || look.Material != null || look.Ramp != null);
+                var material = redraws && renderer.sharedMaterial != null ? new Material(renderer.sharedMaterial) : null;   // this copy's own: the game's stays as it is
+                if (material != null) parts.Add(material);
+                if (look.Ramp != null) EffectRamps.Paint(ps, material, ColorRamp.Parse(look.Ramp), parts);
                 if (look.Color != null)
                 {
                     var colour = Colour(look.Color);
@@ -210,8 +247,7 @@ namespace PrKit
                     main.startColor = new ParticleSystem.MinMaxGradient(colour);
                 }
                 if (look.Size != 1) main.startSizeMultiplier *= look.Size;
-                if (renderer == null || look.Image == null && look.Material == null) continue;
-                var material = new Material(renderer.sharedMaterial);   // this copy's own: the game's stays as it is
+                if (material == null) continue;
                 if (look.Image != null) material.mainTexture = Image(look.Image);
                 foreach (var c in look.Material ?? new Dictionary<string, string>()) material.SetColor(c.Key, Colour(c.Value));
                 renderer.material = material;

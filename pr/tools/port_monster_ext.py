@@ -191,16 +191,17 @@ def match_art(rom, news):
 
 class Looks:
     """Battle backgrounds and music for a mod's event parties. Background: SNES battle background b (map
-    properties byte 2 & 0x7F, the event battle command 4D's second byte) is the PR's asset bg_ff6_<b + 1>
+    properties byte 2 & 0x7F, the event battle command 4D's second byte) is the PR's asset bg_ff6_<b + 1>, or what the
+    mod's own background table makes of b (port_backdrops.rows)
     (battle_background_asset.csv; checked on vanilla: the event battles' parties agree 10 of 11 times, the maps'
     random sets 21 of 26, the rest being sets the PR shares between maps). Music: formation flags byte 3 bits
     4-7 -> the PR music of vanilla's party for formations with those bits (learned)."""
 
-    def __init__(self):
+    def __init__(self, mod=None):
+        import port_backdrops
         van = S.Rom(P.VANILLA_ROM)
         vmp = P.Table("monster_party")
-        names = {r["asset_name"]: r["id"] for r in P.Table("battle_background_asset")}
-        self.bg = {b: names[f"bg_ff6_{b + 1:02d}"] for b in range(0x7F) if f"bg_ff6_{b + 1:02d}" in names}
+        self.bg = port_backdrops.rows(mod) if mod else port_backdrops.pr_rows()
         music = collections.defaultdict(collections.Counter)
         allbg = collections.Counter()
         for f in range(576):
@@ -371,7 +372,7 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     # parties for the formations no random set needed: the mod's event battles fight them
     mp = tables["monster_party"]
     vmp = P.Table("monster_party")
-    looks = Looks()
+    looks = Looks(mod)
     event_maps = S.extended(mod, "event_maps") or {}
     event_bgs = S.extended(mod, "event_backgrounds") or {}   # {formation: the event battle's SNES background}
     event_fights = S.extended(mod, "event_formations") or {}
@@ -422,6 +423,7 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
         made.append(f)
         stats["event parties"] += 1
         stats["event parties on the event's background (its battle's or its map's)" if bg else "event parties on a fallback background"] += 1
+    changed["monster_party"] |= event_looks(van, mod, tables, looks, set(made), event_maps, event_bgs, log)
     map_packs = S.extended(mod, "map_packs") or {}
     if map_packs:
         export["map_sets"] = sets = map_sets(mod, tables, encounters, map_packs, looks, changed, log)
@@ -439,6 +441,38 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     _STATE.clear()
     _STATE.update(van=van, mod=mod, tables=tables, export=export, out_dir=out_dir, ai_from=placeholders_ai)
     return {k: v for k, v in changed.items() if v}
+
+
+def event_looks(van, mod, tables, looks, made, event_maps, event_bgs, log):
+    """The game's own event parties (formations under 576 the port kept a vanilla party for) where the mod changed the
+    background behind the fight: the battle command's own (event_bgs), else its map's (port_backdrops.map_look, one
+    look over its maps). A party a random set fights too keeps the set's look. -> the party ids changed."""
+    import port_backdrops
+    mine, mp = port_backdrops.looks(mod), tables["monster_party"]
+    if not mine:
+        return set()
+    in_sets = {int(r[f"monster_set{k}"] or 0) for r in tables["monster_set"].rows.values() for k in range(1, 5)}
+    done, notes = set(), []
+    for f in range(576):
+        pid = M.party(f)
+        if f in made or pid not in mp.rows or not (f in event_maps or f in event_bgs):
+            continue
+        b = event_bgs.get(f, 0x3F) & 0x3F
+        if b != 0x3F:
+            to = looks.bg.get(b) if b in mine and looks.bg.get(b) != port_backdrops.pr_rows().get(b) else None
+        else:
+            here = {port_backdrops.map_look(van, mod, m) for m in event_maps.get(f, [])}
+            to = next(iter(here)) if len(here) == 1 else None
+        if not to or mp.rows[pid]["battle_background_asset_id"] == to:
+            continue
+        if pid in in_sets:
+            notes.append(f"{f} (party {pid}) is in a random set: kept")
+            continue
+        mp.rows[pid] = dict(mp.rows[pid], battle_background_asset_id=to)
+        done.add(pid)
+        notes.append(f"{f} (party {pid}) on {to}")
+    log(f"monster ext: {len(done)} of the game's event parties on the mod's background ({'; '.join(notes)})")
+    return done
 
 
 _STATE = {}   # the last port's (for snes_ai_extend, which runs after port_ai)

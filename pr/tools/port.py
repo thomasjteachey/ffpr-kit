@@ -1312,7 +1312,7 @@ def _main(profile):
     # A mod that rebuilt FF6's item list: each slot's PR row and look, and a vanilla baseline
     # in the mod's item numbering for the diffs below (tools/item_identity.py; off unless the profile asks)
     import item_identity
-    van, item_rows, _ = item_identity.prepare(profile, van, mod, tables, messages, log)
+    van, item_rows, item_slots = item_identity.prepare(profile, van, mod, tables, messages, log)
     changed.update(port_characters(van, mod, tables, messages))
     changed.update(port_items(van, mod, tables, jobs))
     for k, v in list(port_sell(tables).items()) + list(item_rows.items()):
@@ -1512,6 +1512,15 @@ def _main(profile):
         vdata = S.rom_bytes(VANILLA_ROM)
         snes_music.port(os.path.join(OUT, "music"), mod.data, vdata, log)
         snes_mod_art.port(os.path.join(OUT, "art"), mod.data, vdata, log)
+    import port_weapon_looks   # each weapon's sprite, hit and throw, for a profile that registers the mod's table; else nothing
+    for name, ids in port_weapon_looks.port(mod, item_slots, tables, OUT, log).items():
+        changed.setdefault(name, set()).update(ids)
+    import port_attack_looks   # each attack's effect, for a profile that registers the mod's; else nothing
+    for name, ids in port_attack_looks.port(mod, tables, OUT, log).items():
+        changed.setdefault(name, set()).update(ids)
+    import port_backdrops   # the battle backgrounds of a profile that registers the mod's table; else nothing
+    for name, ids in port_backdrops.port(van, mod, tables, OUT, log).items():
+        changed.setdefault(name, set()).update(ids)
     import port_encounters
     encounters = port_encounters.EncounterPorter(van, mod, tables, log)
     for name, ids in encounters.port().items():
@@ -1532,6 +1541,7 @@ def _main(profile):
                                      rage_first=getattr(profile, "veldt_rage_first", False),
                                      required_formations=getattr(profile, "veldt_required_formations", ())).items():
         changed.setdefault(name, set()).update(ids)
+    port_weapon_looks.thrown(mod, item_slots, OUT, log)
     if getattr(profile, "event_fights", False):
         import port_events   # A mod's own story fights (its packs' formations), after the chests' boxes
         for name, ids in port_events.port(van, mod, tables, encounters, OUT, log,

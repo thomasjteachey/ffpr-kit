@@ -48,38 +48,46 @@ class BattleAnims:
             rows = [r[::-1] for r in rows]
         return rows[::-1] if number & 0x8000 else rows
 
-    def sprites(self, animation, palette):
-        """The frames of a 3 bpp attack animation, each a 256x256 RGBA image with its cells where the frame puts them."""
-        from PIL import Image
+    def pixels(self, animation):
+        """The frames of a 3 bpp attack animation, each {(x, y): palette index 1-7} in its 256x256 field, with its cells
+        where the frame puts them (a later cell covers an earlier one)."""
         entry = self.at["properties"] + 6 * animation
         if self.rom[entry] & 0x80:
             raise ValueError(f"animation ${animation:X} has 2 bpp graphics: only the 3 bpp ones are read")
         tile_map = self.rom[entry + 1] | (self.rom[entry] >> 6 & 1) << 8
         first = self._word(entry + 2)
         cells = [self._word(self.at["maps"] + tile_map * 64 + 2 * k) for k in range(0x140)]
-        colours = self.palette(palette)
-        out = []
+        out, tiles = [], {}
         for f in range(self.rom[entry] & 0x3F):
             start, end = (self._word(self.at["frame_pointers"] + 2 * (first + k)) for k in (0, 1))
-            image = Image.new("RGBA", (256, 256))
+            frame = {}
             for o in range(self.at["frames"] + start, self.at["frames"] + end, 2):
                 place, cell = self.rom[o], self.rom[o + 1]
                 if place == cell == 0xFF:
                     break
-                part = Image.new("RGBA", (16, 16))
                 x0, y0 = (cell & 7) * 2, (cell >> 3 & 7) * 2
                 for dx in (0, 1):
                     for dy in (0, 1):
-                        tile = self._tile(cells[(y0 + dy) * 16 + x0 + dx])
+                        number = cells[(y0 + dy) * 16 + x0 + dx]
+                        tile = tiles.get(number) or tiles.setdefault(number, self._tile(number))
                         for y in range(8):
                             for x in range(8):
                                 if tile[y][x]:
-                                    part.putpixel((dx * 8 + x, dy * 8 + y), colours[tile[y][x]] + (255,))
-                if cell & 0x40:
-                    part = part.transpose(Image.FLIP_LEFT_RIGHT)
-                if cell & 0x80:
-                    part = part.transpose(Image.FLIP_TOP_BOTTOM)
-                image.alpha_composite(part, ((place >> 4) * 16, (place & 15) * 16))
+                                    cx, cy = dx * 8 + x, dy * 8 + y
+                                    frame[(place >> 4) * 16 + (15 - cx if cell & 0x40 else cx),
+                                          (place & 15) * 16 + (15 - cy if cell & 0x80 else cy)] = tile[y][x]
+            out.append(frame)
+        return out
+
+    def sprites(self, animation, palette):
+        """The frames of a 3 bpp attack animation, each a 256x256 RGBA image with its cells where the frame puts them."""
+        from PIL import Image
+        colours = self.palette(palette)
+        out = []
+        for frame in self.pixels(animation):
+            image = Image.new("RGBA", (256, 256))
+            for at, index in frame.items():
+                image.putpixel(at, colours[index] + (255,))
             out.append(image)
         return out
 
