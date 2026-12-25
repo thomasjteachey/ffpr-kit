@@ -1439,7 +1439,8 @@ def stack_gids(tilesets, stack):
     return tuple(out)
 
 
-def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, model=None, tilesets=None, writes=None):
+def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, model=None, tilesets=None, writes=None,
+              exits=()):
     """An SNES tile change (event commands 73/74: x, y | layer << 6, w, h, w*h tiles) drawn on a PR map, as cells
     to copy: {"tag": "passability" | "cosmetic" | "none" | why not, "cells": [(px, py, source, attr)], "why": Counter}.
 
@@ -1447,7 +1448,8 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
     as the map loads; props: tile_props; drawn: (BG1, BG2) the PR drew, when that may differ from bg1/bg2 (a mod's
     vanilla map: vanilla's layouts), else None; model: a callable giving the map's Model (asked only when needed);
     tilesets: the PR tilemap's "tilesets" (for gids); writes: {(layer, x, y): True if some write there changes the
-    BG1 tile's SNES properties} for the cells other tile changes write (put back when this one restores them).
+    BG1 tile's SNES properties} for the cells other tile changes write (put back when this one restores them); exits:
+    the SNES tiles the map's exits are on.
 
     A changed cell's source: a cell (sx, sy) of the same PR map that shows the new look as the map loads (cells of
     the SNES layout with the same new (BG1, BG2), with the same 4 neighbours if any, where `drawn` agrees; for a BG1
@@ -1455,7 +1457,8 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
     stack as gids (("gids", (b, g, u, c))); else None. A cell the PR map already shows that way is left out unless
     `writes` has it (then its own cell: put back). Passability: a BG1 change between tiles with different SNES
     properties (walls, z-level, bridges, stairs, exits: the field code walks on BG1's only), or where the SNES has a
-    floor and the PR a wall; attr = the model's PR collision for the new tile (a put-back cell: the map's own)."""
+    floor and the PR a wall; attr = the model's PR collision for the new tile (a put-back cell: the map's own). A door
+    drawn on an exit is floor: a closed one is a wall tile on the SNES, but the PR walks into all of its own."""
     layer, y = y >> 6, y & 0x3F
     why = collections.Counter()
     if layer > 1:
@@ -1537,7 +1540,9 @@ def tile_plan(cells, offset, bg1, bg2, props, x, y, w, h, tiles, drawn=None, mod
                 why["PR already shows it"] += 1
                 continue
             attr = None
-            if layer == 0 and (shut or props[old[0]] != props[new[0]]):
+            if layer == 0 and (cx, cy) in exits and old[0] != new[0] and cells[py][px][1] != 0:
+                passab, attr = True, 0
+            elif layer == 0 and (shut or props[old[0]] != props[new[0]]):
                 passab = True
                 if model is not None:
                     mdl = mdl or model()
