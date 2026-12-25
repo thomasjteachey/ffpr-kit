@@ -234,7 +234,7 @@ class Placed(unittest.TestCase):
     def test_a_battle_that_only_stages_a_scene_stays_the_prs(self):
         with mock.patch.object(N.Finder, "parties", lambda self, i: [9, 9]):
             plan = self.plan(program(ins(0x100, "battle", 0x4D, cls="battle", pack=9), end(0x102)), script(S.op("Encount", i=[9])))
-            for scene, swaps in ((False, [([("sc_e_1", 0)], "battle", [30009])]), (True, [])):
+            for scene, swaps in ((False, [([("sc_e_1", 1)], "battle", [30009])]), (True, [])):
                 plan.swaps = []
                 plan.probe = NS(battle_parties=lambda pack: [30009], pack_formation=lambda pack: 612, battle_scene=lambda f: scene)
                 plan._parties()
