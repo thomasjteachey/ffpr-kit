@@ -29,8 +29,8 @@ def bit(byte, n):
     return ("bit", byte, n)
 
 
-# effect: (rule, [(type, member, kind, key)]). A rule is one bit of the item record, several (any of them), a
-# weapon's special action (byte 27's high nibble), or an item slot the SNES code names itself.
+# effect: (rule, [(type, member, kind, key)]). A rule is one bit of the item record, a weapon's special action (byte
+# 27's high nibble), an item slot the SNES code names itself, or several of these ("any" of them, or "all").
 EFFECTS = {
     "half_encounters": (bit(5, 0), [(SPCIAL, "EncountDownItemId", "id", None)]),
     "no_encounters": (bit(5, 1), [(SPCIAL, "NonEncountItemId", "id", None)]),
@@ -61,10 +61,13 @@ EFFECTS = {
     # Umaro's attacks: the SNES battle code compares his relics with these two item ids (C2/1649, C2/1662)
     "umaro_ring": (("slot", 0xC6), [("Last.Battle.ActSelectUmalo", "Init.Ring", "id", None)]),
     "umaro_orb": (("slot", 0xC5), [("Last.Battle.ActSelectUmalo", "Init.Orb", "id", None)]),
-    # weapon specials: 7 criticals that spend MP, E the same and may break, F the same for more MP, C hits that heal
+    # weapon specials: 7 criticals that spend MP, E the same and may break, F the same for more MP, C hits that heal.
+    # E breaks one weapon only: after the roll C2/3F0E compares the item in the hand with $17 (Ogre Nix) and leaves any
+    # other where it is (that hand's Battle Power is 0 until the end of the turn). A mod whose code asks for another
+    # item, or for none, gives its own rule.
     "mp_critical": (("special", 7, 14, 15), [(CORRECTION, "UseMpCriticalWeaponIds", "array", None)]),
     "healing_hit": (("special", 12), [(CORRECTION, "NormalAttackHeal", "array", None)]),
-    "breaks": (("special", 14), [("Serial.FF6.Battle.BattleActExectionSerial", "UseBrokenWeaponIds", "array", None)]),
+    "breaks": (("all", ("special", 14), ("slot", 0x17)), [("Serial.FF6.Battle.BattleActExectionSerial", "UseBrokenWeaponIds", "array", None)]),
 }
 
 
@@ -74,6 +77,9 @@ UNCODED = {"random_evade": bit(12, 2), "low_hp_reflect": bit(13, 2), "dear_criti
 
 def select(equip, rule, content):
     """The equipment (idmap.equipment) a rule gives the effect: [(kind, item type, entry)]."""
+    if rule[0] == "all":
+        first, *others = (select(equip, one, content) for one in rule[1:])
+        return [e for e in first if all(e in other for other in others)]
     picked, seen = [], set()
     for one in rule[1:] if rule[0] == "any" else [rule]:
         for it, kind, pid in equip:

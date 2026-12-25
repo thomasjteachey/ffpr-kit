@@ -87,6 +87,18 @@ class ItemTables(unittest.TestCase):
         (t,) = self.T.tables(self.van, rom)
         self.assertEqual((t["effect"], 94 in [e["content_id"] for e in t["mod"]]), ("mp_critical", True))
 
+    def test_only_the_weapon_the_code_names_breaks(self):
+        # weapon special 14 on the Dirk too: its criticals spend MP, but C2/3F0E asks for Ogre Nix ($17) before it breaks one
+        self.assertEqual(bytes(self.van.data[0x23F0B:0x23F12]), bytes.fromhex("BD862B C917 D010"))
+        (t,) = self.T.tables(self.van, self.rom(i0_27=0xE0))
+        self.assertEqual((t["effect"], 94 in [e["content_id"] for e in t["mod"]]), ("mp_critical", True))
+        # Ogre Nix without the special never does
+        ts = self.T.tables(self.van, self.rom(i23_27=0))
+        self.assertEqual([[e["content_id"] for e in t["mod"]] for t in ts if t["effect"] == "breaks"], [[]])
+        # a mod whose code breaks any weapon with it
+        ts = self.T.tables(self.van, self.rom(i0_27=0xE0), rules={"breaks": ("special", 14)})
+        self.assertEqual([[e["content_id"] for e in t["mod"]] for t in ts if t["effect"] == "breaks"], [[94, 117]])
+
     def test_a_rule_of_the_mods_own(self):
         # step healing read from another bit: 12.7 in place of 5.7
         ring = S.items(self.van)[185].raw
