@@ -7,16 +7,33 @@ using Last.Systems;
 namespace PrKit.Ff6
 {
     // FF6's native Sketch damage branch reads the monster's parameters even though the act is owned
-    // by the player. Substitute just the parameters read by the damage formula during that call.
+    // by the player. Substitute just the parameters read by the damage formula during that call:
+    //   Apply         the caster's level, attack and Magic in place of the monster's
+    //   ApplyHigher   for the sketched monsters a mod picks: the higher of the two levels and of the two Magics
     public static class SketchDamageInputs
     {
-        public readonly record struct Inputs(IntPtr Target, int Level, int? Attack, int? Magic);
+        public readonly record struct Inputs(IntPtr Target, int Level, int? Attack, int? Magic, bool Higher = false);
         [ThreadStatic] static Inputs inputs;
         static Func<bool> enabled;
+        static Func<CharacterParameterBase, bool> higher;
+        static bool patched;
 
         public static void Apply(Harmony harmony, Func<bool> isEnabled)
         {
             enabled = isEnabled;
+            Patch(harmony);
+        }
+
+        public static void ApplyHigher(Harmony harmony, Func<CharacterParameterBase, bool> sketchedMonster)
+        {
+            higher = sketchedMonster;
+            Patch(harmony);
+        }
+
+        static void Patch(Harmony harmony)
+        {
+            if (patched) return;
+            patched = true;
             var hooks = typeof(SketchDamageInputs);
             var calc = typeof(CalcExecuteFF6);
             Hooks.Patch(harmony, calc, nameof(CalcExecuteFF6.PhysicalExecution), hooks,
@@ -46,12 +63,19 @@ namespace PrKit.Ff6
             inputs = default;
             try
             {
-                if (!enabled() || user == null || target == null) return previous;
+                if (user == null || target == null) return previous;
                 var active = BattlePlugManager.Instance()?.BattleActExection?.InStagingBattleActData;
                 if (active?.UseActAbilityType != BattleActData.ActAbilityType.Sketch) return previous;
                 var caster = user.TryCast<PlayerCharacterParameter>();
                 if (caster == null) return previous;
+                bool best = higher?.Invoke(target) == true;
+                if (!best && enabled?.Invoke() != true) return previous;
                 int level = caster.ConfirmedLevel();
+                if (best)
+                {
+                    inputs = new Inputs(target.Pointer, level, null, physical ? null : caster.ConfirmedMagic(), true);
+                    return previous;
+                }
                 int stat = physical ? caster.GetArmConfirmedAttack(BattleActData.ArmType.Right) : caster.ConfirmedMagic();
                 inputs = new Inputs(target.Pointer, level, physical ? stat : null, physical ? null : stat);
             }
@@ -65,7 +89,7 @@ namespace PrKit.Ff6
         {
             if (__instance.Pointer != inputs.Target) return;
             if (TestRun.Running) Kit.Info($"[sketch] level {__result} -> {inputs.Level}");
-            __result = inputs.Level;
+            __result = inputs.Higher ? Math.Max(__result, inputs.Level) : inputs.Level;
         }
 
         public static void Attack_Postfix(CharacterParameterBase __instance, ref int __result)
@@ -79,7 +103,7 @@ namespace PrKit.Ff6
         {
             if (__instance.Pointer != inputs.Target || inputs.Magic is not int magic) return;
             if (TestRun.Running) Kit.Info($"[sketch] Magic {__result} -> {magic}, caster level {inputs.Level}");
-            __result = magic;
+            __result = inputs.Higher ? Math.Max(__result, magic) : magic;
         }
     }
 }
