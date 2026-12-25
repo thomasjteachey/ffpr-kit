@@ -380,7 +380,7 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     record can be of the same event on another map: its "map"). rewards: what the event's own commands give
     (rewards_of): with a fight, the two records also hold what each game's fight dropped and taught, so there the
     event's rewards are looked for in the game's record instead of the two compared whole. case: what the walker
-    was asked (its flags and gil the SNES run may not have had, the trigger's cell)."""
+    was asked (its flags and gil the SNES run may not have had, the trigger's cell; swaps: the event changes the party)."""
     case = case or {}
     s = compare.shape(rec["trace"], False)
     if s["stuck"]:
@@ -398,6 +398,8 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     have = {c for c, n in g["items"].items() if n > 0 and (c in bag or not bag)}
     if s["fights"]:
         want = {int(items[str(v)]) for k, v in rewards if k == "item" and str(v) in items}
+        have &= want
+    if case.get("swaps"):           # (members who leave or join take their gear out of the count and bring it back)
         have &= want
     if want != have:
         out.append(f"the SNES gives content {sorted(want) or 'nothing'}, the game {sorted(have) or 'nothing'}")
@@ -475,6 +477,7 @@ def judge(seed, case, lines, records, reads):
         if not rec:
             continue
         home = case["snes_map"]
+        case = dict(case, swaps=bool(Events(seed).effects(e).party))
         diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e), case)
         if diffs is None:
             continue

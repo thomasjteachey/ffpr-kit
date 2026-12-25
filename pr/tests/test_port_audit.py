@@ -959,6 +959,16 @@ class LoadsAs(unittest.TestCase):
         self.assertEqual(walker.against_snes(Seed(), g, rec, 281, set(), (), {"gil": 10000}), [])
         self.assertEqual(len(walker.against_snes(Seed(), g, rec, 281, set())), 1)
 
+    def test_gear_that_comes_with_a_member_is_no_reward(self):
+        class Seed:
+            pkg, dl = {"items": {"98": 27, "242": 176}}, {}
+        g = walker.game_shape(["routed step", "item 176 1"])
+        rec = {"trace": [], "map": 393}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 393, set(), (), {"swaps": True}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 393, set())), 1)
+        rec = {"trace": ["item 98 1"], "map": 393}                      # what the event does give is still looked for
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 393, set(), (), {"swaps": True})), 1)
+
     def test_a_flag_set_and_cleared_again_is_no_change(self):
         class Seed:
             pkg, dl = {"items": {}}, {}
