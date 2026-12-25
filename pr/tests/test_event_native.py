@@ -338,6 +338,30 @@ class Scripts(unittest.TestCase):
         self.assertEqual(t.instr(bit(0x100, 0x6C3, True), False, None), ([], True))
 
 
+class RoomSongs(unittest.TestCase):
+    """The song a room's entrance event picks."""
+    ENTRANCE = program(test_bit(0x100, 0x20, True, 0x200), test_bit(0x102, 0x21, True, 0x110), ins(0x104, "song", song=7),
+                       test_bit(0x106, 0x22, True, 0x108), end(0x108), ins(0x110, "song", song=9), end(0x112), end(0x200))
+
+    def test_only_the_tests_a_song_depends_on(self):
+        self.assertEqual(N.songs(self.ENTRANCE, 0x100), {((0x20, False), (0x21, False)): 7, ((0x20, False), (0x21, True)): 9,
+                                                         ((0x20, True),): None})
+        self.assertEqual(N.songs(self.ENTRANCE, 0x100, {0x20: False, 0x21: True}), {(): 9})
+
+    def test_beside_vanillas(self):
+        base = program(test_bit(0x100, 0x21, True, 0x104), ins(0x102, "song", song=7), end(0x104))
+        self.assertEqual(N.room_songs(self.ENTRANCE, base, 0x100, 0x100, 1, 2, {0x20: False}),
+                         [({0x21: False}, 7, 7), ({0x21: True}, 2, 9)])
+        self.assertEqual(N.room_songs(self.ENTRANCE, base, None, None, 1, 2), [({}, 2, 1)])
+
+    def test_single_tests_that_tell_the_songs(self):
+        ways = [({1: False}, "a"), ({1: True, 2: False}, "b"), ({1: True, 2: True}, "c")]
+        self.assertEqual(N.decisions(ways), ([(1, False, "a"), (2, False, "b")], "c"))
+        self.assertEqual(N.decisions([({1: True}, "a"), ({}, "a")]), ([], "a"))
+        self.assertIsNone(N.decisions([({1: False, 2: False}, "a"), ({1: True, 2: True}, "a"),
+                                       ({1: False, 2: True}, "b"), ({1: True, 2: False}, "b")]))
+
+
 class Recast(unittest.TestCase):
     """pr_script.recast: the same scene, played by other people."""
 

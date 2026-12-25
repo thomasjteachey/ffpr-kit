@@ -90,6 +90,79 @@ def returns_to(prog, stack):
     return tuple(r for r in stack if getattr(prog.code.get((r, "field")), "name", "") != "return")
 
 
+def songs(prog, entry, known=None):
+    """{((event bit, its value), ...): the song an event leaves playing or None}, for each way through it that the song
+    depends on, up to a question or another map: which song a room's entrance event picks, and when. known: the bits'
+    values that are settled already."""
+    ahead, met = {}, {}
+
+    def later(off):                     # (whether a song may still come from here on, the bits tested)
+        if off not in ahead:
+            scene = T.scene(prog, off)
+            ahead[off] = (any(i.args.get("song") is not None for i in scene),
+                          {b for i in scene if 0xC0 <= i.op <= 0xCF for b, _ in i.args["bits"]})
+        return ahead[off]
+
+    def way(off, stack, bits, song, left):
+        """The rest of the event: {the tests its song depends on from here on: the song}."""
+        while left:
+            left -= 1
+            ins = prog.code.get((off, "field"))
+            if ins is None or not any(later(o)[0] for o in (off, *stack)) or ins.flow in ("end", "choice") or \
+                    ins.name in ("map", "map_fade") or ins.name == "return" and not stack:
+                break
+            nxt = off + ins.size
+            if ins.name == "return":
+                nxt, stack = stack[-1], stack[:-1]
+            elif ins.name == "call" and len(stack) < CALL_DEPTH:
+                nxt, stack = ins.args["event"], (*stack, nxt)
+            elif ins.flow == "cond":
+                test = 0xC0 <= ins.op <= 0xCF
+                passes = True if off in prog.dead else decided(ins, bits) if test else None
+                if passes is None and test:
+                    bits = {b: v for b, v in bits.items() if any(b in later(o)[1] for o in (off, *stack))}
+                    key = off, stack, song, frozenset(bits.items())
+                    if key not in met:
+                        bit = next(b for b, _ in ins.args["bits"] if b not in bits)
+                        no, yes = (way(off, stack, {**bits, bit: v}, song, left) for v in (False, True))
+                        met[key] = no if no == yes else {((bit, v), *k): x for v, part in ((False, no), (True, yes))
+                                                         for k, x in part.items()}
+                    return met[key]
+                nxt = ins.targets[0][1] if passes else nxt
+            elif ins.args.get("song") is not None:
+                song = ins.args["song"]
+            off = nxt
+        return {(): song}
+    return way(entry, (), dict(known or {}), None, RUN_LIMIT)
+
+
+def room_songs(prog, base, entry, base_entry, song, base_song, known=None):
+    """[({event bit: its value}, vanilla's song, the mod's)] of a room: its entrance events' choice, else the song of its map
+    (song, base_song). entry, base_entry: the entrance events, or None."""
+    known, out = dict(known or {}), []
+    for bits, mine in (songs(prog, entry, known) if entry is not None else {(): None}).items():
+        state = {**known, **dict(bits)}
+        for more, theirs in (songs(base, base_entry, state) if base_entry is not None else {(): None}).items():
+            out.append(({**dict(bits), **dict(more)}, base_song if theirs is None else theirs, song if mine is None else mine))
+    return out
+
+
+def decisions(ways):
+    """([(bit, value, result)], the result otherwise): [({bit: value}, result)] as a list of single tests, the first that
+    passes decides; None when single tests don't tell the results apart."""
+    out, left = [], list(ways)
+    while len({r for _, r in left}) > 1:
+        for bit, value in sorted({t for bits, _ in left for t in bits.items()}):
+            there = [(bits, r) for bits, r in left if bits.get(bit, value) == value]
+            if len({r for _, r in there}) == 1:
+                out.append((bit, value, there[0][1]))
+                left = [(bits, r) for bits, r in left if bits.get(bit) != value]
+                break
+        else:
+            return None
+    return out, left[0][1] if left else None
+
+
 def flatten(prog, off, stack=(), mode="field", taken=None, known=None, whole=()):
     """The commands run in a row from `off`: calls followed in place, gotos taken, conditionals not taken, up to a choice.
     taken: {a test's or choice's address: which of its ways to go}. The tests the `known` bits decide and the one for a
