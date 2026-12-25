@@ -140,6 +140,20 @@ The first time the kit sees a unit it records the list as the baseline without r
 
 Source-built copies share one installation through a subscription delegate that uses only BCL, Harmony, and game types. A required hook that fails to install makes the registration return false and leaves the native method in place.
 
+`StatusChanges.Immune(parameter, condition)` answers whether a fighter's resistance table keeps a condition off it. `InterruptAddCondition` doesn't ask that table, so a mod that gives a condition directly asks first.
+
+### FF6 what an ability does
+
+`BattleFunctions.Of(ability)` (or an item, or a function group id) reads the function group once and answers what it does: `Inflicts` and `Cures` (conditions), `RestoresHp`/`RestoresMp`, `DrainsHp`/`DrainsMp`, `Removes` (takes targets out of the battle), `Revives`, and `OnlyHitsAndStatuses` for a group with nothing but damage, healing and conditions. Don't read `condition_group_id` for this: that column lists the conditions that stop the ability from being used.
+
+### FF6 the esper worn, changed in battle
+
+`BattleEsperLine.Register(harmony, (character, step) => esper)` asks the mod for another esper when the player presses Left (-1) or Right (+1) on the esper's line of the battle Magic menu. The answer is a magicite content id, 0 for none, or null for no change. The kit puts it on the owned character (an equip rule can still refuse), draws the menu again and leaves the hand on the line. `Owned`, `Worn` and `WornByOther` help with the choice; the order and who may wear what are the mod's. Harness: `esperline [left|right]`. Offline evidence: the menu's `ShowUseSelect` fills the line from the character's `MagicStoneId` and opens on the spells; `UseSelectUpdate` goes up to the line with or without an esper. Not yet run in the game.
+
+### FF6 Sketch's damage inputs
+
+`SketchDamageInputs.Apply` gives a Sketch the caster's level, attack and Magic. `ApplyHigher` gives, for the sketched monsters a mod picks, the higher of the monster's and the caster's level and Magic, and leaves the attack the monster's.
+
 ### FF6 battle opening
 
 `BattleOpening.RegisterType` chooses a battle's encounter type, and `RegisterGauges` sets the starting ATB gauges. Both use FF6's opening order, verified in game:
