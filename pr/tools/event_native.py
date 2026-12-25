@@ -152,18 +152,54 @@ def _likeness(a, b):
     return sum(_weight(a[x].ins) for x, _ in _align(a, b) if not staging(a[x].ins))
 
 
+_keys = {}      # id(Ins) -> (the Ins, which keeps its id its own, its _key)
+
+
+def _key_of(ins):
+    known = _keys.get(id(ins)) or _keys.setdefault(id(ins), (ins, _key(ins)))
+    return known[1]
+
+
+def _numbers(steps, ids):
+    """A small number for each command, the same for the same command (_key); ids: {key: number}, filled here."""
+    return [ids.setdefault(_key_of(s.ins), len(ids)) for s in steps]
+
+
+def _most(a, told):
+    """More than _likeness(a, b) can't be, whatever the order; told: {_key: how often} of b's commands but staging."""
+    left, out = dict(told), 0
+    for s in a:
+        key = _key_of(s.ins)
+        if left.get(key):
+            left[key] -= 1
+            out += _weight(s.ins)
+    return out
+
+
 def _align(a, b):
     """[(i, j)] the commands of runs a and b that match, in order: the heaviest common subsequence."""
-    ka, kb = [_key(s.ins) for s in a], [_key(s.ins) for s in b]
+    ids = {}
+    ka, kb = _numbers(a, ids), _numbers(b, ids)
     least = min(len(ka), len(kb))
     lo = next((k for k in range(least) if ka[k] != kb[k]), least)
     hi = next((k for k in range(least - lo) if ka[-1 - k] != kb[-1 - k]), least - lo)
     ma, mb = ka[lo:len(ka) - hi], kb[lo:len(kb) - hi]
-    best = [[0] * (len(mb) + 1)]
+    places = collections.defaultdict(list)
+    for y, key in enumerate(mb):
+        places[key].append(y)
+    best = [[0] * (len(mb) + 1)]                # best[x][y]: the weight ma[:x] and mb[:y] have in common
     for x, key in enumerate(ma):
-        row, up, w = [0] * (len(mb) + 1), best[-1], _weight(a[lo + x].ins)
-        for y, other in enumerate(mb):
-            row[y + 1] = max(up[y] + w if key == other else 0, up[y + 1], row[y])
+        up = best[-1]
+        if key not in places:
+            best.append(up)
+            continue
+        row, w, most = up[:], _weight(a[lo + x].ins), 0
+        for y, end in zip(places[key], [*places[key][1:], len(mb)]):
+            most = max(most, up[y] + w)
+            for z in range(y + 1, end + 1):
+                if up[z] >= most:               # (a row never falls: nothing more to raise before the next match)
+                    break
+                row[z] = most
         best.append(row)
     x, y, mid = len(ma), len(mb), []
     while x and y:
@@ -230,18 +266,20 @@ class Comparison:
         taken = {}
         a = flatten(self.prog, *at, mode, known=self.known, whole=self.whole)
         theirs, best = {(s.ins.name, s.ins.off) for s in b}, _likeness(a, b)
+        told = collections.Counter(_key_of(s.ins) for s in b if not staging(s.ins))
         while True:
-            ways = []
+            top = None
             for s in a:
                 if s.ins.flow in ("cond", "choice") and s.ins.off not in taken and (s.ins.name, s.ins.off) not in theirs:
                     for way in range(len(s.ins.targets)):
                         by = {**taken, s.ins.off: way}
                         other = flatten(self.prog, *at, mode, by, self.known, self.whole)
-                        ways.append((_likeness(other, b), -len(ways), by, other))
-            top = max(ways, default=None, key=lambda w: w[:2])
-            if top is None or top[0] <= best:
+                        floor = top[0] if top else best
+                        if _most(other, told) > floor and (like := _likeness(other, b)) > floor:
+                            top = like, by, other
+            if top is None:
                 return a
-            best, _, taken, a = top
+            best, taken, a = top
 
     @staticmethod
     def _maps(steps, here):
