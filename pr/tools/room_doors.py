@@ -252,6 +252,24 @@ def match_room(room, dx, dy, shorts, longs, lands, objects=None, ways=()):
             "other": sorted(o["id"] for _, o in other), "agree": 0}
 
 
+def shorts(rom, m):
+    """A map's short entrances, one per spot (the game takes the first it finds)."""
+    seen, out = set(), []
+    for e in SM.exits(rom, m):
+        if e["kind"] == "short" and e["tiles"][0] not in seen:
+            seen.add(e["tiles"][0])
+            out.append(e)
+    return out
+
+
+def leads(e):
+    return (e["dest"], e["dest_x"], e["dest_y"])
+
+
+def apart(a, b):
+    return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+
 def is_there(d):
     """Whether an entrance's record says the PR has a door or an event there."""
     return "at" in d or "story" in d or "script" in d
@@ -345,6 +363,9 @@ def build(rom, log=print):
     snes_worlds, pr_worlds = SM.pair_worlds(rom)
     rules, flags = story_rules()
     events = door_events(rom, exits, flags, log)
+    for to in {tuple(to) for by in events.values() for cs in by.values() for _, to in cs if to}:
+        if to not in {(to[0],) + spot[:2] for spot in lands.get(to[0], ())}:
+            lands[to[0]] = sorted(lands.get(to[0], []) + [(*to[1:], 2)])
     two = {m for m, by in events.items() for cs in by.values() for held, _ in cs if any(tuple(h[:2]) == flags[DE.RUIN] for h in held)}
     out = {}
     for m in range(MAPS):

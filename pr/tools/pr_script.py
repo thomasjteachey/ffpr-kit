@@ -89,6 +89,13 @@ def load(name):
     return json.load(open(path(name), encoding="utf-8"))
 
 
+# the PR's instructions whose iValues hold jump targets (mnemonic indices), by operand position:
+# every vanilla use of these lands on a labelled Nop (checked over all 2846 vanilla scripts)
+JUMP_OPERANDS = {"Jump": (0,), "Call": (0,), "Branch": (2,), "SetPuppet": (2,), "BranchByCharacter": (3,),
+                 "BranchByPlayerDirection": (0, 1, 2, 3), "BranchByLeader": (1,), "BranchByOriginalAudioType": (0,),
+                 "BranchByNumOfMember": (2,), "BranchByEntityActive": (2,)}
+
+
 def op(mnemonic, i=(), s=(), r=(), label="", kind=1):
     """One instruction. A jump target in `i` may be "@name": the index of label(name) in the
     same block (resolved by append/hook)."""
@@ -237,18 +244,21 @@ def party_moves(script):
     return out
 
 
-def journeys(name, _seen=()):
+def journeys(name, _seen=(), read=None):
     """The places an event may leave the party in: [(PR map id, PointIn id, its moves there)], following the scenes a
-    map change goes on with (a fall through two rooms is one journey). [] for a script that changes no map."""
-    if name in _seen or not path(name):
+    map change goes on with (a fall through two rooms is one journey). [] for a script that changes no map.
+    read: a function (name) -> the script or None, for scripts that aren't the game's."""
+    read = read or (lambda n: load(n) if path(n) else None)
+    script = None if name in _seen else read(name)
+    if not script:
         return []
     out = []
-    for o in load(name)["Mnemonics"]:
+    for o in script["Mnemonics"]:
         if o["mnemonic"] != "ChangeMap":
             continue
         (m, point), then = o["operands"]["iValues"][:2], o["operands"]["sValues"][0]
-        after = then if then and path(then) else None
-        out += (after and journeys(after, _seen + (name,))) or [(m, point, party_moves(load(after)) if after else [])]
+        after = read(then) if then else None
+        out += (after and journeys(then, _seen + (name,), read)) or [(m, point, party_moves(after) if after else [])]
     return out
 
 

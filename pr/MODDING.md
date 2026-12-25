@@ -318,7 +318,7 @@ c = RC.Cloner(vanilla, mod, {403: 75}, rewired={334: None})     # SNES map 403 i
 S.extend(mod, own_rooms=c.own_rooms())      # before the port: 403's battles go to the copy, not to the room that had 403
 ...                                         # the port (port_encounters fills E.ROOM_SETS: {PR map id: monster_set id})
 files = c.write(out, E.ROOM_SETS)           # the rooms' files, their key lists, the changed files of rewired rooms
-c.map_rows, c.script_rows                   # rows for map.csv and map_script.csv
+c.map_rows, c.script_rows, c.door_rows      # rows for map.csv, map_script.csv and script.csv
 c.boxes                                     # {PR map id: {treasure flag: event battle pack}}: seed_info.box_parties
 c.problems                                  # what found no place: empty for a layout that works
 ```
@@ -333,6 +333,15 @@ points. New map ids start at `mod_maps.FIRST_MAP_ID`, new treasure flags at `mod
   map which PR object it is, where one stands having come in by it, and which PR room holds it. A door is never placed
   by a tile offset alone: the PR moved many.
 - `room_clones.game_files(rewired)` lists the game's files a copy may need, for a mod's player bundle.
+- A moved door (`tools/moved_doors.py`) is a plain GotoMap where one arrival point will do. Some need more: two SNES maps
+  that are one PR room at different times (Narshe before and after the ruin), a house the PR has once for each world, an
+  event on the door's own tile, a scene that waits where one lands, flags the mod sets on the way in. Those become doors
+  with a script of their own, as the game has them; no plugin code runs for them. `rules=moved_doors.Rules(...)` gives the
+  script ids and names, the flags per map (`enters`), the first free flag for the versions and the walls the mod opens.
+  `c.doors.left` lists the entrances the PR has no place for, each with its reason.
+- `door_check.DoorCheck(c, files)` reads the written files back and compares every door with the mod's table, in both
+  worlds, every version of the room and every outcome of the event on its tile: `.wrong` must be empty. `.walk(landings,
+  story)` gives every entrance one can get to from some landings, through all the doors.
 - `room_clones.world(files, c.report()["rooms"])` is the finished layout for `prkit/room_walk.World.explore`, which
   walks it on the game's collision, through doors, layer changes and scripts that move the party: which cells a party
   reaches from a start, and which doors lead nowhere. A mod's test should compare that with the mod's own table.

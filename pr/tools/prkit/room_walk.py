@@ -129,10 +129,11 @@ class World:
     folders: a function (map id) -> the folders that may hold the room's files, the changed copy first (a changed room
     often has only its own entity file). links: a function (object's properties) -> [(map id, PointIn id, moves)] an
     object's script may send the party to, for the places a script moves it between rooms instead of a door; moves:
-    [("by", dx, dy) or ("to", x, y)] from that point on."""
+    [("by", dx, dy) or ("to", x, y)] from that point on. layers: a function (map id) -> [documents] of objects that are in
+    the room at some time (story layers), whose doors are followed too. Where that depends on the story, explore's `story` says so."""
 
-    def __init__(self, folders, links=None):
-        self.folders, self.links, self.rooms = folders, links or (lambda p: ()), {}
+    def __init__(self, folders, links=None, layers=None):
+        self.folders, self.links, self.layers, self.rooms = folders, links or (lambda p: ()), layers or (lambda m: ()), {}
 
     def room(self, m):
         if m not in self.rooms:
@@ -144,7 +145,9 @@ class World:
                     break
                 with open(path, encoding="utf-8") as f:
                     docs.append(json.load(f))
-            self.rooms[m] = Room(*docs) if docs else None
+            self.rooms[m] = room = Room(*docs) if docs else None
+            for doc in self.layers(m) if room else ():
+                room.objects += Room({}, doc).objects
         return self.rooms[m]
 
     def point(self, m, pid):
@@ -153,36 +156,44 @@ class World:
         return next(((n,) + cells(o)[0] for n, o, p in room.of_type(POINT_IN) if p.get("object_id") == pid), None) \
             if room else None
 
-    def explore(self, starts, opened=None, stop=()):
+    def explore(self, starts, opened=None, stop=(), story=None):
         """Walk from `starts` ([(map id, layer, x, y)]) through every door. opened: {map id: cells an event opens}. stop:
         map ids whose doors aren't followed. -> ({map id: cells reached}, [doors that lead nowhere: (map id, object id,
-        target)])."""
+        target)]).
+
+        story: what the scripts depend on (anything hashable). `links` is then called with it too and gives [(map id,
+        PointIn id, moves, the story after)], and the first result is {(map id, story): cells reached}: a walk that goes
+        through a door which changes the story finds the other doors as they are from then on."""
         todo, seen, reached, broken = collections.defaultdict(set), set(), {}, []
+        areas = {}                                  # {(map id, cell one comes in at): cells reached}: many ways lead there
         for m, *c in starts:
-            todo[m].add(tuple(c))
+            todo[m, story].add(tuple(c))
         while todo:
-            m, new = todo.popitem()
-            room, before = self.room(m), reached.get(m, set())
+            (m, now), new = todo.popitem()
+            room, before = self.room(m), reached.get((m, now), set())
             new = {c for c in new if c not in before}
             if room is None or not new:
                 continue
-            area = room.reach(new, (opened or {}).get(m, ()))
-            reached[m] = before | area | new
+            for c in new:
+                if (m, c) not in areas:
+                    areas[m, c] = room.reach([c], (opened or {}).get(m, ()))
+            area = set().union(*(areas[m, c] for c in new))
+            reached[m, now] = before | area | new
             if m in stop:
                 continue
             for n, o, p in room.objects:
                 kind = p.get("object_type")
-                ways = [(p.get("map_id"), p.get("point_id"), ())] if kind == GOTO_MAP else \
-                    list(self.links(p)) if p.get("script_id") else []
-                if not ways or (m, o["id"]) in seen or not touches(area, n, o):
+                if not (kind == GOTO_MAP or p.get("script_id")) or (id(o), now) in seen or not touches(area, n, o):
                     continue
-                seen.add((m, o["id"]))
-                for to, pid, moves in ways:
+                seen.add((id(o), now))
+                ways = [(p.get("map_id"), p.get("point_id"), (), now)] if kind == GOTO_MAP else \
+                    [(*w, now) for w in self.links(p)] if story is None else self.links(p, now)
+                for to, pid, moves, then in ways:
                     at = self.point(to, pid)
                     for how, x, y in moves if at else ():
                         at = (at[0], x, y) if how == "to" else (at[0], at[1] + x, at[2] + y)
                     if at is None or not self.room(to).free(*at):
                         broken.append((m, o["id"], (to, pid)))
                     if at:
-                        todo[to].add(at)
-        return reached, broken
+                        todo[to, then].add(at)
+        return ({m: cs for (m, _), cs in reached.items()} if story is None else reached), broken

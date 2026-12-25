@@ -62,10 +62,11 @@ def cases(rom, m, spot):
 def scene_of(rom, m, e, worlds):
     """Whose the scene of a PR door that has one is, by where the game's event waits: "door" (by the entrance), "arrival"
     (where one lands, whichever door leads there), or None: the PR's own."""
-    def near(where, x, y):
-        return min([abs(t["x"] - x) + abs(t["y"] - y) for t in SM.event_tiles(rom, where)] + [99])
+    def near(where, x, y, scenes=False):
+        return min([abs(t["x"] - x) + abs(t["y"] - y) for t in SM.event_tiles(rom, where)
+                    if not scenes or any(to == SCENE for _, to in read(rom, t["event"] & 0x3FFFFF))] + [99])
     here = near(m, *e["tiles"][0])
-    if here and e["dest"] not in worlds and near(e["dest"], e["dest_x"], e["dest_y"]) <= BESIDE:
+    if here and e["dest"] not in worlds and near(e["dest"], e["dest_x"], e["dest_y"], True) <= BESIDE:
         return "arrival"
     return "door" if here <= BESIDE else None
 

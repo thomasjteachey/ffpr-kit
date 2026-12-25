@@ -51,7 +51,7 @@ class Walk(unittest.TestCase):
 
 
 class Rooms(unittest.TestCase):
-    def world(self, rooms, links=None):
+    def world(self, rooms, links=None, layers=None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for m, (rows, objects) in rooms.items():
@@ -59,7 +59,7 @@ class Rooms(unittest.TestCase):
             for name, doc in (("collision", tiles(rows)), ("entity_default", entities(*objects))):
                 with open(os.path.join(tmp.name, str(m), name + ".json"), "w", encoding="utf-8") as f:
                     json.dump(doc, f)
-        return W.World(lambda m: [os.path.join(tmp.name, str(m))], links)
+        return W.World(lambda m: [os.path.join(tmp.name, str(m))], links, layers)
 
     def test_doors_are_followed_and_a_door_to_nowhere_is_named(self):
         w = self.world({1: (["..."], [obj(7, W.GOTO_MAP, 2, 0, map_id=2, point_id=5),
@@ -79,6 +79,17 @@ class Rooms(unittest.TestCase):
                         2: ([".#."], [obj(1, W.POINT_IN, 0, 0, object_id=5)])},
                        links=lambda p: [(2, 5, [("by", 2, 0)])] if p["script_id"] == 9 else [])
         self.assertEqual({(1, 2, 0)}, w.explore([(1, 1, 0, 0)])[0][2])
+
+    def test_a_door_that_changes_the_story_opens_another(self):
+        """Room 1's door leads to 3 once the lever's room 2 was seen; 2's way back is a door in a story layer."""
+        def links(p, story):
+            return [(2, 5, (), 1)] if p["script_id"] == 8 else [(3, 5, (), story)] if story else []
+        w = self.world({1: ([".."], [obj(8, 2, 0, 0, script_id=8), obj(9, 2, 1, 0, script_id=9), obj(1, W.POINT_IN, 0, 0, object_id=5)]),
+                        2: (["."], [obj(1, W.POINT_IN, 0, 0, object_id=5)]),
+                        3: (["."], [obj(1, W.POINT_IN, 0, 0, object_id=5)])}, links,
+                       lambda m: [entities(obj(1, W.GOTO_MAP, 0, 0, map_id=1, point_id=5))] if m == 2 else [])
+        reached, broken = w.explore([(1, 1, 0, 0)], story=0)
+        self.assertEqual(({(1, 0), (2, 1), (1, 1), (3, 1)}, []), (set(reached), broken))
 
 
 if __name__ == "__main__":
