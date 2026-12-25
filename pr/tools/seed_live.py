@@ -30,7 +30,7 @@ MANAGED_TABLES = sorted({
     "ability", "ability_random_group", "armor", "attribute_group", "character_asset", "character_status", "condition",
     "condition_group", "content", "content_flag_group", "exp_table", "function_group", "game_constant_int",
     "growth_curve", "item",
-    "job_group", "learning", "monster", "monster_ai_script", "monster_party", "monster_set", "product",
+    "job_group", "learning", "map", "monster", "monster_ai_script", "monster_party", "monster_set", "product",
     "weapon",
 })
 MESSAGE_FILES = ["system_en"]
@@ -48,6 +48,14 @@ def chest_files():
 def ai_files():
     import port_ai
     return [f"monster_ai/{port_ai.AI_PATH}/sc_ai_{P.file_tag()}_{e:03d}.json" for e in range(AI_SLOTS)]
+
+
+def battle_files():
+    """The game's battle scripts, relative to pr/vanilla: a seed whose monsters run their SNES AI takes the vanilla AI out
+    of the fights' own scripts (port_ai.drop_vanilla_ai_remnants), and an event rule may go (port_native_bits)."""
+    import port_ai
+    rel = os.path.relpath(port_ai.BATTLE_SCRIPTS, P.VANILLA).replace("\\", "/")
+    return [f"{rel}/{f}" for f in sorted(os.listdir(port_ai.BATTLE_SCRIPTS)) if f.endswith(".json")]
 
 
 def miab_files():
@@ -78,11 +86,11 @@ def map_files():
 
 
 def managed_files(more_maps=()):
-    """Every file a seed may change: maps (+ a mod's own, e.g. a mod's re-skinned NPC maps), AI
-    slots, whole data files."""
+    """Every file a seed may change: maps (+ a mod's own, e.g. a mod's re-skinned NPC maps), battle
+    scripts, AI slots, whole data files."""
     maps = map_files()
     have = set(maps)
-    return maps + [f for f in more_maps if f not in have] + ai_files() + extra_files()
+    return maps + [f for f in more_maps if f not in have] + battle_files() + ai_files() + extra_files()
 
 
 def full_table(name, port_csv=None):
@@ -112,6 +120,40 @@ def full_messages(port_txt=None, name="system_en"):
     return text, changed
 
 
+def message_file(folder, name):
+    return os.path.join(folder, *MESSAGE_PATH.split("/"), name + ".txt")
+
+
+def added_lines(port_dir):
+    """The story lines a port adds of its own (keys the game doesn't have, such as a scripted gil gift's "Obtained
+    (KINGAKU) gil!") and their name boxes: {message file: {key: text}}. The port's scripts name them, so a seed that
+    keeps only MESSAGE_FILES of its port needs these too, or the game shows the key itself."""
+    game = P.messages("story_mes", "en")
+    out = {}
+    for name in ("story_mes_en", "story_cha_en"):
+        lines = {k: v for k, v in read_messages(message_file(port_dir, name)).items() if k not in game}
+        if lines:
+            out[name] = lines
+    return out
+
+
+def read_messages(path):
+    """{key: text} of a message file ({} without it)."""
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return dict(line.split("\t", 1) for line in f.read().splitlines() if "\t" in line)
+
+
+def merge_messages(folder, name, lines):
+    """{key: text} merged into the message file `name` of a seed folder (several steps may write the same file)."""
+    path = message_file(folder, name)
+    lines = {**read_messages(path), **lines}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write("".join(f"{k}\t{v}\r\n" for k, v in lines.items()))
+
+
 def write_baseline(out, more_maps=(), extra=None, baseline_name="baseline.json", files=None):
     """A seed mod's Magicite folder: every file a seed may change, vanilla content. `more_maps`:
     the mod's own map files (copied like the chest maps); `extra(out, add)`: writes the mod's
@@ -129,7 +171,7 @@ def write_baseline(out, more_maps=(), extra=None, baseline_name="baseline.json",
         stem = os.path.splitext(path)[0]
         groups.setdefault(group, []).append((keys.get((group, stem), stem.split("/")[-2] + "/" + stem.split("/")[-1]), stem))
 
-    for rel in sorted(set(chest_files() + miab_files() + empty_chest_files() + list(more_maps))):
+    for rel in sorted(set(chest_files() + miab_files() + empty_chest_files() + battle_files() + list(more_maps))):
         dest = os.path.join(out, *rel.split("/"))
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copyfile(os.path.join(P.VANILLA, *rel.split("/")), dest)

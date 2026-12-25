@@ -45,6 +45,9 @@ namespace PrKit.Seeds
         bool openWait;           // after opening, ignore the press that opened the screen
         string deleteId;         // the earlier seed whose row offers Delete (Left/Right)
         bool deleteSure;         // ... and A was pressed once: the next A deletes
+        bool deleteSetSure;      // the same for the row that deletes a saved flag set
+        SavedFlagSets sets;
+        SavedFlagSets Sets => sets ??= new SavedFlagSets(System.IO.Path.Combine(Lib.Root(), "flagsets.json"));
         bool initialized;
 
         public sealed class Row
@@ -84,6 +87,10 @@ namespace PrKit.Seeds
         public virtual bool LooksLikeFlags(string text) => text.Contains("-");
         // the generator's extra arguments (e.g. its mode)
         public virtual (string Name, string Value)[] ExtraArgs() => Array.Empty<(string, string)>();
+        // ... and one of them back from a saved flag set (SavedFlagSets), its value as ExtraArgs gave it
+        protected virtual void SetExtra(string name, string value) { }
+        // rows a mod shows under a flag that is on (what else its randomizer asks for with it)
+        protected virtual IEnumerable<Row> MoreFlagRows(FlagDef d) => Enumerable.Empty<Row>();
         // what the player is told once a seed is applied (fresh: just made; else one brought back from the list): a mod
         // whose seed needs a restart to take hold says so here
         public virtual string AppliedText(SeedInfo s, bool fresh) => fresh
@@ -110,13 +117,23 @@ namespace PrKit.Seeds
         {
             public string Title;
             public Func<List<Row>> Rows;    // read each frame: rows show the game as it is now
+            public bool Long;               // a page to read through: Left/Right go a screenful on
         }
         protected IList<ListPage> listPages;   // set while the screen shows a list (closing drops it)
         string listTitle = "";
+        // where B goes back to from a list one of this screen's rows opened (OpenPages): the pages before it, and the row
+        readonly Stack<(string Title, IList<ListPage> Pages, int Page, int Cursor, int Scroll)> back =
+            new Stack<(string, IList<ListPage>, int, int, int)>();
         public bool Listing => listPages != null;
 
         // open on these pages: read-only rows (a Disabled row dims; A on a row says its Help)
         public void ShowPages(string title, IList<ListPage> pages)
+        {
+            back.Clear();
+            EnterPages(title, pages);
+        }
+
+        void EnterPages(string title, IList<ListPage> pages)
         {
             listPages = pages;
             listTitle = title ?? "";
@@ -125,6 +142,58 @@ namespace PrKit.Seeds
             var rows = Rows();
             if (rows.Count > 0 && rows[0].Header) Move(rows, +1);
         }
+
+        // the same from one of this screen's own rows: B on the page list goes back to that row instead of closing
+        public void OpenPages(string title, IList<ListPage> pages)
+        {
+            if (pages == null || pages.Count == 0) return;
+            back.Push((listTitle, listPages, page, cursor, scroll));
+            EnterPages(title, pages);
+        }
+
+        // a seed's contents (its spoiler log, sorted): a page a section, A opens an entry's lines under it
+        public void OpenContents(string title, SeedContents contents) => OpenPages(title, contents?.Sections.Select(s =>
+        {
+            List<Row> rows = null;          // built once, and again when an entry opens or closes
+            return new ListPage
+            {
+                Title = s.Title,
+                Long = true,
+                Rows = () => rows ??= SeedContents.List(s).Select(x => new Row
+                {
+                    Label = x.Label,
+                    Value = x.Value,
+                    Indent = x.Entry == null ? 1 : 0,
+                    Help = x.Entry == null || x.Entry.Lines.Length == 0 ? "" : x.Entry.Open ? "A: close it." : "A: open it.",
+                    Activate = x.Entry == null || x.Entry.Lines.Length == 0 ? null : () => { x.Entry.Open = !x.Entry.Open; rows = null; },
+                }).ToList(),
+            };
+        }).ToList());
+
+        // tests: the page of the list with this title in front, the cursor on its row that starts with this label, which
+        // A opens; what the page then shows around it
+        public string ListRow(string pageTitle, string label)
+        {
+            int p = listPages?.ToList().FindIndex(x => x.Title.Equals(pageTitle, StringComparison.OrdinalIgnoreCase)) ?? -1;
+            if (p < 0) return $"no page {pageTitle}";
+            page = p; cursor = 0; scroll = 0; onPages = false;
+            var rows = Rows();
+            int at = rows.FindIndex(r => r.Label.StartsWith(label, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) return $"{pageTitle}: no row {label}";
+            cursor = at;
+            ActivateRow(rows);
+            return $"{pageTitle}: " + string.Join(" / ", Rows().Skip(at).Take(Visible).Select(r => r.Value == "" ? r.Label : $"{r.Label}: {r.Value}"));
+        }
+
+        void LeavePages()
+        {
+            if (back.Count == 0) { Show(false); return; }
+            (listTitle, listPages, page, cursor, scroll) = back.Pop();
+            slot = 0;
+            onPages = false;
+        }
+
+        bool Reading => listPages != null && page < listPages.Count && listPages[page].Long;
 
         // the pages shown: the list's while listing, else the mod's (PageCount...)
         int Pages => listPages != null ? Math.Max(1, listPages.Count) : PageCount;
@@ -212,7 +281,7 @@ namespace PrKit.Seeds
                 Active = true;
                 if (Defs != null && Lib != null) Init();
             }
-            else listPages = null;
+            else { listPages = null; back.Clear(); }
             if (show == Open) return;
             Open = show;
             editing = null;
@@ -287,7 +356,7 @@ namespace PrKit.Seeds
                 if (up > 0) Page(-1);
                 if (down > 0) Page(+1);
                 if (right > 0 || a) { onPages = false; rows = Rows(); if (rows.Count > 0 && rows[cursor].Header) Move(rows, +1); }
-                else if (b) Show(false);
+                else if (b) LeavePages();
                 return;
             }
             if (up > 0) Move(rows, -1);
@@ -297,9 +366,11 @@ namespace PrKit.Seeds
                 // Left changes a value; on a row without one it goes to the page list
                 var r = cursor < rows.Count ? rows[cursor] : null;
                 if (r != null && r.Step != null && !r.Disabled) StepRow(rows, -1, left);
+                else if (Reading) Skip(rows, -Visible * left);
                 else if (leftPress) onPages = true;
             }
-            if (right > 0) StepRow(rows, +1, right);
+            if (right > 0 && Reading) Skip(rows, Visible * right);
+            else if (right > 0) StepRow(rows, +1, right);
             if (a) ActivateRow(rows);
             if (b) onPages = true;  // B: back to the page list (B there closes)
         }
@@ -343,6 +414,16 @@ namespace PrKit.Seeds
             slot = 0;
         }
 
+        // a page to read: this many rows on, the row's place on the screen kept, no further than the ends
+        void Skip(List<Row> rows, int by)
+        {
+            if (rows.Count == 0) return;
+            int to = Mathf.Clamp(cursor + by, 0, rows.Count - 1);
+            scroll = Mathf.Clamp(scroll + to - cursor, 0, Math.Max(0, rows.Count - Visible));
+            cursor = to;
+            if (rows[cursor].Header) Move(rows, +1);
+        }
+
         void Page(int dir)
         {
             int pages = Pages;
@@ -368,6 +449,9 @@ namespace PrKit.Seeds
             var r = rows[cursor];
             if (r.Disabled) { if (!string.IsNullOrEmpty(r.Help)) Say(r.Help); return; }
             r.Activate?.Invoke();
+            // a row that opened others under it (a page to read): as many of them as fit come on the screen
+            int grown = Reading ? Rows().Count - rows.Count : 0;
+            if (grown > 0) scroll = Math.Max(scroll, Math.Min(cursor, cursor + grown - Visible + 1));
         }
 
         // --- rows -------------------------------------------------------------------------
@@ -384,21 +468,22 @@ namespace PrKit.Seeds
                 rows.Add(new Row { Label = "Close", Activate = () => Show(false) });
                 return rows;
             }
-            var presets = Defs.Presets.Keys.ToList();
+            // the mod's presets, then the player's own sets
+            var presets = Defs.Presets.Keys.Concat(Sets.Items.Select(x => Own(x.Name))).ToList();
             rows.Add(new Row
             {
                 Label = "Preset",
                 Value = presetName == "" ? "Custom" : presetName,
-                Help = PresetHelp,
+                Help = PresetHelp + (Sets.Items.Count > 0 ? " Your own sets come after the presets." : ""),
                 Step = (d, _) =>
                 {
                     int i = presets.IndexOf(presetName) + d;
                     if (i < -1) i = presets.Count - 1;
                     if (i >= presets.Count) i = -1;
                     presetName = i < 0 ? "" : presets[i];
-                    if (presetName != "") values.Parse(Defs.Presets[presetName]);
+                    LoadPreset();
                 },
-                Activate = () => { if (presetName != "") { values.Parse(Defs.Presets[presetName]); Say($"Flags set from {presetName}."); } },
+                Activate = () => { if (LoadPreset()) Say($"Flags set from {presetName}."); },
             });
             rows.AddRange(MoreMainRows());
             rows.Add(new Row
@@ -435,6 +520,33 @@ namespace PrKit.Seeds
                 Label = "Copy flags to clipboard",
                 Activate = () => { GUIUtility.systemCopyBuffer = values.Serialize(); Say("Flags copied."); },
             });
+            var own = OwnSet();
+            rows.Add(new Row
+            {
+                Label = "Save these flags as a set",
+                Help = "Keeps the flags as they are now under a name of yours, in the Preset row. A: type the name (a set's own name saves over it).",
+                Activate = () => StartEdit(SetName, own?.Name ?? ""),
+            });
+            bool sure = false;
+            if (own != null)
+            {
+                sure = deleteSetSure && cursor == rows.Count;
+                rows.Add(new Row
+                {
+                    Label = $"Delete the set {own.Name}",
+                    Value = sure ? "Delete it? A: yes" : "",
+                    Help = "Takes the set out of the Preset row. The flags on the pages stay as they are.",
+                    Activate = () =>
+                    {
+                        if (!deleteSetSure) { deleteSetSure = true; return; }
+                        deleteSetSure = false;
+                        var derr = Sets.Delete(own.Name);
+                        if (derr == null) presetName = "";
+                        Say(derr ?? $"The set {own.Name} is deleted.");
+                    },
+                });
+            }
+            if (!sure) deleteSetSure = false;     // the cursor left that row
             rows.Add(new Row
             {
                 Label = Gen.Running ? $"Generating... {Gen.Status}" : "Generate and play this seed",
@@ -509,6 +621,43 @@ namespace PrKit.Seeds
             return rows;
         }
 
+        const string SetName = "flag set's name";     // what the text editor edits for a saved set
+
+        static string Own(string name) => name + " (yours)";
+        SavedFlagSets.Item OwnSet() => presetName == "" || Defs.Presets.ContainsKey(presetName) ? null
+            : Sets.Items.FirstOrDefault(x => Own(x.Name) == presetName);
+
+        // the chosen preset's or saved set's flags onto the pages
+        bool LoadPreset()
+        {
+            if (presetName == "") return false;
+            if (Defs.Presets.TryGetValue(presetName, out var flags)) { values.Parse(flags); return true; }
+            var own = OwnSet();
+            if (own == null) return false;
+            values.Parse(own.Flags);
+            foreach (var x in own.Extra) SetExtra(x.Key, x.Value);
+            return true;
+        }
+
+        void SaveSet(string name)
+        {
+            var err = Sets.Save(name, values.Serialize(), ExtraArgs());
+            if (err == null) presetName = Own(Sets.Find(name.Trim().Length > SavedFlagSets.NameLength
+                ? name.Trim().Substring(0, SavedFlagSets.NameLength).Trim() : name.Trim()).Name);
+            Say(err ?? $"Saved: {presetName} is in the Preset row now.");
+        }
+
+        // tests: what the rows above do. save NAME | load NAME | delete NAME | (nothing): the sets, and the flags on
+        public string SetsTest(string what, string name)
+        {
+            Init();
+            if (what == "save") SaveSet(name);
+            else if (what == "load") { presetName = Own(name); if (!LoadPreset()) presetName = ""; }
+            else if (what == "delete") { var err = Sets.Delete(name); if (err != null) return err; if (presetName == Own(name)) presetName = ""; }
+            return $"preset: {(presetName == "" ? "Custom" : presetName)}; {string.Join(" ", ExtraArgs().Select(x => $"{x.Name}={x.Value}"))}; " +
+                   $"{values.Count} flags: {values.Serialize()}; saved: {string.Join(", ", Sets.Items.Select(x => x.Name))}";
+        }
+
         void Generate()
         {
             var seed = seedText.Trim();
@@ -543,6 +692,8 @@ namespace PrKit.Seeds
                 {
                     if (hidden.Contains(fr.Flag.Flag)) continue;     // a child of a flag that's off
                     rows.Add(FlagUi(fr.Flag, fr.Label, fr.Indent));
+                    if (values.IsOn(fr.Flag.Flag))
+                        foreach (var more in MoreFlagRows(fr.Flag)) { more.Indent = fr.Indent + 1; rows.Add(more); }
                 }
                 else if (r is ChoiceRow cr)
                 {
@@ -628,7 +779,9 @@ namespace PrKit.Seeds
             Init();
             var keep = values.Serialize();
             var keepPreset = presetName;
+            var keepExtra = ExtraArgs().ToArray();
             int rowsSeen = 0, actions = 0;
+            bool wasOpen = Open;
             try
             {
                 Styles();
@@ -646,6 +799,7 @@ namespace PrKit.Seeds
                         r.Step?.Invoke(+1, 1); r.Step?.Invoke(+1, 10); r.Step?.Invoke(-1, 1);
                         if (editing == null) r.Activate?.Invoke();
                         editing = null;
+                        if (listPages != null) { LeavePages(); page = p; }       // a row that opened a list
                         r.Step?.Invoke(-1, 1000);
                         editing = null;
                         actions += 5;
@@ -658,6 +812,8 @@ namespace PrKit.Seeds
                 page = 0; cursor = 0; scroll = 0; editing = null;
                 values.Parse(keep);
                 presetName = keepPreset;
+                foreach (var (name, value) in keepExtra) SetExtra(name, value);
+                if (Open && !wasOpen) Show(false);
             }
         }
 
@@ -674,6 +830,7 @@ namespace PrKit.Seeds
             var what = editing;
             editing = null;
             if (what == "seed") seedText = new string(editBuffer.Trim().Where(SeedChar).ToArray());
+            else if (what == SetName) SaveSet(editBuffer);
             else if (what == "flags") { values.Parse(editBuffer); presetName = ""; Say($"{values.Count} flags set."); }
             else if (Defs.Flags.TryGetValue(what, out var d)) { values.SetText(d, editBuffer); presetName = ""; }
         }
@@ -699,6 +856,7 @@ namespace PrKit.Seeds
         // --- drawing (OnGUI) --------------------------------------------------------------
 
         const float VW = 1280, VH = 720;
+        const int Visible = 15;                // rows on the screen
         GUIStyle sBg, sPanel, sSel, sText, sValue, sDim, sTitle, sHelp, sPage, sPageSel, sPageDim, sClick, sHeader, sEdit, sEditBox, sSelDim, leftValue;
         GUIContent content;
 
@@ -894,7 +1052,7 @@ namespace PrKit.Seeds
             if (cursor >= rows.Count) cursor = Math.Max(0, rows.Count - 1);
             if (rows.Count > 0 && rows[cursor].Header) Move(rows, +1);
             float rx = px + 266, ry = py + 52, rw = 970, rh = 34;
-            int visible = 15;
+            const int visible = Visible;
             if (cursor < scroll) scroll = cursor;
             if (cursor >= scroll + visible) scroll = cursor - visible + 1;
             if (e != null && e.type == EventType.ScrollWheel)
@@ -911,7 +1069,7 @@ namespace PrKit.Seeds
                 if (i == cursor) GUI.Box(R(rect), C(""), onPages ? sSelDim : sSel);
                 float ix = rx + 12 + row.Indent * 28;
                 if (row.Header) { Label(ix, y, rw - 24, rh, row.Label, sHeader); continue; }
-                Label(ix, y, 560 - row.Indent * 28, rh, row.Label, row.Disabled ? sDim : sText);
+                Label(ix, y, (row.Value == "" ? rw - 24 : 560) - row.Indent * 28, rh, row.Label, row.Disabled ? sDim : sText);
                 if (row.Value != "") Label(rx + 420, y, rw - 432, rh, row.Value, row.Disabled ? sDim : sValue);
                 if (Click(rect.x, rect.y, rect.width, rect.height))
                 {
@@ -921,7 +1079,7 @@ namespace PrKit.Seeds
                         float mx = (e?.mousePosition.x ?? 0) / S;  // back to virtual units
                         if (row.Step != null && mx > rx + rw - 120) row.Step(+1, 1);
                         else if (row.Step != null && mx > rx + 420 && mx < rx + 540) row.Step(-1, 1);
-                        else row.Activate?.Invoke();
+                        else ActivateRow(rows);
                     }
                     cursor = i;
                     slot = 0;
@@ -935,7 +1093,8 @@ namespace PrKit.Seeds
             var help = cursor < rows.Count ? rows[cursor].Help : "";
             help = PortHelp(PPort(Math.Min(page, pages - 1))) + help;
             Label(rx, hy, rw, 72, help, sHelp);
-            var keys = onPages ? "Up/Down: choose a page   A / Right: go to its options   L1/R1: pages   B: close"
+            var keys = onPages ? $"Up/Down: choose a page   A / Right: go to its options   L1/R1: pages   B: {(back.Count == 0 ? "close" : "back")}"
+                     : Reading ? "Up/Down: choose   Left/Right: a screenful   A: open / close   B: page list   L1/R1: pages"
                      : page == 0 ? "Up/Down: choose   Left/Right: change   A: select   B: page list   L1/R1: pages"
                                  : "Up/Down: choose   Left/Right: change   A: toggle / edit   B: page list   L1/R1: pages";
             Label(rx, py + 668, rw, 24, Time.unscaledTime < noteUntil ? note : keys, Time.unscaledTime < noteUntil ? LeftValue() : sPage);
@@ -951,7 +1110,7 @@ namespace PrKit.Seeds
             float ex = (w - 1000) / 2, ey = (h - 170) / 2;
             GUI.Box(R(ex - 6, ey - 6, 1012, 182), C(""), sSel);
             GUI.Box(R(ex, ey, 1000, 170), C(""), sPanel);
-            var what = editing == "seed" ? "Seed" : editing == "flags" ? "Flags" : Defs.Flags.TryGetValue(editing, out var d) ? $"{d.Label} ({d.Code ?? d.Flag})" : editing;
+            var what = editing == "seed" ? "Seed" : editing == "flags" ? "Flags" : editing == SetName ? "A name for this flag set" : Defs.Flags.TryGetValue(editing, out var d) ? $"{d.Label} ({d.Code ?? d.Flag})" : editing;
             Label(ex + 16, ey + 8, 960, 30, what, sHeader);
             var shown = editBuffer;
             if (shown.Length > 80) shown = "..." + shown.Substring(shown.Length - 77);

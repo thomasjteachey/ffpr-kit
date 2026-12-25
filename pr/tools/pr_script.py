@@ -214,6 +214,44 @@ _MAP_FILES = "map_*/Assets/GameAssets/Serial/Res/Map"
 _MAP_CSV = "master/Assets/GameAssets/Serial/Data/Master/map.csv"
 
 
+PARTY = -1001                                           # SetPuppet's entity for the character one walks with
+STEPS = {0: (0, -1), 1: (1, 0), 2: (0, 1), 3: (-1, 0)}    # Move's directions
+
+
+def party_moves(script):
+    """Where a scene's puppet moves take the character one walks with: [("by", dx, dy) or ("to", x, y)], in order."""
+    ops, out = script["Mnemonics"], []
+    for o in ops:
+        i = o["operands"]["iValues"]
+        if o["mnemonic"] != "SetPuppet" or i[1] != PARTY:
+            continue
+        for p in ops[i[2] + 1:]:
+            v = p["operands"]["iValues"]
+            if p["mnemonic"] == "Exit":
+                break
+            if p["mnemonic"] == "Move":
+                out.append(("by", STEPS[v[0]][0] * v[1], STEPS[v[0]][1] * v[1]))
+            elif p["mnemonic"] in ("SetPos", "Lerp"):
+                relative = p["mnemonic"] == "SetPos" and v[3] == 1       # an offset from an entity
+                out.append(("by" if relative else "to", v[0], v[1]))
+    return out
+
+
+def journeys(name, _seen=()):
+    """The places an event may leave the party in: [(PR map id, PointIn id, its moves there)], following the scenes a
+    map change goes on with (a fall through two rooms is one journey). [] for a script that changes no map."""
+    if name in _seen or not path(name):
+        return []
+    out = []
+    for o in load(name)["Mnemonics"]:
+        if o["mnemonic"] != "ChangeMap":
+            continue
+        (m, point), then = o["operands"]["iValues"][:2], o["operands"]["sValues"][0]
+        after = then if then and path(then) else None
+        out += (after and journeys(after, _seen + (name,))) or [(m, point, party_moves(load(after)) if after else [])]
+    return out
+
+
 def field_scripts(out_root, paths=None):
     """Yield (relative path, document) for room scripts written by a port."""
     if paths is None:

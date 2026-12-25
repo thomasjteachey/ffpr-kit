@@ -41,7 +41,7 @@ class RefitChangedArt(unittest.TestCase):
         vboxes = {331: (0, 0, 64, 48), 49: (0, 0, 32, 32), 59: (0, 0, 32, 32)}
         forms = {367: [], 389: [(331, 6, 4)]}
         self.porter = E.EncounterPorter.__new__(E.EncounterPorter)
-        self.porter.mp, self.porter.bnw, self.porter.log = self.mp, None, lambda *a: None
+        self.porter.mp, self.porter.mod, self.porter.log = self.mp, None, lambda *a: None
         self.porter.changed = {"monster_party": set()}
         self.porter._boxes = dict(boxes)
         self.porter._sprites = None
@@ -73,6 +73,47 @@ class RefitChangedArt(unittest.TestCase):
         row = self.mp.rows[500]
         self.assertEqual((row["monster5_x_position"], row["monster5_y_position"]), ("3", "4"))
         self.assertEqual((row["monster6_x_position"], row["monster6_y_position"]), ("1", "2"))
+
+
+class BoxOfASharedPicture(unittest.TestCase):
+    """EncounterPorter.box on an image with no monster pictures (a ROM-free generator's input: the graphics entries and
+    stencils only, the tiles blank or a pixel each): a monster given another one's picture has that one's box."""
+
+    def setUp(self):
+        import ff6snes
+        import snes_sprites as SS
+        van = bytearray(0x300000)
+        van[0x12A820:0x12A824] = bytes((0x24, 0xA8, 0x24, 0xAC))        # the stencils' places
+        for k, rows in ((1, b"\xC0\xC0" + bytes(6)), (2, b"\xF0" * 4 + bytes(4))):
+            van[0x12A824 + 8 * k:0x12A824 + 8 * k + 8] = rows
+
+        def entry(i, tiles, stencil, palette=0):
+            return bytes((tiles & 0xFF, tiles >> 8, 0, palette, stencil))
+        for i, e in ((10, entry(10, 0, 1)), (11, entry(11, 16, 2)), (12, entry(12, 16, 2, palette=5))):
+            van[SS.INFO + 5 * i:SS.INFO + 5 * i + 5] = e
+        mod = bytearray(van)
+        mod[SS.INFO + 50:SS.INFO + 55] = entry(10, 16, 2, palette=9)    # 10 drawn as 11, recoloured
+        mod[SS.INFO + 60:SS.INFO + 65] = entry(12, 0x1000, 1)           # 12: a picture of the mod's own
+        mod[SS.GFX + 8 * 0x1000] = 0x80                                 # (one pixel, top left)
+        with mock.patch.object(E.P, "Table", lambda name: []):
+            self.porter = E.EncounterPorter(self.rom(ff6snes, van), self.rom(ff6snes, mod), {}, lambda *a: None)
+        boxes = {10: (0, 0, 16, 14), 11: (1, 2, 31, 32), 12: (1, 2, 31, 32)}
+        self.patch = mock.patch.object(E, "vanilla_box", boxes.get)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    @staticmethod
+    def rom(ff6snes, data):
+        rom = ff6snes.Rom.__new__(ff6snes.Rom)
+        rom.data = bytes(data)
+        return rom
+
+    def test_anothers_picture_has_that_monsters_box(self):
+        self.assertEqual(self.porter.box(10), (1, 2, 31, 32))
+        self.assertEqual(self.porter.box(11), (1, 2, 31, 32))
+
+    def test_a_picture_of_the_mods_own_is_measured(self):
+        self.assertEqual(self.porter.box(12), (0, 0, 1, 1))
 
 
 if __name__ == "__main__":

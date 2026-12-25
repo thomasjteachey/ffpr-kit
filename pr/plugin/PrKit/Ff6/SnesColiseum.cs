@@ -45,6 +45,9 @@ namespace PrKit.Ff6
         // items this accepts (by content id): a mod whose menu leaves some items out (BNW's C3/FF44
         // skips the wagers whose prize is its blank item) keeps them out of the PR's list too.
         public Func<int, bool> Wagerable;
+        // When supplied, whether the party may run from a match (call SnesColiseum.Update each battle frame). The
+        // remaster always lets it, and keeps the wager; the SNES game never does (C2/5BEF).
+        public Func<bool> CanRun;
     }
 
     public static class SnesColiseum
@@ -93,6 +96,21 @@ namespace PrKit.Ff6
             var report = hooks.Apply();
             Hooked = report.Installed;
             Kit.Info($"[{m.Name}] coliseum: {report.Installed} of {(3 + (m.OverridePrizeDrop ? 1 : 0) + (m.KeepWagerOnLoss ? 2 : 0) + (m.FormatPreview != null ? 1 : 0) + (m.Wagerable != null ? 1 : 0))} hooks installed");
+        }
+
+        // CanRun's answer, for the match being fought. A match the game itself won't let you run from stays so.
+        public static void Update()
+        {
+            if (mod?.CanRun == null) return;
+            try
+            {
+                var battle = BattlePlugManager.Instance();
+                if (battle == null || !battle.IsBattleEscapable || !battle.IsBattle() || !battle.IsColosseumBattle()
+                    || mod.On() != true || mod.CanRun()) return;
+                battle.IsBattleEscapable = false;
+                Kit.Info($"[{mod.Name}] coliseum: no running from this match");
+            }
+            catch (Exception e) { Hooks.WarnOnce("coliseum-run", e); }
         }
 
         public static string LastWagerList = "";   // tests: what the last wager list left out
