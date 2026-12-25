@@ -417,10 +417,29 @@
   ]
  },
  "not_door_rooms": {
-  "267": [
-   "Map_30871_27"
-  ]
+  "121": ["Map_30850"],
+  "123": ["Map_30851_1", "Map_30851_2", "Map_30851_3", "Map_30851_4", "Map_30851_5", "Map_30851_6", "Map_30851_7", "Map_30851_8"],
+  "124": ["Map_30851_1", "Map_30851_2", "Map_30851_3", "Map_30851_4", "Map_30851_5", "Map_30851_6", "Map_30851_7", "Map_30851_8"],
+  "125": ["Map_20450", "Map_20100"],
+  "126": ["Map_20101_1", "Map_20101_2", "Map_20101_3", "Map_20101_4", "Map_20101_5", "Map_20101_6", "Map_20101_7", "Map_20101_8", "Map_20451_1", "Map_20451_2", "Map_20451_3", "Map_20451_4", "Map_20451_5", "Map_20451_6", "Map_20451_7", "Map_20451_8"],
+  "267": ["Map_30871_27"],
+  "285": ["Map_30850"],
+  "340": ["Map_20460"],
+  "341": ["Map_20460"],
+  "343": ["Map_20460"],
+  "344": ["Map_20270"]
  },
+ "door_flags": {"_about": "SNES event bits' PR flags for the door index, by what the scripts around the doors do with them", "01A": ["ScenarioFlag1", 51], "091": ["ScenarioFlag2", 19], "09C": ["ScenarioFlag2", 28], "0A4": ["ScenarioFlag2", 41]},
+ "story_versions": [
+  {"maps": [69, 72], "by": [["01A", 69]], "else": 72, "note": "South Figaro Cave: the world map's event picks one"},
+  {"maps": [70, 73], "by": [["01A", 70]], "else": 73},
+  {"maps": [121, 285], "by": [["032", 285]], "else": 121, "note": "Doma Castle, during the siege and after"},
+  {"maps": [231, 233, 234], "by": [["110", 231], ["057", 233]], "else": 234, "note": "the opera's seats: the lobby's event picks one"},
+  {"maps": [232, 237, 238], "by": [["110", 232], ["057", 237]], "else": 238},
+  {"maps": [299, 300], "else": 300, "note": "Phoenix Cave: one door both maps list; the way to it is on 300"},
+  {"maps": [340, 341, 343], "by": [["09C", 340], ["099", 341]], "else": 343, "note": "Thamasa: the houses' events pick one"},
+  {"maps": [42, 43], "else": 43}
+ ],
  "door_rooms": {
   "237": [
    {
