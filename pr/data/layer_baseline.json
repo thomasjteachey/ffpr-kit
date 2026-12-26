@@ -32,7 +32,7 @@
    "reason": "A shared hook names a game's classes. SnesEventRunner, SnesEventPrHost and Harness wait for the open Career Day branches (then as FeatureHost: each game's folder fills in its part, PortHosts.cs). RandomEncounterFrequency looks for FF VI's step counter in plugins built with an older kit, by its name.",
    "where": {
     "pr/plugin/PrKit/Events/SnesEventPrHost.cs -> Ff5": 1,
-    "pr/plugin/PrKit/Events/SnesEventRunner.cs -> Ff6": 6,
+    "pr/plugin/PrKit/Events/SnesEventRunner.cs -> Ff6": 3,
     "pr/plugin/PrKit/Harness.cs -> Ff6": 4,
     "pr/plugin/PrKit/RandomEncounterFrequency.cs -> Ff6": 2
    }

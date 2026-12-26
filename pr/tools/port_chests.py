@@ -299,19 +299,10 @@ def gil_price_group(tables, amount, changed):
     such group) stopped a mod's Phantom Train rack pick-up before its gil and its flag (2026-11-26)."""
     product = tables.setdefault("product", P.Table("product"))
     groups = tables.setdefault("product_group", P.Table("product_group"))
-    members = defaultdict(list)
-    for r in product.rows.values():
-        members[int(r["group_id"])].append(r)
-    for g, rows in sorted(members.items()):
-        if len(rows) == 1 and int(rows[0]["content_id"]) == 0 and int(rows[0]["coefficient"]) == amount:
-            return g
-    g = 1 + max(list(members) + list(groups.rows))
-    pid = 1 + max(product.rows)
-    product.rows[pid] = dict(product.rows[min(product.rows)], id=str(pid), content_id="0", group_id=str(g),
-                             coefficient=str(amount), purchase_limit="0")
-    groups.rows[g] = dict(groups.rows[min(groups.rows)], id=str(g))
-    changed.setdefault("product", set()).add(pid)
-    changed.setdefault("product_group", set()).add(g)
+    g, pid = P.gil_group(product.rows, groups.rows, amount)
+    if pid is not None:
+        changed.setdefault("product", set()).add(pid)
+        changed.setdefault("product_group", set()).add(g)
     return g
 
 

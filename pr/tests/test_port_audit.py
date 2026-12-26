@@ -10,11 +10,13 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), "tools")
 sys.path.insert(0, TOOLS)
-from audit import checks, columns, gate, lint, model, prscript  # noqa: E402
+from audit import checks, columns, gate, lint, model, prscript, walker  # noqa: E402
 from audit import snes_ff5  # noqa: E402
 
 SERIAL = ("Assets", "GameAssets", "Serial")
@@ -104,6 +106,50 @@ class Lint(Tmp):
         script(self.port, "Map_1_1", "sc_e_0002", [op("Msg", s=["THEIRS"]), op("Msg", s=["OURS"]), op("Exit")])
         keys = [f["key"] for f in lint.run(model.Port(self.port, self.van))]
         self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0002.json:1:line"])
+
+    def package(self, dialog):
+        """A port whose event 1 says line 7 (C8) and whose entry 5 is a villager with lines 8, 9 and
+        another its event 2 never says (A0 0, A0 1)."""
+        import base64
+        import ff5_events as EV
+        code = bytes([0xFF, 0xC8, 7, 0x80, 0xFF, 0xA0, 0, 0xA0, 1, 0xFF])       # bit 15 of a line id: the window's place
+        write(self.port, "event_dialect.json", EV.dialect())
+        write(self.port, "event_vm.json", {
+            "game": "ff5", "code": base64.b64encode(code).decode(), "events": [0, 1, 5], "owned": [3], "maps": {},
+            "entries": {"5": {"cases": [[[], 2]], "npc_list": [8, 9, 0x7000]}}, "start": {"event": 1}, "dialog": dialog})
+        return model.Port(self.port, self.van)
+
+    def test_a_line_an_event_or_a_villager_says_needs_text(self):
+        write(self.van, "message/Assets/GameAssets/Serial/Data/Message/story_mes_en.txt", "KNOWN\thello\n")
+        p = self.package({"7": {"key": "KNOWN"}, "8": {"key": "KNOWN", "keys": ["KNOWN", "GONE"]}, "9": {"text": "Hi!"}})
+        self.assertEqual([f["key"] for f in lint.run(p)], ["lint/dialog/line:8"])       # a key with no text
+        p = self.package({"8": {"text": "Hi!"}})
+        self.assertEqual([f["key"] for f in lint.run(p)], ["lint/dialog/line:7", "lint/dialog/line:9"])
+
+    def test_what_an_event_or_a_map_plays_needs_a_piece(self):
+        import base64
+        import ff5_events as EV
+        code = bytes([0xFF, 0xB4, 0x02, 0xB4, 0x05, 0xB5, 0x10, 0xD5, 0x11, 0, 0xF0, 0xD0, 0x81, 0x40, 0xD0, 0xF3, 0, 0xFF])
+        pkg = {"game": "ff5", "code": base64.b64encode(code).decode(), "events": [0, 1], "owned": [3, 4], "entries": {},
+               "maps": {"3": {"song": 2}, "4": {"song": 9}, "5": {"song": 12}},       # 5 is the PR's own room
+               "start": {"event": 1}, "dialog": {}, "songs": {"2": 27}, "sounds": {"16": 55}, "pr_ops": {"11": {"ops": []}}}
+        write(self.port, "event_dialect.json", EV.dialect())
+        write(self.port, "event_vm.json", pkg)
+        self.assertEqual([f["key"] for f in lint.run(model.Port(self.port, self.van))],
+                         ["lint/audio/driver:F300", "lint/audio/song:05", "lint/audio/song:09", "lint/audio/sound:11"])
+
+    def test_the_base_translations_wording_is_not_shipped(self):
+        import snes_wording as W
+        story = "message/Assets/GameAssets/Serial/Data/Message/story_mes_en.txt"
+        write(self.van, story, "A\tThe old tower fell long ago.\nB\tWho goes there?\n")
+        write(self.port, story, "A\tThat tower has been a ruin since my grandfather's day!\n"
+                                "B\tThe old tower fell long ago.\n")
+        p = self.package({"7": {"text": "Bring four tablets to reach the end of the Rift."},
+                          "8": {"text": "Pip: That tower has been a ruin<P>\\nsince your grandfather's day!"}, "9": {"key": "A"}})
+        script = ["Old man: That tower has been a ruin since my grandfather's day!", "The old tower fell long ago."]
+        got = lint.wording(p, W.build(script))
+        # the mod's own line and the PR's (on another key) stay; the script's, whole or with a name changed, don't
+        self.assertEqual(sorted(f["key"] for f in got), ["lint/wording/A", "lint/wording/line:8"])
 
 
 class Scripts(Tmp):
@@ -304,6 +350,766 @@ class Gate(Tmp):
         os.utime(mark, (first - 100, first - 100))
         self.run_gate()
         self.assertGreater(os.path.getmtime(mark), first - 50)
+
+
+class Walker(Gate):
+    """What the walker saw in the game, applied by the gate: harmless leaves the report, confirmed is high with what
+    was seen, and evidence for a finding the audit words differently counts for nothing."""
+
+    def evidence(self, verdict, text=None):
+        self.findings([["k1", "medium"]])
+        self.profile.after = None
+        self.run_gate()
+        with open(os.path.join(self.profile.work, "report.json"), encoding="utf-8") as f:
+            f1 = json.load(f)["findings"][0]
+        if text:
+            f1 = dict(f1, text=text)
+        path = os.path.join(self.tmp, "walker.json")
+        walker.save(path, walker.record({}, [({"key": f1["key"], "content": walker.content(f1), "kind": "live"},
+                                              ["own no action", "seconds 2.0"], verdict, "seen in the game")], "one", "t"))
+        self.profile.after = walker.after(path)
+
+    def test_harmless_leaves_the_report(self):
+        self.evidence("harmless")
+        code, out = self.run_gate()
+        self.assertEqual(code, 0)
+        self.assertIn("walker    harmless", out)
+        self.assertNotIn("a/r/k1", out)
+
+    def test_confirmed_is_high_with_what_was_seen(self):
+        self.evidence("confirmed")
+        code, out = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("NEW high   a/r/k1", out)
+        self.assertIn("WALKED (one, ", out)
+
+    def test_evidence_for_other_words_counts_for_nothing(self):
+        self.evidence("harmless", text="what the audit said before the port changed")
+        code, out = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("NEW medium a/r/k1", out)
+
+    def test_a_record_read_from_a_run_log(self):
+        log = write(self.tmp, "run.log", "[Info   :Extra Options] [walk] walk done c0007 | own action started; item 251 1; "
+                                         "bit +1A2; prflag +2:17; battle; map 131 4 9; script sc_e_0070; seconds 6.5\n"
+                                         "[Info   :Extra Options] [walk] walk error c0008 | NullReferenceException: x in Act\n")
+        got = walker.read_log(log)
+        self.assertEqual(got["c0008"], ["error NullReferenceException: x in Act"])
+        g = walker.game_shape(got["c0007"])
+        self.assertEqual((g["items"], g["bits"], g["fights"], g["map"], g["scripts"]),
+                         ({251: 1}, {0x1A2: 1}, 1, 131, ["sc_e_0070"]))
+        self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, got["c0007"], {}, set())[0], "confirmed")
+        self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, ["absent", "seconds 1.0"], {}, set())[0], "harmless")
+        # a trigger nothing of the port's answered isn't shown to work, even when its event would leave nothing
+        self.assertEqual(walker.judge(None, {"kind": "routed", "events": [7], "snes_map": 1}, ["absent"], {7: {}}, set())[0], "confirmed")
+
+    def test_two_ports_wording_one_finding_two_ways_both_keep_their_evidence(self):
+        a = {"key": "a/r/k", "text": "as the website's seeds word it", "detail": {"events": [1]}}
+        b = {"key": "a/r/k", "text": "as a legacy seed words it", "detail": {"events": [2]}}
+        ev = {}
+        for f, port, verdict in ((a, "web", "harmless"), (b, "legacy", "confirmed")):
+            walker.record(ev, [({"key": f["key"], "content": walker.content(f), "kind": "look"}, ["near"], verdict, "w")],
+                          port, "t")
+        self.assertEqual(walker.valid(ev, a)["port"], "web")
+        self.assertEqual(walker.valid(ev, b)["port"], "legacy")
+        self.assertIsNone(walker.valid(ev, dict(a, text="worded a third way")))
+        walker.record(ev, [({"key": "a/r/k", "content": walker.content(a), "kind": "look"}, ["near"], "confirmed", "w")],
+                      "web", "t")
+        self.assertEqual((walker.valid(ev, a)["verdict"], walker.valid(ev, b)["verdict"], len(ev["a/r/k"]["others"])),
+                         ("confirmed", "confirmed", 1))
+
+    def test_two_npcs_on_a_cell_the_one_whose_list_holds_the_event_shown_alone(self):
+        class Seed:
+            pkg = {"maps": {"9": {"npcs": [[0, 5, 6, 0x200080, 0x280], [1, 5, 6, 0x200385, 0x585], [2, 7, 7, 0x200011, 0x211]],
+                                  "rooms": [{"name": "R", "triggers": [["npc", 5, 6, 0x200080, -1, -1, 27],
+                                                                       ["npc", 5, 6, 0x200385, -1, -1, 27]]}]}},
+                   "entries": {str(0x200080): {"cases": [[[], 0]]}, str(0x200385): {"cases": [[[], 1677]]}}}
+            met = staticmethod(lambda room, entity: {True})
+        self.assertEqual(walker._tied(Seed, 9, 5, 6)[2], 0x200080)
+        self.assertEqual(walker._tied(Seed, 9, 5, 6, event=1677)[2], 0x200385)
+        self.assertEqual(walker.shown(Seed, 9, 0x200385), ["+1413", "-640"])
+        self.assertEqual(walker.shown(Seed, 9, 0x200999), [])
+        self.assertEqual(walker.shown(Seed, 9, 0x100001, (7, 7)), ["-529"])        # a step trigger under an NPC
+
+
+class VanillaTriggers(unittest.TestCase):
+    """A trigger the mod left as the original game has it: the same cell, case list and events."""
+
+    class Rom:
+        def __init__(self, triggers, npcs, events):
+            self.t, self.n, self.events = triggers, npcs, events
+
+        def map_triggers(self):
+            return self.t
+
+        def npcs(self):
+            return self.n
+
+    def test_same_cell_same_cases_same_events(self):
+        import snes_event_common as C
+        cases = lambda rom: [([(None, 1)], []), ([(None, 2)], [])]          # noqa: E731  (list 0 runs event 1, list 1 event 2)
+        van = self.Rom({5: [(3, 4, "event", 0, 0, 0), (6, 6, "event", 1, 0, 0)]}, {5: [(0, 0, 9, 9)]}, [b"", b"a", b"b"])
+        mod = self.Rom({5: [(3, 4, "event", 0, 0, 0), (7, 6, "event", 1, 0, 0)]}, {5: [(0, 0, 9, 9)]}, [b"", b"a", b"B"])
+        got = C.FrontEnd.same_triggers(mod, van, cases, cases, lambda rom, e: {e}, lambda rom, e: rom.events[e])
+        self.assertEqual(got, {5: [("tile", 3, 4, 0), ("npc", 9, 9, 0)]})       # the moved trigger (and event 2) is the mod's
+
+
+class RoomRows(unittest.TestCase):
+    """The package's room rows (snes_event_common.FrontEnd.maps): story copies, parts of a map moved apart, and the
+    remaster's own events where the SNES map has nothing."""
+
+    @staticmethod
+    def obj(eid, x, y, script=0, t=2, **more):
+        return (f"ev_{eid}.json", t, x, y, dict(entity_id=eid, script_id=script, **more))
+
+    def maps(self, objs, triggers, rooms, cut=None, area=None, npcs=None):
+        import snes_event_common as C
+
+        class Game:
+            TRIGGER_BASE, NPC_BASE, NPC_BIT, PARTY = 1000, 2000, 0, 0
+            part_area = staticmethod(lambda m, r, dx, dy: (area or {}).get((dx, dy)))
+            alignment = staticmethod(lambda: {9: rooms})
+
+        class Rom:
+            map_triggers = staticmethod(lambda: {9: triggers})
+            npcs = staticmethod(lambda: {9: npcs or []})
+        fe = C.FrontEnd.__new__(C.FrontEnd)
+        fe.g = Game
+        fe.room_objects = lambda name: objs
+        return fe.maps(Rom, cut=cut)["9"]["rooms"]
+
+    def ties(self, row):
+        return sorted((t[3], t[6]) for t in row["triggers"])
+
+    def test_each_story_layouts_copy_is_the_same_trigger(self):
+        objs = [self.obj(1, 5, 5, 11), self.obj(2, 5, 5, 12), self.obj(3, 5, 5), self.obj(4, 9, 9, 13)]
+        row, = self.maps(objs, [(5, 5, "event", 0, 0, 0)], [(7, "R", 0, 0, True)])
+        self.assertEqual(self.ties(row), [(1000, 1), (1000, 2)])        # 3 does nothing, 4 stands elsewhere
+
+    def test_a_script_laid_over_more_cells_is_one_trigger(self):
+        objs = [self.obj(1, 5, 5, 11), self.obj(2, 6, 5, 11), self.obj(3, 7, 5, 11), self.obj(4, 8, 5, 11), self.obj(5, 6, 6, 99)]
+        row, = self.maps(objs, [(5, 5, "event", 0, 0, 0)], [(7, "R", 0, 0, True)])
+        self.assertEqual(self.ties(row), [(1000, 1), (1000, 2), (1000, 3)])     # within two cells, the same script
+
+    def test_two_parts_of_a_map_in_one_room(self):
+        objs = [self.obj(1, 14, 94, 11), self.obj(2, 15, 46, 12)]
+        row, = self.maps(objs, [(46, 42, "event", 0, 0, 0), (15, 46, "event", 1, 0, 0)],
+                         [(7, "R", -32, 52, True), (7, "R", 0, 0, True)],
+                         area={(-32, 52): (32, 0, 63, 63), (0, 0): (0, 0, 31, 63)})
+        self.assertEqual(self.ties(row), [(1000, 1), (1001, 2)])
+        self.assertEqual(row["parts"], [[-32, 52, 32, 0, 63, 63], [0, 0, 0, 0, 31, 63]])
+
+    def test_a_map_with_nothing_on_it_is_listed_where_a_way_leads_there(self):
+        import snes_event_common as C
+
+        class Rom:
+            map_triggers = npcs = staticmethod(dict)
+        fe = C.FrontEnd.__new__(C.FrontEnd)
+        fe.g = type("Game", (), {"PARTY": 0, "NPC_BIT": 0})
+        fe.room_objects = lambda name: []
+        al = {8: [(7, "R", 1, 2, True)], 9: [(7, "R", 0, 0, True)]}
+        got = fe.maps(Rom, al=al, empty={9: {(1, 1)}, 10: {(1, 1)}})
+        self.assertEqual({m: [r["name"] for r in d["rooms"]] for m, d in got.items()}, {"9": ["R"]})
+
+    def test_cut_is_asked_once_the_triggers_are_known(self):
+        objs = [self.obj(1, 5, 5, 11), self.obj(2, 20, 20, 12)]
+        seen = []
+
+        def cut(m, room, objects, trig, cell):
+            seen.append((m, room, [t[6] for t in trig], cell(1, 1)))
+            return [2]
+        row, = self.maps(objs, [(3, 6, "event", 0, 0, 0)], [(7, "R", 2, -1, True)], cut=cut)
+        self.assertEqual(seen, [(9, "R", [1], (3, 0))])
+        self.assertEqual(row["cut"], [2])
+        self.assertNotIn("cut", self.maps(objs, [(3, 6, "event", 0, 0, 0)], [(7, "R", 2, -1, True)], cut=lambda *a: [])[0])
+
+    def test_the_audit_reads_a_row_as_the_kit_does(self):
+        import snes_event_common as C
+        from audit import native
+        row = {"dx": -32, "dy": 52, "parts": [[-32, 52, 32, 0, 63, 63], [0, 0, 0, 0, 31, 63]],
+               "triggers": [["tile", 1, 1, 1000, -1, -1, 4]], "cut": [6]}
+        for snes, pr in (((46, 42), (14, 94)), ((15, 46), (15, 46))):
+            self.assertEqual(C.row_cell(row, *snes), pr)
+            self.assertEqual(C.row_snes_cell(row, *pr), snes)
+        self.assertEqual(C.row_cell({"dx": 2, "dy": -3}, 5, 5), (7, 2))
+        # a cell no part of the room takes: none, or where the room's first offset would have it
+        apart = dict(row, parts=[[-32, 52, 32, 0, 63, 63], [0, 0, 0, 0, 31, 20]])
+        self.assertIsNone(C.row_cell(apart, 15, 46))
+        self.assertEqual(C.row_cell(apart, 15, 46, anyway=True), (-17, 98))
+        self.assertEqual(native.Rooms.ours(None, row), {4, 6})
+
+
+class Weight(Tmp):
+    """What a remaster script does to a player who meets it where the mod has something else (prscript.weight)."""
+
+    def weigh(self, *ms):
+        self.n = getattr(self, "n", 0) + 1
+        script(self.van, "Map_1_1", f"sc_x{self.n}", list(ms) + [op("Exit")])
+        return prscript.weight(prscript.Scripts(model.Port(self.port, self.van)).run(f"sc_x{self.n}"))
+
+    def test_weights(self):
+        flag = op("SetFlag", i=[9], s=["ScenarioFlag1"])
+        self.assertEqual(self.weigh(op("GetItem", i=[23, 1])), "reward")
+        self.assertEqual(self.weigh(op("EncountBoss", i=[499])), "reward")
+        self.assertEqual(self.weigh(*[op("Msg", s=[f"L{i}"]) for i in range(4)], flag), "scene")
+        self.assertEqual(self.weigh(op("Msg", s=["L1"]), flag), "remark")
+        self.assertIsNone(self.weigh(op("PlaySE", i=[3])))
+
+    def test_scripts_that_only_show_a_room_change(self):
+        def shows(*ms):
+            self.n = getattr(self, "n", 0) + 1
+            script(self.van, "Map_1_1", f"sc_w{self.n}", list(ms) + [op("Exit")])
+            return prscript.shows(prscript.Scripts(model.Port(self.port, self.van)), f"sc_w{self.n}")
+        script(self.van, "Map_1_1", "sc_w_after", [op("FadeIn"), op("Hide"), op("Exit")])
+        flag = op("SetFlag", i=[9], s=["ScenarioFlag2"])
+        self.assertEqual(shows(op("Shake"), op("Hide"), flag), "")
+        self.assertEqual(shows(op("Encount", i=[491], s=["sc_w_after"])), "sc_w_after")     # the wall opens after the fight
+        self.assertIsNone(shows(op("Hide"), op("Msg", s=["L1"])))
+        self.assertIsNone(shows(op("Hide"), op("Move", i=[1])))                              # the SNES event moves the party
+        self.assertIsNone(shows(op("Hide"), op("SetPuppet", i=[0, -1, 3]), op("Exit"), op("Move", i=[1])))
+        self.assertEqual(shows(op("Hide"), op("SetPuppet", i=[0, 117, 3]), op("Exit"), op("Move", i=[1])), "")    # a statue
+        self.assertIsNone(shows(op("Hide"), op("GetItem", i=[2, 1])))
+        self.assertIsNone(shows(op("PlaySE", i=[3]), flag))                                  # nothing changes in the room
+
+
+class NeverShown(unittest.TestCase):
+    """An NPC whose show switch a new game leaves clear and no event sets isn't one the port misses."""
+
+    def test_unfired(self):
+        from audit import native
+        from audit.events import Effects, Events
+
+        def fx(*bits):
+            out = Effects()
+            out.bits, out.events = list(bits), {1}
+            return out
+
+        class Seed:
+            owned, vanilla_triggers, events, dl = {5}, {}, [0, 1, 2], {"ops": {}}
+            pkg = {"entries": {}, "init_bits": {"first": 0x200, "hex": "02"},      # a new game sets 201 alone
+                   "maps": {"5": {"tiles": [], "rooms": [], "npcs": [[0, 1, 1, 100, 0x201], [1, 2, 2, 100, 0x202],
+                                                                      [2, 3, 3, 100, 0x203], [3, 4, 4, 100, 0x204]]}}}
+            place = staticmethod(lambda m: f"map {m}")
+            script_names = staticmethod(dict)
+            met = staticmethod(lambda room, entity: {True})
+        seed = Seed()
+        ev = Events(seed)
+        ev.effects = lambda e: fx((0x202, 1)) if e == 1 else fx((0x203, 0))        # one event sets 202, one clears 203
+        ev.entry_effects = lambda entry: fx((0x40, 1))
+        ev.reachable = lambda: frozenset()
+        keys = [f["key"] for f in native.unfired(seed, SimpleNamespace(events=ev)) if "/unfired/" in f["key"]]
+        self.assertEqual(sorted(k.split(":")[-1] for k in keys), ["1,1", "2,2"])
+        # a step trigger with a person of the remaster's in its place: unless the package says they are gone
+        room = {"name": "R", "dx": 1, "dy": 0, "entities": {}, "steps": [[8, 8, 100]], "triggers": []}
+        seed.pkg["maps"]["5"] = {"tiles": [[8, 8, 100]], "npcs": [], "rooms": [room]}
+        seed.room_objects = lambda name: [{"type": 6, "x": 9, "y": 8, "props": {"entity_id": 4}}]
+        found = lambda: [f["key"] for f in native.unfired(seed, SimpleNamespace(events=ev))]      # noqa: E731
+        self.assertEqual(found(), ["native/unfired/m5:tile:8,8"])
+        # (one the port added for another map that shares the room shows only while the room is that map)
+        seed.pkg["added"] = {"31": [{"room": "R", "snes_map": 6, "entity": 4}]}
+        self.assertEqual(found(), [])
+        seed.pkg["added"]["31"][0]["snes_map"] = 5
+        self.assertEqual(found(), ["native/unfired/m5:tile:8,8"])
+        del seed.pkg["added"]
+        room["gone"] = [4]
+        self.assertEqual(found(), [])
+        del seed.pkg["init_bits"]                                                   # not told: every one counts
+        self.assertIsNone(Events.written_bits(Events(seed)))
+
+
+class RoomWays(unittest.TestCase):
+    """The rooms audit: what the player can get to and has no room, warps that arrive elsewhere, doors that lead elsewhere."""
+
+    # event -> its warps (command address, map, x, y); entry -> its events
+    WARPS = {1: [(10, 5, 4, 4)], 2: [(20, 6, 9, 9)], 3: [(30, 7, 1, 1)], 4: [(40, 5, 30, 4)], 5: [(50, 5, 5, 5)]}
+    ENTRIES = {100: [2], 200: [3], 300: [4]}
+
+    def found(self):
+        from audit import rooms
+        warps, entries = self.WARPS, self.ENTRIES
+
+        class Events:
+            def __init__(self, seed):
+                pass
+            calls = staticmethod(lambda e: {e})
+            cmds = staticmethod(lambda e: [SimpleNamespace(pos=p, at=at) for p, *at in warps.get(e, [])])
+            prim = staticmethod(lambda c: "warp")
+            warp = staticmethod(lambda c: c.at)
+            entry_events = staticmethod(lambda entry: entries.get(entry, []))
+            written_bits = staticmethod(lambda: {0x201})
+            reachable = staticmethod(lambda: {5})
+
+        def obj(t, x, y, **p):
+            return {"layer": "entity_default", "type": t, "x": x, "y": y, "props": p}
+
+        class Seed:
+            owned, events = {5, 6, 9}, [0] * 6
+            pkg = {"start": {"event": 1}, "item_events": {},
+                   "maps": {"5": {"rooms": [{"id": 50, "name": "A", "dx": 1, "dy": 0, "triggers": []}],
+                                  "tiles": [[3, 3, 100]], "npcs": [[0, 7, 7, 200, 0x201], [1, 8, 8, 300, 0x202]]},
+                            "8": {"rooms": [{"id": 80, "name": "B", "dx": 0, "dy": 0, "triggers": []}]}},
+                   # (map 9: the port owns it, nothing leads there)
+                   "exits": {"5": [[12, 12, 8], [20, 20, 8], [3, 3, -1, 100]], "9": [[1, 1, 5]]},
+                   "warps": {"10": [50, 1, 5], "50": [50, 2, 5]}}
+            place = staticmethod(lambda m: f"map {m}")
+            rooms = staticmethod(lambda: {50: "A", 80: "B", 81: "C"})
+            room_objects = staticmethod(lambda room: {"A": [
+                obj(0, 5, 5, object_id=1), obj(0, 5, 20, object_id=2),
+                obj(3, 13, 13, map_id=80), obj(3, 21, 20, map_id=81)]}.get(room, []))
+        with mock.patch.object(rooms, "Events", Events):
+            return {f["key"].split("/", 1)[1]: f for f in rooms.run(Seed())}
+
+    def test_maps_without_a_room(self):
+        got = self.found()
+        rooms = {k: f["severity"] for k, f in got.items() if k.startswith("no-room")}
+        # 6 by a step trigger, 7 by an NPC; 9 is the port's, but nothing leads there
+        self.assertEqual(rooms, {"no-room/m6": "high", "no-room/m7": "high", "no-room/m9": "low"})
+        self.assertIn("event 2 from SNES map 5", got["no-room/m6"]["text"])
+
+    def test_warps(self):
+        got = {k: f["severity"] for k, f in self.found().items() if k.startswith("warp")}
+        # event 1 lands a cell off (a doorstep); 2 and 3 have no arrival; 4's NPC never shows; 5 lands far off
+        self.assertEqual(got, {"warp/e2:m6:9,9": "high", "warp/e3:m7:1,1": "high", "warp/e5:m5:5,5": "low"})
+
+    def test_steps_in_the_game(self):
+        from audit import rooms
+        case = {"from": [73, 33, 56], "set": ["+43", "-64"], "map": 50, "point": 2, "cell": [5, 9], "snes_map": 72}
+        steps, passes = rooms.steps(case)
+        self.assertEqual(steps[:4], ["snesev bit 2B 1", "snesev bit 40 0", "snesev from 73 33 56", "warp 50 2 nofade"])
+        self.assertEqual(passes[0], "here: map 50: SNES map 72 ")
+        self.assertRegex("positions p@5,9 e3@1,1", passes[1])
+        self.assertEqual(rooms.steps(dict(case, **{"from": None, "set": []}))[0][0], "warp 50 2 nofade")   # a scene's warp
+
+    def test_doors(self):
+        self.assertEqual([k for k in self.found() if k.startswith("door")], ["door/m5:20,20:A"])
+
+
+class Unanswered(unittest.TestCase):
+    """The mod's triggers and NPCs no PR object stands for: which ones the port answers itself, and how."""
+
+    ENTRIES = {"100": {"cases": [[[[0x40, 1]], 7]]},        # the mod's own step trigger: runs event 7 when flag 40 is set
+               "101": {"cases": [[[], 8]]},                 # the original game's own, sets nothing the mod reads
+               "102": {"cases": [[[], 9]]},                 # the original game's own, writes flag 40
+               "103": {"cases": [[[], 0]]},                 # runs no event
+               "200": {"cases": [[[], 10]]}, "201": {"cases": [[[], 11]]}, "202": {"cases": [[[], 12]]}}
+
+    def maps(self):
+        return {"5": {"tiles": [[3, 4, 100], [6, 6, 101], [7, 7, 102], [8, 8, 103], [9, 9, 100], [40, 4, 100]],
+                      "npcs": [[0, 10, 10, 200, 0x280], [1, 11, 11, 201, 0x281], [2, 50, 50, 202, 0x282]],
+                      "rooms": [{"id": 31, "name": "R", "dx": 2, "dy": 1, "entities": {"01": 17},
+                                 "triggers": [["tile", 9, 9, 100, -1, -1, 4]]},
+                                {"id": 32, "name": "S", "dx": 0, "dy": 0, "entities": {}, "triggers": []}]},
+                "6": {"tiles": [[1, 1, 100]], "npcs": [], "rooms": [{"id": 33, "name": "T", "dx": 0, "dy": 0, "triggers": []}]}}
+
+    def test_the_mods_own_and_what_its_lists_wait_on_room_by_room(self):
+        import snes_event_common as C
+        same = {5: {("tile", 6, 6, 101), ("tile", 7, 7, 102)}}
+        got = C.FrontEnd.unanswered(self.maps(), {5}, self.ENTRIES, same, lambda entry: {0x40} if entry == 102 else set())
+        self.assertEqual(sorted(got), [5])                                   # (map 6 isn't owned)
+        self.assertEqual([r[:4] for r in got[5][0]],
+                         [("tile", 3, 4, 100), ("tile", 7, 7, 102), ("tile", 40, 4, 100),
+                          ("npc", 10, 10, 200), ("npc", 11, 11, 201), ("npc", 50, 50, 202)])
+        # the second room has no object for the trigger the first one ties
+        self.assertIn(("tile", 9, 9, 100, -1), got[5][1])
+
+    def test_a_step_cell_a_door_an_actor_and_an_added_npc(self):
+        import ff5_events as EV
+
+        class Rom:
+            dl = {"ops": {}}
+
+            def npc_sprites(self):
+                return {5: {0: 0x12, 1: 0x12, 2: 0x4D}}
+        keep = EV.vanilla_triggers, EV.room_size, EV.room_objects
+        EV.vanilla_triggers = lambda rom, vrom: {}
+        EV.room_size = lambda name: (32, 32)
+        # a door of the remaster's on the first trigger's cell in room R (PR cell = SNES cell + (2, 1))
+        # and in room S a scripted object of the remaster's one cell from NPC 0
+        EV.room_objects = lambda name: ([("entity_default.json", 3, 5, 5, {"entity_id": 9})] if name == "R" else
+                                        [("entity_default.json", 5, 10, 11, {"entity_id": 21, "script_id": 77})])
+        added = []
+
+        def add_npc(m, slot, sc, x, y, pid, rname, dx, dy, ents, trig, scene_actor=False, look=None):
+            added.append((m, slot, rname, x + dx, y + dy))
+            return True
+        try:
+            maps = self.maps()
+            tally = EV._answer_untied(Rom(), None, maps, {5}, self.ENTRIES, b"", [0], add_npc, [])
+        finally:
+            EV.vanilla_triggers, EV.room_size, EV.room_objects = keep
+        r, s2 = maps["5"]["rooms"]
+        # steps: the cells inside the room (40 + 2 is outside R's 32 columns; nothing for the entry that runs no event)
+        self.assertEqual(r["steps"], [[3, 4, 100], [6, 6, 101], [7, 7, 102]])
+        self.assertIn([9, 9, 100], s2["steps"])
+        self.assertIn(["tile", 3, 4, 100, -1, -1, 9, 1], r["triggers"])           # the door gives way: a pass trigger
+        self.assertIn(["npc", 11, 11, 201, -1, -1, 17, 2], r["triggers"])         # slot 1 has a PR entity already: gated
+        self.assertIn((5, 0, "R", 12, 11), added)                                  # slot 0 gets an object of the port's
+        self.assertIn(["npc", 10, 10, 200, -1, -1, 21, 3], s2["triggers"])        # the scripted object stands in for it
+        self.assertNotIn((5, 0, "S", 10, 10), added)
+        self.assertNotIn(2, [a[1] for a in added])                                 # a party character's sprite: none
+        self.assertEqual((tally["step_cells"], tally["door_triggers"], tally["actor_talks"]), (7, 1, 1))
+
+    def test_the_audit_and_the_walker_read_a_step_cell_as_answered(self):
+        from audit import events
+        room = {"name": "R", "dx": 2, "dy": 1, "triggers": [["npc", 5, 6, 200, -1, -1, 27], ["npc", 7, 7, 201, -1, -1, 28]],
+                "steps": [[3, 4, 100]]}
+
+        class Seed:
+            pkg = {"maps": {"9": {"npcs": [], "rooms": [room]}}, "entries": self.ENTRIES}
+            met = staticmethod(lambda room, entity: {entity != 28})                 # (28 waits for a story never told)
+        self.assertEqual(events.answered(Seed, room), [("npc", 5, 6, 200), ("tile", 3, 4, 100)])
+        self.assertIsNone(walker._tied(Seed, 9, 7, 7))
+        self.assertEqual(walker._tied(Seed, 9, 3, 4)[1:], ("c5,5", 100))            # the PR cell the party steps onto
+        self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("e27", 200))
+        Seed.met = staticmethod(lambda room, entity: {True, False})
+        room["steps"].append([5, 6, 200])
+        self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("c7,7", 200))            # (e27 may be missing: the router's cell)
+        room["steps"].pop()
+        room["triggers"].append(["npc", 5, 6, 200, -1, -1, 29])
+        self.assertEqual(walker._tied(Seed, 9, 5, 6)[1:], ("e27/29", 200))          # (either layout's object: the one there)
+
+
+class StoryLayouts(unittest.TestCase):
+    """Objects of the remaster's that wait for a story a port doesn't tell: which ones a player can meet, and the triggers
+    tied to the others answered by the port itself."""
+
+    ENTRIES = Unanswered.ENTRIES
+
+    @staticmethod
+    def script():
+        # ScenarioFlag1 7 adds layer ev_a, ScenarioFlag1 8 adds ev_b; without ScenarioFlag2 3 the script hides entity 6
+        return {"Mnemonics": [op("Branch", i=[7, 0, 2], s=["ScenarioFlag1", "＝", "imm"]), op("SetEntities", s=["ev_a"]),
+                              op("Branch", i=[8, 0, 4], s=["ScenarioFlag1", "＝", "imm"]), op("SetEntities", s=["ev_b"]),
+                              op("Branch", i=[3, 1, 6], s=["ScenarioFlag2", "＝", "imm"]), op("SetPuppet", i=[0, 6, 7]),
+                              op("Exit"), op("Hide"), op("Exit")]}
+
+    OBJS = [("entity_default.json", 6, 1, 1, {"entity_id": 5}), ("entity_default.json", 6, 2, 2, {"entity_id": 6}),
+            ("ev_a.json", 4, 3, 4, {"entity_id": 7, "script_id": 1}), ("ev_b.json", 6, 10, 10, {"entity_id": 8, "asset_id": 44}),
+            ("ev_c.json", 6, 4, 4, {"entity_id": 9})]
+
+    def layouts(self, flags, script=None):
+        from room_layouts import Layouts
+        return Layouts(lambda room: self.OBJS, lambda room: script or self.script(), flags)
+
+    def test_what_a_player_can_meet(self):
+        met = self.layouts([])
+        self.assertEqual({e: met("R", e) for e in range(5, 10)}, {5: {True}, 6: {False}, 7: {False}, 8: {False}, 9: {False}})
+        self.assertEqual(met("R", 9000), {True})                             # (one the port adds: not in the game's files)
+        met = self.layouts([[0, 7, 0x40], [1, 3, 0x41, 1]])                  # one flag mapped to the mod's bit, one always set
+        self.assertEqual((met("R", 7), met("R", 6), met("R", 8)), ({True, False}, {True}, {False}))
+
+    def test_no_script_and_too_many_ways(self):
+        from room_layouts import Layouts
+        met = Layouts(lambda room: self.OBJS, lambda room: None, [])
+        self.assertEqual((met("R", 6), met("R", 7)), ({True}, {False}))
+        with mock.patch("room_layouts.endings", return_value=None):
+            self.assertEqual(self.layouts([])("R", 7), {True, False})        # (can't tell: both)
+
+    def room(self):
+        return {"5": {"tiles": [[3, 4, 101]], "npcs": [[2, 1, 1, 200, 0x280], [3, 10, 10, 201, 0x281], [4, 2, 2, 202, 0x282]],
+                      "rooms": [{"id": 31, "name": "R", "dx": 0, "dy": 0, "entities": {"02": 5, "03": 8, "04": -3},
+                                 "triggers": [["tile", 3, 4, 101, -1, -1, 7], ["npc", 1, 1, 200, -1, -1, 5],
+                                              ["npc", 10, 10, 201, -1, -1, 8], ["npc", 2, 2, 202, -1, -1, 6]]}]}}
+
+    def test_answered_whoever_the_trigger_is(self):
+        import snes_event_common as C
+        maps, met = self.room(), self.layouts([])
+        same = {5: {("tile", 3, 4, 101), ("npc", 10, 10, 201)}}              # the original game's own: tied to nothing met
+        left = C.FrontEnd.unanswered(maps, {5}, self.ENTRIES, same, lambda entry: set(), met)
+        self.assertEqual(left, {5: {0: [("tile", 3, 4, 101, -1), ("npc", 10, 10, 201, 3), ("npc", 2, 2, 202, 4)]}})
+        made = []
+
+        def add(m, slot, entry, x, y, r, at, look):
+            made.append((slot, look))
+            r["entities"][f"{slot:02X}"] = 9000 + len(made)
+            return True
+        C.FrontEnd.answer(maps, left, lambda m, r: (64, 64), lambda name: self.OBJS, add, lambda m, slot: slot == 4, met)
+        r = maps["5"]["rooms"][0]
+        self.assertEqual(r["steps"], [[3, 4, 101]])
+        self.assertEqual(made, [(3, 44), (4, None)])                         # the missing object's look; a party member with one
+        self.assertEqual(r["entities"], {"02": 5, "03": 9001, "04": -3})     # scenes still move the party's character
+
+    def test_one_that_comes_and_goes_keeps_its_scenes(self):
+        import snes_event_common as C
+        maps, met = self.room(), self.layouts([[0, 8, 0x40]])                # e8 is there while the mod's bit is set
+        left = C.FrontEnd.unanswered(maps, {5}, self.ENTRIES, {}, lambda entry: set(), met)
+
+        def add(m, slot, entry, x, y, r, at, look):
+            r["entities"][f"{slot:02X}"] = 9001
+            return True
+        C.FrontEnd.answer(maps, left, lambda m, r: (64, 64), lambda name: self.OBJS, add, met=met)
+        r = maps["5"]["rooms"][0]
+        self.assertEqual(r["entities"]["03"], 8)
+        self.assertEqual([t for t in r["triggers"] if t[6] == 8], [["npc", 10, 10, 201, -1, -1, 8]])    # (tied once)
+
+    def test_a_stand_in_is_one_npcs(self):
+        """Two shopkeepers side by side and one event object: it stands for the one on its cell, the other gets its own."""
+        import snes_event_common as C
+        objs = [("ev_a.json", 5, 5, 6, {"entity_id": 7, "script_id": 3})]
+
+        def tied(npcs):
+            maps = {"5": {"tiles": [], "npcs": npcs,
+                          "rooms": [{"id": 31, "name": "R", "dx": 0, "dy": 0, "entities": {}, "triggers": []}]}}
+            left = {5: {0: [("npc", x, y, e, slot) for slot, x, y, e, _b in npcs]}}
+            made = []
+            C.FrontEnd.answer(maps, left, lambda m, r: (64, 64), lambda name: objs, lambda m, slot, *_a: made.append(slot) or True)
+            return [t[1:4] for t in maps["5"]["rooms"][0]["triggers"]], made
+        self.assertEqual(tied([[0, 5, 5, 201, 0x281], [1, 5, 6, 200, 0x280]]), ([[5, 6, 200]], [0]))
+        self.assertEqual(tied([[0, 5, 5, 200, 0x280], [1, 5, 6, 200, 0x280]]), ([[5, 5, 200], [5, 6, 200]], []))   # (one thing, two cells)
+        self.assertEqual(tied([[0, 5, 5, 201, 0x281]]), ([[5, 5, 201]], []))                                      # (nobody else's)
+
+
+class FightsCompared(unittest.TestCase):
+    """The SNES's fights against the port's: how many, and which formation (one of the group's two)."""
+
+    def test_formations(self):
+        from audit import compare
+
+        class NoEvents:
+            ops, reward_op = {}, None
+
+            def __init__(self, seed):
+                pass
+
+            def calls(self, e):
+                return []
+        seed = type("Seed", (), {"pkg": {"packs": {"1": {"formation": 439}, "12": {"formation": 449,
+                                                                                    "rare": {"formation": 450}}}}})
+        with mock.patch.object(compare, "Events", NoEvents):
+            def found(snes, port):
+                rec = {"trace": snes, "start_bits": "00" * 192, "map": 5}
+                return [t for _r, _s, t in compare.differences(seed, 9, rec, {"trace": port}, {})]
+            self.assertEqual(found(["battle 439"], ["battle 1"]), [])
+            self.assertEqual(found(["battle 450"], ["battle 12"]), [])
+            self.assertEqual(found(["battle 438"], ["battle 1"]),
+                             ["event battle 1: the SNES fights formation 438, the port 439"])
+            self.assertEqual(found(["battle 438"], ["battle 2"]),
+                             ["event battle 2: the SNES fights formation 438, the port nothing"])
+            self.assertEqual(found(["battle 439"], []), ["the SNES fights 1 time(s), the port 0"])
+
+
+class Recheck(unittest.TestCase):
+    """The remaster's scripts the walker saw running, played again once the audit no longer lists them."""
+
+    def cases(self, seed, evidence, target, listed=()):
+        with mock.patch.object(walker, "Events", lambda seed: None), \
+                mock.patch.object(walker, "target_event", lambda seed, ev, entry: target), \
+                mock.patch.object(walker, "_point", lambda seed, room, cell=None: 1):
+            return walker.recheck_cases(seed, evidence, listed)
+
+    def test_cut_and_tied_objects(self):
+        class Seed:
+            owned = {5}
+            events = [0] * 9
+            pkg = {"maps": {"5": {"npcs": [], "rooms": [{"name": "R", "dx": 0, "dy": 0, "cut": [4],
+                                                         "triggers": [["tile", 1, 2, 100, -1, -1, 6]]}]},
+                            "6": {"npcs": [], "rooms": [{"name": "R", "dx": 0, "dy": 0, "cut": [6], "triggers": []}]}},
+                   "entries": {"100": {"cases": [[[[7, 1]], 3]]}}, "owned": [5]}
+            room_ids = staticmethod(lambda: {"R": 31})
+            room_objects = staticmethod(lambda room: [{"x": 8, "y": 9, "props": {"entity_id": 4}}])
+        seen = lambda verdict="confirmed": {"verdict": verdict, "content": "x"}                # noqa: E731
+        evidence = {"native/live-reward/R:ev_a:e4": seen(), "native/live-scene/R:ev_a:e6": seen(),
+                    "native/live-reward/R:ev_b:e6": seen("harmless"), "native/live-reward/R:ev_c:e4": seen(),
+                    "native/unfired/5:1,2": seen(), "native/live-reward/Gone:ev_a:e1": seen()}
+        got = self.cases(Seed, evidence, [3], {"native/live-reward/R:ev_c:e4"})
+        self.assertEqual([(c["key"], c["kind"], c["snes_map"], c["target"], c["events"], c["near"]) for c in got],
+                         [("native/live-reward/R:ev_a:e4", "live", 5, "e4", [], [8, 9]),
+                          ("native/live-scene/R:ev_a:e6", "routed", 5, "e6", [3], None)])
+        self.assertEqual(got[1]["set"], ["+7"])
+        # tied to a trigger whose cases run nothing (the mod emptied it): nothing may happen
+        self.assertEqual([(c["kind"], c["target"], c["events"]) for c in self.cases(Seed, evidence, [])],
+                         [("live", "e4", []), ("live", "e4", []), ("live", "e6", [])])
+        # quiet now: out of the evidence; one of two still at it: stays
+        a, b = got
+        own, routed = ["own action started"], ["routed map 1: tile (1,2) -> SNES map 5 event 000100"]
+        settle = lambda *rows: walker.settle_rechecks(evidence, [(c, w, v, "") for c, w, v in rows])   # noqa: E731
+        settle((a, own, "harmless"), (b, routed, "harmless"), (b, own, "confirmed"))
+        self.assertNotIn(a["key"], evidence)
+        self.assertIn(b["key"], evidence)
+        settle((b, ["error no such object"], "confirmed"))
+        self.assertIn(b["key"], evidence)
+        # the router's, whatever the mod's event then leaves: no longer the remaster's script
+        settle((b, routed, "confirmed"))
+        self.assertNotIn(b["key"], evidence)
+
+
+    def test_a_room_of_a_map_the_mod_left_alone(self):
+        class Seed:
+            name, owned = "web", {5}
+            snes_maps_of = staticmethod(lambda: {"R": [(6, {})], "S": [(6, {}), (5, {})]})
+        seen = lambda **k: dict({"verdict": "confirmed", "port": "web"}, **k)                  # noqa: E731
+        key = "native/live-reward/{}:ev_a:e4".format
+        evidence = {key("R"): seen(), key("S"): seen(), key("Unpaired"): seen(), "native/live-scene/R:ev_a:e5": seen(port="x"),
+                    "native/live-scene/R:ev_a:e6": seen(verdict="harmless"), "native/live-scene/R:ev_a:e7": seen()}
+        self.assertEqual(walker.left_alone(Seed, evidence, {"native/live-scene/R:ev_a:e7"}), {key("R"): [6]})
+
+
+class UnpairedRoom(unittest.TestCase):
+    """A room no SNES map stands for: what the mod made of the place is unknown, so the remaster's reward there is a
+    finding, story flag or not; in a room of a map the mod left alone the remaster's own is the port."""
+
+    def test_live(self):
+        from audit import native
+        from types import SimpleNamespace as NS
+
+        class Seed:
+            owned = set()
+            shared = {}
+            area = staticmethod(lambda room: "")
+            place = staticmethod(lambda m: f"SNES map {m}")
+            rooms = staticmethod(lambda: {1: "Alone", 2: "Unpaired"})
+            snes_maps_of = staticmethod(lambda: {"Alone": [(7, {"dx": 0, "dy": 0})]})
+        o = {"layer": "ev_a", "type": 2, "name": "fight", "x": 3, "y": 4, "props": {"entity_id": 9, "script_id": 5}}
+        script = NS(reads=set(), ported=False, sets=lambda: [], summary=lambda: "starts battle 1", effects=[])
+        rooms = NS(room=lambda room: (None, [o], []), run_object=lambda room, obj: script, names={5: "sc"})
+        with mock.patch.object(native, "weight", lambda r: r and "reward"):
+            got, _sets = native.live(Seed, rooms)
+        self.assertEqual([f["key"] for f in got], ["native/live-reward/Unpaired:ev_a:e9"])
+        self.assertIn("No SNES map is known to be this room", got[0]["text"])
+
+
+class LoadsAs(unittest.TestCase):
+    """An FF V map that loads under another map's id reads that map's event triggers and NPCs, and its own exits."""
+
+    def rom(self):
+        import ff5_events as EV
+        data = bytearray(0x100000)
+        maps = 8
+
+        def table(name, rows):                   # a pointer table and its records: {map: bytes}
+            ptr, base, _count = EV.TABLES[name]
+            p, off = EV.hirom(ptr), 2 * (maps + 1)
+            for m in range(maps + 1):
+                data[p + 2 * m:p + 2 * m + 2] = off.to_bytes(2, "little")
+                raw = rows.get(m, b"")
+                data[EV.hirom(base) + off:EV.hirom(base) + off + len(raw)] = raw
+                off += len(raw)
+        table("eventTrigger", {6: bytes((3, 4, 9, 0)), 7: bytes((1, 1, 8, 0))})
+        table("entranceTrigger", {7: bytes((2, 2, 5, 0, 7, 7))})
+        table("npcProp", {6: bytes((0x21, 0, 0x30, 10, 11, 0, 0))})
+        for m in range(maps):
+            j = EV.hirom(EV.MAP_PROPS) + EV.MAP_PROPS_SIZE * m
+            data[j:j + 2] = (6 if m == 7 else m).to_bytes(2, "little")
+        rom = object.__new__(EV.Rom)
+        rom.data = bytes(data)
+        rom.at = {k: (v[0], v[1], maps) for k, v in EV.TABLES.items() if isinstance(v, tuple)}
+        rom.vanilla = None                       # no hooks of a mod to look for
+        return rom
+
+    def test_triggers_and_npcs_are_the_ids_and_exits_its_own(self):
+        rom = self.rom()
+        self.assertEqual(rom.loads_as(), {7: 6})
+        self.assertEqual(rom.map_triggers()[7], [(3, 4, "event", 9, 0, 0), (2, 2, "exit", 5, 7, 7)])
+        self.assertEqual(rom.map_triggers()[6], [(3, 4, "event", 9, 0, 0)])
+        self.assertEqual(rom.npcs()[7], rom.npcs()[6])
+        self.assertEqual(rom.npcs()[7], [(0, 0x21, 10, 11)])
+        self.assertEqual(rom.npc_sprites()[7], {0: 0x30})
+
+    def test_the_snes_names_a_map_by_the_id_it_loads_under(self):
+        class Seed:
+            pkg, dl = {"loads_as": {"385": 384}, "owned": [384, 385], "items": {}}, {}
+
+            def rooms(self):
+                return {418: "room"}
+
+            def snes_maps_of(self):
+                return {"room": [(384, {}), (385, {})]}
+        g = walker.game_shape(["routed e67", "map 418 3 4", "here 385 owned"])
+        self.assertEqual(walker.against_snes(Seed(), g, {"trace": ["map 384 14 53"]}, 386, set()), [])
+        g = walker.game_shape(["routed e67", "map 418 3 4", "here 386 unowned"])
+        self.assertEqual(len(walker.against_snes(Seed(), g, {"trace": ["map 384 14 53"]}, 386, set())), 1)
+        # the SNES ran the event on map 7 and stayed there: no warp for the game, which played it on map 386
+        g = walker.game_shape(["routed e6", "here 386 owned"])
+        self.assertEqual(walker.against_snes(Seed(), g, {"trace": ["map 7 1 1"], "map": 7}, 386, set()), [])
+
+    def test_a_fight_event_is_held_to_its_own_rewards(self):
+        """What the two games' fights drop and teach isn't the event's; a fight ended by force hides only what is missing."""
+        class Seed:
+            pkg, dl = {"items": {"98": 27, "242": 15}}, {"step_clears": [0x1FC]}
+        rec = {"trace": ["battle 504", "ability +17", "ability +18", "item 98 1", "bit +75"], "map": 5}
+        rewards = [("item", 98), ("ability", 40)]
+        seen = ["routed e8", "held battle", "battle", "item 27 1", "item 176 1", "ability +410", "bit +75"]
+        self.assertEqual(walker.against_snes(Seed(), walker.game_shape(seen), rec, 5, {0x75}, rewards), [])
+        missing = walker.against_snes(Seed(), walker.game_shape(seen[:3]), rec, 5, {0x75}, rewards)
+        self.assertEqual(len(missing), 4)                       # the item, the ability, the flag, and why
+        self.assertIn("ended by force", missing[0])
+        # an ability the kit teaches is told by its content id; a flag the party's next step clears isn't compared
+        rec = {"trace": ["ability +39", "bit +1FC"], "map": 5}
+        got = walker.game_shape(["routed e8", "taught +914"])
+        self.assertEqual(walker.against_snes(Seed(), got, rec, 5, {0x1FC}), [])
+
+    def test_the_party_is_given_the_gil_a_case_asks(self):
+        less = lambda n: ["gil", "<", [n]]      # noqa: E731
+
+        class Seed:
+            pkg = {"entries": {"9": {"cases": [[[[12, 1]], 2], [[less(65536), less(10000)], 598], [[[7, 1]], 616]]}},
+                   "items": {}}
+            dl = {}
+        self.assertEqual(walker.purse(Seed(), 9, [616]), 10000)
+        self.assertEqual(walker.purse(Seed(), 9, [598]), 0)
+        rec = {"trace": ["gil -500"], "map": 281}
+        g = walker.game_shape(["routed npc", "gil -10000"])
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 281, set(), (), {"gil": 10000}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 281, set())), 1)
+
+    def test_gear_that_comes_with_a_member_is_no_reward(self):
+        class Seed:
+            pkg, dl = {"items": {"98": 27, "242": 176}}, {}
+        g = walker.game_shape(["routed step", "item 176 1"])
+        rec = {"trace": [], "map": 393}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 393, set(), (), {"swaps": True}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 393, set())), 1)
+        rec = {"trace": ["item 98 1"], "map": 393}                      # what the event does give is still looked for
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 393, set(), (), {"swaps": True})), 1)
+
+    def test_a_case_arrives_by_the_way_in_nearest_to_its_target(self):
+        class Seed:
+            room_objects = staticmethod(lambda room: [{"x": 22, "y": 18, "props": {"entity_id": 6}}])
+        kit = SimpleNamespace(points=lambda room: [(1, 17, 3), (2, 22, 18)])
+        with unittest.mock.patch("audit.events._kit", lambda: kit):
+            self.assertEqual([walker._point(Seed, "R", walker._goal(Seed, "R", t)) for t in ("e6", "e9/6", "c17,5", "e9", "enter")],
+                             [2, 2, 1, 1, 1])
+
+    def test_an_event_that_goes_by_a_draw_may_fight_or_not(self):
+        class Seed:
+            pkg, dl = {"items": {"98": 27, "242": 176}}, {}
+        g = walker.game_shape(["routed tile", "item 27 1", "battle", "bit +9"])
+        rec = {"trace": ["item 242 1", "bit +9"], "map": 361}
+        asked = lambda **more: walker.against_snes(Seed(), g, rec, 361, {9}, [("item", 98)], more)      # noqa: E731
+        self.assertEqual(asked(chance=True), [])
+        self.assertEqual(asked(), ["the SNES fights 0 time(s), the game 1"])
+
+    def test_a_flag_set_and_cleared_again_is_no_change(self):
+        class Seed:
+            pkg, dl = {"items": {}}, {}
+        g = walker.game_shape(["routed step"])
+        rec = {"trace": ["bit +3", "bit -3"], "map": 5, "start_bits": "00"}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 5, {3}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, dict(rec, start_bits="08"), 5, {3})), 1)
+        # nor one the walker set for the case, to get the case list to the event
+        rec = {"trace": ["bit +3"], "map": 5, "start_bits": "00"}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 5, {3}, (), {"set": ["+3"]}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 5, {3}, (), {"set": ["-3"]})), 1)
+
+    def test_a_door_on_the_triggers_cell_takes_the_party_after_the_event(self):
+        class Seed:
+            dl = {}
+            pkg = {"exits": {"207": [160]}, "items": {}, "maps": {"207": {"rooms": [
+                {"triggers": [["tile", 37, 8, 9, -1, -1, 0, 1], ["tile", 45, 8, 9, -1, -1, 0]]}]}}}
+
+            def rooms(self):
+                return {}
+
+            def snes_maps_of(self):
+                return {}
+        g = walker.game_shape(["routed step", "bit +10D", "map 261 10 31", "here 160 unowned"])
+        rec, case = {"trace": ["bit +10D"], "map": 207}, {"snes_map": 207, "at": (37, 8)}
+        door = lambda c, shape: walker.through_door(Seed(), c, shape)      # noqa: E731
+        self.assertTrue(door(case, g))
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 207, {0x10D}, (), case), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 207, {0x10D})), 1)
+        self.assertFalse(door({"snes_map": 207, "at": (45, 8)}, g))      # no door on the cell
+        self.assertFalse(door(case, walker.game_shape(["here 12 owned"])))  # not where its exits lead
 
 
 def contextlib_null():

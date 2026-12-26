@@ -20,6 +20,12 @@ class Table:
     def set(self, i, column, value):
         self.rows[i][column] = str(value)
 
+    def add(self, values):
+        self.rows[max(self.rows) + 1] = {k: str(v) for k, v in values.items()}
+
+    def items(self):
+        return {r["key_name"]: (r["value1"], r.get("value2")) for r in self.rows.values() if r["key_name"].startswith("INIT_ITEM")}
+
     def value(self, key):
         return next(r["value1"] for r in self.rows.values() if r["key_name"] == key)
 
@@ -45,7 +51,21 @@ class Start(unittest.TestCase):
         p, t = port()
         p.set_start(dict(self.START, gil=0))
         self.assertEqual(t.value("INIT_GIL"), "0")
-        self.assertEqual((t.value("INIT_ITEM_1"), t.value("INIT_ITEM_2")), ("40", "2"))   # the items are left alone
+        self.assertEqual((t.value("INIT_ITEM_1"), t.value("INIT_ITEM_2")), ("40", "2"))   # no items named: left alone
+
+    def test_the_items_before_the_start_event(self):
+        """FF V: the SNES game holds nothing before its event, so the remaster's Memento and Potions go (the game skips
+        a row whose key it doesn't find)."""
+        p, t = port()
+        p.set_start(dict(self.START, gil=0, items=[]))
+        self.assertEqual(set(t.items()), {"INIT_ITEM_1_UNUSED", "INIT_ITEM_2_UNUSED"})
+
+    def test_a_games_own_items(self):
+        p, t = port()
+        p.set_start(dict(self.START, items=[(7, 2), (8, 1), (9, 4)]))
+        self.assertEqual(t.items(), {"INIT_ITEM_1": ("7", "2"), "INIT_ITEM_2": ("8", "1"), "INIT_ITEM_3": ("9", "4")})
+        with self.assertRaises(ValueError):
+            p.set_start(dict(self.START, items=[(1, 1)] * 6))
 
     def test_a_missing_row_is_loud(self):
         p, _ = port([r for r in ROWS if r[1] != "INIT_GIL"])
@@ -54,7 +74,66 @@ class Start(unittest.TestCase):
 
     def test_ff5_names_the_figure(self):
         import ff5_events as E
-        self.assertEqual(E.NEW_GAME_GIL, 0)
+        self.assertEqual((E.NEW_GAME_GIL, E.NEW_GAME_ITEMS), (0, ()))
+
+
+class SeedSettings(unittest.TestCase):
+    """What a seed's options tell the FF V porter."""
+
+    def test_combat_json_carries_the_settings(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = object.__new__(snes_port.SnesPort)
+            p.out, p.report, p.log = d, {}, lambda *a: None
+            p.combat_rules, p.snes_atb = "pr", "snes"
+            p.write_combat()
+            self.assertEqual(json.loads((Path(d) / "combat.json").read_text()), {"rules": "pr", "atb": "snes"})
+            p.combat_settings = {"encounters": "every_step", "rewards": {"experience": {"times": 4, "max": 65535}}}
+            p.write_combat()
+            self.assertEqual(json.loads((Path(d) / "combat.json").read_text()),
+                             {"rules": "pr", "atb": "snes", **p.combat_settings})
+
+    def test_the_starting_jobs_a_patch_names(self):
+        import port_ff5 as PF
+        p = object.__new__(PF.Port)
+        p.patches = [{"id": "a", "data": {}}]
+        self.assertIsNone(p.starting_job_slots())
+        p.patches.append({"id": "b", "data": {"starting_jobs": ["E7/9F00", "E7/9F02"]}})
+        self.assertEqual(p.starting_job_slots(), [0x279F00, 0x279F02])
+
+    def test_the_levels_a_mod_changed(self):
+        import port_ff5 as PF
+        at, n = PF.LEVEL_EXP
+        rom = bytearray(at + 3 * n)
+        for i in range(n):
+            rom[at + 3 * i: at + 3 * i + 3] = (i * 100).to_bytes(3, "little")
+        van = bytes(rom)
+        rom[at + 3 * 50: at + 3 * 50 + 3] = (4000).to_bytes(3, "little")
+        rows = {i + 1: {"type_id": "1", "group_id": "1", "lv": str(i + 1), "total_exp": str(i * 100)} for i in range(n)}
+        rows[200] = {"type_id": "101", "group_id": "2", "lv": "51", "total_exp": "7"}
+        table = Table([])
+        table.rows = rows
+        p = object.__new__(PF.Port)
+        p.van, p.mod, p.report = NS(data=van), NS(data=bytes(rom)), {"tables": {}}
+        p.mm = NS(table=lambda name: {"exp_table": table}[name])
+        p.port_levels()
+        self.assertEqual((rows[51]["total_exp"], rows[52]["total_exp"], rows[200]["total_exp"]), ("4000", "5100", "7"))
+        self.assertEqual(p.report["tables"]["exp_table"], 1)
+
+    def test_the_names_of_the_party(self):
+        import port_ff5 as PF
+        at, n, size = PF.CHARACTER_NAMES
+        rom = bytearray(at + n * size)
+        rom[at:] = b"".join(x.ljust(size, b"\xff") for x in (b"AB", b"C", b"DEF", b"G"))
+        van, rom[at + size] = bytes(rom), ord("X")
+        letters = NS(decode=lambda raw: raw.decode("ascii"))
+        p = object.__new__(PF.Port)
+        p.van = NS(data=van, rl=NS(codec=lambda name: letters))
+        p.mod, p.report, texts = NS(data=bytes(rom)), {"text": {}}, {}
+        p.mm = NS(text=lambda name: texts)
+        p.port_character_names()
+        self.assertEqual(texts, {"MSG_CHAR_NAME_03": "X"})
 
 
 if __name__ == "__main__":

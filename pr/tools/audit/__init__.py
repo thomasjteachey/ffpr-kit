@@ -11,6 +11,7 @@ itself, with no game started. pr/docs/port-audit.md is the guide.
   prscript   what a PR script can do under given story flags (the walk the next three use)
   events     an event-VM port's SNES events: what each can do, what a player can start
   native     an event-VM port: the remaster's own scenes, rewards and triggers that still run beside the mod's
+  rooms      an event-VM port: the SNES maps and warps that have no room or arrive elsewhere, doors that lead elsewhere
   rewards    an event-VM port: each reward slot given once, by something a player can do
   snes_ff5   FF V in the emulator: one event run from a scratch start, and what it changed
   compare    an event-VM port against the SNES game: every event a player can start, run on both, the differences
