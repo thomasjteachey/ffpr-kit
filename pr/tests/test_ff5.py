@@ -61,6 +61,42 @@ class DialogueMapTest(unittest.TestCase):
         self.assertEqual(doc["lines"]["412"], [["meteor", 1.0]])
 
 
+class MonsterNames(unittest.TestCase):
+    """PR monsters that share a name line: one the mod names on its own takes a line of its own."""
+
+    class Table(dict):
+        rows = property(lambda self: self)
+
+        def set(self, row, col, value):
+            self[row][col] = value
+
+    def names(self, mod, van=None, keys=("A", "A", "B")):
+        from types import SimpleNamespace as NS
+        import port_ff5
+        van = van or ["Liquid Flame", "", "Odin"]
+        text = {"A": "Liquid Flame", "B": "Odin"}
+        port = port_ff5.Port.__new__(port_ff5.Port)
+        port.mm, port.gd = NS(text=lambda _f: text), NS(messages=lambda _f: {"A": "Liquid Flame", "B": "Odin"})
+        port.report, port.skip = {"text": {}}, lambda _t: None
+        t = self.Table({i + 1: {"mes_id_name": k} for i, k in enumerate(keys)})
+        rows = [(NS(id=i, name=v), NS(id=i, name=m), i + 1) for i, (v, m) in enumerate(zip(van, mod))]
+        port._names(port.own_name_keys(t, rows), "monster")
+        return [text[t[i]["mes_id_name"]] for i in sorted(t)]
+
+    def test_the_boss_keeps_its_name_when_its_copy_is_named(self):
+        self.assertEqual(self.names(["Liquid Flame", "SomberMage", "Odin"]), ["Liquid Flame", "SomberMage", "Odin"])
+
+    def test_a_name_filled_up_with_zeros(self):
+        self.assertEqual(self.names(["Liquid Flame", "Force" + "\\x00" * 5, "Odin"]), ["Liquid Flame", "Force", "Odin"])
+
+    def test_copies_with_a_name_each_and_one_shared(self):
+        self.assertEqual(self.names(["One", "Two", "Three"]), ["One", "Two", "Three"])
+        self.assertEqual(self.names(["One", "One", "Odin"]), ["One", "One", "Odin"])
+
+    def test_nothing_renamed_nothing_moved(self):
+        self.assertEqual(self.names(["Liquid Flame", "", "Odin"]), ["Liquid Flame", "Liquid Flame", "Odin"])
+
+
 @unittest.skipUnless(HAVE_DISASM, "needs build/ff5-disasm")
 class RipListTest(unittest.TestCase):
     def setUp(self):

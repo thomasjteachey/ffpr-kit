@@ -20,7 +20,7 @@ and text.
 """
 import glob
 import hashlib
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 import os
 import re
@@ -71,6 +71,11 @@ KILLERS = (0x72, 0x73)   # creature bows and spears: param1 = creature-type bits
 def creatures(bits):
     """[(name word, description phrase, PR species or 0)] for a creature-type byte."""
     return [tuple(NAMES["creatures"][b]) for b in sorted(NAMES["creatures"], key=int) if bits & int(b)]
+
+
+def unpadded(name):
+    """A name without the zeros that can fill up its field's end (Career Day's own monsters: "Force" and five of them)."""
+    return re.sub(r"(\\x00)+$", "", name or "")
 
 
 def expand_words(name):
@@ -364,8 +369,37 @@ class Port(SnesPort):
                 if val:
                     t.set(p, val, 1 if c else 0)
         self.report["text"]["monster names"] = self._names(
-            [(v, m, t[pid(v)]["mes_id_name"]) for v, m in zip(van, mod) if pid(v) in t.rows], "monster")
+            self.own_name_keys(t, [(v, m, pid(v)) for v, m in zip(van, mod) if pid(v) in t.rows]), "monster")
         self.log(f"monster: {len(t.changed)} rows")
+
+    def own_name_keys(self, t, rows):
+        """[(vanilla monster, the mod's, its PR name's text key)]. PR monsters share a name line (the four Gilgameshes,
+        a boss and an unused copy of it): one the mod names on its own gets a line of its own, or every monster of
+        that line would carry its name. The line stays with those the mod left alone, else with the first name."""
+        msg, vmsg, n = self.mm.text("system_en"), self.gd.messages("system"), 0
+        named = {p: self.snes_name(m) if self.snes_name(m) != self.snes_name(v) else "" for v, m, p in rows}
+        lines = defaultdict(list)
+        for p in sorted(t.rows):
+            lines[t[p]["mes_id_name"]].append(p)
+        for key, ps in lines.items():
+            names = list(dict.fromkeys(named.get(p, "") for p in ps))
+            keeps = "" if "" in names else names[0]
+            for name in names:
+                if name == keeps or key not in vmsg:
+                    continue
+                own = f"MSG_MON_NAME_PRKIT_{min(p for p in ps if named.get(p) == name)}"
+                msg[own], n = expand_words(name), n + 1
+                for p in ps:
+                    if named.get(p) == name:
+                        t.set(p, "mes_id_name", own)
+        self.report["text"]["monster names on a line of their own"] = n
+        return [(v, m, t[p]["mes_id_name"]) for v, m, p in rows]
+
+    @staticmethod
+    def snes_name(m):
+        """A SNES monster's name, "" when it can't be read."""
+        name = unpadded(m.name)
+        return clean(name) if readable(name) else ""
 
     def port_formations(self):
         """SNES battles -> their PR monster_party rows (the id map's party). A PR row holds the monsters a battle starts
@@ -573,7 +607,7 @@ class Port(SnesPort):
             vn, mn = clean(v.name), clean(m.name)
             if mn == vn or not mn or key not in vmsg:
                 continue
-            if not readable(m.name):
+            if not readable(unpadded(m.name)):
                 self.skip(f"{label} {v.id} name: {m.name!r} has codes no table gives")
                 continue
             msg[key] = with_icon(vmsg[key], (legible[0] if legible and legible[0] else None) or expand_words(mn))
