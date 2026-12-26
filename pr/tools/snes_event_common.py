@@ -165,12 +165,19 @@ def npc_object(px, py, eid, look, direction, script_id, name):
             "properties": [{"name": n, "type": t, "value": vals.get(n, v)} for n, t, v in NPC_PROPS]}
 
 
+def has_id(p):
+    """Whether the field can tell a PR object from the others: its entity_id. The remaster leaves it 0 on what no script
+    names (the opening of a door, a layer change, a silent figure), and the router goes by it, so an SNES trigger tied
+    to such an object would never start."""
+    return (p.get("entity_id") or 0) > 0
+
+
 def match_object(objs, kind, x, y):
     """The PR object that stands for an SNES NPC or tile trigger at PR cell (x, y): the nearest of its kind."""
     want = (lambda t, p: t == NPC_TYPE) if kind == "npc" else (lambda t, p: t in STEP_TYPES or (p.get("script_id") or 0) > 0 and t not in (NPC_TYPE, DOOR_TYPE))
     best = None
     for fn, t, ox, oy, p in objs:
-        if not want(t, p) or "entity_id" not in p:
+        if not want(t, p) or not has_id(p):
             continue
         dist = abs(ox - x) + abs(oy - y)
         lim = 2 if kind == "npc" else 1
@@ -235,7 +242,7 @@ def story_copies(objs, trig, cell):
     cell -> PR cell."""
     at = {}
     for _fn, t, x, y, p in objs:
-        if "entity_id" in p and t != DOOR_TYPE and x >= 0 and y >= 0:
+        if has_id(p) and t != DOOR_TYPE and x >= 0 and y >= 0:
             at.setdefault((x, y), []).append((t, p))
     where = {}
     for spot, rows in at.items():
@@ -681,7 +688,8 @@ class FrontEnd:
         room; -> a tally (Counter). An object that can never be on the field (met) stands for nothing.
           - a step trigger: the room's "steps" row [x, y, entry]: the kit's router starts it when the party steps on
             the cell (PrKit SnesEventRouter), but for an object tied to it that is on the field then. A door of the
-            remaster's on the cell is tied to it as a PASS trigger.
+            remaster's on the cell is tied to it as a PASS trigger (entity 0, a door without an id: the router goes by
+            the cell the party stands on).
           - an NPC a scene actor match already gave a PR object (the room's "entities"): that object, GATED.
           - an NPC with a scripted object of the remaster's on its cell or beside it (stand_ins): that object, STAND_IN
             (its own script, which a port may have edited to give the mod's reward, never runs). Not one that is already

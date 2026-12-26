@@ -757,6 +757,28 @@ class Unanswered(unittest.TestCase):
         self.assertNotIn(2, [a[1] for a in added])                                 # a party character's sprite: none
         self.assertEqual((tally["step_cells"], tally["door_triggers"], tally["actor_talks"]), (7, 1, 1))
 
+    def test_an_object_without_an_id_stands_for_no_trigger(self):
+        """The router goes by the entity id. A step trigger a mod added before a door (FF V, map 479) was tied to the door's
+        opening, which has none, and never started."""
+        import snes_event_common as C
+        from audit import events
+        opening = ("entity_default.json", 8, 3, 3, {"entity_id": 0})
+        silent = ("entity_default.json", C.NPC_TYPE, 6, 6, {"entity_id": 0, "script_id": 0})
+        named = ("ev_e_0001.json", 9, 3, 5, {"entity_id": 12, "script_id": 7})
+        self.assertIsNone(C.match_object([opening], "tile", 3, 4))
+        self.assertIsNone(C.match_object([silent], "npc", 6, 6))
+        self.assertEqual(C.match_object([opening, named], "tile", 3, 4)["entity_id"], 12)
+        cell = lambda x, y: (x, y)  # noqa: E731
+        row = ["tile", 3, 5, 100, -1, -1, 12]
+        copy = ("ev_e_0002.json", 9, 3, 5, {"entity_id": 0, "script_id": 7})
+        self.assertEqual(C.story_copies([named, copy], [row], cell), [])
+
+        class Seed:
+            met = staticmethod(lambda room, entity: {True})
+        room = {"name": "R", "triggers": [["tile", 3, 4, 100, -1, -1, 0], ["tile", 5, 5, 101, -1, -1, 0, C.PASS],
+                                          ["npc", 6, 6, 200, -1, -1, 0, C.STAND_IN]]}
+        self.assertEqual(events.answered(Seed, room), [("tile", 5, 5, 101), ("npc", 6, 6, 200)])
+
     def test_the_audit_and_the_walker_read_a_step_cell_as_answered(self):
         from audit import events
         room = {"name": "R", "dx": 2, "dy": 1, "triggers": [["npc", 5, 6, 200, -1, -1, 27], ["npc", 7, 7, 201, -1, -1, 28]],

@@ -1770,6 +1770,11 @@ namespace PrKit
             var ktw = Object.FindObjectOfType<Last.UI.KeyInput.TitleWindowController>();
             if (ktw != null) sb.Append($"; title window ({TitleState(ktw)})");
             else if (Object.FindObjectOfType<Last.UI.Touch.TitleWindowController>() != null) sb.Append("; title window");
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD
+            // the field's game over (a script's, not a lost battle's): its "continue" window
+            try { if (Last.Management.FieldGameOverPopupClient.Instance()?.IsOpen() == true) sb.Append("; game over window"); }
+            catch (Exception) { }
+#endif
             // (the title screen's battle manager throws from GetPlayerUnits: state must still answer there,
             // or a client waiting for "scene title" never sees it, 2026-11-20)
             try
