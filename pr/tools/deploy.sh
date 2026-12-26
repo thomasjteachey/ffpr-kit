@@ -62,6 +62,12 @@ for a in "$@"; do
     *) sed -n '2,17p' "$0"; exit 1 ;;
   esac
 done
+# a PC that must never push to a Deck says so in ~/.prkit/no-deck-installs (prkit/deploy.py, no_deck)
+if [ "$do_deck" = 1 ] && [ -f "$HOME/.prkit/no-deck-installs" ]; then
+  echo "[deploy] $(cat "$HOME/.prkit/no-deck-installs")"
+  if [ "$do_pc" = 0 ] || [ "$full" = 1 ]; then exit 1; fi
+  do_deck=0
+fi
 if [ -z "$mod" ]; then
   if [ -d "$PC_GAME/BepInEx/plugins/WorldsCollide" ] && [ ! -d "$PC_GAME/BepInEx/plugins/BraveNewWorld" ]; then mod=WorldsCollide; else mod=BraveNewWorld; fi
 fi
