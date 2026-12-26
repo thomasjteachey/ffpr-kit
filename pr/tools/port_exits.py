@@ -1,22 +1,22 @@
 """A mod's changed exits, event tiles and Warp maps on the PR's maps (kit tool; each part opt-in per mod).
 
-The porter doesn't port a mod's exits in general: a mod that moves rooms to their twins (BNW's Ancient Castle
-406 -> 408) deletes and rewires exits the PR still needs as they are. So a mod's profile names them, as SNES
+The porter doesn't port a mod's exits in general: a mod that moves rooms to their twins (the Ancient Castle's
+map 406 to 408) deletes and rewires exits the PR still needs as they are. So a mod's profile names them, as SNES
 (map, x, y) of the exit's or event tile's tile; each becomes the PR map and spot (snes_maps.to_pr) and the PR
 objects within a tile of it (the default entities and story layers, ev_*.json).
 
   * profile.dropped_exits: exits the mod deleted. The PR doors there leave their files, with each door's
     OpenTrigger on its tile (no door swinging open onto nothing); the drawn doorway stays, as on the SNES.
-    BNW took the Cultists' Tower's door to the Air Anchor's room off SNES map 363 at (10, 13).
+    E.g. (363, 10, 13): the Cultists' Tower's door to the Air Anchor's room.
   * profile.dropped_triggers: event tiles the mod deleted. The PR objects there that run a script (chests
-    aside) go. BNW deleted the hidden switch that shows that door (map 365 at (8, 6); PR sc_e_0878).
+    aside) go. E.g. (365, 8, 6): the hidden switch that shows that door (PR sc_e_0878).
   * profile.retargeted_exits: exits the mod leads elsewhere. The PR doors there take the mod's destination:
     its PR map (to_pr of the mod's dest map and tile) and the PR arrival point nearest that tile (vanilla's
-    exits give back the PR's own doors this way). BNW rewired three pairs of Kefka's Tower's doors.
+    exits give back the PR's own doors this way: checked on six of Kefka's Tower's).
   * profile.warp_flags: SNES map property byte 1 bit 0x02 (Warp allowed: the PR's map.csv
     moving_availability) where the mod changed it, on the PR maps standing for those maps (warp_rows).
 
-    port_exits.port(out_dir, van, mod, log, profile)
+    port_exits.port(out_dir, log, profile)
 """
 import csv
 import json
@@ -231,11 +231,15 @@ def port_warp(out_dir, van, mod, log):
     log(f"warp: {len(rows)} PR maps take the mod's Warp ({', '.join(f'{names[i]}={v}' for i, v in sorted(rows.items()))})")
 
 
-def port(out_dir, van, mod, log, profile):
-    """Every part the profile turns on (the module's doc). van, mod: ROM bytes or the porter's Rom objects."""
-    van, mod = getattr(van, "data", van), getattr(mod, "data", mod)
+def port(out_dir, log, profile):
+    """Every part the profile turns on (the module's doc), from vanilla's ROM and the profile's; without any,
+    nothing is read or written."""
     gone, tiles = getattr(profile, "dropped_exits", None) or [], getattr(profile, "dropped_triggers", None) or []
-    moved = getattr(profile, "retargeted_exits", None) or []
+    moved, warp = getattr(profile, "retargeted_exits", None) or [], getattr(profile, "warp_flags", False)
+    if not (gone or tiles or moved or warp):
+        return
+    import ff6snes as S
+    van, mod = S.Rom(P.VANILLA_ROM).data, S.Rom(profile.rom).data
     if gone or tiles or moved:
         drops = doors_for(gone)
         for f, ids in triggers_for(tiles).items():
@@ -244,5 +248,5 @@ def port(out_dir, van, mod, log, profile):
         dropped, changed = write(out_dir, drops, sets)
         log(f"exits: {dropped} PR objects dropped for the mod's deleted exits {gone} and event tiles {tiles}; "
             f"{changed} PR doors led where the mod's exits {moved} go")
-    if getattr(profile, "warp_flags", False):
+    if warp:
         port_warp(out_dir, van, mod, log)
