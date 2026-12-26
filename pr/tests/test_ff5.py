@@ -1013,6 +1013,38 @@ class TrackTest(unittest.TestCase):
         self.assertEqual((got, facts.copies), ({5: [[0x10, 1]]}, [7]))      # where event 2's reward command is
         self.assertEqual(self.marks(events)[1].copies, [])
 
+    def test_where_an_event_is_run_and_in_which_worlds(self):
+        """map 10 (a door from World 1) starts event 1, which calls 2; map 11 is behind it and starts 2 itself; map 12 is
+        World 3's; no door leads to 13, only event 3's warp from 12"""
+        import ff5_track as TR
+        from ff5_events import dialect
+        row = next(op for op, r in dialect({0xDE: "reward"})["ops"].items() if r["prim"] == "call")
+        call = lambda e: row + (e).to_bytes(2, "little").hex().upper()  # noqa: E731
+        maps = {str(m): {"npcs": [], "tiles": []} for m in (0, 1, 2, 10, 11, 12, 13)}
+        maps["10"]["npcs"] = [[1, 5, 5, 100]]
+        maps["11"]["tiles"] = [[5, 5, 200]]
+        maps["12"]["rooms"] = [{"triggers": [[0, 1, 1, 300]]}]
+        doors = {"0": [[9, 9, 10, 0]], "10": [[1, 1, 11, 0], [2, 2, 0, 0]], "11": [[1, 1, 10, 0]], "2": [[4, 4, 12, 0]]}
+        pkg, dl = self.package({1: call(2) + "FF", 2: "DE05FF", 3: "A210FF"}, maps=maps, exits=doors,
+                               entries={"100": {"cases": [[[], 1]]}, "200": {"cases": [[[], 2]]}, "300": {"cases": [[[], 3]]}})
+        pkg["warps"] = {str(pkg["events"][3]): [77, 1, 13]}
+        facts = TR.Facts(pkg, dl)
+        self.assertEqual(facts.calls(1), {1, 2})
+        self.assertEqual(facts.sites(), {1: [10], 2: [11, 10], 3: [12]})     # the map that starts it itself first
+        self.assertEqual({m: w for m, w in facts.worlds().items() if m >= 10}, {10: {1}, 11: {1}, 12: {3}, 13: {3}})
+
+    def test_whose_rule_a_slot_goes_by(self):
+        import ff5_track as TR
+        boss, free = {"needs": [4], "world": 2}, {"needs": [], "world": 1}
+        rules = {"checks": {96: boss, 97: free}, "behind": {3: 97}}
+        of_event = {50: {96}, 51: {97}}
+        self.assertEqual(TR.rule_of(96, [50], rules, of_event), boss)
+        self.assertEqual(TR.rule_of(3, [9], rules, of_event), free)
+        self.assertEqual(TR.rule_of(7, [50], rules, of_event), boss)            # given by the same event
+        self.assertIsNone(TR.rule_of(7, [50, 60], rules, of_event))             # and by one no rule speaks of
+        self.assertIsNone(TR.rule_of(7, [], rules, of_event))
+        self.assertIsNone(TR.rule_of(7, [50], {}, {}))
+
 
 class UnusedGearTest(unittest.TestCase):
     """Gear FF V holds and never gives, handed out by a mod (Port.add_gear): the new PR row's name."""

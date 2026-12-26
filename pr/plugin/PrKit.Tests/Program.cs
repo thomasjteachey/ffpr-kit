@@ -46,6 +46,8 @@ static class Program
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("Track: an untaken check shows its neutral name, never its reward", TrackChecks.Hidden);
         Test("Track: taken by the record, by a story bit, or not known", TrackChecks.Taken);
+        Test("Track: in reach, blocked by what, or no rule", TrackChecks.Reachable);
+        Test("Track: the way to a check in words, and the In Reach page", TrackChecks.WaysInWords);
         Test("Track: the record's text, and a save without one", TrackChecks.RecordText);
         Test("Track: the reward command tells the record", TrackChecks.RewardCommand);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
