@@ -410,6 +410,23 @@ class ItemIdentity(unittest.TestCase):
         got = S.items(base)
         self.assertEqual((len(got), got[257].type, got[257].power), (258, "relic", 7))
 
+    def test_an_item_no_byte_names_any_more_differs_from_an_emptied_slot(self):
+        # a starting hat whose row is slot 267 now, and a mod that starts the character without a hat: not "unchanged"
+        import item_identity as I
+        at = I.CHAR_INIT[0] + 22 * 6 + 15
+        van = S.Rom.__new__(S.Rom)
+        data = bytearray(b"\xff" * 0x300000)
+        data[at:at + 3] = bytes((3, 106, 106))
+        van.data = bytes(data)
+        mod = bytearray(b"\xff" * 0x300000)
+        mod[at + 2] = 0xFE
+        img = I.baseline_image(van, [I.Slot(4, "weapon", "weapon", 5, template=3, occupant=3),
+                                     I.Slot(267, "relic", "armor", 21, template=106, occupant=106)], mod)
+        self.assertEqual(4, img[at])                       # renumbered
+        self.assertNotIn(img[at + 1], (mod[at + 1], 106))  # the slot the mod emptied
+        self.assertNotEqual(img[at + 2], mod[at + 2])
+        self.assertEqual(0xFF, img[at + 3])
+
 
 if __name__ == "__main__":
     unittest.main()
