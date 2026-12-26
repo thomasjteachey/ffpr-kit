@@ -402,6 +402,7 @@ namespace PrKit.Events
                         var ld = new LoadData();
                         ld.NextMapData(w.PrMap, w.Point, ViewType.Normal);
                         SnesRoomSong.Leaving(w.SnesMap);
+                        if (ins.Arg("parent") == 0) WorldReturn.Keep();
                         ep.EventGotoMap(ld, false, false);
                         Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}");
                         stage = 1; frame = 0;

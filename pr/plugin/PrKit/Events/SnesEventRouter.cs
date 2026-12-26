@@ -559,6 +559,7 @@ namespace PrKit.Events
                 prevSnes = known ? choice.Value.SnesMap : -1;
                 prevCell = known && stood is { } s && s.Revision == lastRevision ? choice.Value.Pr.SnesCell(s.X, s.Y) : null;
                 if (LeftFrom is { } left) (prevSnes, prevCell, LeftFrom) = (left.SnesMap, (left.X, left.Y), null);
+                WorldReturn.Arrived(prevSnes, prevCell);
                 if (f.Value.MapId != arrivedPr) arrivedPr = arrivedSnes = -1;
                 lastRevision = f.Value.Revision;
                 events.Clear();     // a room load reads the NPCs' events from the map again

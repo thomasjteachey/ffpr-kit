@@ -192,6 +192,28 @@ class PortTest(unittest.TestCase):
         self.assertEqual(content["mes_id_description"], "MSG_SCMD_INF_07")
         self.assertTrue(self.gd.messages("system")[content["mes_id_description"]])
 
+    def test_the_mods_own_spell_prices(self):
+        """A mod with a price table for magic shops: spells vanilla never sells get a price, unchanged stock loses the
+        PR's own discount, and a mod without one keeps vanilla's."""
+        import ff5_mod_code as MC
+        import port_ff5
+        van, table = self.p.van.data, 0xE80000       # (past the vanilla ROM's end)
+        mod = bytearray(van.ljust(0x290000, b"\0"))
+        for i, word in ((0x12, 0x0C01), (0x90, 0x0A03)):      # 120 and 10000 gil
+            mod[(table & 0x3FFFFF) + 2 * i:(table & 0x3FFFFF) + 2 * i + 2] = word.to_bytes(2, "little")
+        port = port_ff5.Port(bytes(mod), "Ff5Prices", van, gd=self.gd, out=self.tmp)
+        ability, was = port.mm.table("ability"), MC.spell_prices
+        cure, blue = port.ability_of_spell(0x12), port.ability_of_spell(0x90)
+        before = ability[cure]["buy"]
+        port.port_spell_prices()
+        self.assertEqual(ability[cure]["buy"], before)
+        try:
+            MC.spell_prices = lambda mod, van: table
+            port.port_spell_prices()
+        finally:
+            MC.spell_prices = was
+        self.assertEqual((int(ability[cure]["buy"]), int(ability[blue]["buy"])), (120, 10000))
+
     def test_values_land_on_their_rows(self):
         import ff5_idmap as M5
         m = M5.load()
@@ -716,6 +738,13 @@ class ModCodeTest(unittest.TestCase):
         mod, van = self.roms([(MC.INN_TEXT, text), (MC.INN_GIL, gil)])
         self.assertEqual(MC.inn_offers(mod, van), [{"arg": 0xF0, "price": 50000, "ask": 0xE193B6, "paid": 0xE19470, "free": True}])
 
+    def test_a_magic_shops_own_prices(self):
+        import ff5_mod_code as MC
+        code = self.code("AF02287E C9C0C0 F00E A90000 BF0000F8 8D0A28 5CC6F2C2 A90000 BF0002F8 8D0A28 5CC6F2C2")
+        mod, van = self.roms([(MC.SHOP_PRICE, code)])
+        self.assertEqual((MC.spell_prices(mod, van), MC._shop_price_tables(MC._rom(mod))), (0xF80000, (0xF80000, 0xF80200)))
+        self.assertIsNone(MC.spell_prices(van, van))
+
     def test_command_shapes(self):
         import ff5_mod_code as MC
         import snes_disasm as D
@@ -1183,6 +1212,20 @@ class HostCommandsTest(unittest.TestCase):
             self.assertEqual(got[0]["operands"]["iValues"][:5], [17, 19, 87, 105, 0])
             self.assertIsNone(EV.vehicle_ops(0xD2, bytes([0x40, 1, 1, 0xB5]), mn))   # not a world map
 
+
+    def test_teleport(self):
+        """Teleport's return spot: the bit of a map command that says to note it, and the world map's arrival points."""
+        import types
+        import ff5_events as EV
+        import snes_event_common as SEC
+        for op in ("E0", "E1", "E3"):
+            arg = next(a for a in EV.dialect()["ops"][op]["args"] if a[0] == "parent")
+            self.assertEqual(arg[1:], ["b", {"at": 2, "mask": 0x40, "shift": 6}])
+        fe = types.SimpleNamespace(g=EV, points=lambda name: [(1, 12, 7), (0, 3, 3)])
+        maps = {"0": {"rooms": [{"id": 1, "name": "Map_10010", "dx": 2, "dy": 1}, {"id": 9, "name": "Map_x", "dx": 0, "dy": 0}]},
+                "40": {"rooms": [{"id": 2, "name": "Map_20010", "dx": 0, "dy": 0}]}}
+        added = {"1": [{"point": 50, "x": 22, "y": 31, "snes_map": 0}, {"point": 51, "x": 5, "y": 5, "snes_map": 40}]}
+        self.assertEqual(SEC.FrontEnd.world_arrivals(fe, maps, added), {"0": [[10, 6, 1, 1], [20, 30, 1, 50]]})
 
     def test_party_and_sound(self):
         """B7 (a character joins or leaves) -> the PR's named party SysCalls; D0 (the sound driver's interrupts) ->

@@ -143,6 +143,7 @@ namespace PrKit.Events
             Func<bool> loaded = () => Package != null;
             FieldTimers.Enable(h, loaded);
             FieldTimers.Starters["snesev"] = TimerEvent;
+            WorldReturn.Start(h);
             ItemEvents.Enable(h, loaded);      // items whose field use runs an event (package "item_events")
             NativeStoryFlags.Enable(h);        // the remaster's scenario flags for scenes the VM plays (package "native_flags")
             NamingWindow.Enable(h);            // the field takes no input behind the window that names a character
@@ -296,6 +297,7 @@ namespace PrKit.Events
             SaveSidecars.Add(h, "snesev", () => State?.Serialize(),
                 text =>
                 {
+                    WorldReturn.Loaded();
                     if (Dialect == null) { pendingSave = text; return; }
                     Leave();
                     State = Fresh();
@@ -303,7 +305,7 @@ namespace PrKit.Events
                     if (!State.Deserialize(text)) { Kit.Warn("[snesev] a save's event state didn't read: fresh"); State = Fresh(); }
                     else Initial(State, "a save's");
                 },
-                () => { if (Dialect != null) { Leave(); State = Fresh(); } else pendingSave = null; });
+                () => { WorldReturn.Loaded(); if (Dialect != null) { Leave(); State = Fresh(); } else pendingSave = null; });
         }
 
         // another game is loaded or begun: an event of the one before (a game over's, which never ends) goes with it

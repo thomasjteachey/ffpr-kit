@@ -193,12 +193,12 @@ OPS = {
     0xDD: ("char_data", "unsupported", [_a("at", "w"), _a("value")], 4),
     0xDE: ("de", "unsupported", [], 1),
     0xDF: ("df", "unsupported", [], 1),
-    0xE0: ("map", "warp", [_a("map", "w", mask=0x3FF), _a("x", at=3, mask=0x3F), _a("dir", at=3, mask=0xC0, shift=6),
+    0xE0: ("map", "warp", [_a("map", "w", mask=0x3FF), _a("parent", at=2, mask=0x40, shift=6), _a("x", at=3, mask=0x3F), _a("dir", at=3, mask=0xC0, shift=6),
                            _a("y", at=4), _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
-    0xE1: ("map_cut", "warp", [_a("map", "w", mask=0x3FF), _a("x", at=3, mask=0x3F), _a("dir", at=3, mask=0xC0, shift=6),
+    0xE1: ("map_cut", "warp", [_a("map", "w", mask=0x3FF), _a("parent", at=2, mask=0x40, shift=6), _a("x", at=3, mask=0x3F), _a("dir", at=3, mask=0xC0, shift=6),
                                _a("y", at=4), _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
     0xE2: ("battle_can_lose", "battle", [_a("pack", mask=0x7F), _a("bg")], 3),
-    0xE3: ("map_fade_out", "warp", [_a("map", "w", mask=0x3FF), _a("x", at=3, mask=0x3F),
+    0xE3: ("map_fade_out", "warp", [_a("map", "w", mask=0x3FF), _a("parent", at=2, mask=0x40, shift=6), _a("x", at=3, mask=0x3F),
                                     _a("dir", at=3, mask=0xC0, shift=6), _a("y", at=4),
                                     _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
     0xE4: ("wait_spc2", "nop", [], 1), 0xE5: ("wait_spc3", "nop", [], 1),
@@ -1506,6 +1506,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         extra["added_points"] = {str(pid): [{"room": r, "point": i, "x": x, "y": y, "snes_map": d,
                                              **({} if way is None else {"direction": way})} for i, x, y, d, way in rows]
                                  for (pid, r), rows in sorted(added_points.items()) if rows}
+    extra["world_arrivals"] = FE.world_arrivals(maps, extra.get("added_points", {}))
     if added:
         # the port writes these objects into the rooms (added_npcs); the host shows each only while its room stands
         # for its SNES map and the NPC's show bit is set
