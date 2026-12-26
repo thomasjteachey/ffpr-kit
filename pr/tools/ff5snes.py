@@ -158,6 +158,19 @@ class Formation:
     monsters: list                # 8 monster ids (None = empty slot); +256 in a boss formation
     props: dict = field(default_factory=dict)
 
+    def members(self, mask):
+        """The monsters in the slots a mask names (bit 7 = the first slot, as the record's "visible" byte)."""
+        return [m for k, m in enumerate(self.monsters) if m is not None and mask >> (7 - k) & 1]
+
+    @property
+    def shown(self):
+        """The monsters the battle starts with; the hidden ones come in by a monster's script (ff5_battle_forms)."""
+        return self.members(self.props["visible"])
+
+    @property
+    def hidden(self):
+        return self.members(~self.props["visible"] & 0xFF)
+
 
 @dataclass
 class Chest:

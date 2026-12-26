@@ -9,4 +9,12 @@ namespace PrKit
         partial void RegisterGameRewards() => PortRewards.Install = (harmony, mod) => Ff6.SnesBattleRewards.Apply(harmony, mod);
     }
 }
+
+namespace PrKit.Events
+{
+    public static partial class SnesEventRunner
+    {
+        static partial void EnableForGame(HarmonyLib.Harmony h, System.Func<bool> loaded) => Ff6.EventCommands.Enable(h, loaded);
+    }
+}
 #endif

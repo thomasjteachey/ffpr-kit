@@ -313,6 +313,20 @@ namespace PrKit
             return n;
         }
 
+        // tests: the current list gets another list's saves, as if they had been made on it (a test run never saves).
+        // Only in a sandbox: never in the player's folder
+        public static string TakeSaves(string from)
+        {
+            var list = CurrentList();
+            string source = ListDir(from), target = ListDir(list);
+            if (string.IsNullOrEmpty(SandboxDir)) return "error: only in a test run with a savesandbox";
+            if (source == null || target == null || !Directory.Exists(source) || from == list) return $"error: no other list {from}";
+            Directory.CreateDirectory(target);
+            foreach (var file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
+            SwitchList();
+            return $"save list {list}: {CountSaves(list)} saves, taken from {from}";
+        }
+
         // a list's folder goes (its seed was deleted); never the current one, never in a test run
         public static string DeleteList(string list)
         {

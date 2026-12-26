@@ -167,7 +167,9 @@ namespace PrKit.Ff6
             }
             else
             {
-                var has = check.Native.Select(u => plan.Rule.OnlyCondition == 0 || AirborneTargets.Has(u, plan.Rule.OnlyCondition)).ToList();
+                // the rule names the condition's row, a unit's list its type (Reflect: row 24, type 413)
+                int only = plan.Rule.OnlyCondition == 0 ? 0 : (int)(Master.Get<Condition>(plan.Rule.OnlyCondition)?.ConditionType ?? 0);
+                var has = check.Native.Select(u => only == 0 || AirborneTargets.Has(u, only)).ToList();
                 var stay = plan.Rule.Stay(has, Next);
                 plan.Whiff = stay.Count == 0;
                 plan.Units = plan.Whiff ? new[] { check.Native[0] } : stay.Select(i => check.Native[i]).ToArray();

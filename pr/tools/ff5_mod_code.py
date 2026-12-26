@@ -49,7 +49,6 @@ INC_PTR = 0xC0A628
 EV_CMD, EV_ARG, EV_PTR = 0xDE, 0xDF, 0xD6
 DIALOGUE, VEHICLE = 0xC8, 0xD2
 WORLD = 0x0A2D            # the world the party is on (0-2)
-NAME_INDEX = 0x0F         # the name lookup's index (dp $0F, added to the table's base)
 
 
 def _rom(data):

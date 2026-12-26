@@ -89,7 +89,7 @@ AFLOAT_ROWS = (12, 14, 15, 17, 18)
 WORLD_SNES = 32768             # the alignment's id of world map n (0-4)
 WORLDS = 5
 NEW_GAME_EVENT = 0x10        # field-main.asm NewGame: `ldx #$0010` (the intro) before the field loop
-# The party's gil when that event starts. Measured in the emulator (2026-12-24, Career Day seed 12345): $0947 reads 500
+# The party's gil when that event starts. Measured in the emulator (2026-12-24, a randomizer's seed): $0947 reads 500
 # once its new-game event has run, and that event's `AF 32` gives 500 by itself. The remaster starts a new game with
 # INIT_GIL 500 and its opening grants none: a port that runs the mod's event on top of that started with 1000.
 NEW_GAME_GIL = 0
@@ -264,8 +264,8 @@ LIMITS = {
     0x7F: _VIEW + "the ending's own drawing mode",
     0xAE: _VIEW + "the mosaic; the remaster's fades play around it",
     0xB1: "the VM keeps the number (a trigger can ask for it); the party's figure stays the remaster's own",
-    0xB6: "a cutscene drawn by its own program (the title, the crystals breaking, the ending): the remaster's are movies "
-          "and scripts of its own",
+    0xB6: "a cutscene drawn by its own program (the title, the crystals breaking): the remaster's are movies and scripts "
+          "of its own (the credits, F0, are played: credits_ops)",
     0xB8: _VIEW + "a colour added to the screen", 0xB9: _VIEW + "a colour taken from the screen",
     0xBF: _VIEW + "programs of the SNES's scenes (the ground giving way, the meteorite, the tornado)",
     0xC0: _VIEW + "a circle of light that closes or opens around the party",
@@ -276,8 +276,8 @@ LIMITS = {
     0xDD: "a byte of a party member's record: none but the monster they caught is kept that way in the remaster (it counts "
           "the party's escapes itself, what the Brave Blade's event resets)",
     0xE6: _VIEW + "the ending's sepia picture (the remaster's own needs an end the SNES event never gives)",
-    0xE8: "the ending's battle pictures: the remaster's ending has its own",
-    0xE9: "the ending's records: the remaster's ending has its own",
+    0xE8: "the ending's battle pictures: the remaster's credits have them (credits_ops)",
+    0xE9: "the ending's records, after the credits: the remaster's credits end on the title (credits_ops)",
 }
 
 # the operands a row's reason doesn't cover, since they do change the game (the audit lists them where the port has no
@@ -693,7 +693,7 @@ class Rom:
     def npc_overrides(self):
         """({(map, slot): NPC script index}, [(start, end) file offsets of the extra lists]): cond_overrides for talking:
         the NPCs beside a cell from which the mod's own code gives the talk a case list of its own
-        (ff5_mod_code.npc_overrides: Career Day's Odin, who waits for a flag). The extra lists follow the table's own,
+        (ff5_mod_code.npc_overrides: an Odin who waits for a flag). The extra lists follow the table's own,
         one for each NPC, whose own script still numbers the flag that shows it (npc_switch)."""
         if self.vanilla is None:
             return {}, []
@@ -803,11 +803,6 @@ class Rom:
 
 
 # --- PR rooms --------------------------------------------------------------------------------------------------------
-
-def snes_map_key(m):
-    """An SNES map index (0-4 world maps) -> the alignment's id."""
-    return WORLD_SNES + m if m < WORLDS else m
-
 
 KEEP_SONG_BIT = 510           # a map that loads plays its own song unless this flag is set (C0/57BD-57C9)
 PROP_SIZE = 26                 # map properties (MapProp): bg1 layout word at 12, bg2 at 13 (bits 2-11), tileset at 8
@@ -1006,12 +1001,9 @@ def npc_looks():
                 if p and "asset_id" in p:
                     votes[sprites[m][slot]][p["asset_id"]] += 1
     return {g: c.most_common(1)[0][0] for g, c in votes.items()}
+
+
 match_object = C.match_object
-
-
-def _ff4():
-    import ff4_events as F4E
-    return F4E
 
 
 def vehicle_ops(op, b, mn):
@@ -1055,10 +1047,24 @@ def game_over_ops(mn):
             mn("SysCall", s=[GAME_OVER])]
 
 
+CREDITS = 0xF0                 # B6's credits, where the SNES's ending leaves its events for good
+CREDITS_MAP, CREDITS_SCRIPT = 629, "sc_e_0162_47"
+
+
+def credits_ops(mn):
+    """The remaster's credits, as every branch of its own ending starts them: the staff roll, then the party's four
+    battle pictures and the thanks (the SNES's E9 and E8 after B6 F0), the clear save and the title screen. Its own script
+    takes over there ("ends"): the SNES's event has only those pictures left."""
+    return {"ops": [mn("ChangeMap", i=[CREDITS_MAP, 1, 0, 1, 1], s=[CREDITS_SCRIPT], comment="SNES B6 F0: the credits")],
+            "ends": True}
+
+
 def command_ops(op, b, mn):
-    """The PR ops of commands of the game's own that need nothing a port knows: 7A (the player names Bartz), BF 00 (the
-    game starts over: a game over), DD (writes a byte of a party member's record: none for the monster they caught, what
-    the frog's buyer takes). None for the rest."""
+    """The PR ops of commands of the game's own that need nothing a port knows: B6 F0 (the credits), 7A (the player names
+    Bartz), BF 00 (the game starts over: a game over), DD (writes a byte of a party member's record: none for the monster
+    they caught, what the frog's buyer takes). None for the rest."""
+    if op == 0xB6 and b and b[0] == CREDITS:
+        return credits_ops(mn)
     if op == 0xBF and b and b[0] == 0:
         return game_over_ops(mn)
     if op == 0x7A:
@@ -1301,11 +1307,12 @@ def _cond(c):
 
 
 def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None, parties=None, battle_groups=None,
-            pr_ops=None, dialog=None, songs=None, sounds=None, ambience=None, hosts=None, monsters=None):
+            pr_ops=None, dialog=None, songs=None, sounds=None, ambience=None, hosts=None, monsters=None,
+            party_of=lambda f: f + 1):
     """The VM package (a dict) for FF V ROM bytes `data`.
     vanilla: RPGe's bytes (owned maps = those the mod changed; own="all" owns every map, a list owns those);
     items: {SNES item id: PR content id}; parties: the PR monster_party ids that exist; battle_groups: {event battle
-    index: SNES formation} (the event battle table); pr_ops: fn(rom, op, operand bytes) -> [PR ops] or None, for the
+    index: SNES formation} (the event battle table); party_of: fn(SNES formation) -> its PR party (ff5_idmap.party); pr_ops: fn(rom, op, operand bytes) -> [PR ops] or None, for the
     commands the port gives the PR's own commands (jobs, spells, rewards); dialog: {line id: row} (the text step's);
     songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff5_song_map.py), ambience: {SNES song: the PR SE its
     ambient channel plays for it}; monsters: {SNES monster: PR monster} (a case that asks what a member caught); hosts: {SNES map: {"room", "dx", "dy"}}, a
@@ -1507,7 +1514,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                           for (pid, r), rows in sorted(added.items())}
     HOSTS, HOST_SIZE = {}, {}
     return FE.document(
-        name, code, events, entries, lines, items, FE.packs(battle_groups or {}, parties, RARE_ODDS), maps, owned, ops, warps,
+        name, code, events, entries, lines, items, FE.packs(battle_groups or {}, parties, RARE_ODDS, party_of), maps, owned, ops, warps,
         FE.exits(rom, maps, Rom.cond_lists), songs, sounds, **extra,
         notes={"unread_conditions": notes.get("ram", 0), "state_compares": notes.get("compare", 0),
                "bad_condition_lists": notes.get("bad", 0),

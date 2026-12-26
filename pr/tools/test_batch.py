@@ -427,6 +427,26 @@ def read_log_lines(pos):
     return data[:end].decode("utf-8", errors="replace").splitlines(), pos + end + 1
 
 
+def log_match(pos, rx):
+    """(the first complete log line from byte pos that rx finds, the position after it), or (None, pos)"""
+    try:
+        with open(RUN_LOG, "rb") as f:
+            f.seek(pos)
+            data = f.read()
+    except OSError:
+        return None, pos
+    at = pos
+    for line in data.split(b"\n")[:-1]:      # (what follows the last newline is not complete yet)
+        at += len(line) + 1
+        text = line.decode("utf-8", errors="replace").rstrip("\r")
+        if rx.search(text):
+            return text, at
+    return None, pos
+
+
+# where the log line that ended the last step stands: two log waits in a row lose nothing when the game wrote both lines
+# in one go (BepInEx writes its log every 2 s)
+_after_match = [None]
 ERR = re.compile(r"^\s*(?P<file>[^\s(][^(]*\.cs)\((?P<line>\d+),(?P<col>\d+)\): error (?P<code>\w+): (?P<msg>.*?)(?: \[.*\])?$")
 
 
@@ -1402,6 +1422,7 @@ def fast_sleep(secs, ctx, transcript):
 
 def run_step(h, st, transcript, ctx=None):
     """one step -> (ok, failure)"""
+    after_match, _after_match[0] = _after_match[0], None
     if st.startswith("sleep "):
         secs = float(st.split()[1])
         if ctx and ctx.get("fast_sleep") and secs >= 4 and ctx.get("pending"):
@@ -1494,12 +1515,11 @@ def run_step(h, st, transcript, ctx=None):
         end, last = time.time() + timeout, None
         # "check logfile" (or "log"): the BepInEx log's lines written since this step began (a plugin's log line);
         # "check any": the harness's "state" reply or such a log line; "check <cmd>": <cmd> sent again at every poll
-        log_from = log_size()
+        log_from = after_match if after_match is not None and chk in ("logfile", "any") else log_size()
         while True:
             if chk in ("logfile", "any"):
-                lines, _ = read_log_lines(log_from)
-                new = [l for l in lines if rx.search(l)]
-                r = new[0] if new else "(no matching log line yet)"
+                new, log_end = log_match(log_from, rx)
+                r = new or "(no matching log line yet)"
                 if chk == "any" and not new:
                     r = h.ask("state")
             else:
@@ -1509,6 +1529,8 @@ def run_step(h, st, transcript, ctx=None):
                 last = FRAME.sub("", r)
             if rx.search(r):
                 transcript.append(f"  ~ matched: {m['re']}")
+                if chk in ("logfile", "any") and new:
+                    _after_match[0] = log_end
                 return True, None
             if time.time() > end:
                 hint = ""

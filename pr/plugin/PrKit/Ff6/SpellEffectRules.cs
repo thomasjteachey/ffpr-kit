@@ -19,7 +19,7 @@ namespace PrKit.Ff6
     //   "times": {"own_hp": "level"}         x level x (HP / 256 + 1) / (max HP / 256 + 1) / 64 + 1 of the caster;
     //                                        "stamina" instead of its level counts twice, up to 254
     //   "times": {"humans": n, "part": n}    x n on a human; 1/n
-    //   "only": condition                    hits only targets that have it
+    //   "only": condition row                hits only targets that have it
     //   "keep": n                            each target stays one time in n
     //   "steal": n                           its theft is tried one time in n
     // Nothing here needs the game: SpellEffects applies the rules.

@@ -49,6 +49,7 @@ class Profile:
     jobs      ports made at a time
     after     after(port, findings) -> findings, once a port's audits are done: evidence from outside the audits
               applied to them (the walker's: walker.after), or None
+    port_name the mod name `make` ports under: the walker installs a port under it (its files carry it)
     """
 
     def __init__(self, name, tool, root, seeds, make, open, audits, depends=(), jobs=4):
@@ -56,6 +57,7 @@ class Profile:
         self.seeds, self.make, self.open, self.audits = list(seeds), make, open, dict(audits)
         self.depends, self.jobs = list(depends), jobs
         self.after = None
+        self.port_name = "Audit"
         self.work = os.path.join(self.root, "build", "audit")
         self.seed_dir = os.path.join(self.work, "seeds")
         self.baseline = os.path.join(self.root, "data", "audit", "baseline.json")

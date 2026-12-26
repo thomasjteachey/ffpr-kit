@@ -19,7 +19,8 @@ namespace PrKit.Events
     public sealed class SnesEventPrHost : ISnesEventHost, ISnesEventMirror, ISnesEventQuantities
     {
         public SnesEventPackage.PrRoom Room;                 // the PR room the event runs in (its actors), when known
-        readonly PrScriptBuilder script = new PrScriptBuilder("snes_event_vm");
+        const string ScriptName = "snes_event_vm";
+        readonly PrScriptBuilder script = new PrScriptBuilder(ScriptName);
         readonly Dictionary<int, SnesEventPackage.Ops> afterWarp = new Dictionary<int, SnesEventPackage.Ops>();
         readonly Dictionary<int, List<PrScriptBuilder.Op>> idle = new Dictionary<int, List<PrScriptBuilder.Op>>();
         bool playing;
@@ -61,7 +62,7 @@ namespace PrKit.Events
             ICallbacks cb = null;
             try { cb = new Last.Battle.EventCallBacks().Cast<ICallbacks>(); }
             catch (Exception) { }
-            integ.SetScriptName($"snes_event_vm_{Scripts}");
+            integ.SetScriptName($"{ScriptName}_{Scripts}");
             integ.Execute(json, cb, true);
             playing = true;
             playedFrame = Time.frameCount;
@@ -77,6 +78,11 @@ namespace PrKit.Events
             battleError = null;
             nameKept = null;
         }
+
+        // the script it plays, ended with the game it belongs to: the interpreter outlives the title screen, and the rest of
+        // the script would run in the next game (a fade, a window, a system call that finds no field)
+        public string EndScript() =>
+            playing && MapScripts.Current?.StartsWith(ScriptName + "_", StringComparison.Ordinal) == true ? InterpreterCores.EndAll() : null;
 
         // --- primitives ---------------------------------------------------------------------------------------
 
@@ -204,13 +210,11 @@ namespace PrKit.Events
                         if (driver.SeFade is { } se) FadePlayingSounds(se.Volume, se.Seconds);
                     });
                 case "starting_jobs":
-#if FF5_BUILD
-                    if (p.TryOps(ins.Addr, Room?.Id ?? -1, out var setup) && setup.StartingJobs.Length > 0)
+                    if (StartJobs != null && p.TryOps(ins.Addr, Room?.Id ?? -1, out var setup) && setup.StartingJobs.Length > 0)
                     {
                         Splice(vm, ins);
-                        return SyncThen(() => Ff5.StartingJobs.Apply(setup.StartingJobs, Log));
+                        return SyncThen(() => StartJobs(setup.StartingJobs, Log));
                     }
-#endif
                     Note(ins.Prim);
                     return null;
                 case "sound":
@@ -311,6 +315,7 @@ namespace PrKit.Events
             else if (ops.Main.Count > 0 || ops.Blocks.Count > 0)
                 script.AddRaw(ops.Main, ops.Blocks, $"SNES {ins.Name} {ins.Addr:X6}");
             Write(vm, ops.Bits);
+            if (ops.Ends) { Landing = null; vm.Stop("the remaster's own script goes on"); }
             return true;
         }
 
@@ -605,7 +610,7 @@ namespace PrKit.Events
                         return false;
                     default:
                         // back on the field and its scripts settled
-                        if (Object.FindObjectOfType<FieldMap>()?.fieldController == null || MapScripts.Busy) return frame > 1800;
+                        if (FieldMaps.Controller == null || MapScripts.Busy) return frame > 1800;
                         w.Value = lost ? 1 : 0;
                         return true;
                 }
@@ -624,6 +629,7 @@ namespace PrKit.Events
         //   held_monster:<n>    the monster party member n (0-3) caught and holds (PR monster id; 0: none)
         //   facing              the way the player faces, in the SNES games' order (0 up, 1 right, 2 down, 3 left)
         internal static int WalkFacing = -1;    // a test walker's case (SnesEventWalker): the way the party is taken to face
+        internal static Action<int[], Action<string>> StartJobs = null;   // the party's first jobs, in a game that has jobs (its PortHosts.cs)
 
         public int? Quantity(SnesEventVm vm, string name)
         {
@@ -634,7 +640,7 @@ namespace PrKit.Events
                 if (name == "facing")
                 {
                     if (WalkFacing >= 0) return WalkFacing;     // a walker case says which way the party faces
-                    var pl = Object.FindObjectOfType<FieldMap>()?.fieldController?.player;
+                    var pl = FieldMaps.Controller?.player;
                     if (pl == null) return null;
                     var v = pl.GetNormalizedDirectionVector();
                     if (Mathf.Abs(v.x) > Mathf.Abs(v.y)) return v.x > 0 ? 1 : 3;
@@ -642,7 +648,7 @@ namespace PrKit.Events
                 }
                 if (name == "riding")
                 {
-                    var fc = Object.FindObjectOfType<FieldMap>()?.fieldController;
+                    var fc = FieldMaps.Controller;
                     if (fc?.player == null) return null;
                     // the controller's current transportation stays the last one ridden: the player's move state says
                     // whether it is ridden now

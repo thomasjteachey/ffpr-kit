@@ -36,6 +36,12 @@ class IdMap:
     def spell(self, snes_id):
         return self.spells.get(snes_id)
 
+    PARTY_OF = {}          # {SNES battle: the PR party that holds it} where the PR's order differs
+
+    def party(self, formation):
+        """The PR monster_party row of a SNES battle: battle i is party i + 1, but for the game's PARTY_OF."""
+        return self.PARTY_OF.get(formation, formation + 1)
+
     def monster(self, snes_id):
         return self.monsters.get(snes_id)
 

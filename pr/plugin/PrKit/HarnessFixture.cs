@@ -29,6 +29,7 @@ namespace PrKit
     //   fixture mount NAME                   onto a vehicle (the event call GetOn<NAME>, without its animation if it has one)
     //   fixture dismount                     off a chocobo or ship (the event call with no animation)
     //   fixture heal                         the party's HP and MP full
+    //   fixture saves LIST                   the mod's current save list gets that list's saves (ModSaves; a sandbox only)
     // Test runs only (a test run never saves); nothing calls it in a player's game.
     public static class HarnessFixture
     {
@@ -41,7 +42,7 @@ namespace PrKit
             Harness.Register("pace", Pace, "pace [KEY1 KEY2 [frames [seconds]]]: walk back and forth (up/down, 24 frames each way) " +
                 "until the place's own random encounter starts or the time is up (90 s)");
             Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | gil N | name ID NAME | optimize ID|party | " +
-                "job ID JOB | spells | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles | mount NAME | dismount]: put the game at a story point through its own calls " +
+                "job ID JOB | spells | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles | mount NAME | dismount | saves LIST]: put the game at a story point through its own calls " +
                 "(party, levels by experience, items, Optimize, jobs, flags); items: how many of each content the party holds, " +
                 "and its gil (read only; gil N sets it); vehicles: the save's vehicles as the game stores them (read only); no argument: the party");
         }
@@ -114,20 +115,21 @@ namespace PrKit
         {
             var provider = BattleResultProviderInstanceManager.Instance()?.GetCurrentProvider();
             if (provider == null) return $"{c.Name}: no battle result provider";
-            int id = c.Id, start = c.Parameter.ConfirmedLevel(), guard = 0;
+            int id = c.Id, start = c.Parameter.ConfirmedLevel(), guard = 0, still = 0;
             while (c.Parameter.ConfirmedLevel() < target && guard++ < 200)
             {
                 int before = c.Parameter.ConfirmedLevel();
                 var one = new Il2CppSystem.Collections.Generic.List<Last.Data.User.OwnedCharacterData>();
                 one.Add(c);
                 var result = provider.Genelate(one.Cast<Il2CppSystem.Collections.Generic.IEnumerable<Last.Data.User.OwnedCharacterData>>(),
-                    Math.Max(1, c.GetNextExp()), 0, new Il2CppSystem.Collections.Generic.List<Last.Data.DropItemData>(), null);
+                    Math.Max(1, c.GetNextExp()) * (1 + still), 0, new Il2CppSystem.Collections.Generic.List<Last.Data.DropItemData>(), null);
                 // the levelled copy, as the result screen keeps it (Genelate alone moves the experience, not the stats)
                 if (result?.CharacterList != null)
                     foreach (var row in result.CharacterList)
                         if (row?.AfterData != null && row.AfterData.Id == id) new OwnedCharacterClient().SetOwnedCharacter(row.AfterData);
                 c = Owned().FirstOrDefault(o => o.Id == id) ?? c;
-                if (c.Parameter.ConfirmedLevel() == before) return $"{c.Name}: stuck at Lv{before} (exp {c.CurrentExp}, next {c.GetNextExp()})";
+                still = c.Parameter.ConfirmedLevel() == before ? still + 1 : 0;      // (the result may take a part of it off)
+                if (still > 3) return $"{c.Name}: stuck at Lv{before} (exp {c.CurrentExp}, next {c.GetNextExp()})";
             }
             return $"{c.Name} Lv{start}->{c.Parameter.ConfirmedLevel()} HP {c.Parameter.ConfirmedMaxHp()} MP {c.Parameter.ConfirmedMaxMp()}";
         }
@@ -175,6 +177,7 @@ namespace PrKit
 
         static string Run(string[] a)
         {
+            if (a.Length > 0 && a[0] == "saves") return a.Length == 2 ? ModSaves.TakeSaves(a[1]) : "error: fixture saves LIST";
             if (UserDataManager.Instance() == null) return "error: no game data (start or load a game first)";
             if (a.Length == 0) return Describe();
             var chars = new OwnedCharacterClient();

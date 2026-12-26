@@ -11,7 +11,8 @@ Fandom wiki block automated reads, TCRF served bait pages). What is known, with 
 source and what it means for BNW:
 
 - Formulas follow the SNES version (Game8: "基本的な仕様はSFC版に準拠"); our 3 logged fights
-  agree. Damage cap 9999 (`game_constant_int.csv` MAX_HIT_VALUE).
+  agree. Damage cap 9999, written into the calculators' code: the
+  `game_constant_int.csv` MAX_HIT_VALUE is not read there (`HitLimit`, docs/hooks.md).
 - **Stat caps 128**: `game_constant_int.csv` MAX_STRNGTH / MAX_VITALITY / MAX_AGILITY /
   MAX_MAGIC / MAX_ABILITY_ATTACK = 128 (Attack, Defense, MDef, evasion 255). BNW caps at
   255 (c2.asm:780 GengiCheckFunction; EL bonuses alone stop at 128, AddEL). Checked

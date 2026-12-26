@@ -40,6 +40,9 @@ KEYS = ("items", "spells", "monsters", "jobs", "shops")
 
 class IdMap(IM.IdMap):
     TABLES = {"jobs": "jobs", "shops": "shops"}
+    # The PR put three of Exdeath's fights in another order: the castle's (SNES monster 311, 32768 HP), the last one
+    # (275, 49001 HP: only party 504 has the script that brings Neo Exdeath) and Galuf's (333, 50000 HP).
+    PARTY_OF = {473: 496, 495: 504, 503: 474}
 
     def job(self, snes_id):
         return self.jobs.get(snes_id)
