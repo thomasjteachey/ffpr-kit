@@ -42,6 +42,12 @@ def object_layers(doc):
     return list(_layers(doc, "objectgroup"))
 
 
+def walked(name):
+    """The walking layer an object layer belongs to, or None. The game's own files name one by the tiles' layer
+    ("GroundLayer") and misspell another, and their objects work like the rest."""
+    return next((n for n, x in enumerate(LAYERS) if (name or "").startswith(x.removesuffix("Object"))), None)
+
+
 class Room:
     """One room folder's walkable quarters, doors and arrival points."""
 
@@ -50,11 +56,12 @@ class Room:
         for lay in _layers(collision, "tilelayer"):
             if lay["name"] in COLLISIONS:
                 self.grids[COLLISIONS.index(lay["name"])] = (lay["width"], lay["height"], lay["data"])
-        self.objects = []                       # (layer number, object, its properties)
+        self.objects, self.ranges = [], []      # (layer number, object, its properties); the parts the map shows
         for lay in entities.get("layers") or []:
-            if lay.get("name") in LAYERS:
-                n = LAYERS.index(lay["name"])
-                self.objects += [(n, o, props(o)) for o in lay.get("objects") or []]
+            n, found = walked(lay.get("name")), [(o, props(o)) for o in lay.get("objects") or []]
+            self.ranges += [cells(o) for o, p in found if p.get("object_type") == MAP_RANGE]     # some lie with the minimap
+            if n is not None:
+                self.objects += [(n, o, p) for o, p in found]
         self.steps = collections.defaultdict(set)              # (layer, x, y) of a layer change -> layers it leads to
         for n, o, p in self.objects:
             if p.get("object_type") == TO_LAYER:
@@ -107,8 +114,7 @@ class Room:
     def in_game(self, x, y):
         """A cell as the running game counts it: from the corner of the part of the map it shows (MapRange), not from
         the map's own. A tool that puts the party on a cell, or reads where it stands, needs this one."""
-        for _, o, _ in self.of_type(MAP_RANGE):
-            shown = cells(o)
+        for shown in self.ranges:
             (left, top), (right, bottom) = min(shown), max(shown)
             if left <= x <= right and top <= y <= bottom:
                 return x - left, y - top
