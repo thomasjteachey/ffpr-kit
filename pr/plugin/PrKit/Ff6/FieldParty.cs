@@ -61,6 +61,90 @@ namespace PrKit.Ff6
                 client.SetSlot(slot, i, members[i].Id, members[i].Row);
         }
 
+        // The three parties as the characters' status ids, each in its order.
+        public static int[][] Parties()
+        {
+            var user = UserDataManager.Instance();
+            var statuses = user.OwnedCharacterList.ToArray().Where(c => c != null).ToDictionary(c => c.Id, c => c.characterStatusId);
+            return Slots.Select(slot => Members(user, slot).Where(m => statuses.ContainsKey(m.Id)).Select(m => statuses[m.Id]).ToArray()).ToArray();
+        }
+
+        // The party that walks about: 0-2.
+        public static int Active() => Array.IndexOf(Slots, ActiveSlot(UserDataManager.Instance()));
+
+        // Puts these characters (status ids of joined ones) into the three parties, in this order, and everyone else into
+        // the reserve. Each keeps his row. Party `active` (0-2) walks about after it.
+        public static void SetParties(IReadOnlyList<int[]> parties, int active)
+        {
+            var user = UserDataManager.Instance();
+            var ids = user.OwnedCharacterList.ToArray().Where(c => c != null).ToDictionary(c => c.characterStatusId, c => c.Id);
+            var rows = Slots.SelectMany(slot => Members(user, slot)).GroupBy(m => m.Id).ToDictionary(g => g.Key, g => g.First().Row);
+            var lineups = Slots.Select((_, k) => (k < parties.Count ? parties[k] : Array.Empty<int>()).Select(status =>
+                ids.TryGetValue(status, out int id) ? new Member(id, rows.TryGetValue(id, out var row) ? row : CorpsId.Front)
+                    : throw new InvalidOperationException($"Character {status} never joined")).ToArray()).ToArray();
+            if (lineups.Any(l => l.Length > 4) || lineups.SelectMany(l => l).Select(m => m.Id).Distinct().Count() != lineups.Sum(l => l.Length))
+                throw new ArgumentException("A party has four places, and a character is in one of them", nameof(parties));
+            foreach (var slot in Slots) SetMembers(slot, Array.Empty<Member>());
+            for (int k = 0; k < Slots.Length; k++) SetMembers(Slots[k], lineups[k]);
+            CorpsClient.Instance().SwitchSlot(Slots[active]);
+            Kit.Info($"[field party] parties {string.Join(" | ", Slots.Select(slot => Describe(user, slot)))}; party {active + 1} walks");
+        }
+
+        // SysCall "KIT:party_menu <1st>|<2nd>|<3rd> [<absent>]": the game's menu for as many parties as there are lists. The
+        // characters listed (status ids, commas between them, a list may be empty) stand in that party and stay, as the
+        // game's own opera menu locks two; those of `absent` can't be chosen, and are back when the menu closes.
+        public const string MenuCommand = "KIT:party_menu";
+        static int[] absent = Array.Empty<int>();
+        static bool menuCommand;
+
+        public static void EnableMenu(Harmony harmony, Func<bool> isActive)
+        {
+            if (menuCommand) return;
+            menuCommand = true;
+            SysCalls.Register(harmony, MenuCommand, (args, mc) => Menu(args, mc.IsFirstClock()), isActive);
+            Harness.Register("partymenu", args =>
+            {
+                var menu = PartySettingClient.Instance;
+                bool open = menu?.IsOpen ?? false;
+                if (open && args.Length > 0 && args[0] == "close") menu.Close();
+                return $"party menu {(!open ? "not open" : menu.IsOpen ? "open" : "closed")}; parties {string.Join(" | ", Parties().Select(p => string.Join(",", p)))}";
+            }, "partymenu [close]: is the game's menu for the parties open; close: leave it with the parties as they stand (a headless run)");
+        }
+
+        static int Menu(string[] args, bool first)
+        {
+            var lists = args[0].Split('|');
+            if (first)
+            {
+                absent = args.Length > 1 ? Statuses(args[1]).Where(status => SnesRecruitLevels.Find(status, false) != null).ToArray() : Array.Empty<int>();
+                foreach (int status in absent) SetPresent(status, false);
+            }
+            var locked = new Il2CppSystem.Collections.Generic.Dictionary<int, Il2CppSystem.Collections.Generic.List<int>>();
+            for (int k = 0; k < lists.Length; k++)
+            {
+                var ids = new Il2CppSystem.Collections.Generic.List<int>();
+                foreach (int status in Statuses(lists[k]))
+                    if (SnesRecruitLevels.Find(status, false) is { } character) ids.Add(character.Id);
+                if (ids.Count > 0) locked.Add(k, ids);
+            }
+            int waits = Last.Interpreter.Instructions.SystemCall.Current.OrganizePartyCommon(lists.Length, first, locked, false);
+            if (waits == 0)
+            {
+                foreach (int status in absent) SetPresent(status, true);
+                absent = Array.Empty<int>();
+                Kit.Info($"[field party] menu closed: {string.Join(" | ", Parties().Select(p => string.Join(",", p)))}");
+            }
+            return waits;
+        }
+
+        static IEnumerable<int> Statuses(string list) => list.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse);
+
+        static void SetPresent(int status, bool present)
+        {
+            foreach (var character in UserDataManager.Instance().OwnedCharacterList)
+                if (character != null && character.characterStatusId == status) character.IsEnableCorps = present;
+        }
+
         internal static string Describe(UserDataManager user, UserDataManager.CorpsSlot slot)
         {
             var statuses = user.OwnedCharacterList.ToArray().Where(c => c != null)

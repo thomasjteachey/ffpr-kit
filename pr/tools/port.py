@@ -260,6 +260,9 @@ def port_items(van, bnw, tables, jobs):
         setv(row, "buy", price, ch)
         setv(row, "sell", price // SELL_DIVISOR() if SELL_DIVISOR() else 0, ch)
         if table == "item":
+            for kind, flag in (("battle", ITEM_BATTLE), ("menu", ITEM_MENU)):       # a use the mod took away
+                if iv.raw[0] & flag and not ib.raw[0] & flag:
+                    setv(row, f"{kind}_function_group_id", 0, ch)
             continue
         if table == "weapon":
             setv(row, "attack", ib.power, ch)
