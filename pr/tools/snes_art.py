@@ -25,7 +25,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import kitpath  # noqa: E402,F401
+try:
+    import kitpath  # noqa: E402,F401  (a mod repository's: the kit on the path; the kit has none)
+except ImportError:
+    pass
 import prdata as P  # noqa: E402
 
 OUT = os.path.join(P.ROOT, "plugin", "BattleOptionsPlugin", "snes_art.json")   # embedded in the DLL
@@ -466,21 +469,17 @@ def _bg_set(r, i, size):
     return d.ljust(size, b"\0")[:size]
 
 
-def background(r, b):
-    """SNES battle background b as the PR's 512x256 sprite: RGBA bytes, top-down (SnesArtBuild.Background)."""
+def background_colors(r, e):
+    """The picture of a battle background's 6-byte entry e in color numbers: BG_LINES rows of 256 (0 = black; else
+    16 x sub-palette + color of its 48-color palette). The same numbers = the same drawing, whatever its palette."""
     import snes_maps as SM
-    e = r[BG_TABLE + 6 * b:BG_TABLE + 6 * b + 6]
     low = bytearray(_bg_set(r, e[0], 0x2000))
     if e[1] != 0xFF and (e[0] == 0xFF or not e[0] & 0x80):
         low[0x1000:0x2000] = _bg_set(r, e[1], 0x1000)
     top = _bg_set(r, e[2], 0x1000)
     a = BG_TABLE + int.from_bytes(r[BG_LAYOUTS + 2 * e[3]:BG_LAYOUTS + 2 * e[3] + 2], "little")
     lay = SM.lzss(r[a:a + 0x2000]).ljust(2048, b"\0")
-    pr = r[BG_PALS + 0x60 * (e[5] & 0x7F):BG_PALS + 0x60 * (e[5] & 0x7F) + 0x60]
-    pal = [bytes(((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3, 255)) for c in
-           (pr[2 * i] | pr[2 * i + 1] << 8 for i in range(48))]
-    black = bytes((0, 0, 0, 255))
-    snes = [[black] * 256 for _ in range(BG_LINES)]
+    rows = [bytearray(256) for _ in range(BG_LINES)]
     for t in range(32 * ((BG_LINES + 7) // 8)):
         w = lay[2 * t] | lay[2 * t + 1] << 8
         ch = w & 0x3FF
@@ -501,14 +500,32 @@ def background(r, b):
                 s = x if w & 0x4000 else 7 - x
                 c = (p0 >> s & 1) | (p1 >> s & 1) << 1 | (p2 >> s & 1) << 2 | (p3 >> s & 1) << 3
                 if c:
-                    snes[Y][(t % 32) * 8 + x] = pal[pb + c]
+                    rows[Y][(t % 32) * 8 + x] = pb + c
+    return rows
+
+
+def background_palette(r, i, at=None):
+    """A battle background palette's 48 colors, (r, g, b) as the SNES's 5 bits x 8 (`at`: a mod's table)."""
+    a = (BG_PALS if at is None else at) + 0x60 * i
+    return [((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3) for c in
+            (r[a + 2 * k] | r[a + 2 * k + 1] << 8 for k in range(48))]
+
+
+def background(r, b, table=None, palettes=None):
+    """SNES battle background b as the PR's 512x256 sprite: RGBA bytes, top-down (SnesArtBuild.Background); a mod's
+    own tables of entries and palettes where it moved them."""
+    at = (BG_TABLE if table is None else table) + 6 * b
+    e = r[at:at + 6]
+    pal = [bytes((*c, 255)) for c in background_palette(r, e[5] & 0x7F, palettes)]
+    black = bytes((0, 0, 0, 255))
+    rows = background_colors(r, e)
     out = bytearray()
     for Y in range(256):
         sy = BG_TOP + (Y >> 1)
         if sy >= BG_LINES:
             out += black * 512
         else:
-            out += b"".join(c + c for c in snes[sy])
+            out += b"".join((pal[c] if c else black) * 2 for c in rows[sy])
     return bytes(out)
 
 
