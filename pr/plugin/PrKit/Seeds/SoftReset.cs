@@ -17,6 +17,7 @@ namespace PrKit.Seeds
         public Func<bool> On = () => true, ScreenOpen = () => false;
         public Func<double> Seconds = () => 0;    // the run's time, for the log
         public Action<string> Toast = _ => { };
+        public Action AtTitle = () => { };        // the title is up after a reset: what the mod still had running ends here
 
         ConfigEntry<bool> enabledEntry;
         ConfigEntry<float> holdEntry;
@@ -94,6 +95,7 @@ namespace PrKit.Seeds
                 Last = "title";
                 Resets++;
                 asked = -1;
+                try { AtTitle(); } catch (Exception e) { Hooks.WarnOnce("soft-reset-title", e); }
                 if (blocking) { blocking = false; if (!ScreenOpen()) PadInput.Blocking = false; }
                 return;
             }
