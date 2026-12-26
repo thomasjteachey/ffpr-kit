@@ -306,6 +306,56 @@ objects, your doors). `render` and `snes_picture` draw the PR and SNES sides as 
 `python tools/snes_rooms.py eval` measures it on held-out vanilla rooms (collision 98%).
 `tools/mod_maps.py` (next section) is the full use for any mod; `tools/ted_rooms.py` the one-room example.
 
+### Copies of the game's rooms and moved doors (FF6: `tools/room_clones.py`)
+
+For a mod or a randomizer that builds a place out of the game's rooms: a copy of a room under a map number the game
+doesn't use, with doors of its own, and rooms whose doors lead somewhere else. It needs no ROM of the game's when it
+runs (the player's generator reads its tables from the seed's image).
+
+```python
+import ff6snes as S, room_clones as RC, port_encounters as E
+c = RC.Cloner(vanilla, mod, {403: 75}, rewired={334: None})     # SNES map 403 is a copy of 75; 334's doors changed
+S.extend(mod, own_rooms=c.own_rooms())      # before the port: 403's battles go to the copy, not to the room that had 403
+...                                         # the port (port_encounters fills E.ROOM_SETS: {PR map id: monster_set id})
+files = c.write(out, E.ROOM_SETS)           # the rooms' files, their key lists, the changed files of rewired rooms
+c.map_rows, c.script_rows, c.door_rows      # rows for map.csv, map_script.csv and script.csv
+c.boxes                                     # {PR map id: {treasure flag: event battle pack}}: seed_info.box_parties
+c.problems                                  # what found no place: empty for a layout that works
+```
+
+`copies` and `rewired` come from the mod (its own list, or a comparison of the two images' exit tables). `groups` says
+which of a copy's entrances one can walk between, when the mod knows; `map_row(copy)` gives columns of its map.csv row
+over the source room's (`RC.settings(vanilla, mod, map)` reads the song and the Warp flag from the SNES map's settings).
+A copy keeps the room's tiles, collision, layer changes, lights and animated tiles; it has no people, events or save
+points but those the mod gives it: `people={SNES map: [room_people.Person(...)]}`, each with its tile, look, the script one
+gets by talking and the story flag that takes it away, in a copy or in one of the game's own rooms (`tools/room_people.py`).
+`no_saves` names the game's maps whose save points the mod took away. New map ids start at `mod_maps.FIRST_MAP_ID`, new treasure flags at `mod_maps.CHEST_FLAGS`.
+
+- `data/snes_room_doors.json` (`python tools/room_doors.py build`, needs the ROM) says for each entrance of each SNES
+  map which PR object it is, where one stands having come in by it, and which PR room holds it. A door is never placed
+  by a tile offset alone: the PR moved many.
+- `room_clones.game_files(rewired)` lists the game's files a copy may need, for a mod's player bundle.
+- A moved door (`tools/moved_doors.py`) is a plain GotoMap where one arrival point will do. Some need more: two SNES maps
+  that are one PR room at different times (Narshe before and after the ruin), a house the PR has once for each world, an
+  event on the door's own tile, a scene that waits where one lands, flags the mod sets on the way in. Those become doors
+  with a script of their own, as the game has them; no plugin code runs for them. `rules=moved_doors.Rules(...)` gives the
+  script ids and names, the flags per map (`enters`), the first free flag for the versions and the walls the mod opens.
+  `c.doors.left` lists the entrances the PR has no place for, each with its reason.
+- For the people's scripts: `SysCall "KIT:save_here"` lets the player save on the tile he stands on until he leaves it
+  (`PrKit/FieldSaves.cs`, all games: `FieldSaves.Enable(harmony, active)`, harness `kitsave`). `"KIT:party_menu 4|5|6,7 12"`
+  opens the game's menu for three parties with these characters locked in theirs, as the opera's locks two, and 12 out of
+  reach (`PrKit/Ff6/FieldParty.cs`: `EnableMenu(harmony, active)`; `Parties()`, `Active()` and `SetParties(...)` read and set
+  all three). A mod that brings everyone in at a level of its own sets the seed rule `first_level=1`
+  (`profile.seed = seed_rules.SeedRules(...)`), so that nobody has the game's. `PrKit/RowMenu.cs` (every game with rows):
+  `RowMenu.Enable(harmony, active)` makes the main menu's Formation change rows at the first pick and never places; harness
+  `kitrows`.
+- `door_check.DoorCheck(c, files)` reads the written files back and compares every door with the mod's table, in both
+  worlds, every version of the room and every outcome of the event on its tile: `.wrong` must be empty. `.walk(landings,
+  story)` gives every entrance one can get to from some landings, through all the doors.
+- `room_clones.world(files, c.report()["rooms"])` is the finished layout for `prkit/room_walk.World.explore`, which
+  walks it on the game's collision, through doors, layer changes and scripts that move the party: which cells a party
+  reaches from a start, and which doors lead nowhere. A mod's test should compare that with the mod's own table.
+
 ### A mod's new and changed maps (FF6: `tools/mod_maps.py`)
 
 The porter's map step. A `--rom X --name Y` port runs it after the data (`profile.port_maps`; `--no-maps` leaves
@@ -336,7 +386,7 @@ it out), and `python tools/mod_maps.py MOD.sfc [--json report.json] [--build OUT
   (`map_extra`). A whole new room on a vanilla slot is drawn over the PR map's area, and that map's own doors and
   arrivals stay where the PR had them.
 
-### A mod's rooms in other colors (FF6: `tools/snes_room_colors.py`; `PrKit/RoomColors.cs`)
+### A mod's rooms in other colors (FF6: `tools/snes_room_colors.py`, `tools/ff6_palettes.py`; `PrKit/RoomColors.cs`)
 
 An SNES map names one of the ROM's palettes, so a mod makes a snowfield of a green field, or a blue palace of a brown
 castle, without drawing a tile. The remaster's tiles are painted, one atlas for all rooms of a group.
@@ -365,7 +415,10 @@ castle, without drawing a tile. The remaster's tiles are painted, one atlas for 
   atlases are repainted in place on the GPU (`PrKit/PaintedTextures.cs`) while the party is in such a room, and put back
   in the next. No picture ships. An add-on with room art of its own leaves a room to the mod while
   `ArtClaims.By(ArtClaims.OfRoom(map))` names one.
-- Harness: `roomcolors` (the room's state, how many atlases are repainted).
+- By tile sheet instead (`sheets` in the same file; `tools/ff6_palettes.py` writes it): every map that draws with a sheet
+  takes its change, with the sheet's animated colors, the pictures behind and before the map and the water's color. For a
+  mod or a seed that changes the palettes themselves; `Install` again with each seed's file, null for the game's colors.
+- Harness: `roomcolors` (the room's or the sheet's state, how many textures are repainted).
 
 ### A mod's new BG3 layers (FF6: `tools/snes_bg3_overlay.py`, PrKit `Events/RoomOverlays`)
 
@@ -1279,6 +1332,10 @@ every PR):
   `Report()` / `HiddenDrawing()` for tests. Don't hook `EffectReaction.End`: its native code throws at a battle's end,
   and through a managed hook that exception is logged as an error. To find a spell's bright layers: WC's `flashes_scan`
   check + `tools/flash_scan.py`.
+- A mod's own logo (2026-12-26): `TitlePicture.Install(harmony, png)` puts it on the title screen (any game: 1728x530, the
+  logo 986 wide in its middle), and in FF VI `Ff6.TitleDemoLogo.Install(harmony, letters, emblem)` in the title's demo, on
+  one 2048x1024 sheet each. The demo's letters are a stencil: an opaque sheet with clear holes, and the flames show through
+  the holes only, without a soft edge. `Ff6.TitleDemoColors` recolours the demo and leaves pictures named `logo_*` alone.
 - A mod's own cursor stops in a game menu (`PrKit/MenuKeys.cs`; BNW's esper screen: the name and EL rows around the
   spell list): `MenuKeys.Apply(harmony)` once; in the screen's input update `Begin()`, `Hide(key)` for keys your stop
   owns this frame, `Pressed(key)` to read them, `End()` in its postfix. When a press moves the hand between your stop
@@ -1398,9 +1455,9 @@ The ring, the CSV and the zip's file plan are tested offline (`PrKit.Tests`: `Le
   help, state, press, wait, skipmsg, newgame, slots, load, warp, script, battle, encount, log, shot,
   shotinfo, quit.
 - Screenshots, still headless: `kit.py run <game> --harness --graphics` (BNW: `probe_headless.ps1
-  -Graphics`) keeps a graphics device with no window; `shot <file.png> [width [height]] [layers]`
+  -Graphics`) keeps a graphics device with no window; `shot <file.png> [width [height]] [layers] [world]`
   draws the frame from the game's cameras (a windowless run draws nothing by itself) and writes a
-  PNG, `layers` each off-screen layer too (field, UI); `shotinfo` lists the cameras and canvases. Something quick (a
+  PNG, `layers` each off-screen layer too (field, UI), `world` without the canvases (a title demo: the game turns its UI camera off for it); `shotinfo` lists the cameras and canvases. Something quick (a
   casting motion, a battle entry): `film <count> <every> <sheet.png> [width] [when <regex>]` puts a picture each few
   frames on one sheet, starting at the battle log line that matches; `film` alone says when it's written.
   A mod adds its own: `Harness.Register("jobs", args => "...", "jobs: each character's job")`; a
@@ -1503,7 +1560,8 @@ by its graphics pointer, not its pixels) for an input with no graphics.
   `<PrKitSeeds>true</PrKitSeeds>`): `FlagSet`/`FlagValues` (flags JSON from a mod's exporter: WC's
   `-flag value` or BC's `name:value` style), `SeedGenerator` (the mod's `<mod>_seed.py` in a hidden
   process, "[tag] ..." progress), `SeedLibrary` (seeds/<id>/ with full tables + text + changed files,
-  `LiveData` apply, Magicite file swaps, the save hooks that remember each save's seed; the mod's rules as
+  `LiveData` apply, Magicite file swaps (a file the baseline hasn't, such as a new room's, is put in with the seed
+  and deleted with it), the save hooks that remember each save's seed; the mod's rules as
   callbacks), `SeedScreen` (the options screen; subclass it), `TitleMenuEntry`, `PadInput`, `ModDataDir`,
   `ChestBattles`. Python: `seed_live.py` (managed tables/files, the baseline) and `seed_info.py`. Worlds
   Collide's classes are facades over these; Beyond Chaos (`plugin/BcPlugin`) is built on them.

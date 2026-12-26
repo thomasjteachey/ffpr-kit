@@ -8,9 +8,9 @@ using Object = UnityEngine.Object;
 
 namespace PrKit
 {
-    // One particle layer of a battle effect in the colors of a ramp (EffectLooks). A layer's color is its picture's times
-    // its particles' (at the start, and over their life). Whichever of the two has the color takes the ramp, and the
-    // other only keeps how bright it is:
+    // One particle layer of a battle effect in the colors of a ramp, or of a grade (EffectLooks). A layer's color is its
+    // picture's times its particles' (at the start, and over their life). Whichever of the two has the color takes the
+    // ramp, and the other only keeps how bright it is:
     //   - a material that maps its picture between two colors (the game's effect shader), or a picture with colors of
     //     its own: these are moved, and the particles' colors become grays;
     //   - a gray picture, or one mapped between near grays with colored particles: the particles' colors are moved.
@@ -22,8 +22,19 @@ namespace PrKit
         const float Tinted = 0.06f, NearGray = 0.15f;     // how far apart the parts of a color are that isn't a gray
         static readonly Dictionary<IntPtr, bool> colored = new Dictionary<IntPtr, bool>();
 
+        // a color to a color, parts 0 to 1: a ColorRamp's Map, or Of a ColorGrade
+        public delegate (double R, double G, double B) Change(double r, double g, double b);
+
+        public static Change Of(ColorGrade grade) => (r, g, b) =>
+        {
+            double over = Math.Max(1, Math.Max(r, Math.Max(g, b)));      // a glow's color can be over full: its brightness stays
+            byte Part(double v) => (byte)Math.Round(255 * Math.Clamp(v / over, 0, 1));
+            var c = grade.Map(Part(r), Part(g), Part(b));
+            return (over * c.R / 255, over * c.G / 255, over * c.B / 255);
+        };
+
         // `material` is the layer's own copy; what is made for it goes in `made`
-        public static void Paint(ParticleSystem ps, Material material, ColorRamp ramp, List<Object> made)
+        public static void Paint(ParticleSystem ps, Material material, Change ramp, List<Object> made)
         {
             var main = ps.main;
             var start = main.startColor;
@@ -51,7 +62,7 @@ namespace PrKit
         }
 
         // moves the picture's own colors, false when it has none (`plain`: the particles' are gray too)
-        static bool PaintPicture(Material material, bool plain, ColorRamp ramp, List<Object> made)
+        static bool PaintPicture(Material material, bool plain, Change ramp, List<Object> made)
         {
             if (material.IsKeywordEnabled(Edged)) material.SetColor(EdgeColor, Moved(material.GetColor(EdgeColor), ramp));
             if (material.IsKeywordEnabled(Mapped))
@@ -67,9 +78,9 @@ namespace PrKit
             return true;
         }
 
-        static Color Moved(Color c, ColorRamp ramp)
+        static Color Moved(Color c, Change ramp)
         {
-            var (r, g, b) = ramp.Map(c.r, c.g, c.b);
+            var (r, g, b) = ramp(c.r, c.g, c.b);
             return new Color((float)r, (float)g, (float)b, c.a);
         }
 
@@ -82,14 +93,23 @@ namespace PrKit
         static float Spread(Color c) => Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b));
         static bool IsGray(Color c) => Spread(c) < Tinted;
 
-        static bool IsGray(ParticleSystem.MinMaxGradient g)
+        static bool IsGray(ParticleSystem.MinMaxGradient g) => g.m_Mode switch
         {
-            bool gray = true;
-            Each(g, c => { gray &= IsGray(c); return c; });
-            return gray;
+            ParticleSystemGradientMode.Color => IsGray(g.m_ColorMax),
+            ParticleSystemGradientMode.TwoColors => IsGray(g.m_ColorMax) && IsGray(g.m_ColorMin),
+            ParticleSystemGradientMode.TwoGradients => IsGray(g.m_GradientMax) && IsGray(g.m_GradientMin),
+            _ => IsGray(g.m_GradientMax)
+        };
+
+        static bool IsGray(Gradient g)
+        {
+            const int Steps = 32;
+            for (int i = 0; g != null && i <= Steps; i++) if (!IsGray(g.Evaluate(i / (float)Steps))) return false;
+            return true;
         }
 
-        // every color of a particle color setting changed: one color, two, or gradients over a life
+        // every color of a particle color setting changed: one color, two, or gradients over a life. `g` is the caller's
+        // (the engine answers with a copy), and its gradients are the answer's.
         static ParticleSystem.MinMaxGradient Each(ParticleSystem.MinMaxGradient g, Func<Color, Color> change)
         {
             var to = new ParticleSystem.MinMaxGradient(change(g.m_ColorMax));
@@ -130,6 +150,32 @@ namespace PrKit
         static bool warned;
         static bool Same(Color a, Color b) => Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) < 0.02f;
 
+        [SelfTest("kit.effects.gradient", Doc = "a particle's color gradient changed in place, and as the engine then plays it")]
+        static IEnumerable<TestStep> GradientChanged(TestContext t)
+        {
+            bool Is(Color c, float r, float g, float b, float a) =>
+                Math.Abs(c.r - r) + Math.Abs(c.g - g) + Math.Abs(c.b - b) + Math.Abs(c.a - a) < 0.02f;
+            int key = 0;
+            var two = Each(new Gradient(), _ => key++ == 0 ? Color.red : Color.blue);      // a new one: two white keys
+            t.Check(Is(two.Evaluate(0), 1, 0, 0, 1) && Is(two.Evaluate(1), 0, 0, 1, 1) && Is(two.Evaluate(0.5f), 0.5f, 0, 0.5f, 1),
+                $"white to red and blue: {two.Evaluate(0)}, {two.Evaluate(0.5f)}, {two.Evaluate(1)}");
+            t.Check(!IsGray(two) && IsGray(new Gradient()), "which of the two is gray");
+            var made = new GameObject("gradient test");
+            try
+            {
+                var main = made.AddComponent<ParticleSystem>().main;
+                main.startColor = new ParticleSystem.MinMaxGradient(Color.white) { m_Mode = ParticleSystemGradientMode.Gradient, m_GradientMax = two };
+                var back = main.startColor;
+                t.Check(back.m_Mode == ParticleSystemGradientMode.Gradient && Is(back.m_GradientMax.Evaluate(1), 0, 0, 1, 1), $"in a particle system: {back.m_Mode}");
+                Each(back, _ => Color.green);
+                t.Check(Is(main.startColor.m_GradientMax.Evaluate(1), 0, 0, 1, 1), "the engine's answer is a copy");
+                main.startColor = back;
+                t.Check(Is(main.startColor.m_GradientMax.Evaluate(1), 0, 1, 0, 1), "changed and given back");
+            }
+            finally { Object.Destroy(made); }
+            yield break;
+        }
+
         static bool Colored(Texture2D t)
         {
             if (colored.TryGetValue(t.Pointer, out bool known)) return known;
@@ -145,7 +191,7 @@ namespace PrKit
             return colored[t.Pointer] = n > 0 && sum / n / 255 >= Tinted;
         }
 
-        static Texture2D Repainted(Texture2D t, ColorRamp ramp)
+        static Texture2D Repainted(Texture2D t, Change ramp)
         {
             var px = PaintedTextures.Pixels(t);
             var moved = new Dictionary<int, Color32>();
@@ -156,7 +202,7 @@ namespace PrKit
                 int key = p.r | p.g << 8 | p.b << 16;
                 if (!moved.TryGetValue(key, out var to))
                 {
-                    var (r, g, b) = ramp.Map(p.r / 255.0, p.g / 255.0, p.b / 255.0);
+                    var (r, g, b) = ramp(p.r / 255.0, p.g / 255.0, p.b / 255.0);
                     moved[key] = to = new Color32((byte)Math.Round(255 * r), (byte)Math.Round(255 * g), (byte)Math.Round(255 * b), 255);
                 }
                 px[i] = new Color32(to.r, to.g, to.b, p.a);

@@ -75,8 +75,8 @@ namespace PrKit.Ff6
                 return "error: fieldcell <x> <y>";
             var controller = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
             var player = controller?.player;
-            if (player == null || Last.Interpreter.Integrator.Instance?.IsMainCoreAlive() == true ||
-                Last.Battle.BattlePlugManager.Instance()?.IsBattle() == true)
+            bool held = Last.Interpreter.Integrator.Instance?.IsMainCoreAlive() == true && !Harness.MapLongScript();
+            if (player == null || held || Last.Battle.BattlePlugManager.Instance()?.IsBattle() == true)
                 return "error: fieldcell requires an idle field player";
             var target = controller.ConvertCellPositionToWorldPosition(new UnityEngine.Vector3(x, y, 0));
             player.transform.position = new UnityEngine.Vector3(target.x, target.y, player.transform.position.z);

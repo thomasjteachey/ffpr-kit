@@ -34,6 +34,7 @@ import copy
 import functools
 import json
 import os
+import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -326,7 +327,7 @@ _looks = {}
 def look_of(rom, m, t=None):
     """The Look of map m (shared by every map with the same graphics and palette)."""
     t = t or SM.US
-    key = (id(rom), graphics(rom, m, t.props), SM.properties(rom, m, t.props)["palette"], t.gfx_ptrs, t.palettes)
+    key = (P.image_key(rom), graphics(rom, m, t.props), SM.properties(rom, m, t.props)["palette"], t.gfx_ptrs, t.palettes)
     if key not in _looks:
         _looks[key] = Look(rom, m, t)
     return _looks[key]
@@ -502,7 +503,7 @@ _samples = {}
 
 def samples(rom, m, pr, dx, dy, t=None):
     """A vanilla pair's learning cells: Tiles over the PR room's shown cells (cached)."""
-    key = (id(rom), m, pr, dx, dy)
+    key = (P.image_key(rom), m, pr, dx, dy)
     if key in _samples:
         if _reach_log is not None and key in _reach:
             _reach_log.append(_reach[key])
@@ -1430,15 +1431,24 @@ def _objects(objects, first_id=1):
     return out
 
 
+@functools.lru_cache(maxsize=None)
+def _any_map_script(*under):
+    import glob
+    return min(glob.glob(os.path.join(*under, "*", "sc_map_*.json")), default=None)
+
+
+def map_script_file(src, like):
+    """The map script a copy of room `like` (its folder: src) takes its format from: the room's own, else any."""
+    path = os.path.join(src, f"sc_map_{like[4:].lower()}.json")
+    if os.path.exists(path):
+        return path
+    return _any_map_script(os.path.dirname(src)) or _any_map_script(P.VANILLA, "map_*", *RES.split("/"), "*")
+
+
 def _map_script(src, like, name):
     """An empty map script (`like`'s format): the map script runs when the map loads; `like`'s sets
     its story flags and entity layers, a new map's caller adds its own."""
-    import glob
-    path = os.path.join(src, f"sc_map_{like[4:].lower()}.json")
-    if not os.path.exists(path):    # a map without a map script: any map script is the format
-        path = (glob.glob(os.path.join(os.path.dirname(src), "*", "sc_map_*.json")) or
-                glob.glob(os.path.join(P.VANILLA, "map_*", *RES.split("/"), "*", "*", "sc_map_*.json")))[0]
-    with open(path, encoding="utf-8") as f:
+    with open(map_script_file(src, like), encoding="utf-8") as f:
         sc = json.load(f)
     keep = [x for x in sc["Mnemonics"] if x["mnemonic"] in ("Nop", "Exit")]
     sc["Mnemonics"] = [keep[0], keep[-1]] if len(keep) >= 2 else keep
@@ -1449,8 +1459,12 @@ def _map_script(src, like, name):
     return sc
 
 
-def _register(out, group, name, map_id, script_id, like, sc, map_row):
-    """A new map's package.json entry, keys and master rows."""
+ROOM_EXTRAS = ("hidden_passage",)   # a package entry's files a copy of its map takes along: the roofs one walks under
+
+
+def _register(out, group, name, map_id, script_id, like, sc, map_row, extras=(), rows=None):
+    """A new map's package.json entry, keys and master rows. extras: ROOM_EXTRAS files already written beside its
+    tilemap. rows: a dict that takes the {table: [row]} instead of the csv files under out/master/."""
     sc_name = f"sc_map_{name[4:].lower()}"
     folder_name = name.rsplit("_", 1)[0]
     dest = os.path.join(out, group, *RES.split("/"), folder_name, name)
@@ -1464,20 +1478,27 @@ def _register(out, group, name, map_id, script_id, like, sc, map_row):
     pkg["map"] = [e for e in pkg["map"] if e["name"] != name] + [{
         "name": name, "tilemap": f"{name}/tilemap", "collision": f"{name}/collision",
         "entity_default": f"{name}/entity_default", "entity": [],
-        "script": [{"name": sc_name, "asset": f"{name}/{sc_name}"}], "route_instruction": []}]
+        "script": [{"name": sc_name, "asset": f"{name}/{sc_name}"}], "route_instruction": [],
+        **{x: f"{name}/{x}" for x in extras}}]
     with open(pkg_out, "w", encoding="utf-8") as f:
         json.dump(pkg, f, ensure_ascii=False)
     folder = f"{RES}/{folder_name}"
     assets = [(f"{name}/tilemap", f"{folder}/{name}/tilemap"), (f"{name}/collision", f"{folder}/{name}/collision"),
               (f"{name}/entity_default", f"{folder}/{name}/entity_default"),
               (f"{name}/{sc_name}", f"{folder}/{name}/{sc_name}"), ("package", f"{folder}/package")]
+    assets += [(f"{name}/{x}", f"{folder}/{name}/{x}") for x in extras]
     add_keys(out, group, "new_maps", assets)
     maps = P.Table("map")
     row = dict(maps[int(next(r["id"] for r in maps if r["map_name"] == like))])
     row.update({"id": str(map_id), "map_name": name, "script_id": str(script_id)})
     row.update({k: str(v) for k, v in (map_row or {}).items()})
+    script = {"id": str(script_id), "script_name": sc_name}
+    if rows is not None:
+        rows.setdefault("map", []).append(row)
+        rows.setdefault("map_script", []).append(script)
+        return assets
     add_rows(out, "map", [row])
-    add_rows(out, "map_script", [{"id": str(script_id), "script_name": sc_name}])
+    add_rows(out, "map_script", [script])
     return assets
 
 
@@ -1570,11 +1591,14 @@ def keep_object(o):
     return True
 
 
-def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch=None, keep=keep_object, map_range=None):
+def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch=None, keep=keep_object, map_range=None,
+              rows=None):
     """A copy of the vanilla PR map `src_pr` as a new map `name` in the same group: its tiles and
     collision as the PR drew them (`patch`: {(x, y): (refs stack, collision)} cells to redraw), the
-    objects `keep` accepts, plus `objects` (tile units, as write_map) on their requested or default entity layer.
+    objects `keep` accepts (it may return a changed object to put there), plus `objects` (tile units, as
+    write_map) on their requested or default entity layer.
     `map_range` replaces the retained camera and collision bounds with (x, y, width, height) in tile units.
+    `rows`: a dict that takes the new map.csv / map_script.csv rows ({table: [row]}) instead of files.
     Returns the assets written."""
     group = group_of(src_pr)
     src = os.path.dirname(SM.pr_tilemaps()[src_pr])
@@ -1598,7 +1622,8 @@ def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch
     def redo_ent(ls):
         for lay in ls:
             if lay.get("type") == "objectgroup":
-                lay["objects"] = [o for o in lay.get("objects") or [] if keep(o)]
+                kept = [(o, keep(o)) for o in lay.get("objects") or []]
+                lay["objects"] = [new if isinstance(new, dict) else o for o, new in kept if new]
                 for obj in lay["objects"]:
                     if map_range is not None and obj.get("name") == "MapRange":
                         x, y, width, height = map_range
@@ -1615,8 +1640,11 @@ def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch
     os.makedirs(dest, exist_ok=True)
     for fname, doc in (("tilemap.json", tm), ("collision.json", coll), ("entity_default.json", ent)):
         with open(os.path.join(dest, fname), "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False)
-    return _register(out, group, name, map_id, script_id, src_pr, _map_script(src, src_pr, name), map_row)
+            f.write(json.dumps(doc, ensure_ascii=False))          # json.dump writes the same six times slower
+    extras = [x for x in ROOM_EXTRAS if os.path.exists(os.path.join(src, x + ".json"))]
+    for x in extras:
+        shutil.copyfile(os.path.join(src, x + ".json"), os.path.join(dest, x + ".json"))
+    return _register(out, group, name, map_id, script_id, src_pr, _map_script(src, src_pr, name), map_row, extras, rows)
 
 
 def _put_patch(tm, coll, patch, group=None, level="GroundObject"):

@@ -44,6 +44,14 @@ class Ranges(unittest.TestCase):
         rom = b"".join(o.to_bytes(2, "little") for o in offs) + bytes(40)
         self.assertEqual(t.ranges(rom, 0), [(0, 6), (30, 30), (6, 12), (12, 18)])
 
+    def test_an_image_after_another(self):
+        # one image is freed, and the next one is often made in its place, with its id(): it has its own ranges still
+        t = SM.Tables(maps=2)
+        for n in range(1, 20):
+            rom = bytes([0, 0, n, 0, 2 * n, 0]) + bytes(1 << 20)
+            self.assertEqual(t.ranges(rom, 0), [(0, n), (n, 2 * n)])
+            del rom
+
 
 class UsTables(unittest.TestCase):
     def test_counts(self):

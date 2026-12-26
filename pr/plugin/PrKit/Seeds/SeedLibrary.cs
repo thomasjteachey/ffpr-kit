@@ -22,7 +22,9 @@ namespace PrKit.Seeds
     // running game has: its master rows and text are set live (LiveData, full tables, so the previous
     // seed is undone), its changed files (chest maps, AI scripts, whole data files) copied into the
     // mod's Magicite folder over the baseline ones (tools/seed_live.py; Magicite reads them each time
-    // the game loads one). Each save remembers the seed it was played with: loading it brings that
+    // the game loads one). A seed may also have files the baseline has none of (a room of its own, a room's package
+    // that lists it): they're put in with the seed and deleted with it, and Magicite's registry is made again
+    // (MagiciteLive), so they work without a restart. Each save remembers the seed it was played with: loading it brings that
     // seed back. State: seeds/state.json {active, activeFiles, slots: {slot: id}}. With SavesPerSeed
     // each seed has a save list of its own instead (ModSaves lists), and the slot map only sorts the
     // one-list saves into them once.
@@ -40,7 +42,7 @@ namespace PrKit.Seeds
         public Func<bool> RefuseSaves = () => false;               // the seed's own no-saving rule (the seed flag -nosaves)
         public string RefuseNote = "no saving";                    // its name in the log
         public Action<SeedInfo> BeforeApply;                       // repairs to a seed's files before it's applied
-        public Action<SeedInfo> AfterApply;                        // the seed (null: none) is now the game's
+        public Action<SeedInfo> AfterApply;                        // the seed (null: none) is now the game's (a live apply, or the active one at startup)
         public Action<string> Warn;                                // a message for the player (startup apply failed)
         public Action OnLoading;                                   // a save is being loaded (not a New Game)
         public Func<SeedInfo, string> Describe = s => s == null ? "none" : string.IsNullOrEmpty(s.Hash) ? s.SeedText : $"{s.SeedText} ({s.Hash})";
@@ -115,9 +117,9 @@ namespace PrKit.Seeds
             if (ModOn()) SyncFiles();
         }
 
-        // Make the Magicite folder's files the active seed's (baseline where it changes none):
-        // deploy mirrors the baseline over the folder, and nothing reads these files before
-        // the game loads a map or a battle, long after this.
+        // Make the Magicite folder's files the active seed's (baseline where it changes none; the files only a seed
+        // has: the active one's put in, the last one's deleted): deploy mirrors the baseline over the folder, and
+        // nothing reads these files before the game loads a map or a battle, long after this.
         void SyncFiles()
         {
             try
@@ -136,8 +138,22 @@ namespace PrKit.Seeds
                     Copy(src, dst);
                     copied++;
                 }
+                int added = 0, gone = 0;
+                foreach (var rel in mine.Where(f => !InBaseline(f)))
+                {
+                    var src = Path.Combine(Active.Dir, "files", rel);
+                    var dst = Path.Combine(ModDir(), rel);
+                    if (File.Exists(dst) && Same(src, dst)) continue;
+                    Copy(src, dst);
+                    added++;
+                }
+                foreach (var rel in activeFiles.Where(f => !mine.Contains(f) && !InBaseline(f)))
+                    if (Remove(rel)) gone++;
+                // Magicite may have read its folders before this (if it hasn't, it finds them as they are now)
+                if (added + gone > 0) MagiciteLive.Refresh();
                 activeFiles = mine.ToArray();
-                Kit.Info($"{Tag} Magicite files: {copied} of {total} brought in line with {(Active == null ? "the baseline" : Describe(Active))}");
+                Kit.Info($"{Tag} Magicite files: {copied} of {total} brought in line with {(Active == null ? "the baseline" : Describe(Active))}" +
+                         (added + gone > 0 ? $"; {added} of the seed's own put in, {gone} of an earlier seed's deleted" : ""));
             }
             catch (Exception e) { Kit.Warn($"{Tag} file sync: {e.Message}"); }
         }
@@ -238,6 +254,8 @@ namespace PrKit.Seeds
             try
             {
                 var files = SwapFiles(s);
+                // files the folder didn't have, or has no more: Magicite looks at its folders again
+                string registry = files.Exists(f => !InBaseline(f)) ? MagiciteLive.Refresh() : null;
                 string data;
                 if (s != null) BeforeApply?.Invoke(s);
                 if (s != null) data = LiveData.Apply(s.Dir).ToString();
@@ -255,6 +273,11 @@ namespace PrKit.Seeds
                 Kit.Info($"{Tag} applied " + LastApply);
                 AfterApply?.Invoke(s);
                 if (SavesPerSeed) ModSaves.SwitchList();   // the game's Load/Continue show the played seed's saves
+                if (registry != null)
+                {
+                    Kit.Warn($"{Tag} {Describe(s)}: its own files need a restart ({registry})");
+                    Warn?.Invoke("This seed has files that the running game can't take in: restart the game before you play it.");
+                }
                 return null;
             }
             catch (Exception e)
@@ -265,16 +288,16 @@ namespace PrKit.Seeds
         }
 
         // copy the seed's changed files into the Magicite folder, and the baseline back for files the
-        // previous seed had changed and this one doesn't
+        // previous seed had changed and this one doesn't (the ones it had added: deleted)
         List<string> SwapFiles(SeedInfo s)
         {
             var touched = new List<string>();
             var want = new HashSet<string>(s?.Files ?? Array.Empty<string>());
             foreach (var rel in activeFiles.Where(f => !want.Contains(f)))
             {
-                var src = Path.Combine(BaselineDir(), "files", rel);
-                if (File.Exists(src)) { Copy(src, Path.Combine(ModDir(), rel)); touched.Add(rel); }
-                else Kit.Warn($"{Tag} no baseline copy of {rel}");
+                if (InBaseline(rel)) Copy(Path.Combine(BaselineDir(), "files", rel), Path.Combine(ModDir(), rel));
+                else Remove(rel);
+                touched.Add(rel);
             }
             foreach (var rel in want)
             {
@@ -282,6 +305,22 @@ namespace PrKit.Seeds
                 touched.Add(rel);
             }
             return touched;
+        }
+
+        bool InBaseline(string rel) => File.Exists(Path.Combine(BaselineDir(), "files", rel));
+
+        // one of a seed's own files out of the Magicite folder, with the folders it leaves empty
+        bool Remove(string rel)
+        {
+            var root = Path.GetFullPath(ModDir());
+            var path = Path.GetFullPath(Path.Combine(root, rel));
+            if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return false;
+            File.Delete(path);
+            for (var d = Path.GetDirectoryName(path);
+                 d != null && d.Length > root.Length && !Directory.EnumerateFileSystemEntries(d).Any();
+                 d = Path.GetDirectoryName(d))
+                Directory.Delete(d);
+            return true;
         }
 
         static void Copy(string from, string to)
@@ -300,14 +339,21 @@ namespace PrKit.Seeds
             if (dic == null) return 0;
             var stems = new HashSet<string>(files.Select(f => Path.GetFileNameWithoutExtension(f)), StringComparer.OrdinalIgnoreCase);
             var maps = new HashSet<string>(files.Select(f => f.Split('/').Reverse().Skip(1).FirstOrDefault() ?? ""), StringComparer.OrdinalIgnoreCase);
+            // a room's files by their address (the path below the bundle's folder, without its extension): a room of the
+            // seed's own can have the name one of the last seed's had
+            var rooms = new HashSet<string>(files.Where(f => f.Contains("/Res/Map/"))
+                .Select(f => Path.ChangeExtension(f.Substring(f.IndexOf('/') + 1), null)), StringComparer.OrdinalIgnoreCase);
             var drop = new List<string>();
             foreach (var key in dic.Keys)
             {
                 var k = key.Replace('\\', '/');
                 var last = k.Split('/').Last();
                 var parent = k.Split('/').Reverse().Skip(1).FirstOrDefault() ?? "";
-                if (last.StartsWith("sc_ai_", StringComparison.Ordinal) && stems.Contains(last)) drop.Add(key);   // a seed mod's AI slots, any tag
+                // a seed mod's AI slots (any tag) and the battle scripts
+                if ((last.StartsWith("sc_ai_", StringComparison.Ordinal) || last.StartsWith("sc_b_", StringComparison.Ordinal))
+                    && stems.Contains(last)) drop.Add(key);
                 else if (last == "entity_default" && maps.Contains(parent)) drop.Add(key);
+                else if (rooms.Contains(k)) drop.Add(key);
                 else if (stems.Contains(last) && EvictAlso(last)) drop.Add(key);
             }
             foreach (var key in drop) dic.Remove(key);
@@ -434,6 +480,11 @@ namespace PrKit.Seeds
             StartupFailed = r.Failed;
             Kit.Info($"{Tag} seed {LastApply} (startup{(startupTries > 0 ? $", try {startupTries + 1}" : "")})");
             if (r.Failed != 0) Warn?.Invoke("Couldn't load this seed's data at startup: restart the game, or pick the seed again on the mod's screen.");
+            // the mod's own part of the seed (its art, its songs), as after a live apply: without it a game started with
+            // a seed already chosen had the seed's tables but not the pictures they name, and a battle with a redrawn
+            // monster began with no monsters
+            try { AfterApply?.Invoke(Active); }
+            catch (Exception e) { Kit.Error($"{Tag} seed {Describe(Active)} (startup): {e}"); }
         }
 
         // --- saves ------------------------------------------------------------------------

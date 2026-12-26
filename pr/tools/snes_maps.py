@@ -185,7 +185,7 @@ class Tables:
         the table (a mod's map 130 exits): an offset off the rising run is such a map, its
         records running to the next offset above it, and the map before it ends at the next offset
         on the run (the longest non-decreasing run of the maps + 1 offsets)."""
-        key = (id(rom), ptrs)
+        key = (P.image_key(rom), ptrs)
         if key in self._ranges:
             return self._ranges[key]
         n = n or self.offsets.get(ptrs, self.maps + 1)

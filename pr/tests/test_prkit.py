@@ -494,6 +494,33 @@ class HookAudit(unittest.TestCase):
                             and "nothing checks a raw hook" in f for f in findings), findings)
         self.assertTrue(any("Guarded.cs" in f and "Menu.Tiny" in f and "the hook is off" in f for f in findings), findings)
 
+    def test_methods_nobody_calls(self):
+        import hook_audit as A
+        dump = A.Dump(self.DUMP.replace("VA: 0x180000080", "VA: 0x180000080 Slot: 5"))
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "H.cs"), "w", encoding="utf-8") as f:
+                f.write("class H { static void P(Harmony h) {\n"
+                        "  Hooks.Patch(h, typeof(Game.UI.Menu), \"Long\", typeof(H));\n"
+                        "  Hooks.Patch(h, typeof(Game.UI.Menu), \"Tiny\", typeof(H));\n"
+                        "  Hooks.Patch(h, typeof(External.Item), \"GetItem\", typeof(H)); } }\n")
+            found = A.sites(d)
+        self.assertEqual(A.uncalled(dump, {0x40}, found), [])                    # called, virtual, an instruction
+        notes = A.uncalled(dump, set(), found)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("Game.UI.Menu.Long: no code calls it", notes[0])
+
+    def test_call_targets(self):
+        import struct
+        import hook_audit as A
+        code = b"\x90\xe8" + struct.pack("<i", 0x10) + b"\xe9" + struct.pack("<i", -0x20) + b"\xcc" * 8
+        data = bytearray(0x200)
+        struct.pack_into("<I", data, 0x3C, 0x40)
+        struct.pack_into("<H", data, 0x46, 1)                                     # one section, right after the header
+        struct.pack_into("<IIII", data, 0x58 + 8, len(code), 0x1000, len(code), 0x100)
+        struct.pack_into("<I", data, 0x58 + 36, 0x60000020)
+        data[0x100:0x100 + len(code)] = code
+        self.assertEqual(A.call_targets(bytes(data)), {0x1016, 0x100B - 0x20})
+
     def test_skips_without_game_files(self):
         import hook_audit as A
         with mock.patch("sys.stdout", new_callable=__import__("io").StringIO) as out:

@@ -156,6 +156,19 @@ namespace PrKit.Ff6
         // the owned characters who hold a command
         public static List<OwnedCharacterData> Holders(int command) => Owned().Where(c => Has(c, command)).ToList();
 
+        // Morph from the start: the SNES's Morph is the PR's command 9 (Revert, listed only in Trance), and Trance (8) comes
+        // to Terra alone, in a scene of the story. Every owned holder of 9 gets 8 as that scene gives it; usable then as in
+        // the game, once their morph points pass 7. Returns how many got it.
+        public const int Trance = 8, Revert = 9;
+
+        public static int GiveMorph()
+        {
+            var holders = Holders(Revert).Where(c => !Has(c, Trance)).ToList();
+            foreach (var c in holders) new OwnedCharacterClient().AddCommand(c.Id, Trance);
+            if (holders.Count > 0) Note($"Trance for {string.Join(",", holders.Select(c => c.characterStatusId))}");
+            return holders.Count;
+        }
+
         // A character's abilities are held twice: OwnedAbilityList, and AbilityDictionary (Command -> its abilities),
         // which a save's load fills (the save keeps both). The Abilities menu shows an ability known in EITHER copy; the
         // two can hold different OwnedAbility objects for one ability, and OwnedCharacterClient.AddAbility adds a new

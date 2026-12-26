@@ -52,11 +52,14 @@ def snes_chests(rom):
     "chest_item_bank": (type bit, first item): a mod's bit 0x10 = item 256 + the content byte)."""
     d = rom.data
     bank = S.extended(rom, "chest_item_bank")
+    own = S.reused_maps(rom)   # a mod's own rooms on map numbers it reused: their chests are room_clones.py's
     # a mod that moved its chests: ff6snes.LAYOUT, from tools/snes_tables.py
     ptrs, data = S.layout(rom, "chest_ptrs", (PTRS,))[0], S.layout(rom, "chest_data", (DATA,))[0]
     ptr = [int.from_bytes(d[ptrs + 2 * m:ptrs + 2 * m + 2], "little") for m in range(MAPS + 1)]
     out = {}
     for m in range(MAPS - 1):  # the last pointer is the table end
+        if m in own:
+            continue
         for c in range((ptr[m + 1] - ptr[m]) // 5):
             r = d[data + ptr[m] + 5 * c:data + ptr[m] + 5 * c + 5]
             # keyed by place: chests can share an event bit (vanilla) or get new ones (a mod re-bits them)
@@ -802,12 +805,18 @@ def box_look(tables, f, party, box, made):
     Lobo box with a Phantom Train formation had fought in the train); the music stays the
     formation's, as the SNES plays it. A differing one is a copy under port_encounters'
     per-formation ids (party_ids: the AI's party checks resolve those too); `made` gets new ids."""
-    import port_encounters as E
     mp = tables.setdefault("monster_party", P.Table("monster_party"))
-    row, own = mp.rows.get(party), mp.rows.get(box)
-    if row is None or own is None or row[BG] == own[BG]:
+    own = mp.rows.get(box)
+    return party if own is None else on_ground(mp, f, party, own[BG], made)
+
+
+def on_ground(mp, f, party, ground, made):
+    """box_look's party on the background row `ground` (mp: the monster_party table)."""
+    import port_encounters as E
+    row = mp.rows.get(party)
+    if row is None or row[BG] == ground:
         return party
-    want = dict(row, **{BG: own[BG]})
+    want = dict(row, **{BG: ground})
     for pid in E.party_ids(f, mp.rows):          # one made already (another box, an encounter set's)
         if all(mp.rows[pid].get(k) == v for k, v in want.items() if k != "id"):
             return pid
@@ -895,6 +904,21 @@ def map_party(sub):
             if s and int(s["monster_set1"] or 0):
                 _map_sets[r["map_name"]] = int(s["monster_set1"])
     return _map_sets.get(sub)
+
+
+def room_ground(rom, sub):
+    """The background row a box fights on in PR map `sub`, or None where that isn't known: its random encounters'
+    (map_party), else its SNES maps' own in `rom`; a scene's twin of the place, which has no battles (entry 0), doesn't count
+    against the place."""
+    import port_backdrops as B
+    import snes_maps
+    party = P.Table("monster_party").rows.get(map_party(sub) or 0)
+    if party:
+        return party[BG]
+    entries = {B._map_byte(rom, m) for m, _ in snes_maps.snes_maps(sub) if not snes_maps.foreign(m, sub)}
+    if len(entries) > 1:
+        entries.discard(0)
+    return B.rows(rom).get(entries.pop()) if len(entries) == 1 else None
 
 
 BOX_TEMPLATE = "sc_e_0641"   # the PR's box script: TreasureBox [entity], "Monster-in-a-box!", Encount, Exit

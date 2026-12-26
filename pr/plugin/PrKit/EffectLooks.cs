@@ -17,6 +17,7 @@ namespace PrKit
     // it keep their look): each load of the row gets a copy.
     //
     //   EffectLooks.Install(harmony, looks, pngFolder);      looks: battle_effect_asset id -> its look
+    //   EffectLooks.Use(harmony, looks, pngFolder);          again each time they change (a seed's)
     //
     // A look as data (EffectLook reads from JSON with the names in any case):
     //   { "layers": { "star": { "color": "#FFE040" }, "ring": { "hide": true }, "*": { "size": 0.5 } },
@@ -24,7 +25,8 @@ namespace PrKit
     // A layer is named by its particle object; "Pillar_*" is every one whose name starts so, "*" every other one, and {}
     // leaves a layer as it is. The harness command `effectlooks` lists the layers of the last effect built.
     // "ramp" gives a layer other colors and keeps its light and dark (ColorRamp, EffectRamps): for an attack that is one
-    // of the game's in another palette. tools/port_attack_looks.py makes these from an SNES ROM.
+    // of the game's in another palette. tools/port_attack_looks.py makes these from an SNES ROM. "grade" does the same by a
+    // ColorGrade: for colors that change by their hue and not by how light they are.
     public sealed class EffectLook
     {
         public Dictionary<string, LayerLook> Layers { get; set; }
@@ -34,6 +36,7 @@ namespace PrKit
         {
             public bool Hide { get; set; }
             public string[] Ramp { get; set; }                      // black to light: the layer's colors by how light they are
+            public string Grade { get; set; }                       // a ColorGrade's text: the layer's colors changed by it
             public string Color { get; set; }                       // the particles' start colour (#RRGGBB, the game's opacity kept, or #RRGGBBAA)
             public float Size { get; set; } = 1;                    // times the game's
             public string Image { get; set; }                       // a PNG in the looks' folder, drawn unfiltered
@@ -85,14 +88,24 @@ namespace PrKit
         static readonly Dictionary<int, (GameObject From, GameObject Copy, List<Object> Parts)> made =
             new Dictionary<int, (GameObject, GameObject, List<Object>)>();
         static readonly Dictionary<string, Texture2D> images = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, ColorGrade> grades = new Dictionary<string, ColorGrade>();
         static GameObject shelf;
         static bool own;           // our own loader calls (an added effect comes with the game's look)
 
         public static void Install(Harmony h, IReadOnlyDictionary<int, EffectLook> effectLooks, string pngFolder)
         {
-            if (effectLooks == null || effectLooks.Count == 0 || looks != null) return;
-            looks = effectLooks;
+            if (looks == null) Use(h, effectLooks, pngFolder);
+        }
+
+        public static void Use(Harmony h, IReadOnlyDictionary<int, EffectLook> effectLooks, string pngFolder)
+        {
+            bool first = looks == null;
+            if (first && (effectLooks == null || effectLooks.Count == 0)) return;
+            looks = effectLooks ?? new Dictionary<int, EffectLook>();
             folder = pngFolder;
+            foreach (int id in new List<int>(made.Keys)) Drop(id);
+            images.Clear();
+            if (!first) return;
             Hooks.Patch(h, typeof(EffectAssetLoader), nameof(EffectAssetLoader.Load), typeof(EffectLooks),
                 postfix: nameof(Loading), args: new[] { typeof(int) });
             Hooks.Patch(h, typeof(EffectAssetLoader), nameof(EffectAssetLoader.IsCompleted), typeof(EffectLooks), postfix: nameof(Completed));
@@ -174,16 +187,24 @@ namespace PrKit
                 if (made.TryGetValue(load.Id, out var m))
                 {
                     if (m.Copy != null && m.From != null && m.From.Pointer == __result.Pointer) { __result = m.Copy; return; }
-                    if (m.Copy != null) Object.Destroy(m.Copy);
-                    foreach (var part in m.Parts) if (part != null) Object.Destroy(part);
-                    made.Remove(load.Id);
+                    Drop(load.Id);
                 }
+                // the copies of effects the game has let go: a mod may dress every effect of the game
+                foreach (int id in new List<int>(made.Keys)) if (made[id].From == null) Drop(id);
                 var parts = new List<Object>();      // the materials and pictures made for it
                 var copy = Build(__result, load, parts);
                 made[load.Id] = (__result, copy, parts);
                 __result = copy;
             }
             catch (Exception e) { Hooks.WarnOnce("effectlooks.build", e); }   // the game's own look
+        }
+
+        static void Drop(int id)
+        {
+            var m = made[id];
+            if (m.Copy != null) Object.Destroy(m.Copy);
+            foreach (var part in m.Parts) if (part != null) Object.Destroy(part);
+            made.Remove(id);
         }
 
         static GameObject Build(GameObject prefab, Load load, List<Object> parts)
@@ -236,10 +257,11 @@ namespace PrKit
                     if (renderer != null) renderer.enabled = false;
                     continue;
                 }
-                bool redraws = renderer != null && (look.Image != null || look.Material != null || look.Ramp != null);
+                bool redraws = renderer != null && (look.Image != null || look.Material != null || look.Ramp != null || look.Grade != null);
                 var material = redraws && renderer.sharedMaterial != null ? new Material(renderer.sharedMaterial) : null;   // this copy's own: the game's stays as it is
                 if (material != null) parts.Add(material);
-                if (look.Ramp != null) EffectRamps.Paint(ps, material, ColorRamp.Parse(look.Ramp), parts);
+                if (look.Ramp != null) EffectRamps.Paint(ps, material, ColorRamp.Parse(look.Ramp).Map, parts);
+                if (look.Grade != null) EffectRamps.Paint(ps, material, EffectRamps.Of(Grade(look.Grade)), parts);
                 if (look.Color != null)
                 {
                     var colour = Colour(look.Color);
@@ -253,6 +275,12 @@ namespace PrKit
                 renderer.material = material;
             }
             return n;
+        }
+
+        static ColorGrade Grade(string text)
+        {
+            if (!grades.TryGetValue(text, out var g)) grades[text] = g = ColorGrade.Parse(text);
+            return g;
         }
 
         static Texture2D Image(string name)

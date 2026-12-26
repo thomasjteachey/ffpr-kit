@@ -37,10 +37,13 @@ ZONES = {"WoB": 0x0F5400, "WoR": 0x0F5500}  # 64 zones x 4 terrain packs
 MAP_PACKS, MAPS = 0x0F5600, 416
 NEW_PARTY_BASE = 2000
 PLACE_SET_BASE = 3000   # a place's own set (EncounterPorter.make_place_sets): 3001 up (the PR's end at 484, port_monster_ext's 5001 up)
+ROOM_SET_BASE = 4000    # a room of the mod's own (EncounterPorter.room_sets): 4001 up
+ROOM_SETS = {}          # {PR map id: its monster set}: the last port's sets for the mod's own rooms (ff6snes.own_rooms)
 LAST_PLACE_SETS = None  # the last port's place sets (port_encounter_rates.rules writes them for the kit's hook)
 VARIANT_BASE, VARIANT_STRIDE = 4000, 600    # past vanilla's parties (to 3410)
 EXT_FROM, EXT_BASE, EXT_STRIDE = 600, 30000, 1000   # formations 600+ (a mod's grown table): 30000 + 1000 k + f
 LOOK = ("battle_background_asset_id", "battle_bgm_asset_id")
+RULES = ("script_name",)     # a party's battle routine: a tower's "magic only", say
 
 
 def party_ids(f, rows):
@@ -103,6 +106,15 @@ def monster_sprites(rom):
         import snes_sprites as SS
         from_code = getattr(SS, "layout_from_code", None)
         return SS.Sprites(rom, from_code(rom.data)) if from_code else SS.Sprites(rom)
+    except Exception:
+        return None
+
+
+def picture(sprites, i):
+    """What monster i's picture is in an image (monster_sprites' reader): its place, depth, stencil and tiles, not its
+    palette. None where the reader can't say."""
+    try:
+        return sprites.picture(i)
     except Exception:
         return None
 
@@ -283,14 +295,15 @@ MAP_PROPS = 0x2D8F00  # 33 bytes per map; byte 5 bit 7 = random battles enabled
 
 
 def locations(rom):
-    """{place: pack id} for world zone/terrain slots and dungeon maps that have random battles."""
-    out = {}
+    """{place: pack id} for world zone/terrain slots and dungeon maps that have random battles (not the rooms a mod
+    made on map numbers of its own: room_sets)."""
+    out, own = {}, S.reused_maps(rom)
     for world, base in ZONES.items():
         for z in range(64):
             for t in range(4):
                 out[(world, z, t)] = rom.data[base + 4 * z + t]
     for m in range(MAPS - 1):
-        if rom.data[MAP_PROPS + 33 * m + 5] & 0x80:
+        if rom.data[MAP_PROPS + 33 * m + 5] & 0x80 and m not in own:
             out[("map", m)] = rom.data[MAP_PACKS + m]
     return out
 
@@ -590,13 +603,26 @@ class EncounterPorter:
             out.update(got)
 
     # --- new parties for a mod formations -----------------------------------------------
+    def vanilla_pictures(self):
+        """{picture: the first vanilla monster that has it}."""
+        if not hasattr(self, "_pictures"):
+            van = monster_sprites(self.van)
+            self._pictures = {key: j for j in reversed(range(384)) if (key := picture(van, j))}
+        return self._pictures
+
     def box(self, e):
-        """Mod monster e's picture's opaque box (the vanilla monster's where the mod's image has no picture of it)."""
+        """Mod monster e's picture's opaque box: vanilla_box of the vanilla monster whose picture it is (measured from
+        the mod's image, a ROM-free generator's input gave a boss drawn as another monster its own old box: that
+        input has the graphics entries, not the pictures), else measured from the mod's image, else vanilla monster
+        e's."""
         if not hasattr(self, "_boxes"):
             self._boxes, self._sprites = {}, monster_sprites(self.mod)
         if e not in self._boxes:
             try:
-                self._boxes[e] = self._sprites.sprite(e).bbox() if self._sprites else None
+                j = self.vanilla_pictures().get(picture(self._sprites, e))
+                self._boxes[e] = vanilla_box(j) if j is not None else None
+                if not self._boxes[e]:
+                    self._boxes[e] = self._sprites.sprite(e).bbox() if self._sprites else None
             except Exception:
                 self._boxes[e] = None
             if not self._boxes[e]:
@@ -673,12 +699,14 @@ class EncounterPorter:
                  f"their SNES feet ({'; '.join(notes[:12])}{', ...' if len(notes) > 12 else ''})")
         return {"monster_party": changed}
 
-    def party_for(self, f, template_row):
+    def party_for(self, f, template_row, alike=None):
         """The party fighting formation f with the template's look (the set's background and
-        music): one per formation and look."""
-        look = tuple(template_row[c] for c in LOOK)
+        music): one per formation and look. alike: the columns a party must share with the template to be taken
+        (LOOK; with RULES where the battle's own rules matter too)."""
+        alike = alike or LOOK
+        look = tuple(template_row[c] for c in alike)
         for pid in party_ids(f, self.mp.rows):
-            if tuple(self.mp.rows[pid][c] for c in LOOK) == look:
+            if tuple(self.mp.rows[pid][c] for c in alike) == look:
                 return pid
         made = party_ids(f, self.mp.rows)
         pid = next_party_id(f, self.mp.rows, self.vmp.rows)
@@ -871,10 +899,13 @@ class EncounterPorter:
                   if self.look(int(x["monster_set_id"]))[1] == music.most_common(1)[0][0]]
         self.map_rows = {}
         GAINED_MAPS.clear()
+        reused = set(S.reused_maps(self.mod))
         for r in maps:
             if int(r["monster_set_id"]) > 0 or r["map_name"] not in names:
                 continue
             ranks = names[r["map_name"]]
+            if reused & set(ranks[min(ranks)]):
+                continue             # the mod keeps another room under the SNES map's number: room_sets
             snes = sorted(set(ranks[min(ranks)]))
             gained = [m for m in snes if R.enabled(self.mod, m) and not R.enabled(self.van, m)]
             if not gained:
@@ -902,6 +933,55 @@ class EncounterPorter:
             self.stats["maps: battles only in the mod (given a set)"] += 1
             self.log(f"encounters: PR map {r['id']} ({r['map_name']}) = SNES maps {snes}, battles only in the mod "
                      f"(pack {next(iter(qs))}): set {sid}, look of map {like[0]['id']}")
+
+    def room_sets(self, empty, s2p):
+        """A monster set for each room a mod's room step made (ff6snes.own_rooms) that has battles: the mod's pack
+        there, with the look and battle rules of the set the source room has, on the battle background the mod gave
+        the map (ground for a source room without battles too). A formation whose music carries on from the
+        field (formation flags byte 3 bit 7) gets no battle song, as the PR's own have none. The sets are in ROOM_SETS
+        ({PR map id: set}) for whoever writes the rooms' map.csv rows, and the rooms in GAINED_MAPS for their
+        encounter rate."""
+        import port_encounter_rates as R
+        import port_monster_ext as X
+        ROOM_SETS.clear()
+        rooms = {m: r for m, r in S.own_rooms(self.mod).items() if R.enabled(self.mod, m)}
+        if not rooms:
+            return
+        looks, maps, made = X.Looks(), {r["map_name"]: r for r in reversed(list(P.Table("map")))}, {}
+        plain = next(int(r["monster_set_id"]) for r in P.Table("map") if int(r["monster_set_id"]) > 0 and
+                     self.template(int(r["monster_set_id"]))["script_name"] in GENERIC_BATTLE_SCRIPTS)
+        of_pack = {}
+        for sid in sorted(s2p):
+            for p in packs_of(s2p, sid):
+                of_pack.setdefault(p, sid)
+        for m, room in sorted(rooms.items()):
+            q = self.mod.data[MAP_PACKS + m]
+            if q in empty or any(not formation(self.mod, f) for f in pack(self.mod, q)):
+                continue
+            ground = looks.map_background(self.mod, m)
+            for pr, source in room["pr"]:
+                if source:
+                    sid = int(maps[source]["monster_set_id"])
+                else:                   # drawn from a lookalike: the set of the vanilla pack fought in the room itself
+                    sid = of_pack.get(self.van.data[MAP_PACKS + room["source"]], 0) if R.enabled(self.van, room["source"]) else 0
+                template = dict(self.template(sid if sid > 0 else plain))
+                if ground and (sid <= 0 or looks.map_background(self.van, room["source"]) != ground):
+                    template["battle_background_asset_id"] = ground
+                key = (q, sid > 0) + tuple(template[c] for c in LOOK + RULES)
+                if key not in made:
+                    new = made[key] = ROOM_SET_BASE + 1 + len(made)
+                    if new in P.Table("monster_set").rows:
+                        raise ValueError(f"monster set {new} would overwrite one of the game's")
+                    row = self.ms.rows[new] = dict(self.ms[sid if sid > 0 else plain], id=str(new))
+                    for k, f in enumerate(pack(self.mod, q), 1):
+                        music = self.mod.data[FORMATION_AUX + 4 * f + 3] >> 4
+                        song = "0" if music & 8 else template["battle_bgm_asset_id"] if sid > 0 else \
+                            looks.music.get(music, looks.default_music)
+                        row[f"monster_set{k}"] = str(self.party_for(f, dict(template, battle_bgm_asset_id=song), LOOK + RULES))
+                    self.changed["monster_set"].add(new)
+                    self.stats["sets for the mod's own rooms"] += 1
+                ROOM_SETS[pr] = made[key]
+                GAINED_MAPS[pr] = [m]
 
     def look(self, sid, background=None):
         t = self.template(sid)
@@ -940,6 +1020,7 @@ class EncounterPorter:
             self.refilled[sid] = p2
             self.stats["sets refilled"] += 1
         self.place_sets = self.make_place_sets(s2p, vloc, bloc, empty)
+        self.room_sets(empty, s2p)
         self.party_odds()
         self.log(f"encounters: {dict(self.stats)}")
         return self.changed
@@ -956,6 +1037,7 @@ class EncounterPorter:
         world |= {s for z in made.get("world", {}).values() for by_set in z.values() for s in by_set.values()}
         maps |= {s for by_set in made.get("maps", {}).values() for s in by_set.values()}
         maps |= {int(r["monster_set_id"]) for r in self.map_rows.values()}   # sets given rooms the mod adds battles to
+        maps |= set(ROOM_SETS.values())
         for kind, sets in (("world", world), ("map", maps)):
             w = odds[kind]
             if tuple(w) == R.VANILLA_ODDS:

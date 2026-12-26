@@ -16,7 +16,7 @@ then send commands (each argument one command, replies printed in order):
 
 Commands: ping, help, state, newgame, slots, load [slot|party] [goto], skipmsg on|off, press <key> [hold frames],
 wait <frames>, warp <map> [point], script <name>, battle <party>, encount <party>, log,
-shot <file.png> [width [height]] [layers], shotinfo, title, idle <minutes>, quit, and a mod's own (for example party).
+shot <file.png> [width [height]] [layers] [world], shotinfo, title, idle <minutes>, quit, and a mod's own (for example party).
 newgame answers once the title took it (asked again every 1.5 s through the title's intro); title goes back to
 the title screen (the game's own MainGame.GotoTitle); idle <minutes> makes a game with no client quit by itself
 (tools/test_batch.py keeps a "warm" game up between batches that way). Any number of clients may be connected at

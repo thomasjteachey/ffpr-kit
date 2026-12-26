@@ -11,6 +11,7 @@ namespace PrKit
     //   { "weapons": { "<weapon id>": { "asset": "wp_ff6_sw01_c00",       the game's group it is made of
     //                                   "sprite": "Default_01",           (the group's sprite shown for Default_00)
     //                                   "colors": { "F6FFFF": "FF8000" }, (the sprite's colors -> the mod's)
+    //                                   "grade": "swap:...",              (a ColorGrade for the colors not named)
     //                                   "drawing": "1E", "palette": ["000000", ...8] } },
     //     "drawings": { "1E": { "Default_00": { "x": 0, "y": 0, "rows": ["..12", "0..3"] } } },
     //     "effects": { "<battle_effect_asset id>": an EffectLook }, "trails": { "<weapon id>": <the game's weapon id> } }
@@ -21,6 +22,7 @@ namespace PrKit
         public sealed class Look
         {
             public string Asset, Sprite, Drawing;
+            public ColorGrade Grade;
             public readonly Dictionary<int, int> Colors = new Dictionary<int, int>();   // rgb -> rgb
             public int[] Palette = Array.Empty<int>();
         }
@@ -49,6 +51,7 @@ namespace PrKit
                 if (w.Value.TryGetProperty("sprite", out var sprite)) look.Sprite = sprite.GetString();
                 if (w.Value.TryGetProperty("colors", out var colors))
                     foreach (var c in colors.EnumerateObject()) look.Colors[Rgb(c.Name)] = Rgb(c.Value.GetString());
+                if (w.Value.TryGetProperty("grade", out var grade)) look.Grade = ColorGrade.Parse(grade.GetString());
                 if (w.Value.TryGetProperty("drawing", out var drawing))
                 {
                     look.Drawing = drawing.GetString();
@@ -79,7 +82,7 @@ namespace PrKit
 
         // Whether the look changes this sprite at all.
         public bool Changes(Look look, string sprite) =>
-            look.Colors.Count > 0 || look.Drawing != null && Drawings.TryGetValue(look.Drawing, out var d) && d.ContainsKey(sprite);
+            look.Colors.Count > 0 || look.Grade != null || look.Drawing != null && Drawings.TryGetValue(look.Drawing, out var d) && d.ContainsKey(sprite);
 
         // The game's sprite (RGBA, rows from the bottom) as the look has it. The picture grows where a drawing leaves the
         // sprite's: Left and Bottom are the pixels added on those sides, for the pivot.
@@ -132,7 +135,9 @@ namespace PrKit
             foreach (var c in look.Colors)
                 if (Math.Abs((c.Key >> 16) - (rgb >> 16)) <= Near && Math.Abs((c.Key >> 8 & 255) - (rgb >> 8 & 255)) <= Near
                     && Math.Abs((c.Key & 255) - (rgb & 255)) <= Near) return c.Value;
-            return rgb;                                               // a color the mod left alone
+            if (look.Grade == null) return rgb;                       // a color the mod left alone
+            var to = look.Grade.Map((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+            return to.R << 16 | to.G << 8 | to.B;
         }
     }
 }

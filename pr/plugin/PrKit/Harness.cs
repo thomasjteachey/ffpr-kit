@@ -582,8 +582,8 @@ namespace PrKit
             if (!commands.ContainsKey("snesev")) Events.SnesEventRunner.Register();
 #endif
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
-            Add("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras " +
-                "('layers': each off-screen layer too) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
+            Register("shot", Shot, "shot <file.png> [width [height]] [layers] [world]: the game's picture to a PNG, drawn from its cameras, and a plugin's own screen over it " +
+                "('layers': each off-screen layer too; 'world': no canvases, only what the cameras that are on see) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
             Add("film", Film, "film <count> <every> <sheet.png> [width] [when <regex>]: count pictures, one each `every` frames, on one sheet " +
                 "(10 across): from now, or from the battle log line that matches. No arguments: how far it is (\"filmed\" once written)");
             Add("shotinfo", _ => ShotInfo(), "shotinfo: the screen, every camera (target, viewport), image showing a texture and root canvas (mode, camera): what shot draws");
@@ -970,6 +970,12 @@ namespace PrKit
                 return $"the field's state is {st}";
             return null;
         }
+
+        // a map's own script can run as long as the map with the player in control (map 112's sc_map_20160, map 119's
+        // sc_map_20170): such a one holds nothing up
+        internal static bool MapLongScript() =>
+            (MapScripts.Current ?? "").StartsWith("sc_map_", StringComparison.Ordinal) && Scene() == "field" &&
+            FieldState() == SubSceneManagerMainGame.State.Player;
 
         // the main game's sub-scene (Player = the player has the field; ChangeMap, FieldReady, Event, Message ...), null
         // when there's none or it can't be read
@@ -1508,17 +1514,78 @@ namespace PrKit
         //      (_MainGameTex + _OverlayTex) and the frame around it;
         //   3. canvases drawn straight to the screen, on top, through a camera of our own that sees
         //      only their layers (far from the map, so no world object gets in);
-        //   4. scaled to the size asked for (a width alone keeps the screen's shape), then the PNG.
+        //   4. a plugin's own screen (IMGUI, on no camera or canvas) if one is open (GuiPage). Unity makes no IMGUI pass in a
+        //      windowless run, so Paint makes one here, the way UI Toolkit does for an IMGUIContainer;
+        //   5. scaled to the size asked for (a width alone keeps the screen's shape), then the PNG.
         // 'layers' also writes each layer as <name>_layer<i>_<layer>.png (with its alpha).
         // The user, 2026-11-20: "use the PC to take screenshots" (of a mod's dialogue; never the desktop),
         // then "finish the screenshot command; we'll need that for later".
-        static string Shot(string[] a)
+        sealed class Picture
         {
-            if (a.Length < 1) return "error: shot <file.png> [width [height]] [layers]";
-            string path = a[0];
-            bool layers = a.Skip(1).Any(x => x.Equals("layers", StringComparison.OrdinalIgnoreCase));
+            public RenderTexture Rt;
+            public List<RenderTexture> Layers;
+            public int LayerCams, ScreenCams, Canvases;
+            public bool Page;           // a plugin's screen drew over it
+        }
+        static readonly List<(Func<bool> Open, Action Draw)> guiPages = new List<(Func<bool>, Action)>();
+        static ObjectGUIState guiState;
+        static Event guiEvent;              // kept: the engine holds its pointer
+
+        // a screen a plugin draws in its OnGUI: "shot" shows it too while it is open
+        public static void GuiPage(Func<bool> open, Action draw) => guiPages.Add((open, draw));
+
+        static void Paint(Action draw, RenderTexture rt)
+        {
+            var target = RenderTexture.active;
+            var ev = Event.current;
+            RenderTexture.active = rt;
+            GL.PushMatrix();
+            GL.LoadPixelMatrix(0, rt.width, rt.height, 0);
+            GUIUtility.BeginContainer(guiState ??= new ObjectGUIState());
+            try
+            {
+                Event.current = guiEvent = new Event { type = EventType.Repaint, mousePosition = new Vector2(-1000, -1000) };
+                GUIUtility.ResetGlobalState();
+                GUIClip.Internal_PushParentClip(Matrix4x4.identity, new Rect(0, 0, rt.width, rt.height));
+                try { draw(); }
+                finally { GUIClip.Internal_PopParentClip(); }
+            }
+            finally
+            {
+                GUIUtility.EndContainer();
+                if (ev != null) Event.current = ev;
+                else Event.s_Current = null;    // the setter takes no null
+                GL.PopMatrix();
+                RenderTexture.active = target;
+            }
+        }
+
+        static string Shot(string[] a, int tick)
+        {
+            if (a.Length < 1) return "error: shot <file.png> [width [height]] [layers] [world]";
+            Picture p = null;
+            try
+            {
+                p = Compose(canvases: !a.Skip(1).Any(x => x.Equals("world", StringComparison.OrdinalIgnoreCase)));
+                foreach (var (open, draw) in guiPages)
+                {
+                    if (!open()) continue;
+                    Paint(draw, p.Rt);
+                    p.Page = true;
+                }
+                return WriteShot(a, p);
+            }
+            catch (Exception e) { return $"error: {e.GetType().Name}: {e.Message}"; }
+            finally { if (p != null) Free(ref p.Rt); }
+        }
+
+        // canvases false: only what the cameras that are on see. A scene the game shows with its UI camera off (a title's
+        // demo) is otherwise covered by the windows left open under it.
+        static Picture Compose(bool canvases = true)
+        {
             int sw = Math.Max(16, Screen.width), sh = Math.Max(16, Screen.height);
             var rt = new RenderTexture(sw, sh, 24);
+            bool done = false;
             var restore = new List<(Canvas canvas, RenderMode mode, Camera cam, float plane)>();
             GameObject temp = null;
             try
@@ -1526,7 +1593,7 @@ namespace PrKit
                 // cameras the active canvases draw through (a disabled one among them is rendered by hand)
                 var canvasCams = new HashSet<IntPtr>();
                 foreach (var cv in Object.FindObjectsOfType<Canvas>())
-                    if (cv != null && cv.isRootCanvas && cv.enabled && cv.gameObject.activeInHierarchy && cv.worldCamera != null)
+                    if (canvases && cv != null && cv.isRootCanvas && cv.enabled && cv.gameObject.activeInHierarchy && cv.worldCamera != null)
                         canvasCams.Add(cv.worldCamera.Pointer);
                 var cams = new List<Camera>();
                 foreach (var c in Resources.FindObjectsOfTypeAll<Camera>())
@@ -1567,7 +1634,7 @@ namespace PrKit
                 // 3. canvases drawn straight to the screen
                 var overlayCanvases = new List<Canvas>();
                 foreach (var cv in Object.FindObjectsOfType<Canvas>())
-                    if (cv != null && cv.isRootCanvas && cv.enabled && cv.gameObject.activeInHierarchy && cv.renderMode == RenderMode.ScreenSpaceOverlay)
+                    if (canvases && cv != null && cv.isRootCanvas && cv.enabled && cv.gameObject.activeInHierarchy && cv.renderMode == RenderMode.ScreenSpaceOverlay)
                         overlayCanvases.Add(cv);
                 if (overlayCanvases.Count > 0)
                 {
@@ -1596,42 +1663,48 @@ namespace PrKit
                     ui.Render();
                     ui.targetTexture = null;
                 }
-                // 4. the PNG (and the layers)
-                var nums = a.Skip(1).Where(x => int.TryParse(x, out _)).Select(int.Parse).ToList();
-                int ow = nums.Count > 0 ? Math.Max(16, nums[0]) : sw;
-                int oh = nums.Count > 1 ? Math.Max(16, nums[1]) : (int)Math.Round((double)ow * sh / sw);
-                var outRt = rt;
-                if (ow != sw || oh != sh)
-                {
-                    outRt = new RenderTexture(ow, oh, 0);
-                    Graphics.Blit(rt, outRt);
-                }
-                bool blank = false;
-                if (filming) FilmFrame(outRt); else File.WriteAllBytes(path, Png(outRt, out blank));
-                if (outRt != rt) Free(ref outRt);
-                var notes = new List<string>();
-                if (layers)
-                {
-                    string stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", Path.GetFileNameWithoutExtension(path));
-                    for (int i = 0; i < layerRts.Count; i++)
-                    {
-                        string lp = $"{stem}_layer{i}_{layerRts[i].name}.png";
-                        File.WriteAllBytes(lp, Png(layerRts[i], out _, alpha: true));
-                        notes.Add(Path.GetFileName(lp));
-                    }
-                }
-                return $"shot {path}: {ow}x{oh} from {sw}x{sh}{(blank ? " (one colour: a fade, or nothing drawn)" : "")}; {offCams} layer cameras into " +
-                       $"{layerRts.Count} layers, {screenCams} screen cameras, {overlayCanvases.Count} screen canvases" +
-                       (notes.Count > 0 ? "; " + string.Join(", ", notes) : "");
+                done = true;
+                return new Picture { Rt = rt, Layers = layerRts, LayerCams = offCams, ScreenCams = screenCams, Canvases = overlayCanvases.Count };
             }
-            catch (Exception e) { return $"error: {e.GetType().Name}: {e.Message}"; }
             finally
             {
                 foreach (var (cv, mode, cam, plane) in restore)
                     if (cv != null) { cv.renderMode = mode; cv.worldCamera = cam; cv.planeDistance = plane; }
                 if (temp != null) Object.Destroy(temp);
-                Free(ref rt);
+                if (!done) Free(ref rt);
             }
+        }
+
+        // the PNG (and the layers)
+        static string WriteShot(string[] a, Picture p)
+        {
+            string path = a[0];
+            int sw = p.Rt.width, sh = p.Rt.height;
+            var nums = a.Skip(1).Where(x => int.TryParse(x, out _)).Select(int.Parse).ToList();
+            int ow = nums.Count > 0 ? Math.Max(16, nums[0]) : sw;
+            int oh = nums.Count > 1 ? Math.Max(16, nums[1]) : (int)Math.Round((double)ow * sh / sw);
+            var outRt = p.Rt;
+            if (ow != sw || oh != sh)
+            {
+                outRt = new RenderTexture(ow, oh, 0);
+                Graphics.Blit(p.Rt, outRt);
+            }
+            File.WriteAllBytes(path, Png(outRt, out bool blank));
+            if (outRt != p.Rt) Free(ref outRt);
+            var notes = new List<string>();
+            if (a.Skip(1).Any(x => x.Equals("layers", StringComparison.OrdinalIgnoreCase)))
+            {
+                string stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", Path.GetFileNameWithoutExtension(path));
+                for (int i = 0; i < p.Layers.Count; i++)
+                {
+                    string lp = $"{stem}_layer{i}_{p.Layers[i].name}.png";
+                    File.WriteAllBytes(lp, Png(p.Layers[i], out _, alpha: true));
+                    notes.Add(Path.GetFileName(lp));
+                }
+            }
+            return $"shot {path}: {ow}x{oh} from {sw}x{sh}{(blank ? " (one colour: a fade, or nothing drawn)" : "")}; {p.LayerCams} layer cameras into " +
+                   $"{p.Layers.Count} layers, {p.ScreenCams} screen cameras, {p.Canvases} screen canvases{(p.Page ? ", a plugin's screen" : "")}" +
+                   (notes.Count > 0 ? "; " + string.Join(", ", notes) : "");
         }
 
         static void Clear(RenderTexture t)
@@ -1832,12 +1905,8 @@ namespace PrKit
             var script = Last.Interpreter.Integrator.Instance;
             if (MapScripts.MainCoreAlive(script))
             {
-                // a map's own script can run as long as the map with the player in control (map 112's sc_map_20160,
-                // map 119's sc_map_20170): "map script", so a wait for a free field (`(?!.*; script )`) isn't held by it
-                string name = script.scriptName ?? "";
-                bool mapLong = name.StartsWith("sc_map_", StringComparison.Ordinal) && Scene() == "field" &&
-                               FieldState() == SubSceneManagerMainGame.State.Player;
-                sb.Append(mapLong ? $"; map script {name}" : $"; script {name}");
+                // "map script", so a wait for a free field (`(?!.*; script )`) isn't held by it
+                sb.Append(MapLongScript() ? $"; map script {script.scriptName}" : $"; script {script.scriptName}");
             }
             sb.Append($"; messages {(SkipMessages ? "skipped" : "shown")}");
             // the main game's sub-scene (Player: the player has the field); after "messages" so older patterns still match

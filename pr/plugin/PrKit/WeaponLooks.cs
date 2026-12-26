@@ -14,6 +14,7 @@ namespace PrKit
     // position and sound are the game's; each weapon id has its own picture, whatever others share the asset.
     //
     //   var looks = WeaponLooks.Install(harmony, file);     once, in the plugin's Load; null: no file
+    //   WeaponLooks.Use(harmony, file);                     again each time it changes (a seed's; null: the game's own)
     //   EffectLooks.Install(harmony, WeaponLooks.HitEffects(), folder)   the hits' colors, with the mod's other effects
     //
     // A weapon's sprites come from its LoadWeaponAsset, made by BattleWeapon.Init: what that hands out is replaced.
@@ -22,22 +23,30 @@ namespace PrKit
         static WeaponPictures pictures;
         static readonly Dictionary<IntPtr, int> weapons = new Dictionary<IntPtr, int>();        // loader -> weapon id
         static readonly Dictionary<(int, string), Sprite> made = new Dictionary<(int, string), Sprite>();
-        static bool inside;
+        static bool inside, hooked;
         public static string Last = "none";
         public static int Made;
 
         public static WeaponPictures Install(Harmony h, string file)
         {
-            if (pictures != null) return pictures;
-            if (file == null || !File.Exists(file)) return null;
-            WeaponPictures read;
-            try { read = WeaponPictures.Parse(File.ReadAllText(file)); }
-            catch (Exception e) { Kit.Warn($"[weapon looks] {Path.GetFileName(file)}: {e.Message}"); return null; }
-            bool ok = Hooks.Patch(h, typeof(BattleWeapon), nameof(BattleWeapon.Init), typeof(WeaponLooks), postfix: nameof(Ready))
+            if (pictures == null) Use(h, file);
+            return pictures;
+        }
+
+        public static void Use(Harmony h, string file)
+        {
+            made.Clear();
+            weapons.Clear();
+            WeaponPictures read = null;
+            try { if (file != null && File.Exists(file)) read = WeaponPictures.Parse(File.ReadAllText(file)); }
+            catch (Exception e) { Kit.Warn($"[weapon looks] {Path.GetFileName(file)}: {e.Message}"); }
+            pictures = read;
+            if (read == null || read.Looks.Count == 0 && hooked) return;
+            bool ok = hooked || Hooks.Patch(h, typeof(BattleWeapon), nameof(BattleWeapon.Init), typeof(WeaponLooks), postfix: nameof(Ready))
                 & Hooks.Patch(h, typeof(LoadWeaponAsset), nameof(LoadWeaponAsset.GetSprite), typeof(WeaponLooks), postfix: nameof(Shown), args: new[] { typeof(int) })
                 & Hooks.Patch(h, typeof(LoadWeaponAsset), nameof(LoadWeaponAsset.GetSprite), typeof(WeaponLooks), postfix: nameof(Shown), args: new[] { typeof(string) });
             Kit.Info($"[weapon looks] {read.Looks.Count} weapons in the mod's colors, {read.Drawings.Count} drawings{(ok ? "" : " (not hooked)")}");
-            return pictures = read;
+            hooked = true;
         }
 
         // The hits' colors, as EffectLooks takes them.
@@ -55,7 +64,7 @@ namespace PrKit
             try
             {
                 var loader = __instance?.loadWeaponAsset;
-                if (loader == null) return;
+                if (loader == null || pictures == null) return;
                 if (weapons.Count > 256) weapons.Clear();     // loaders of battles long over
                 if (pictures.Looks.ContainsKey(__0)) weapons[loader.Pointer] = __0;
                 else weapons.Remove(loader.Pointer);          // a new loader where an old one was

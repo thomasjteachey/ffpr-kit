@@ -87,6 +87,17 @@ SNES_CMD = {0: 1, 1: 3, 2: 7, 3: 9, 4: 9, 5: 10, 6: 11, 7: 12, 8: 13, 9: 14, 10:
             27: 28, 28: 29, 29: 26}
 
 
+def port_starting_gear(cv, cb, row, changed):
+    """The slots of a character's starting equipment the mod changed."""
+    # SNES order rhand, lhand, head, body, relic, relic; the PR's content_id1-6 is rhand, lhand,
+    # body, head, relic, relic, and an empty slot is its own "empty" item (93 hands, 198 body,
+    # 199 head, 200 relics), not 0
+    for k, (iv, ib) in enumerate(zip(cv.equip, cb.equip)):
+        if iv != ib:
+            slot = PR_EQUIP_SLOT[k]
+            setv(row, f"content_id{slot}", M.item_content(ib) if ib != 0xff else PR_EMPTY_SLOT[slot], changed)
+
+
 def pr_commands(snes, vanilla_pr, unknown):
     """SNES command list -> PR command_id1..6, keeping the PR's shape: Attack, the
     hidden Magitek slot (if the character had it), specials, Magic (if the PR gave
@@ -115,7 +126,8 @@ def port_characters(van, mod, tables, messages=None):
     hp_b, mp_b = mod.b(GROWTH_HP, 98), mod.b(GROWTH_MP, 98)
     # A seed may start every character at one level (C0/9FC6, the immediate of its level init) with no
     # variation (it zeroes the level factors); the PR's start them at 1-3
-    start_level = mod.data[0x9FC6] if seed_rules.now().start_level and 1 <= mod.data[0x9FC6] <= 99 else None
+    seed = seed_rules.now()
+    start_level = seed.first_level or (mod.data[0x9FC6] if seed.start_level and 1 <= mod.data[0x9FC6] <= 99 else None)
     exp_at = {int(r["lv"]): int(r["total_exp"]) for r in P.Table("exp_table") if r["group_id"] == "1"}
     for cv, cb in zip(S.characters(van)[:16], S.characters(mod)[:16]):
         row = cs[M.character(cb.id)]
@@ -134,13 +146,7 @@ def port_characters(van, mod, tables, messages=None):
         setv(row, "magic_evasion_rate", cb.mblock, changed)
         setv(row, "hp", cb.hp + sum(hp_b[:lv - 1]), changed)
         setv(row, "mp", cb.mp + sum(mp_b[:lv - 1]), changed)
-        # SNES order rhand, lhand, head, body, relic, relic; the PR's content_id1-6 is rhand, lhand,
-        # body, head, relic, relic, and an empty slot is its own "empty" item (93 hands, 198 body,
-        # 199 head, 200 relics), not 0
-        for k, (iv, ib) in enumerate(zip(cv.equip, cb.equip)):
-            if iv != ib:
-                slot = PR_EQUIP_SLOT[k]
-                setv(row, f"content_id{slot}", M.item_content(ib) if ib != 0xff else PR_EMPTY_SLOT[slot], changed)
+        port_starting_gear(cv, cb, row, changed)
         if cv.commands != cb.commands:
             unknown = Counter()
             vpr = [int(row[f"command_id{k}"]) for k in range(1, 7)]
@@ -152,11 +158,14 @@ def port_characters(van, mod, tables, messages=None):
         if messages is not None and cb.name and cb.name.lower() != cv.name.lower():
             messages[f"MSG_CHAR_NAME_{cb.id + 1:02d}"] = cb.name
     # profile.guest_commands (a mod's `o`): the guests' commands too (SNES 16-27: Ghosts, Moogles, ...;
-    # PR rows 17-28), commands only
-    if getattr(PROFILE, "guest_commands", False):
+    # PR rows 17-28); profile.guest_gear: their starting equipment
+    guest_gear, guest_commands = (getattr(PROFILE, f"guest_{k}", False) for k in ("gear", "commands"))
+    if guest_gear or guest_commands:
         for cv, cb in zip(S.characters(van)[16:28], S.characters(mod)[16:28]):
             row = cs.rows.get(M.character(cb.id))
-            if row is None or cv.commands == cb.commands:
+            if row is not None and guest_gear:
+                port_starting_gear(cv, cb, row, changed)
+            if row is None or not guest_commands or cv.commands == cb.commands:
                 continue
             unknown = Counter()
             vpr = [int(row[f"command_id{k}"]) for k in range(1, 7)]
@@ -246,6 +255,9 @@ def port_items(van, mod, tables, jobs):
         divisor = seed_rules.now().sell_divisor
         setv(row, "sell", price // divisor if divisor else 0, ch)
         if table == "item":
+            for kind, flag in (("battle", ITEM_BATTLE), ("menu", ITEM_MENU)):       # a use the mod took away
+                if iv.raw[0] & flag and not ib.raw[0] & flag:
+                    setv(row, f"{kind}_function_group_id", 0, ch)
             continue
         if table == "weapon":
             setv(row, "attack", ib.power, ch)
@@ -1229,6 +1241,8 @@ def follow_moved_tables(profile):
     for t, why in problems:
         log(f"  NOT FOLLOWED {t}: {why}")
     if copied or layout:
+        if id(mod) in S.EXTENDED and S.EXTENDED[id(mod)].get("_image") is mod:   # what the profile said of its image
+            S.extend(image, **{k: v for k, v in S.EXTENDED[id(mod)].items() if k != "_image"})
         S.MEMORY[key] = image
         layout["_image"] = image
         S.LAYOUT[id(image)] = layout
@@ -1626,7 +1640,8 @@ def _main(profile):
     # the game's counting rules the ROM changed (data/snes_native_counters.json)
     native = tuple(port_native_counters.port(profile.rom, OUT, log))
     # SNES bits the remaster keeps natively (a battle rule, an important item): data/snes_native_bits.json
-    native += tuple(port_native_bits.port(profile.rom, OUT, log))
+    if getattr(profile, "native_bits", True):
+        native += tuple(port_native_bits.port(profile.rom, OUT, log))
     bind_events(profile, native)
     # what the port kept from its templates or left behind (tools/port_misses.py): the list a gate compares
     port_misses.finish(OUT, profile.mod_name, sp, tables, log, M, P)
