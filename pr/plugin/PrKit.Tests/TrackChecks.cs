@@ -38,6 +38,25 @@ static class TrackChecks
 
     static string Page(PortChecks p) => string.Join("\n", p.CheckRows().Select(r => r.Header ? "# " + r.Label : (r.Dim ? "- " : "") + r.Label + (r.Value != "" ? " = " + r.Value : "")));
 
+    // a multiworld's view: each place by its address, a chest by its treasure flags; no page lists the chests
+    public static void Chests()
+    {
+        var p = PortChecks.Parse("""
+            {"checks": [{"slot": 1, "address": 12647090, "flags": []}, {"slot": 2, "address": 12647092, "flags": [7]}],
+             "chests": [{"chest": 0, "address": 13710866, "flags": [4], "place_text": "Cave"}, {"chest": 1, "address": 13710870, "flags": [5, 6]}]}
+            """);
+        p.Record = new TrackRecord { Whole = true };
+        var flags = new HashSet<int> { 6 };
+        p.Flag = flags.Contains;
+        Eq("12647090,12647092", string.Join(",", p.Checks.Select(c => c.Address)), "the checks' addresses");
+        Eq("13710866 False, 13710870 True", string.Join(", ", p.Chests.Select(c => $"{c.Address} {p.Opened(c)}")), "the chests");
+        Eq(false, p.Taken(p.Checks[1]), "a check the game keeps in a chest, unopened");
+        flags.Add(7);
+        Eq(true, p.Taken(p.Checks[1]), "and opened");
+        Eq(3, p.CheckRows().Count, "rows: a header and two checks");
+        Eq(0, Data(true, Start).Chests.Count, "a port from before the chests were listed");
+    }
+
     public static void Hidden()
     {
         // a new game, and a save from before the record: neither names a reward, in a row's text or its help

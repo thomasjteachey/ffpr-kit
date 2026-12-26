@@ -28,16 +28,22 @@ namespace PrKit.Events
             public string Name;                // the mod's name for it, else "Check n" by its order in its place
             public string Reward, RewardText;  // what the seed put there: ask MayShowReward first
             public (int Bit, bool On)[] Marks = Array.Empty<(int, bool)>();   // story bits only the taking of it writes
+            public int Address = -1;                       // where its reward is in the SNES mod: what other tools call the check
+            public int[] Flags = Array.Empty<int>();       // the treasure flags of the chest the game keeps it in, if it does
         }
+        // a chest of the SNES game the port has too: no row of the pages, for a reader that counts every place (a multiworld)
+        public sealed class Chest { public int Index, Address = -1; public int[] Flags = Array.Empty<int>(); public Place Place; }
         public sealed class World { public string Name; public int PrMap = -1; public List<string> KeyItems = new List<string>(); }
 
         public readonly List<KeyItem> KeyItems = new List<KeyItem>();
         public readonly List<Check> Checks = new List<Check>();
         public readonly List<World> Worlds = new List<World>();
+        public readonly List<Chest> Chests = new List<Chest>();
         // where the event code hands out some other check's reward (a choice of key items, say): that takes no check
         public readonly HashSet<int> Copies = new HashSet<int>();
         public TrackRecord Record = new TrackRecord();
         public Func<int, bool> Bit = b => false;     // the story bits as they are now
+        public Func<int, bool> Flag = f => false;    // the treasure flags
         public Func<string, string, string> TextOf = (key, english) => english ?? "";    // a system-text key's words, else the English
 
         public static PortChecks Parse(string json)
@@ -58,6 +64,13 @@ namespace PrKit.Events
                     Name = Str(c, "name"), Reward = Str(c, "reward"), RewardText = Str(c, "reward_text"),
                     Marks = Arr(c, "marks").Where(m => m.ValueKind == JsonValueKind.Array && m.GetArrayLength() == 2)
                                            .Select(m => (m[0].GetInt32(), m[1].GetInt32() != 0)).ToArray(),
+                    Address = Int(c, "address"), Flags = Arr(c, "flags").Select(f => f.GetInt32()).ToArray(),
+                });
+            foreach (var c in Arr(root, "chests"))
+                p.Chests.Add(new Chest
+                {
+                    Index = Int(c, "chest"), Address = Int(c, "address"), Flags = Arr(c, "flags").Select(f => f.GetInt32()).ToArray(),
+                    Place = new Place { Key = Str(c, "place"), Text = Str(c, "place_text") },
                 });
             // no name of its own (a port that gives none, or one made before they had any): by its order in the place
             foreach (var place in p.Checks.GroupBy(c => c.Place.Key ?? c.Place.Text ?? ""))
@@ -90,9 +103,11 @@ namespace PrKit.Events
         public bool? Taken(Check c)
         {
             if (Record.Taken.Contains(c.Slot)) return true;
-            if (c.Marks.Any(m => Bit(m.Bit) == m.On)) return true;
+            if (c.Marks.Any(m => Bit(m.Bit) == m.On) || c.Flags.Any(Flag)) return true;
             return Record.Whole || c.Marks.Length > 0 ? false : (bool?)null;
         }
+
+        public bool Opened(Chest c) => c.Flags.Any(Flag);
 
         public bool MayShowReward(Check c) => Taken(c) == true;
         public string RewardText(Check c) => TextOf(c.Reward, c.RewardText);
