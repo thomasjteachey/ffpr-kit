@@ -172,15 +172,18 @@ The walker ends every battle itself: it asks what an event leaves, not whether i
 follows, a part that stays invisible, a battle script that holds the end, a reward that comes twice all pass it.
 `tools/audit/fights.py` plays the same cases from the same triggers and leaves the battle alone.
 
-    python -B tools/cd_fights.py [--only SEED ...] [--fight KEY ...] [--whole N] [--every] [--machine laptop+cd]
+    python -B tools/cd_fights.py [--only SEED ...] [--fight KEY ...] [--whole N] [--beside SEED ...] [--every]
+                                 [--machine laptop+cd]
     python -B tools/cd_fights.py --flee [--fight KEY ...]              the party runs, wherever it may
     python -B tools/cd_fights.py --lose --fight KEY ...                it falls: one launch per fight, then a New Game
     python -B tools/cd_fights.py --only SEED --read RUN.log ...        judge a run's log again
+    python -B tools/cd_fights.py --data [--only SEED ...]              no game: the monsters' data against the seed's ROM
 
 - **What it plays**: each event a trigger, an item or the New Game starts that fights (events that do the same count
   once, `--every` plays them all), a battle group's rarer formation as a case of its own, every monster-in-a-box, and
   the rarer formation of a box (put straight into a battle). The first `--whole` seeds in full; a later seed only the
-  line-ups no earlier one had, since its porter and its battle scripts are the same.
+  line-ups no earlier one had, since its porter and its battle scripts are the same. `--beside SEED` names seeds
+  played before: only what they don't have.
 - **How**: the mod's script gives the party (Career Day: four of level 99, a Ragnarok each). They fight by auto battle
   under `keepalive fit`, the frame clock at `turbo 4`. The monsters keep their own HP and nothing ends the battle but
   the game. An event the game doesn't come back from (the last fight, its ending) is the last of its launch, played to
@@ -195,6 +198,8 @@ follows, a part that stays invisible, a battle script that holds the end, a rewa
 - **What is a fault** (`fights.judge`): another party or other monsters than the port's; a living monster undrawn or
   off the picture for 3 s; an end other than a win; the event's end against the SNES's record of it
   (`walker.against_snes`); a reward that came more than once; a party that can't walk afterwards.
+- **What a picture can't show**: a boss's stats. `--data` runs the column audit (`tools/audit/ff5.py`) over the seeds'
+  monsters: the first port kept the game's attack count on 79 of a seed's bosses, and nobody had noticed.
 - **Results**: `build/audit/fights/results.json`, `fights.md` (the table), `shots/<seed>/<case>.png`.
 
 ## The remaster's own events in a room the mod owns

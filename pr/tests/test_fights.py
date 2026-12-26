@@ -13,7 +13,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools"))
-from audit import fights  # noqa: E402
+from audit import ff5, fights  # noqa: E402
 
 ROOM = "Map_1_1"
 TABLES = {
@@ -187,6 +187,28 @@ class Fights(unittest.TestCase):
         seen = {"walk": [], "fights": [fight(party=10)], "step": "", "errors": [], "under": None}
         row = fights.row_of(self.seed, case, seen, [], [])
         self.assertIn("| event 100 (and 1 that do the same) | A Cave (Map_1_1) | Goblin x2 | - | 30 s | good |", fights.table([row]))
+
+
+
+class MonsterData(unittest.TestCase):
+    """ff5.audit: a stat the porter never wrote is a finding on every boss the mod gave another one."""
+
+    def ports(self, ported):
+        ids = SimpleNamespace(monster=lambda i: i + 1)
+
+        def game(mult):
+            stats = [{**dict.fromkeys(ff5.STATS, 0), "hp": 100 + 3 * i, "attack_mult": mult.get(i, i % 7)} for i in range(40)]
+            return SimpleNamespace(monsters=lambda: [SimpleNamespace(id=i, props=p, gfx=bytes(5)) for i, p in enumerate(stats)])
+        rows = {i + 1: {"id": str(i + 1), "hp": str(100 + 3 * i), "attack_count": str(i % 7)} for i in range(40)}
+        new = {k: {**r, **ported.get(k, {})} for k, r in rows.items()}
+        port = SimpleNamespace(text=lambda _n: {}, vanilla_table=lambda _t: rows, table=lambda _t: new)
+        return ff5.audit(game({}), lambda _p: game({5: 60}), ids)(port)
+
+    def test_a_stat_left_behind(self):
+        found = self.ports({})
+        self.assertEqual([(f["detail"]["row"], f["detail"]["column"], ff5.field_name(f)) for f in found],
+                         [(6, "attack_count", "attack_mult")])
+        self.assertEqual(self.ports({6: {"attack_count": "60"}}), [])
 
 
 if __name__ == "__main__":

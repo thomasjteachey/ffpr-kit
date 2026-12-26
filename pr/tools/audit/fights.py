@@ -66,8 +66,10 @@ def names(seed, ids):
 
 
 def signature(seed, party):
-    """What makes two ports' parties the same fight: the party, its monsters, its script."""
-    return int(party), tuple(line_up(seed, party)), script_of(seed, party)
+    """What makes two ports' parties the same fight: the party, its monsters and their pictures, its script."""
+    looks = seed.table("monster")
+    return (int(party), tuple((m, (looks.get(m) or {}).get("monster_asset_id")) for m in line_up(seed, party)),
+            script_of(seed, party))
 
 
 def boxes(seed):
@@ -377,18 +379,23 @@ def table(rows):
 
 
 def run(profile, workshop, machine, image_of, cache, party, only=None, wanted=None, dll=None, dry=False, ends=None,
-        every=False, whole=1, per_launch=60, read=None, say=print, turbo=4, way="win"):
+        every=False, whole=1, per_launch=60, read=None, say=print, turbo=4, way="win", beside=()):
     """Every port's battles, port by port: the first `whole` ports in full, a later one only the line-ups no earlier one
     had. party: the steps that make the party. ends(seed, ev, event): the game doesn't come back from this event.
     wanted: case keys (or their beginnings) to play, nothing else. read: run logs to judge again instead of playing.
-    way: how the battles are to end (batch): "win", "flee" (only those the party may run from), "lose"."""
+    way: how the battles are to end (batch): "win", "flee" (only those the party may run from), "lose". beside: ports
+    whose battles were played before: every port here plays only the line-ups they don't have."""
     from . import gate
     work = os.path.join(profile.work, "fights")
     os.makedirs(work, exist_ok=True)
     kept_path = os.path.join(work, "results.json")
-    kept = json.load(open(kept_path, encoding="utf-8")) if os.path.exists(kept_path) else {}
+    kept = {}
     kit_plugin = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "plugin", "PrKit")
     known, stats = set(), []
+    for folder in gate.seeds(profile, beside) if beside else ():
+        port = profile.open(folder)
+        known |= {signature(port, p) for c in cases(port)[0] for p in c["parties"]}
+        whole = 0
     for at, folder in enumerate(gate.seeds(profile, only)):
         port = profile.open(folder)
         ev = Events(port)
@@ -470,6 +477,9 @@ def run(profile, workshop, machine, image_of, cache, party, only=None, wanted=No
             n[r["result"]] += 1
             say(f"  {c['key']} [{c['id']}] {r['monsters']}: {r['result']} ({', '.join(f'{x:.0f}' for x in r['game'])} s of game, "
                 f"{', '.join(f'{x:.0f}' for x in r['secs'])} s)" + "".join(f"\n      FAULT {b}" for b in bad) + "".join(f"\n      {x}" for x in notes))
+        if os.path.exists(kept_path):       # another run may have written its own in the meantime
+            with open(kept_path, encoding="utf-8") as f:
+                kept = {**json.load(f), **kept}
         with open(kept_path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(kept, f, indent=1)
         say(f"fights: {port.name}: " + ", ".join(f"{v} {k}" for k, v in sorted(n.items())) + f" in {time.time() - t:.0f} s" +
