@@ -38,6 +38,9 @@ namespace PrKit.Ff5
         static string Run(string[] args)
         {
             if (args.Length != 1 || args[0].Length < 2 || !int.TryParse(args[0].Substring(1), out int who)) return Command + ": +ID or -ID";
+            // a game saved with an earlier port can have both of them there, on somebody else's place
+            var places = PartyRecords.Places();
+            if (places.Contains(Galuf) && places.Contains(Krile)) Native.SecededCharacter(Galuf, false);
             string did = args[0][0] == '+' ? Join(who) : Leave(who);
             return $"{Command} {args[0]}: {did}; party {string.Join(",", PartyRecords.Places())}";
         }
