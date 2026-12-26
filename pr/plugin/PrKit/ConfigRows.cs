@@ -25,7 +25,8 @@ namespace PrKit
     // commandList; InitializeCommandList sets each up (SetCommandUseType: its name and kind;
     // SetCommandNameList: its choices and the current one, targetIndex); Left/Right
     // (SwitchArrowSelectTypeProcess) steps targetIndex and the game's own class applies a type it knows
-    // (one it doesn't: nothing, so these hooks do it all); SwitchDescriptionText is the help line.
+    // (one it doesn't: nothing, so these hooks do it all); SwitchDescriptionText is a row's help line, and
+    // SetDescriptionText the one of a choice (by targetIndex), for the game's rows whose choices have each their own.
     // First used for a mod's Encounters On/Off (madsiur's option for a mod's config menu).
     public static class ConfigRows
     {
@@ -79,7 +80,8 @@ namespace PrKit
             if (Patch(h, Find(game, "SetCommandNameList", 1), postfix: nameof(Names_Postfix))) n++;
             if (Patch(h, Find(game, "SwitchArrowSelectTypeProcess", 2), postfix: nameof(Arrow_Postfix))) n++;
             if (Patch(h, Find(game, "SwitchDescriptionText", 2), postfix: nameof(Describe_Postfix))) n++;
-            Kit.Info($"[config] {n} of 5 Config menu hooks on {game.FullName} for {Kit.ModName}'s rows");
+            if (Patch(h, Find(game, "SetDescriptionText", 2), postfix: nameof(DescribeChoice_Postfix))) n++;
+            Kit.Info($"[config] {n} of 6 Config menu hooks on {game.FullName} for {Kit.ModName}'s rows");
         }
 
         static bool Patch(Harmony h, MethodBase m, string prefix = null, string postfix = null)
@@ -238,15 +240,25 @@ namespace PrKit
             catch (Exception e) { Hooks.WarnOnce("config.arrow", e); }
         }
 
-        public static void Describe_Postfix(Menu __instance, ConfigCommandType __0, int __1, ref string __result)
+        public static void Describe_Postfix(Menu __instance, ConfigCommandType __0, ref string __result)
         {
             try
             {
-                foreach (var w in reworded) if (w.Type == (int)__0 && w.Index == __1) __result = w.Help;
                 var cr = Ours((int)__0);
                 if (cr != null) __result = cr.Help;
             }
             catch (Exception e) { Hooks.WarnOnce("config.describe", e); }
+        }
+
+        // the game's both shows the line and returns it
+        public static void DescribeChoice_Postfix(Menu __instance, ConfigCommandType __0, int __1, ref string __result)
+        {
+            try
+            {
+                foreach (var w in reworded)
+                    if (w.Type == (int)__0 && w.Index == __1) __instance.SetDescriptionText(__result = w.Help);
+            }
+            catch (Exception e) { Hooks.WarnOnce("config.choice", e); }
         }
 
         static string Msg(string key, string fallback)

@@ -21,8 +21,15 @@ namespace PrKit
             foreach (var t in UnityEngine.Object.FindObjectsOfType<Text>())
                 if (t != null && t.enabled && !string.IsNullOrWhiteSpace(t.text) && t.color.a > 0.05f && Place(t.rectTransform, out var at))
                     parts.Add((at.x, at.y, Regex.Replace(t.text, "<[^>]*>|\\s+", " ").Trim()));
+            var cursors = new List<(float X, float Y, string Text)>();
             foreach (var c in UnityEngine.Object.FindObjectsOfType<Last.UI.Cursor>())
-                if (c != null && c.image != null && c.image.enabled && Place(c.image.rectTransform, out var at)) parts.Add((at.x, at.y, ">"));
+                if (c != null && c.image != null && c.image.enabled && Place(c.image.rectTransform, out var at)) cursors.Add((at.x, at.y, ">"));
+            // a cursor's picture hangs below the line it points at: it goes with the nearest text from its middle up
+            foreach (var c in cursors)
+            {
+                var above = parts.Where(p => p.Text != ">" && p.Y >= c.Y - SameRow).OrderBy(p => p.Y).Take(1).ToList();
+                parts.Add((c.X, above.Count > 0 ? above[0].Y : c.Y, ">"));
+            }
             var rows = new List<string>();
             foreach (var p in parts.OrderByDescending(p => p.Y))
             {

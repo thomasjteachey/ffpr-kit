@@ -20,7 +20,7 @@ namespace PrKit
     //   fixture name ID NAME                 a character's name, as the naming window would set it
     //   fixture spells                       the spells the party has learned, as the game keeps them (read only)
     //   fixture optimize ID|party            the game's own Optimize (SetStrongestEquip) from the inventory
-    //   fixture job ID JOB                   a job released and taken (ReleaseJob + SwitchJob; FF V)
+    //   fixture job ID JOB [LEVEL]           a job released and taken (ReleaseJob + SwitchJob; FF V), at that job level
     //   fixture jobs                         the released jobs (the game's list: crystals, events; read only)
     //   fixture learn ID ABILITY [...]       abilities learned (OwnedCharacterClient.LearningAbility)
     //   fixture abilities ID|party           the learned abilities as the game keeps them (read only)
@@ -250,7 +250,9 @@ namespace PrKit
                 }
                 case "job":
                 {
-                    if (a.Length != 3 || !int.TryParse(a[2], out int job)) return "error: fixture job ID JOB";
+                    int level = 0;
+                    if (a.Length < 3 || a.Length > 4 || !int.TryParse(a[2], out int job) || (a.Length > 3 && !int.TryParse(a[3], out level)))
+                        return "error: fixture job ID JOB [LEVEL]";
                     var who = Pick(a[1]);
                     if (who == null || who.Count == 0) return $"error: no owned character {a[1]}";
                     // released as a crystal releases it (the game's list of released jobs), then taken
@@ -260,7 +262,12 @@ namespace PrKit
                     bool known = false;
                     foreach (var j in released) if (j != null && j.Id == job) known = true;
                     if (!known) released.Add(master);
-                    foreach (var c in who) { chars.ReleaseJob(c.Id, job); chars.SwitchJob(c.Id, job); }
+                    foreach (var c in who)
+                    {
+                        chars.ReleaseJob(c.Id, job);
+                        chars.SwitchJob(c.Id, job);
+                        foreach (var own in c.OwnedJobDataList) if (level > 0 && own != null && own.Id == job) own.Level = level;
+                    }
                     return Describe();
                 }
                 case "jobs":
