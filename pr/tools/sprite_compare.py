@@ -1,6 +1,6 @@
 """How a mod's monster sprites differ from vanilla's, as the SNES draws them (port_sprites.classify).
 
-    .venv/Scripts/python tools/sprite_compare.py [<mod.sfc>]      (default: a mod's build)
+    .venv/Scripts/python tools/sprite_compare.py <mod.sfc>
 
 Each monster: same (or a pixel touch-up in vanilla's colors), swap (looks like another vanilla
 monster), recolor (a vanilla shape in new colors), new (the mod's own art) or empty. Sprites are
@@ -18,12 +18,11 @@ import prdata as P  # noqa: E402
 import port_sprites  # noqa: E402
 from snes_sprites import Sprites  # noqa: E402
 
-BNW = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                   "build", "brave-new-world", "Brave New World 3.0 FRC.sfc")
-
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else BNW
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    path = sys.argv[1]
     van, mod = S.Rom(P.VANILLA_ROM), S.Rom(path)
     vn = {e.id: e.name.strip() for e in S.enemies(van)}
     mn = {e.id: e.name.strip() for e in S.enemies(mod)}

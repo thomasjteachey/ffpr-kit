@@ -552,11 +552,11 @@ port.classes = None
 
 
 if __name__ == "__main__":
-    # dev check: the classification and recipe for a mod, without running the whole porter
+    # dev check: the classification and recipe for a mod, without running the whole porter: <profile name> [out.json]
     import sys
     import profiles
-    prof = profiles.PROFILES["bnw"]
+    prof = profiles.PROFILES[sys.argv[1]]
     tables = {}
     ch = port(S.Rom(P.VANILLA_ROM), S.Rom(prof.rom), tables, print, prof)
     print({k: len(v) for k, v in ch.items()})
-    json.dump(port.images, sys.stdout if len(sys.argv) < 2 else open(sys.argv[1], "w"), indent=1)
+    json.dump(port.images, sys.stdout if len(sys.argv) < 3 else open(sys.argv[2], "w"), indent=1)

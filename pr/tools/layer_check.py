@@ -380,17 +380,20 @@ def judge(now, known, then=None, known_then=None, arriving=None):
         elif rose and k in rose and not (arriving or {}).get(k):
             bad.append((k, now[k], rose[k]))
     for k, n in sorted(known.items()):
-        if len(now.get(k, ())) < n:
+        if len(now.get(k, ())) < n - (arriving or {}).get(k, 0):
             notes.append(f"{k[0]} {k[1]}: {n} known, {len(now.get(k, ()))} left: lower the list (--update)")
     more = grew(known, known_then) if known_then is not None else []
     return bad, notes, more
 
 
 def lowered(doc, now):
-    """the known list cut down to what is still found; never up"""
+    """the known list cut down to what is still found; never up. What open work may still bring stays."""
     left = collections.Counter({k: len(v) for k, v in now.items()})
     groups = []
     for g in doc.get("known", ()):
+        if g.get("arriving"):
+            groups.append(g)
+            continue
         where = {}
         for w, n in g["where"].items():
             keep = min(n, left[g["rule"], w])

@@ -1,6 +1,6 @@
 """port.sync_monster_copies: the PR's monster copies (ids 500+) take their regular's ported values. A
 Coliseum copy keeps its own loot, EXP and gil; a story fight's copy (one an SNES formation's party fights, e.g.
-the Fanatics' Tower White-D, copy 611 in party 482) takes the regular's (the user, 2026-12-23: BNW's White-D
+the Fanatics' Tower White-D, copy 611 in party 482) takes the regular's (the user, 2026-12-23: a mod's White-D
 listed Longinus as a rare steal, no drop, 0 EXP). Offline; skips without the PR extract (pr/vanilla).
 
     .venv/Scripts/python -m unittest tests.test_port_monster_copies -v

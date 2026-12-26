@@ -1,5 +1,5 @@
 """The porter's FF VI hit rate and element byte for values no vanilla spell uses (port_spells.snes_accuracy,
-SpellPorter.elements_for / add_element_groups): BNW's hit rates 101 and 255 and its two-element spells kept their
+SpellPorter.elements_for / add_element_groups): a mod's hit rates 101 and 255 and its two-element spells kept their
 templates' accuracy and elements (Sleep rolled MBlock at 111, Ice+Wind Blizzard was Ice, Poison+Wind Blight was
 Holy; 2026-12-18). Offline, seconds; the checks against vanilla's learned tables skip without the US ROM in
 rom/vanilla and the PR's tables in vanilla/.
@@ -34,8 +34,8 @@ class Accuracy(unittest.TestCase):
         self.assertEqual(PS.snes_accuracy(ACCURACY, 0), "100")
 
     def test_unseen_rate_passes_through(self):
-        self.assertEqual(PS.snes_accuracy(ACCURACY, 255), "255")    # BNW's sure hits (Sleep, Stop, the Blitzes)
-        self.assertEqual(PS.snes_accuracy(ACCURACY, 101), "101")    # BNW's Fire, Aero, the beams
+        self.assertEqual(PS.snes_accuracy(ACCURACY, 255), "255")    # a mod's sure hits (Sleep, Stop, the Blitzes)
+        self.assertEqual(PS.snes_accuracy(ACCURACY, 101), "101")    # a mod's Fire, Aero, the beams
 
     def test_table_that_does_not_copy_keeps_none(self):
         self.assertIsNone(PS.snes_accuracy({100: "3", 150: "4"}, 255))
@@ -62,13 +62,13 @@ class Elements(unittest.TestCase):
 
     def test_unseen_pair_waits_for_its_group(self):
         p = self.porter()
-        out = self.elements(p, 0x12, k=7)                           # Ice + Wind: BNW's Blizzard
+        out = self.elements(p, 0x12, k=7)                           # Ice + Wind: a mod's Blizzard
         self.assertEqual(out["attribute_id"], "0")
         self.assertEqual(p.pending_elements, {7: frozenset({(2, "0"), (8, "0")})})
 
     def test_poison_wind_is_not_holy(self):
         p = self.porter()
-        self.elements(p, 0x18, k=9)                                 # BNW's Blight, which had Scar Beam's Holy
+        self.elements(p, 0x18, k=9)                                 # a mod's Blight, which had Scar Beam's Holy
         self.assertEqual(p.pending_elements[9], frozenset({(6, "0"), (8, "0")}))
 
     def test_groups_made_after_the_rest(self):
