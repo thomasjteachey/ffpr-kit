@@ -483,6 +483,7 @@ namespace PrKit
             }, "hold <key>[+<key>] <frames>: start a timed key hold and allow other commands while the key is down");
             Add("state", _ => State(), "state: scene, map, battle, script");
             Add("naming", NamingWindow.Drive, "naming [NAME]: the window that names a character: whether it is open, or NAME entered in it (then `press action`)");
+            Add("uirect", HarnessUiText.Rects, "uirect <regex>: the UI objects whose path or text matches, hidden ones too: on or off, place and size, text");
             Add("uitext", HarnessUiText.Read, "uitext [regex]: the text on screen, a line of the screen each, top to bottom (> where a menu cursor points)");
 #if FF6_BUILD
             Add("eventstate", Ff6.HarnessStory.ReadEventState,
@@ -1139,14 +1140,18 @@ namespace PrKit
         // one (a mod's party 7404 under another plugin's harness: no sc_b_ script, still in Play with every monster up
         // after 20 s, the party taking hits). With no battle script after 5 s, the reply says the battle runs, unless
         // the game has judged it over (end judgment Win or Lose, or the battle gone).
+        // A battle started while a map is still changing hangs the game: one frame a minute from then on (a warp and a
+        // battle 1 s later, 2026-12-26). So, like warp, it first waits until the field has settled, 20 s at most.
         static int btPid;
-        static float btStart, btInBattle;
+        static float btAsked, btStart, btInBattle;
 
         static string BattleTick(string[] a, int tick)
         {
             float now = Time.realtimeSinceStartup;
-            if (tick == 0)
+            if (tick == 0) { btAsked = now; btStart = -1f; }
+            if (btStart < 0f)
             {
+                if (now - btAsked < 20f && FieldState() is SubSceneManagerMainGame.State.ChangeMap or SubSceneManagerMainGame.State.FieldReady) return null;
                 var r = Battle(a);
                 if (r.StartsWith("error")) return r;
                 btPid = int.Parse(a[0]);

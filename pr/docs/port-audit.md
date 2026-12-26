@@ -41,6 +41,11 @@ about the SNES game (it found that FF V's `gil_add` gives ten times its operand)
 
 `lint` also reports a script's fight (`Encount`) whose party has no row in `monster_party.csv`.
 
+And three things of the tables that a player meets as a dead command or an empty room: `gear` (a character starts with
+something its slot doesn't take, so the slot is missing and its lookups throw in the first fight), `learns` (a character
+learns an ability by level and has no command that lists it), `battles` (a room with monsters whose steps don't count
+down: `subtract_steps` 0).
+
 ## Wiring a mod
 
     PROFILE = gate.Profile("my-mod", __file__, PR, SEEDS, make, open_port,

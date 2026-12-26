@@ -46,6 +46,19 @@ def cap_formations(mod_formations, vanilla_formations, limit=FLAG_SLOTS, rages=N
     return [f for f in mod_formations if f in keep], [f for f in mod_formations if f not in keep]
 
 
+def with_every_rage(mod_formations, vanilla_formations, rages, required, taught, limit=FLAG_SLOTS):
+    """`required`, with a formation for each Rage that no kept formation would teach (cap_formations keeps them by ID,
+    so a Rage whose formations all come late could be lost). taught(f): the Rages of a formation."""
+    required = list(required)
+    while True:
+        kept, dropped = cap_formations(mod_formations, vanilla_formations, limit, rages, required)
+        known = {r for f in kept for r in taught(f)}
+        late = next((f for f in dropped if set(taught(f)) - known), None)
+        if late is None or len(required) >= limit:
+            return required
+        required.append(late)
+
+
 def monsters(rom, f):
     return sorted(e for e, _, _ in E.formation(rom, f))
 
@@ -84,6 +97,8 @@ def port(van, mod, tables, encounters, out_dir, log, all_formations=False, rage_
         return {}
     rages = [f for f in mf if any(m < 256 for m in monsters(mod, f))] if rage_first else None
     baseline, _ = cap_formations(mf, vf, rages=rages)
+    if rages is not None:
+        required_formations = with_every_rage(mf, vf, rages, required_formations, lambda f: [m for m in monsters(mod, f) if m < 256])
     mf, dropped = cap_formations(mf, vf, rages=rages, required=required_formations)
     # Saved games index these flags by slot. Keep every retained formation in its old slot.
     retained = set(mf)

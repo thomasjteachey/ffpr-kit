@@ -5,7 +5,8 @@ the drawing's palette; the hit's animation and palette; ...). The remaster redre
 (wp_ff6_*) is an SNES drawing pixel for pixel, in a palette of its own. So a mod's weapon is a drawing the game has, in
 the mod's colors, or one with pixels of the mod's:
 
-  - the row takes the battle_equipment_asset whose drawing it is (its way of swinging comes with it);
+  - the row takes the battle_equipment_asset whose drawing it is (its way of swinging comes with it, and with a rod's
+    swing the category: rod_categories);
   - other colors: a table from the sprite's colors to the mod's, made by matching the two drawings pixel by pixel;
   - another drawing: only the pixels the mod changed, as palette indexes. Nothing of the game's art is in the file.
   - the hit: the row of the game's with that animation and color; a color it never drew is a new battle_effect_asset row,
@@ -28,6 +29,8 @@ TABLE = 0x2CE408                        # vanilla's, by weapon 0-89; 90 and 91 a
 VANILLA_WEAPONS = 90
 ATMA = {0x38: "Default_00", 0x37: "Default_01", 0x36: "Default_02"}   # its blade by HP: one group's three sprites
 ATMA_ROW = 30                           # the weapon row the game changes the blade of
+ROD = "11"                              # weapon.csv's category_type
+ROD_SWING = "8"                         # battle_equipment_asset.csv's motion_type
 EFFECT_ROWS = 9400                      # the first new battle_effect_asset row
 MAIN = "Default_00"
 
@@ -372,6 +375,25 @@ class Looks:
                                         w not in users, w))
 
 
+def rod_categories(rows, weapons, assets, game):
+    """{weapon row: category} for the rows whose picture and category disagree about being a rod. The picture (`assets`)
+    brings the swing, but the game asks the category whether it is a rod's; a rod has no place for the other swing's second
+    step, so a rod's picture on a weapon of another category stops the battle for good (2026-12-26: Healing Staff).
+    `game`: the original weapon rows, whose category a weapon that is no rod any more takes with their picture."""
+    of = {}
+    for row in sorted(game):
+        of.setdefault(game[row]["battle_equipment_asset_id"], game[row]["category_type"])
+    to = {}
+    for row in rows:
+        asset, category = weapons[row]["battle_equipment_asset_id"], weapons[row]["category_type"]
+        if int(asset) not in assets:
+            continue
+        rod = assets[int(asset)]["motion_type"] == ROD_SWING
+        if rod != (category == ROD) and (rod or asset in of):
+            to[row] = ROD if rod else of[asset]
+    return to
+
+
 def port(mod, slots, tables, out_dir, log, game=None):
     """The mod's weapon rows' looks, the colors' file. -> {table: changed ids}. `slots`: item_identity's."""
     weapons = S.extended(mod, "weapon_looks")
@@ -385,6 +407,10 @@ def port(mod, slots, tables, out_dir, log, game=None):
             if int(table.rows[row][column]) != value:
                 table.rows[row][column] = str(value)
                 changed.add(row)
+    swings = rod_categories(rows.values(), table.rows, P.Table("battle_equipment_asset").rows, P.Table("weapon").rows)
+    for row, category in swings.items():
+        table.rows[row]["category_type"] = category
+        changed.add(row)
     effects = tables.setdefault("battle_effect_asset", P.Table("battle_effect_asset"))
     new = set()
     for row in looks.new_effects():
@@ -403,7 +429,7 @@ def port(mod, slots, tables, out_dir, log, game=None):
                        "weapons": {str(k): v for k, v in sorted(looks.weapons.items())},
                        "drawings": looks.drawings, "effects": {str(k): v for k, v in looks.effects.items()},
                        "trails": twins}, fh, indent=1)
-    log(f"weapon looks: {len(rows)} weapons; {len(changed)} rows changed, {len(looks.weapons)} sprites in the mod's colors "
+    log(f"weapon looks: {len(rows)} weapons; {len(changed)} rows changed ({len(swings)} to or from a rod's swing), {len(looks.weapons)} sprites in the mod's colors "
         f"({len(looks.drawings)} drawings of its own), {len(new)} hits in new colors")
     return {k: v for k, v in {"weapon": changed, "battle_effect_asset": new}.items() if v}
 

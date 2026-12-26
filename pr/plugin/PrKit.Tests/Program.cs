@@ -43,6 +43,7 @@ static class Program
         Test("SNES ATB: which acts wait", AtbChants);
         Test("SNES ATB: a mod's Speed Balance, Quickfill, time held for actions", AtbOwn);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
+        Test("SNES status clock: a Stop set early, or again as it runs out, still ends", StatusClockStops);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
@@ -55,6 +56,8 @@ static class Program
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
         Test("spell effects: a mod's list, and one it can't mean", SpellEffectChecks.Reading);
         Test("spell effects: hits, targets, statuses and amounts by the rules", SpellEffectChecks.Math);
+        Test("damage increments: the attacker's bonuses summed", SpellEffectChecks.Increments);
+        Test("SNES dice: the faces of one number, a pair and three alike", SpellEffectChecks.Dice);
         Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
         Test("SNES AI: a formation change, animation commands, a free cell", SnesFormationChange);
@@ -1047,6 +1050,30 @@ static class Program
 
     const PrKit.Ff6.SnesStatus Po = PrKit.Ff6.SnesStatus.Poison, Re = PrKit.Ff6.SnesStatus.Regen, Sa = PrKit.Ff6.SnesStatus.Sap,
                                Ha = PrKit.Ff6.SnesStatus.Haste, Sl = PrKit.Ff6.SnesStatus.Slow, St = PrKit.Ff6.SnesStatus.Stop;
+
+    // visits until Stop runs out (0: not within `most`)
+    static int VisitsToStopEnd(PrKit.Ff6.SnesStatusClock clock, int most = 200)
+    {
+        var rng = new Random(1);
+        for (int i = 1; i <= most; i++)
+        {
+            clock.Expired = PrKit.Ff6.SnesStatus.None;
+            clock.Visit(PrKit.Ff6.SnesStatus.Stop, rng);
+            if ((clock.Expired & PrKit.Ff6.SnesStatus.Stop) != 0) return i;
+        }
+        return 0;
+    }
+
+    static void StatusClockStops()
+    {
+        int whole = 4 * PrKit.Ff6.SnesStatusClock.StopSteps;    // 4 visits a step
+        Eq(0, VisitsToStopEnd(new PrKit.Ff6.SnesStatusClock(0)), "statuses unknown: a Stop on the first visit was there from the start");
+        Eq(0, VisitsToStopEnd(new PrKit.Ff6.SnesStatusClock(0, PrKit.Ff6.SnesStatus.Stop)), "stopped from the start: no timer");
+        var clock = new PrKit.Ff6.SnesStatusClock(0, PrKit.Ff6.SnesStatus.None);
+        Eq(whole, VisitsToStopEnd(clock), "a Stop between the battle's start and the first visit ends");
+        // the game takes it off, and an act sets it again before the next visit
+        Eq(whole, VisitsToStopEnd(clock), "a Stop set again as the last one ran out ends too");
+    }
 
     static void StatusClockTimes()
     {

@@ -202,12 +202,16 @@ CHEST_PTRS, CHEST_DATA, CHEST_MAPS = 0x2D82F4, 0x2D8634, 416   # 5 bytes: x, y, 
 CHEST_ITEM = 0x40
 
 
-def baseline_image(van, slots):
+def baseline_image(van, slots, mod=None, lost_stock=None):
     """The vanilla ROM in the mod's item numbering, for the porters' slot-by-slot diffs: slot s holds the
     vanilla item whose PR row s now has (its record and name; a new row: its template's), with the mod's
     kind (a helmet on a body armor's row is diffed as a helmet), and every vanilla reference to an item
     (shops, chests, steals and drops, starting equipment, metamorph) names the slot that now has that
-    item's row (an item whose row no slot took: empty)."""
+    item's row. A vanilla item no byte can name any more (its row in no slot, or in a slot past 255) becomes a
+    stand-in that is not what the mod has there (`mod`: its bytes), so the diff takes the mod's own value: as
+    "empty" it equalled a slot the mod had emptied, and the PR kept the vanilla item (2026-12-26: a character's
+    starting hat, whose row is a relic now: she joined without a head slot and every hit on her threw). In a shop it
+    is left out, as the shops are matched to the PR's by stock; `lost_stock` (a set) gets the shop's number."""
     img = bytearray(van.data)
     rec, nam = S.ITEMS, S.ITEM_NAMES
     vraw, vnames = van.table(*rec), van.table(*nam)
@@ -235,22 +239,29 @@ def baseline_image(van, slots):
             img[rec[0] + rec[1] * s.slot:rec[0] + rec[1] * (s.slot + 1)] = r
             img[nam[0] + nam[1] * s.slot:nam[0] + nam[1] * (s.slot + 1)] = vnames[src]
 
-    def ren(b):   # (a vanilla item now in a slot past 255: no byte can name it, as in the mod's own tables: empty)
-        return b if b == 0xFF else host.get(b, 0xFF) if host.get(b, 0xFF) < 256 else 0xFF
+    def ren(a):
+        b = img[a]
+        if b == 0xFF or host.get(b, 256) < 256:
+            return host.get(b, b)
+        return 0xFF if mod is None else 0xFD if mod[a] == 0xFE else 0xFE
     for sh in range(SHOP_COUNT):
         for k in range(1, 9):
             a = SHOPS + 9 * sh + k
-            img[a] = ren(img[a])
+            if img[a] != 0xFF and host.get(img[a], 256) > 255:
+                img[a] = 0xFF
+                if lost_stock is not None:
+                    lost_stock.add(sh)
+            img[a] = ren(a)
     for base, size, rows, fields in ((MONSTER_ITEMS[0], 4, 384, range(4)), (CHAR_INIT[0], 22, 64, range(15, 21)),
                                      (MORPH_SETS[0], 4, 26, range(4))):
         for i in range(rows):
             for k in fields:
-                img[base + size * i + k] = ren(img[base + size * i + k])
+                img[base + size * i + k] = ren(base + size * i + k)
     ptr = [int.from_bytes(img[CHEST_PTRS + 2 * m:CHEST_PTRS + 2 * m + 2], "little") for m in range(CHEST_MAPS + 1)]
     for c in range(ptr[0] // 5, ptr[-1] // 5):
         a = CHEST_DATA + 5 * c
         if img[a + 3] & CHEST_ITEM:
-            img[a + 4] = ren(img[a + 4])
+            img[a + 4] = ren(a + 4)
     out = bytes(img)
     if count > 256:
         S.EXTENDED[id(out)] = {"items": rec, "item_names": nam, "_image": out}
@@ -324,8 +335,11 @@ def prepare(profile, van, mod, tables, messages, log=print):
         for k, v in part.items():
             changed[k] |= v
     key = os.path.abspath(P.VANILLA_ROM) + "#item-identity"
-    S.MEMORY[key] = baseline_image(van, slots)
-    return S.Rom(key), dict(changed), slots
+    lost = set()
+    S.MEMORY[key] = baseline_image(van, slots, mod.data, lost)
+    base = S.Rom(key)
+    base.lost_stock = lost
+    return base, dict(changed), slots
 
 
 def profile_items(profile, mod):

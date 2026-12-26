@@ -28,6 +28,9 @@ script.json and decompiles only the methods matching a pattern file
 No cross-references (no auto-analysis): `pr/tools/ghidra/callers.py <rva>...` finds a
 method's direct callers by scanning the DLL's "il2cpp" code section for call/jmp rel32
 (2026-11-06: the grip's ConfirmedAttack; 2026-11-07: the counter reset's InitFinishingState).
+Before you hook a game method, check that something calls it: IL2CPP copies small methods into their
+callers, and a patch on such a method installs without an error and never runs. `pr/tools/ghidra/hook_sites.py
+<plugin folder>` lists a plugin's hooks on methods nothing calls, and those on code several methods share.
 Pattern files since: twohand.txt, leap_mimic.txt, mimic2.txt, cover2.txt (-> tools/decomp/<same name>).
 Overloads: until 2026-11-12 only the first method of a name was decompiled; each overload now
 gets its own section, `Class$$Method#<rva>` (autobattle2-5.txt: the auto-battle replay, target

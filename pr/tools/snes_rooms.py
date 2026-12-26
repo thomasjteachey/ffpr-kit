@@ -1449,6 +1449,17 @@ def _map_script(src, like, name):
     return sc
 
 
+STEP = "109"    # map.csv subtract_steps: what a step takes off the counter in most rooms with battles
+
+
+def counts_steps(row):
+    """A room with monsters whose host has none keeps the host's subtract_steps 0: no step brings a battle nearer, so it
+    never has one (18 rooms a mod added, 2026-12-26)."""
+    if int(row.get("monster_set_id") or 0) > 0 and int(row.get("subtract_steps") or 0) <= 0:
+        row["subtract_steps"] = STEP
+    return row
+
+
 def _register(out, group, name, map_id, script_id, like, sc, map_row):
     """A new map's package.json entry, keys and master rows."""
     sc_name = f"sc_map_{name[4:].lower()}"
@@ -1476,6 +1487,7 @@ def _register(out, group, name, map_id, script_id, like, sc, map_row):
     row = dict(maps[int(next(r["id"] for r in maps if r["map_name"] == like))])
     row.update({"id": str(map_id), "map_name": name, "script_id": str(script_id)})
     row.update({k: str(v) for k, v in (map_row or {}).items()})
+    counts_steps(row)
     add_rows(out, "map", [row])
     add_rows(out, "map_script", [{"id": str(script_id), "script_name": sc_name}])
     return assets

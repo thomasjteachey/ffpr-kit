@@ -844,8 +844,10 @@ class EncounterPorter:
         if S.extended(self.mod, "place_sets_in_maps"):
             # a mod whose plugin leaves random battles to the game (no encounter hook): a map's own set is its map.csv
             # row's (a world zone's still needs the hook)
+            import snes_rooms
             for pr, by_set in out["maps"].items():
-                self.map_rows[pr] = dict(P.Table("map").rows[pr], monster_set_id=str(next(iter(by_set.values()))))
+                self.map_rows[pr] = snes_rooms.counts_steps(dict(P.Table("map").rows[pr],
+                                                                 monster_set_id=str(next(iter(by_set.values())))))
         self.stats["places with their own set"] = sum(len(b) for z in out["world"].values() for b in z.values()) + len(out["maps"])
         global LAST_PLACE_SETS
         LAST_PLACE_SETS = out

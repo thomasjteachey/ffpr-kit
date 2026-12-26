@@ -108,6 +108,23 @@ ALIASES = {
 }
 
 
+def lore_row(new, own, slot, lore_slots, lore_group):
+    """A ported ability's place in the Lore list: `new` the row built on its template, `own` the PR's own row of the slot."""
+    own_type = own.get("type_id")
+    if slot in lore_slots:
+        # a Lore stays one, with a Lore's wait, whatever its look comes from (Strago's list left out a mod's Mind Blast,
+        # named like a monster's skill, 2026-12-26)
+        new["type_id"], new["ability_group_id"] = own_type, lore_group
+        new["ability_wait"] = own["ability_wait"]
+    elif new["ability_group_id"] == lore_group:
+        new["ability_group_id"] = "0"
+    if new["type_id"] == LORE_TYPE and slot not in lore_slots:
+        # an ability outside the Lore slots built on a Lore's row (a mod's enemy Air Blast on Aero, a reused
+        # vanilla Lore slot): the type alone makes an enemy's use teach it, and the SNES learns only the
+        # Lore slots (Strago learned a mod's Air Blast, the user, 2026-12-16)
+        new["type_id"] = own_type if own_type not in (None, LORE_TYPE) else ENEMY_SKILL_TYPE
+
+
 def norm(name):
     return re.sub(r"[^a-z0-9.?]", " ", name.lower()).strip()
 
@@ -817,8 +834,8 @@ class SpellPorter:
 
     def port(self):
         unmatched = []
-        lore_slots = getattr(self.profile, "lore_slots", None)
-        lore_group = self.vab[M.spell(139)]["ability_group_id"] if lore_slots is not None else None
+        lore_slots = getattr(self.profile, "lore_slots", None) or VANILLA_LORE_SLOTS
+        lore_group = self.vab[M.spell(139)]["ability_group_id"]
         for b in self.bsp:
             k = M.spell(b.id)
             if k is None or b.id == 255:
@@ -858,16 +875,7 @@ class SpellPorter:
                 # dance's left the Blitz out of the menu while the level-up still said it was learned (2026-12-14)
                 for col in ("type_id", "ability_group_id", "ability_wait"):
                     new[col] = own[col]
-            if lore_slots is not None:
-                if b.id in lore_slots:
-                    new["type_id"], new["ability_group_id"] = own_type, lore_group
-                elif new["ability_group_id"] == lore_group:
-                    new["ability_group_id"] = "0"
-            if new["type_id"] == LORE_TYPE and b.id not in (lore_slots if lore_slots is not None else VANILLA_LORE_SLOTS):
-                # an ability outside the Lore slots built on a Lore's row (a mod's enemy Air Blast on Aero, a reused
-                # vanilla Lore slot): the type alone makes an enemy's use teach it, and the SNES learns only the
-                # Lore slots (Strago learned a mod's Air Blast, the user, 2026-12-16)
-                new["type_id"] = own_type if own_type not in (None, LORE_TYPE) else ENEMY_SKILL_TYPE
+            lore_row(new, own, b.id, lore_slots, lore_group)
             label = S.spell_label(self.mod, b.id, b.name) or str(b.id)
             self.by_record(b, tmpl_spell, tmpl_row, k, new, label)
             if new != row:

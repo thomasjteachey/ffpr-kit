@@ -82,9 +82,17 @@ namespace PrKit.Ff6
         public Func<SnesStatusClock, char, char> StepKind;
         public SnesStatus Statuses => had;
         SnesStatus had;
+        SnesStatus ended;                // timers that ran out on the last visit: the status is new if it is there again
         bool seen;
 
-        public SnesStatusClock(int step) { Step = step & 0xFF; }
+        // now: the statuses the fighter starts with (no timers); null: those of its first visit, which comes up to 32
+        // frames later, so a Stop landing in between would count as one it started with and never end
+        public SnesStatusClock(int step, SnesStatus? now = null)
+        {
+            Step = step & 0xFF;
+            seen = now != null;
+            had = now ?? SnesStatus.None;
+        }
 
         // C2/09B4: Condemned's count from the attacker's level (C2/4B65: random 0..L-1)
         public static int CondemnedCount(int level, Random rng)
@@ -98,6 +106,8 @@ namespace PrKit.Ff6
         public bool Visit(SnesStatus s, Random rng)
         {
             bool Has(SnesStatus f) => (s & f) != 0;
+            had &= ~ended;
+            ended = SnesStatus.None;
             var gained = seen ? s & ~had : SnesStatus.None;     // at the start or on arrival: no timers
             var lost = had & ~s;
             seen = true;
@@ -126,7 +136,7 @@ namespace PrKit.Ff6
             if (StopLeft > 0)
             {
                 if (--StopLeft > 0) return true;
-                Expired |= SnesStatus.Stop;
+                End(SnesStatus.Stop);
                 CountTimers();
                 return true;
             }
@@ -157,10 +167,12 @@ namespace PrKit.Ff6
 
         void CountTimers()
         {
-            if (ReflectLeft > 0 && --ReflectLeft == 0) Expired |= SnesStatus.Reflect;
-            if (FreezeLeft > 0 && --FreezeLeft == 0) Expired |= SnesStatus.Freeze;
-            if (SleepLeft > 0 && --SleepLeft == 0) Expired |= SnesStatus.Sleep;
+            if (ReflectLeft > 0 && --ReflectLeft == 0) End(SnesStatus.Reflect);
+            if (FreezeLeft > 0 && --FreezeLeft == 0) End(SnesStatus.Freeze);
+            if (SleepLeft > 0 && --SleepLeft == 0) End(SnesStatus.Sleep);
         }
+
+        void End(SnesStatus status) { Expired |= status; ended |= status; }
     }
 
     // The 16-slot round of visits in real time (the battle's own clock: it waits while the game's does).
