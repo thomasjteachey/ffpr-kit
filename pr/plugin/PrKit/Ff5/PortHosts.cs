@@ -1,5 +1,6 @@
 #if PRKIT_PORTS   // the SNES port hosts' parts (FF IV-VI builds: PrKit.props)
 using System;
+using System.Collections.Generic;
 using HarmonyLib;
 
 namespace PrKit
@@ -15,6 +16,8 @@ namespace PrKit
             try { Ff5.OriginalAtb.Start(Harmony); }
             catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
             Ff5.BattleForms.Enable(Harmony);
+            // the ending's closing pictures take Krile, Faris, Lenna and Bartz one by one; Galuf and Krile are one place
+            PartyStandIns.Enable(Harmony, new Dictionary<int, int[]> { [5] = new[] { 3 }, [3] = new[] { 5 } });
         }
 
         partial void RegisterGameRewards() => PortRewards.Install = Ff5.BattleRewards.Apply;
