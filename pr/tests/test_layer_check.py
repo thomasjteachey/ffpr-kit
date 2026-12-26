@@ -230,6 +230,11 @@ class KnownList(Case):
             self.assertEqual([g["where"] for g in json.load(f)["known"]], [{self.WHERE: 2}])
         self.known(self.kit, self.names(1))
         self.assertEqual(self.run_check(self.kit, "--update")[0], 1)
+        later = self.names(4, arriving=True)
+        self.known(self.kit, self.names(2), later)
+        self.assertNotIn("lower the list", self.clean(self.kit, "--update"))
+        with open(os.path.join(self.kit, *L.BASELINES[0].split("/")), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["known"][1], later)
 
 
 class ThisKit(unittest.TestCase):

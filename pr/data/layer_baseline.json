@@ -14,15 +14,6 @@
   },
   {
    "rule": "import",
-   "reason": "The porter calls one mod's own step by module name. Next: the mod's profile hands the step in.",
-   "where": {
-    "pr/tools/item_identity.py -> profile_tedition": 1,
-    "pr/tools/port.py -> port_bnw_rewards": 1,
-    "pr/tools/port_ai.py -> port_boss_events": 1
-   }
-  },
-  {
-   "rule": "import",
    "reason": "owners.py, the table of who runs which test, is only in the workshop.",
    "where": {
     "pr/tools/test_batch.py -> owners": 1
@@ -75,7 +66,7 @@
    "reason": "The catalogue of known SNES patches: which mod carries a patch is what it records.",
    "where": {
     "pr/data/snes_patches.json": 152,
-    "pr/tests/test_patch_catalog.py": 3,
+    "pr/tests/test_patch_catalog.py": 2,
     "pr/tools/patch_catalog.py": 25
    }
   },
@@ -85,33 +76,18 @@
    "where": {
     "pr/modkit.json": 1,
     "pr/tests/fixtures/event_replay/narshe-first-guards.json": 1,
-    "pr/tests/test_magicite_check.py": 1,
-    "pr/tests/test_manifest.py": 4,
-    "pr/tests/test_port_tools.py": 5,
+    "pr/tests/test_port_tools.py": 2,
     "pr/tests/test_prkit.py": 17,
-    "pr/tools/audit/checks.py": 1,
-    "pr/tools/autobind_play.py": 2,
+    "pr/tools/autobind_play.py": 1,
     "pr/tools/deploy.sh": 30,
-    "pr/tools/kit_publish.py": 7,
+    "pr/tools/kit_publish.py": 5,
     "pr/tools/modswitch/Switch-Ff6Mod.ps1": 11,
     "pr/tools/modswitch/ff6-mod-switch.sh": 7,
     "pr/tools/modswitch/install_pc.ps1": 2,
     "pr/tools/modswitch/make_art.py": 2,
-    "pr/tools/package_mod.py": 1,
-    "pr/tools/prkit/manifest.py": 3,
     "pr/tools/repo_publish.py": 8,
     "pr/tools/story_bosses.py": 6,
     "pr/tools/test_batch.py": 65
-   }
-  },
-  {
-   "rule": "kit-names-mod",
-   "reason": "Brave New World's own art tools, kept here from before it had a repository. Next: only its repository has them.",
-   "where": {
-    "pr/tools/final_tiers.py": 2,
-    "pr/tools/snes_final_tiers.py": 3,
-    "pr/tools/sprite_compare.py": 3,
-    "pr/tools/sprite_sheet.py": 2
    }
   },
   {
@@ -141,72 +117,43 @@
   },
   {
    "rule": "kit-names-mod",
-   "reason": "One mod's profile, or a switch read from its flag string. Next: its own repository holds the profile, which sets a named option.",
-   "where": {
-    "pr/tools/ai_compile.py": 1,
-    "pr/tools/port_chests.py": 38,
-    "pr/tools/port_dances.py": 1,
-    "pr/tools/port_veldt.py": 1,
-    "pr/tools/profiles.py": 20
-   }
-  },
-  {
-   "rule": "kit-names-mod",
-   "reason": "The FF VI description reader under the first mod's name. Next: ff6_text.py, with the mod's source path passed in.",
-   "where": {
-    "pr/tools/bnw_text.py": 3
-   }
-  },
-  {
-   "rule": "kit-names-mod",
-   "reason": "The default tag in ported file names is the first mod's. Released packages of every FF VI mod use it, so an install would leave two copies of each file if it changed.",
+   "reason": "The default tag in the porter's file names, text keys and shop calls is the first mod's. Released packages and plugins of every FF VI mod use it: a change would leave two copies of each file and break the shops.",
    "where": {
     "pr/tests/test_file_tag.py": 3,
-    "pr/tools/prdata.py": 2
+    "pr/tools/port_ai.py": 1,
+    "pr/tools/port_events.py": 1,
+    "pr/tools/prdata.py": 2,
+    "pr/tools/profiles.py": 1
    }
   },
   {
    "rule": "kit-names-mod",
-   "reason": "The porter calls the ported ROM by the first mod's name, or a comment says which mod a rule was found on. Next: neutral names; no output changes.",
+   "reason": "A log text or script label that is looked up by its words: Brave New World's list of accepted losses, and seeds already made. A new wording would make each a new finding.",
    "where": {
-    "pr/tools/audit/columns.py": 1,
+    "pr/tools/port.py": 1,
+    "pr/tools/port_ai.py": 2,
+    "pr/tools/port_chests.py": 2,
+    "pr/tools/port_effects.py": 1
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "T-Edition's sprite table layout, which its repository asks for by this name. Next: its repository passes the layout in.",
+   "where": {
+    "pr/tools/snes_sprites.py": 3
+   }
+  },
+  {
+   "rule": "kit-names-mod",
+   "reason": "Says in a comment which mod a rule was found on, in a file another branch was changing on 2026-12-24. Next: reword once that branch has landed.",
+   "where": {
     "pr/tools/audit/native.py": 2,
-    "pr/tools/dialog_lint.py": 1,
-    "pr/tools/event_autobind.py": 1,
     "pr/tools/event_translate.py": 1,
     "pr/tools/ff5_events.py": 1,
-    "pr/tools/ff6snes.py": 4,
-    "pr/tools/item_identity.py": 3,
-    "pr/tools/mod_maps.py": 6,
-    "pr/tools/port.py": 102,
-    "pr/tools/port_ai.py": 49,
-    "pr/tools/port_effects.py": 9,
-    "pr/tools/port_encounter_rates.py": 1,
-    "pr/tools/port_encounters.py": 23,
-    "pr/tools/port_events.py": 22,
-    "pr/tools/port_merchants.py": 2,
-    "pr/tools/port_misses.py": 1,
-    "pr/tools/port_monster_ext.py": 2,
-    "pr/tools/port_names.py": 2,
-    "pr/tools/port_procs.py": 10,
-    "pr/tools/port_resist.py": 6,
-    "pr/tools/port_skills.py": 2,
-    "pr/tools/port_slots.py": 7,
-    "pr/tools/port_specials.py": 15,
-    "pr/tools/port_spells.py": 44,
-    "pr/tools/port_sprites.py": 1,
-    "pr/tools/port_tools.py": 4,
     "pr/tools/rom_dialog.py": 1,
-    "pr/tools/seed_info.py": 1,
-    "pr/tools/snes_bg3_overlay.py": 4,
-    "pr/tools/snes_charsprites.py": 1,
-    "pr/tools/snes_command_wait.py": 1,
     "pr/tools/snes_event_common.py": 1,
     "pr/tools/snes_events.py": 1,
-    "pr/tools/snes_leap_check.py": 1,
-    "pr/tools/snes_music.py": 3,
-    "pr/tools/snes_sprites.py": 3,
-    "pr/tools/snes_swdtech_charge.py": 3
+    "pr/tools/snes_music.py": 3
    }
   },
   {
@@ -241,16 +188,8 @@
    "where": {
     "pr/plugin/PrKit.Tests/LedgerChecks.cs": 8,
     "pr/plugin/PrKit.Tests/Program.cs": 35,
-    "pr/tests/test_bg3_overlay.py": 2,
     "pr/tests/test_ff5.py": 1,
-    "pr/tests/test_port_ability_copies.py": 1,
-    "pr/tests/test_port_lock.py": 2,
-    "pr/tests/test_port_monster_copies.py": 1,
-    "pr/tests/test_port_spell_accuracy_elements.py": 5,
-    "pr/tests/test_port_spell_effects.py": 11,
-    "pr/tests/test_port_spell_ranges.py": 1,
-    "pr/tests/test_porter_items.py": 5,
-    "pr/tests/test_refit_changed_art.py": 1,
+    "pr/tests/test_porter_items.py": 2,
     "pr/tests/test_snes_disasm.py": 10
    }
   },
@@ -259,28 +198,16 @@
    "reason": "A note in a data file says which mod a value came from or is for.",
    "where": {
     "pr/data/dialog_map_corrections.json": 1,
-    "pr/data/ff6_charsprites.json": 1,
     "pr/data/snes_chest_areas.json": 1,
-    "pr/data/snes_event_overrides.json": 3,
-    "pr/data/snes_native_flags.json": 1,
-    "pr/data/snes_pr_maps_overrides.json": 22
+    "pr/data/snes_event_overrides.json": 2,
+    "pr/data/snes_native_flags.json": 1
    }
   },
   {
    "rule": "kit-names-mod",
    "reason": "The header of an address list says who asked for it.",
    "where": {
-    "pr/tools/ghidra/battle_options2.txt": 1,
-    "pr/tools/ghidra/chainsaw.txt": 1,
-    "pr/tools/ghidra/crt_ui_positions.txt": 1,
-    "pr/tools/ghidra/enemy_down.txt": 1,
-    "pr/tools/ghidra/enemy_gone.txt": 1,
-    "pr/tools/ghidra/enemy_hidden.txt": 1,
-    "pr/tools/ghidra/font_switch.txt": 1,
-    "pr/tools/ghidra/noise.txt": 1,
-    "pr/tools/ghidra/pause_anim.txt": 1,
-    "pr/tools/ghidra/savedir.txt": 1,
-    "pr/tools/ghidra/smooth_walk_camera.txt": 1
+    "pr/tools/ghidra/battle_options2.txt": 1
    }
   },
   {

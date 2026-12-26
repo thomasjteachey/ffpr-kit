@@ -13,7 +13,7 @@ a different page count can break a scene that the PR scripts around its pages. T
 
     from dialog_lint import check, report
     findings = check(lines, pre, cha, dmap, speakers=..., reviewed=...)
-    .venv/Scripts/python tools/dialog_lint.py <story.json> [--script bnw]   (lines {key: [page, ...]})
+    .venv/Scripts/python tools/dialog_lint.py <story.json> [--script <mod>]   (lines {key: [page, ...]})
 
 Speakers are compared as the caller normalizes them (one lowercase word, "" = none); a key the caller
 lists in `reviewed` ({key: reason}) is checked and reported as reviewed, not as a finding. Scene
