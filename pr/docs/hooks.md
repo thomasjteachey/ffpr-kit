@@ -33,7 +33,7 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 ### Battle rewards and a port's own battle rules
 
 - `BattleResultHooks.Apply<TResult, TStatus>(harmony, mod)` takes a game's result builder and one `BattleRewardMod`. It can adjust the collected EXP and wallet gil, alter EXP and ability points before distribution, and inspect the actual result after it. The game objects' original values are restored when the calculation exits. `PrKit.Ff5.BattleRewards` and `PrKit.Ff6.SnesBattleRewards` name each game's classes.
-- `PortRule` starts a rule an installed port names in its `combat.json`: one plugin a process, and nothing is hooked when no port names it. `PortRewards` (`"rewards"`: EXP and ability points so many times over, up to a cap; harness `rewards`), `PortEncounters` (`"encounters": "every_step"`) and `PortStart` (`"battle_speed"`, a new game's setting) read theirs with `CombatRules.PortSetting`. A porter writes them from `SnesPort.combat_settings`.
+- `PortRule` starts a rule an installed port names in its `combat.json`: one plugin a process, and nothing is hooked when no port names it. `PortRewards` (`"rewards"`: EXP and ability points so many times over, up to a cap; harness `rewards`), `PortEncounters` (`"encounters": "every_step"`), `PortStart` (`"battle_speed"`, a new game's setting) and FF V's `OneEachJobs` (`"jobs": "one_each"`: the menu stays open while two of four fighters share a job; harness `jobrule`) read theirs with `CombatRules.PortSetting`. A porter writes them from `SnesPort.combat_settings`.
 
 ### Seeds with their own saves
 

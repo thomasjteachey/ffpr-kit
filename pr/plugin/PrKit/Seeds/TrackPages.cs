@@ -8,7 +8,7 @@ namespace PrKit.Seeds
     // A seed mod's Track (SeedScreen.ShowPages, opened from the field menu): the hosted port's own pages, and the seed in play.
     public static class TrackPages
     {
-        // PortTrack's: Progress, Key Items, Worlds, Checks
+        // PortTrack's: Progress, In Reach, Key Items, Worlds, Checks
         public static List<SeedScreen.ListPage> Port() => PortTrack.Pages().Select(p => new SeedScreen.ListPage
         {
             Title = p.Title,
