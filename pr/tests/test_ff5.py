@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 import ff5snes as F5  # noqa: E402
 import snes_rip as R  # noqa: E402
+from prkit import games  # noqa: E402
 
 ROOT = R.default_disasm_root("ff5")
 HAVE_DISASM = os.path.exists(os.path.join(ROOT, "tools", "rip_list_en.json"))
@@ -758,6 +759,11 @@ class FieldCommandsTest(unittest.TestCase):
         self.assertIsNone(EV.command_ops(0xDD, bytes([0xB4, 4, 0]), EV.pr_op))
         self.assertEqual(EV.command_ops(0xBF, b"\0", EV.pr_op)[-1]["operands"]["sValues"][0], EV.GAME_OVER)
         self.assertIsNone(EV.command_ops(0xBF, b"\2", EV.pr_op))
+        # the credits: the remaster's own script takes over, so the event ends with them
+        roll = EV.command_ops(0xB6, bytes([EV.CREDITS]), EV.pr_op)
+        self.assertTrue(roll["ends"])
+        self.assertEqual((roll["ops"][-1]["mnemonic"], roll["ops"][-1]["operands"]["sValues"][0]), ("ChangeMap", EV.CREDITS_SCRIPT))
+        self.assertIsNone(EV.command_ops(0xB6, b"\xfb", EV.pr_op))
 
     def test_every_row_says_what_it_lacks(self):
         """A command with nothing behind it: the port gives it a PR command, or its row has the reason."""
@@ -992,6 +998,117 @@ class EventBattlesTest(unittest.TestCase):
         # one formation a battle (another game's), a party the PR doesn't have
         self.assertEqual(EV.FE.packs({7: 7, 8: 8}, {8}), {"7": {"formation": 7, "party": 8}})
         self.assertNotIn("rare", EV.FE.packs({2: (449, 450)}, {450}, 64)["2"])
+        # a battle whose party the PR put elsewhere (Exdeath's three)
+        import ff5_idmap as M5
+        party = M5.load().party
+        self.assertEqual(EV.FE.packs({58: (495, 495), 0: (438, 495)}, {439, 496, 504}, 64, party),
+                         {"58": {"formation": 495, "party": 504},
+                          "0": {"formation": 438, "party": 439, "rare": {"formation": 495, "party": 504, "odds": 64}}})
+
+
+class BattleFormsTest(unittest.TestCase):
+    """The members a formation hides until a monster falls (ff5_battle_forms), read from the death script's F2."""
+
+    def game(self):
+        """Three monsters in a chain: each death script shows the next slot; the first also turns to F2 on its turn."""
+        from types import SimpleNamespace
+        nothing = bytes.fromhex("00000000fe80ff")
+        ai = [bytes.fromhex("00000000fe fdf28020 80ff 07012b00fe fdbbaaaa fe 0f000000fe fdf7031e fdf28240 eeff"),
+              nothing + bytes.fromhex("0f000000fe fdf28220 ff"), nothing + bytes.fromhex("01020304fe80ff")]
+        at = [sum(map(len, ai[:k])) for k in range(3)]
+        return SimpleNamespace(data=b"".join(ai), monsters=lambda: [SimpleNamespace(ai_offset=x) for x in at])
+
+    def test_chain(self):
+        import ff5_battle_forms as BF
+        g = self.game()
+        self.assertEqual([BF.reveals(g, m) for m in g.monsters()], [0x40, 0x20, 0])
+        f = F5.Formation(491, [0, 1, 2] + [None] * 5, {"visible": 0x80})
+        self.assertEqual((f.shown, f.hidden), ([0], [1, 2]))
+        self.assertEqual(BF.chain(g, f), [[0], [1], [2]])
+        self.assertEqual(BF.chain(g, F5.Formation(1, [2, 1] + [None] * 6, {"visible": 0x80})), [[2]])
+
+    def test_script(self):
+        import ff5_battle_forms as BF
+        import port_ff5
+        doc = BF.script("sc_b_forms", [609, 610], port_ff5.script_op)
+        rows = doc["Mnemonics"]
+        calls = [r["operands"]["sValues"][0] for r in rows if r["mnemonic"] == "SysCall"]
+        self.assertEqual(calls, [BF.DOWN, "KIT:next_form 609", BF.DOWN, "KIT:next_form 610"])
+        # every loop comes back to its own start, and a fallen form jumps to its swap
+        for i, r in enumerate(rows):
+            if r["mnemonic"] == "Branch":
+                var, _value, to = r["operands"]["iValues"][:3]
+                self.assertEqual(rows[to]["mnemonic"], "BattleInteractive" if var else "Nop", i)
+        self.assertEqual((doc["Segments"][0]["Count"], rows[-1]["mnemonic"]), (len(rows), "Exit"))
+
+
+@unittest.skipUnless(HAVE_ROM and (HAVE_DISASM or "ff5" in R._ASSETS) and os.path.isdir(games.get("ff5").vanilla),
+                     "needs the RPGe ROM, FF V's asset table and the PR's tables")
+class BossPartiesTest(unittest.TestCase):
+    """Vanilla's own battles on the PR's rows, and a mod's battles that hide their later forms."""
+
+    @classmethod
+    def setUpClass(cls):
+        import port_ff5
+        from prkit import data
+        cls.van = open(F5.vanilla_rom_path(), "rb").read()
+        cls.gd = data.GameData("ff5")
+        cls.port = staticmethod(lambda mod: port_ff5.Port(bytes(mod), "Ff5Forms", cls.van, gd=cls.gd, out="unwritten"))
+
+    def members(self, p, party):
+        row = p.mm.table("monster_party")[party]
+        return [(k, int(row[f"monster{k}"])) for k in range(1, 10) if int(row[f"monster{k}"])]
+
+    def test_vanilla_battles_keep_their_fighters(self):
+        # the PR's party holds the monsters the SNES battle shows: by HP, so its own copies of a monster count
+        p = self.port(self.van)
+        hp, rows = p.gd.table("monster").rows, p.gd.table("monster_party").rows
+        monsters, wrong = p.van.monsters(), []
+        for f in p.van.formations():
+            party = p.idm.party(f.id)
+            if party in rows:
+                want = sorted(monsters[m].props["hp"] for m in f.shown)
+                if want != sorted(int(hp[m]["hp"]) for _k, m in self.members(p, party)):
+                    wrong.append(f.id)
+        # 433: a story scene's Exdeath, whose copy has Galuf's fight's HP; 447: one of its seven has no PR row
+        self.assertEqual(wrong, [433, 447])
+
+    def mod(self, formation, monsters, visible, scripts=()):
+        """The ROM with one boss battle changed; scripts [(monster, bytes)] go to free space their pointers can name."""
+        mod = bytearray(self.van)
+        g = F5.Game(self.van)
+        at = g.span("battle_prop")[0] + 16 * formation
+        mod[at + 3:at + 12] = bytes([visible]) + bytes(m - 256 for m in monsters).ljust(8, b"\xff")
+        mod[at + 15] |= 0x20
+        for (m, body), free in zip(scripts, (0x10FE00, 0x10FE80, 0x10FF00)):
+            mod[free:free + len(body)] = body
+            mod[F5.MONSTER_AI_PTRS + 2 * m:F5.MONSTER_AI_PTRS + 2 * m + 2] = (free & 0xFFFF).to_bytes(2, "little")
+        return mod
+
+    def test_a_second_last_fight_takes_the_last_fights_party(self):
+        # Neo Exdeath's parts hidden behind another Exdeath (monster 333), as the last fight (495) hides them behind 275
+        ai = F5.Game(self.van).monsters()[275].ai_offset
+        p = self.port(self.mod(477, [334, 335, 333, 363, 364, 365, 366], 0x20, [(333, self.van[ai:ai + 120])]))
+        p.port_formations()
+        t = p.mm.table("monster_party")
+        self.assertEqual(self.members(p, 478), [(6, 357)])
+        self.assertEqual(t[478]["script_name"], t[504]["script_name"])
+        self.assertEqual(self.members(p, 504), [(6, 299)])
+        self.assertEqual(p.mm.table("monster")[357]["monster_flag_group_id"], "5")
+
+    def test_forms_one_after_another(self):
+        nothing = bytes.fromhex("00000000fe80ff")
+        show = lambda mask: nothing + bytes([0x0F, 0, 0, 0, 0xFE, 0xFD, 0xF2, 0x82, mask, 0xFF])  # noqa: E731
+        p = self.port(self.mod(491, [357, 358, 359], 0x80, [(357, show(0x40)), (358, show(0x20)), (359, nothing + nothing)]))
+        p.port_formations()
+        self.assertEqual(self.members(p, 492), [(6, 381)])
+        later = p.report["battle_forms"]["491"]["then"]
+        self.assertEqual([self.members(p, x) for x in later], [[(6, 382)], [(6, 383)]])
+        script = p.mm.table("script")[int(p.mm.table("monster_party")[492]["script_name"])]["script_name"]
+        doc = json.loads(p.mm.assets[("battle_script", f"{p.BATTLE_SCRIPT_DIR}/{script}.json")][1])
+        self.assertIn(f"KIT:next_form {later[1]}", json.dumps(doc))
+        flags = [p.mm.table("monster")[x]["monster_flag_group_id"] for x in (381, 382, 383)]
+        self.assertEqual(flags, ["5", "5", p.gd.table("monster")[383]["monster_flag_group_id"]])
 
 
 class SongsTest(unittest.TestCase):

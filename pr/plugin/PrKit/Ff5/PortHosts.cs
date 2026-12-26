@@ -14,6 +14,8 @@ namespace PrKit
             Ff5.JobMenu.Enable(Harmony);
             try { Ff5.OriginalAtb.Start(Harmony); }
             catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
+            Ff5.BattleForms.Enable(Harmony);
+            Ff5.EndingCards.Enable(Harmony);
         }
 
         partial void RegisterGameRewards() => PortRewards.Install = Ff5.BattleRewards.Apply;
@@ -22,6 +24,14 @@ namespace PrKit
     public static partial class LearnAbility
     {
         static partial void EnableForGame(Harmony h) => Ff5.TaughtAbilities.Enable(h);
+    }
+}
+
+namespace PrKit.Events
+{
+    public static partial class SnesEventRunner
+    {
+        static partial void EnableForGame(Harmony h, Func<bool> loaded) => SnesEventPrHost.StartJobs = Ff5.StartingJobs.Apply;
     }
 }
 #endif

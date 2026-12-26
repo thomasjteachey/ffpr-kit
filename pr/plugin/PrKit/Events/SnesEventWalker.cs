@@ -16,7 +16,7 @@ namespace PrKit.Events
     //
     //   snesev walk base                      the story state every case starts from: the remaster's story and chest
     //                                         flags and the VM's bits as they are now (a new game's, past its opening)
-    //   snesev walk start ID MAP POINT SNESMAP TARGET [bits=HEX] [set=+N,-N] [face=D] [gil=N] [secs=N] [near=X,Y]
+    //   snesev walk start ID MAP POINT SNESMAP TARGET [bits=HEX] [set=+N,-N] [face=D] [gil=N] [secs=N] [near=X,Y] [fight=own]
     //                                         TARGET: e<entity id> (its action asked, as talking to it or stepping on it
     //                                         asks; e<id>/<id>: the first of them that is there), or `enter` (only the room entered). SNESMAP: the SNES map the
     //                                         room stands for (-1: the router chooses). bits: the VM's bits for the case
@@ -24,7 +24,8 @@ namespace PrKit.Events
     //                                         trigger's own conditions. face: the way the party is taken to face (0 up,
     //                                         1 right, 2 down, 3 left: a case list's "facing"; a cell is
     //                                         stepped onto that way). gil: what the party carries. near: a room cell whose
-    //                                         objects are listed.
+    //                                         objects are listed. fight=own: the request's steps fight a battle to its end
+    //                                         (by default the walker ends it).
     //   snesev walk status                    "walk ID: <phase>" while it runs; "walk done ID | line; line; ..." after
     //   snesev walk stop                      the case ended where it is (its record says stuck)
     //
@@ -75,9 +76,11 @@ namespace PrKit.Events
         static int walkRouted, walkTaps;
         static string walkRoute;
         static float since, limit, started;
-        static bool inFight, stuckSaid;
+        static bool inFight, stuckSaid, ownFights;
+        public static bool OwnFights => ownFights && phase != Phase.Idle && phase != Phase.Done;
         static int dead, heldFights;
-        static float fightSince;
+        static float fightSince, namingSince;
+        const float NamingPatience = 15f;       // seconds a case's own steps have to type a name
 
         // a battle that knocking the monsters out doesn't end: its battle script holds it (a fight the story decides,
         // like one the party is meant to lose). Every script is ended, then the monsters: the game judges a battle
@@ -229,6 +232,7 @@ namespace PrKit.Events
         static string Busy()
         {
             if (Harness.InBattle && !Harness.StaleBattle()) return "a battle";
+            if (NamingWindow.IsOpen) return "the window that names a character";
             if (SnesEventRunner.Busy) return "the VM's event";
             if (ScriptRuns()) return "script " + (Integrator.Instance?.scriptName ?? "?");
             var fb = Harness.FieldBusy();
@@ -276,7 +280,7 @@ namespace PrKit.Events
                             return result = $"walk error {(a.Length > 2 ? a[2] : "?")} | the game is held in a battle the walker can't end";
                         }
                         if (a.Length < 7 || !int.TryParse(a[3], out prMap) || !int.TryParse(a[4], out point) || !int.TryParse(a[5], out snesMap))
-                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>[/<entity>...]|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [gil=N] [secs=N] [near=X,Y]";
+                            return "error: snesev walk start ID MAP POINT SNESMAP e<entity>[/<entity>...]|c<x>,<y>|enter [bits=HEX] [set=+N,-N] [face=D] [gil=N] [secs=N] [near=X,Y] [fight=own]";
                         id = a[2];
                         target = a[6].ToLowerInvariant();
                         entities = Array.Empty<int>(); cell = null;
@@ -284,7 +288,7 @@ namespace PrKit.Events
                             cell = (cx, cy);
                         else if (target != "enter" && !(target.StartsWith("e") && Array.TrueForAll(entities = target.Substring(1).Split('/').Select(t => int.TryParse(t, out int n) ? n : -1).ToArray(), n => n >= 0)))
                             return "error: walk: the target is e<entity id>[/<entity id>...] (the first that is there), c<x>,<y> (a cell the party steps onto) or enter";
-                        bitsHex = null; limit = 60f; near = null; purse = 0;
+                        bitsHex = null; limit = 60f; near = null; purse = 0; ownFights = false;
                         setBits.Clear();
                         SnesEventPrHost.WalkFacing = -1;
             heldFights = Harness.InBattle && !Harness.StaleBattle() ? heldFights + 1 : 0;
@@ -297,6 +301,7 @@ namespace PrKit.Events
                             else if (x.StartsWith("face=")) SnesEventPrHost.WalkFacing = int.Parse(x.Substring(5));
                             else if (x.StartsWith("gil=")) purse = int.Parse(x.Substring(4));
                             else if (x.StartsWith("secs=")) limit = float.Parse(x.Substring(5), System.Globalization.CultureInfo.InvariantCulture);
+                            else if (x == "fight=own") ownFights = true;
                             else if (x.StartsWith("near="))
                             {
                                 var c = x.Substring(5).Split(',');
@@ -334,12 +339,7 @@ namespace PrKit.Events
         static bool Shows(FieldEntity e) => e.gameObject == null || e.gameObject.activeInHierarchy;
 
         // the tilemap cell an object of the field stands on
-        static (int X, int Y) CellOf(Last.Map.FieldController fc, FieldEntity e)
-        {
-            var (ox, oy) = SnesEventRunner.Origin(fc);
-            var c = fc.ConvertWorldPositionToCellPosition(e.transform.position);
-            return (Mathf.FloorToInt(c.x + 0.5f) + ox, Mathf.FloorToInt(c.y + 0.5f) + oy);
-        }
+        static (int X, int Y) CellOf(Last.Map.FieldController fc, FieldEntity e) => SnesEventRunner.CellOf(fc, e.transform.position);
 
         // the party put on the next free cell beside the one it is to step onto. -> false: no side is left
         static readonly (string Key, int X, int Y)[] sides = { ("up", 0, 1), ("down", 0, -1), ("left", 1, 0), ("right", -1, 0) };
@@ -434,12 +434,22 @@ namespace PrKit.Events
             if (fight && !inFight && phase >= Phase.Act) fights++;
             if (fight && !inFight) fightSince = now;
             inFight = fight;
+            if (fight && ownFights) return;       // the request fights it (autobattle, its own steps); the case waits
             if (fight && !Harness.BattleOpening() && frames % 45 == 0)
             {
                 if (now - fightSince > 20f) { if (!lines.Contains("held battle")) lines.Add("held battle"); EndHard(); }
                 else Harness.EndFight();
             }
             if (busy != null && frames % 12 == 0 && phase != Phase.Warp) Harness.HoldKey("action", 2);
+            // the window that names a character takes no action key before a name is entered: the case's own steps may type
+            // one (`naming NAME`); else the offered name is taken. Left open, it would hold every case after this one.
+            if (!NamingWindow.IsOpen) namingSince = now;
+            else if (now - namingSince > NamingPatience)
+            {
+                namingSince = now;
+                if (NamingWindow.TakeOffered()) lines.Add("named as offered");
+                Harness.HoldKey("action", 2);
+            }
             if (phase >= Phase.Act)
             {
                 string name = MapScripts.MainCoreAlive(Integrator.Instance) ? Integrator.Instance.scriptName : null;

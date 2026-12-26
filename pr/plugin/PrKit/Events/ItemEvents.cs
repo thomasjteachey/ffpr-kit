@@ -139,7 +139,7 @@ namespace PrKit.Events
             if (sc == null) return $"useitem: content {content} has no field script (ScriptExecution)";
             int have = UserDataManager.Instance()?.SearchOwnedItem(content)?.Count ?? 0;
             if (have == 0) return $"useitem: content {content}: none owned";
-            var fm = UnityEngine.Object.FindObjectOfType<global::FieldMap>();
+            var fm = FieldMaps.Current;
             if (fm == null) return "useitem: not on the field";
             var menu = Last.UI.MenuManager.Instance;
             if (menu == null) return "useitem: no menu manager";

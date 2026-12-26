@@ -8,7 +8,7 @@ namespace PrKit.Ff6
     public static class BattleCalcRules
     {
         public const int Keep = int.MinValue;   // an override that leaves the hit type alone
-        public const int MaxValue = 9999;       // the game's own cap on a damage or recovery number
+        public static int MaxValue = 9999;      // the cap on a damage or recovery number: the game's own, or a mod's (HitLimit)
 
         // HitType: Hit 0, Critical 1, Miss 2, Zero 3, Recovery 4, MPHit 5, MPRecovery 6, RecoveryCondition 7,
         // HpAbs 8, MpAbs 9, Golem 10. These carry a number that reaches HP or MP.
@@ -28,7 +28,7 @@ namespace PrKit.Ff6
         //  2. multipliers: every finite, non-negative factor joins one product, applied once and rounded half to even;
         //  3. override: the first answer sets the value, optionally the hit type, and conditions to add;
         //  4. clamp: only when a policy changed the value or hit type. The first answer gives the limits; otherwise a
-        //     positive native value that still lands stays at least 1, and nothing goes past 9999.
+        //     positive native value that still lands stays at least 1, and nothing goes past MaxValue.
         // A policy that throws abstains. A value every policy left alone is not written back.
         public static Composed Compose(int native, int nativeHit,
             IReadOnlyList<(string Name, Func<int, int?> Choose)> bases,

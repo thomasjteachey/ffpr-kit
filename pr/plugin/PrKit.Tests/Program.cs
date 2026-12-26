@@ -238,6 +238,10 @@ static class Program
         Eq(1, c.Value, "a landing hit keeps 1");
         c = PrKit.Ff6.BattleCalcRules.Compose(9000, Recovery, none, new List<(string, Func<int, double?>)> { ("big", v => 3) }, noO, noC);
         Eq(9999, c.Value, "capped at 9999");
+        PrKit.Ff6.BattleCalcRules.MaxValue = 32000;
+        c = PrKit.Ff6.BattleCalcRules.Compose(9000, Hit, none, new List<(string, Func<int, double?>)> { ("big", v => 3) }, noO, noC);
+        Eq(27000, c.Value, "a mod's higher limit (HitLimit)");
+        PrKit.Ff6.BattleCalcRules.MaxValue = 9999;
         c = PrKit.Ff6.BattleCalcRules.Compose(9000, Hit, none, new List<(string, Func<int, double?>)> { ("big", v => 3) }, noO,
             new List<(string, Func<int, (int, int)?>)> { ("none", v => null), ("mp", v => (0, 999)), ("later", v => (0, 5)) });
         Eq(999, c.Value, "the first clamp answer");

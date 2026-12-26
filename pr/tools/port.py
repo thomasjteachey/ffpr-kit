@@ -1348,6 +1348,8 @@ def _main(profile):
     changed["monster_party"] =port_ap(van, mod, tables) | port_escape(van, mod, tables) | port_event_formations(van, mod, tables)
     changed["product"] = port_shops(van, mod, tables)
     import port_chests
+    # chests the mod forgot on a map the SNES keeps twice: profile.leftover_chests {chest: the one whose contents it takes}
+    port_chests.LEFTOVER = getattr(profile, "leftover_chests", None) or {}
     # chests the mod deleted: opt-in, profile.deleted_chest_gifts {(map, x, y): (content id, num)} (the mod's
     # own pick-up there; {} = just remove them)
     for name, ids in port_chests.port(van, mod, OUT, log, tables, getattr(profile, "deleted_chest_gifts", None)).items():
@@ -1538,6 +1540,11 @@ def _main(profile):
     if encounters.map_rows:   # rooms where the mod adds random battles: their map.csv rows hold the set given them
         import snes_rooms
         snes_rooms.add_rows(OUT, "map", list(encounters.map_rows.values()))
+    # opt-in, after the chests' and merchants' entity files and the encounters' map rows: exits and event
+    # tiles the mod deleted or rewired, its Warp maps (profile dropped_exits / dropped_triggers /
+    # retargeted_exits / warp_flags; tools/port_exits.py)
+    import port_exits
+    port_exits.port(OUT, log, profile)
     import port_monster_ext   # monsters/formations past the US tables (a profile's grown ones: a mod); else nothing
     for name, ids in port_monster_ext.port(van, mod, tables, encounters, messages, OUT, log, profile).items():
         changed.setdefault(name, set()).update(ids)
