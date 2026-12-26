@@ -12,7 +12,8 @@ packed as a data file, so the same run works where no ROM is (an in-game seed ge
 Reads are noted by indexing, slicing and the searching methods (find, index, count, startswith, `in`); a whole-image
 operation (==, bytes(x)) is noted as the whole image; C code given the buffer (re, struct, zlib) isn't noted. A data file holds only the
 regions given: a game's own spec decides them (and cuts code, graphics or text it must not ship), and a parity check
-(the run on the loaded images gives the same output as on the ROMs) is what proves them.
+(the run on the loaded images gives the same output as on the ROMs: manifest(folder) of each,
+the first under NoRom) is what proves them.
 
 Facts: what a code scanner finds (where the code reads a table, which known patch is in, a mod's own commands) needs
 the game's code, which a data file doesn't carry. A scanner decorated @fact is recorded (record(): its result by
@@ -21,6 +22,7 @@ a call that wasn't recorded raises KeyError (the data file is out of date). Read
 noted. Undecorated use (mode None) is unchanged.
 """
 import ast
+import builtins
 import collections
 import functools
 import hashlib
@@ -330,3 +332,36 @@ def blanked(records, kept, written, norm=None):
         if written.get(r[1][0]) == 0:
             out.append(k)
     return out
+
+
+# --- the parity check: the run with no ROM gives the files the run on the ROMs does ------------------------------------
+
+def manifest(folder):
+    """{file (/): its sha256} of an output folder"""
+    out = {}
+    for r, _, fs in os.walk(folder):
+        for f in fs:
+            p = os.path.join(r, f)
+            with open(p, "rb") as h:
+                out[os.path.relpath(p, folder).replace(os.sep, "/")] = hashlib.sha256(h.read()).hexdigest()
+    return out
+
+
+class NoRom:
+    """open() refuses SNES ROM files and the disassembly's files (the ROM-free run must read neither: the shipped
+    generator has neither)"""
+
+    def __enter__(self):
+        self.real = builtins.open
+
+        def guarded(f, *a, **k):
+            if isinstance(f, (str, os.PathLike)) and str(f).lower().endswith((".sfc", ".smc")):
+                raise PermissionError(f"ROM-free port opened a ROM: {f}")
+            if isinstance(f, (str, os.PathLike)) and "-disasm" in str(f).replace("\\", "/").lower():
+                raise PermissionError(f"ROM-free port opened a disassembly file: {f}")
+            return self.real(f, *a, **k)
+        builtins.open = guarded
+        return self
+
+    def __exit__(self, *exc):
+        builtins.open = self.real
