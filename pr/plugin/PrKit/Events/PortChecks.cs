@@ -16,6 +16,7 @@ namespace PrKit.Events
     //  Taken          taken (true), not yet (false), or nothing tells (null)
     //  WayTo          whether it can be reached with the key items held and the worlds open, and what is missing
     //  MayShowReward  whether its reward (RewardText) may be shown: only once it is known taken
+    //  Heard          whether the player was told a hint: only then may its text be shown
     // A null Taken says nothing of the reward either: it depends on the save and the check's place, never on what the
     // seed put there (a job, an item the party has from elsewhere, gil). WayTo goes by the mod's own rules for the place
     // and says Unknown where they have none.
@@ -53,6 +54,9 @@ namespace PrKit.Events
         }
         // checks that take a turn each from the same key items: each item held is good for Each of them
         public sealed class Share { public int[] Slots, Items; public int Each; public string First, Next; }
+        // somebody who tells where a reward is: Lines, the dialogue lines that say it (the first is its number, the same in
+        // every seed); Text, what the seed has them say: ask Heard first
+        public sealed class Hint { public int[] Lines; public string Who, Text; public Place Place; public int Id => Lines[0]; }
         // what WayTo answers: Missing names the key items, Shut the world that has to open first (or null)
         public sealed class Way { public Reach Reach; public List<string> Missing = new List<string>(); public World Shut; }
 
@@ -60,6 +64,7 @@ namespace PrKit.Events
         public readonly List<Check> Checks = new List<Check>();
         public readonly List<World> Worlds = new List<World>();
         public readonly List<Share> Shares = new List<Share>();
+        public readonly List<Hint> Hints = new List<Hint>();     // none: the seed gives no hints
         // where the event code hands out some other check's reward (a choice of key items, say): that takes no check
         public readonly HashSet<int> Copies = new HashSet<int>();
         public TrackRecord Record = new TrackRecord();
@@ -105,6 +110,9 @@ namespace PrKit.Events
                 foreach (var k in Arr(w, "key_items")) if (k.ValueKind == JsonValueKind.String) wd.KeyItems.Add(k.GetString());
                 p.Worlds.Add(wd);
             }
+            foreach (var x in Arr(root, "hints"))
+                if (Ints(x, "lines") is { Length: > 0 } lines)
+                    p.Hints.Add(new Hint { Lines = lines, Who = Str(x, "who"), Text = Str(x, "text"), Place = new Place { Key = Str(x, "place"), Text = Str(x, "place_text") } });
             foreach (var x in Arr(root, "shares"))
                 p.Shares.Add(new Share { Slots = Ints(x, "slots"), Items = Ints(x, "items"), Each = Int(x, "each"), First = Str(x, "first"), Next = Str(x, "next") });
             return p;
@@ -115,6 +123,10 @@ namespace PrKit.Events
         // the event VM gave this slot's reward, by the command at this address: the check just taken, or null (a copy of
         // its reward, one taken before, or no check of this port's)
         public Check Give(int slot, int at) => !Copies.Contains(at) && Record.Taken.Add(slot) ? BySlot(slot) : null;
+
+        // the event VM showed this line: the hint just heard, or null (another line, or one heard before)
+        public Hint Hear(int line) => Hints.FirstOrDefault(h => h.Lines.Contains(line)) is { } h && Record.Heard.Add(h.Id) ? h : null;
+        public bool Heard(Hint h) => Record.Heard.Contains(h.Id);
 
         // Taken: the event VM gave it in this game (Record), or a story bit only its event writes says so (a game begun
         // before the record was kept). A whole record answers "not yet" too; without one, only the marks can.
@@ -214,6 +226,27 @@ namespace PrKit.Events
             return rows;
         }
 
+        // the Hints page: the hints heard, each under who told it and where, and how many there are to hear
+        public List<TrackRow> HintRows()
+        {
+            var heard = Hints.Where(Heard).ToList();
+            var rows = new List<TrackRow>
+            {
+                new TrackRow
+                {
+                    Label = "Hints heard", Value = $"{heard.Count} / {Hints.Count}",
+                    Help = "Some people tell where a reward is. Each hint is kept here once you have heard it." +
+                           (Record.Whole ? "" : " This save is older than Track's record of them: those heard before are missing until you hear them again."),
+                },
+            };
+            foreach (var h in heard.OrderBy(h => TextOf(h.Place.Key, h.Place.Text)))
+            {
+                rows.Add(new TrackRow { Label = $"{TextOf(h.Place.Key, h.Place.Text)}: {h.Who}", Header = true });
+                rows.Add(new TrackRow { Label = h.Text, Help = $"{h.Who}, {TextOf(h.Place.Key, h.Place.Text)}." });
+            }
+            return rows;
+        }
+
         List<TrackRow> ByPlace(IEnumerable<Check> checks, Func<Check, TrackRow> row)
         {
             var rows = new List<TrackRow>();
@@ -236,10 +269,10 @@ namespace PrKit.Events
     }
 
     // What Track remembers of one game, kept beside each of its saves (PortTrack's sidecar): the reward slots the event VM
-    // gave. Whole: from New Game on (a save made before the record was kept isn't).
+    // gave, and the hints it showed (Hint.Id). Whole: from New Game on (a save made before the record was kept isn't).
     public sealed class TrackRecord
     {
-        public readonly SortedSet<int> Taken = new SortedSet<int>();
+        public readonly SortedSet<int> Taken = new SortedSet<int>(), Heard = new SortedSet<int>();
         public bool Whole;
 
         // text, one "word values" a line, so a later kit can add words and an older one passes over them
@@ -248,6 +281,7 @@ namespace PrKit.Events
             var sb = new StringBuilder("track 1\n");
             sb.Append("whole ").Append(Whole ? 1 : 0).Append('\n');
             sb.Append("taken ").Append(string.Join(" ", Taken)).Append('\n');
+            sb.Append("heard ").Append(string.Join(" ", Heard)).Append('\n');
             return sb.ToString();
         }
 
@@ -262,7 +296,8 @@ namespace PrKit.Events
                 var w = line.Split(new[] { ' ', '\r' }, StringSplitOptions.RemoveEmptyEntries);
                 if (w.Length == 0) continue;
                 if (w[0] == "whole") r.Whole = w.Length > 1 && w[1] == "1";
-                else if (w[0] == "taken") foreach (var x in w.Skip(1)) if (int.TryParse(x, out int slot)) r.Taken.Add(slot);
+                else if (w[0] == "taken" || w[0] == "heard")
+                    foreach (var x in w.Skip(1)) if (int.TryParse(x, out int n)) (w[0] == "taken" ? r.Taken : r.Heard).Add(n);
             }
             return r;
         }

@@ -147,12 +147,40 @@ static class TrackChecks
             if ((r.Label + r.Value + r.Help).Contains("GOLD") && r.Label != "Free") throw new Exception("a reward is told: " + r.Label);
     }
 
+    public static void Hints()
+    {
+        const string json = """
+            {"checks": [], "hints": [
+              {"lines": [12, 40], "who": "The bartender", "place": "T", "place_text": "Tule", "text": "They say the Tower holds a KEY."},
+              {"lines": [7], "who": "A dwarf", "place": null, "place_text": "Dwarves' Kingdom", "text": "They say deserts hold NOTHING."}]}
+            """;
+        string Rows(PortChecks q) => string.Join("\n", q.HintRows().Select(r => (r.Header ? "# " : "") + r.Label + (r.Value != "" ? " = " + r.Value : "")));
+        var p = PortChecks.Parse(json);
+        p.Record = new TrackRecord { Whole = true };
+        Eq("Hints heard = 0 / 2", Rows(p), "none heard: only their number is told");
+        if (p.HintRows().Any(r => r.Help.Contains("KEY") || r.Help.Contains("NOTHING") || r.Help.Contains("dwarf"))) throw new Exception("an unheard hint is told in the help");
+        Eq(null, p.Hear(99), "a line that is no hint");
+        Eq("The bartender", p.Hear(40)?.Who, "heard, by the second of the lines that say it");
+        Eq(null, p.Hear(12), "the same hint again");
+        Eq("Hints heard = 1 / 2\n# Tule: The bartender\nThey say the Tower holds a KEY.", Rows(p), "one heard");
+        // saved, loaded, and another game's record
+        var saved = p.Record.Serialize();
+        p.Hear(7);
+        Eq("Hints heard = 2 / 2\n# Dwarves' Kingdom: A dwarf\nThey say deserts hold NOTHING.\n# Tule: The bartender\nThey say the Tower holds a KEY.", Rows(p), "both");
+        p.Record = TrackRecord.Parse(saved);
+        Eq("True False", p.Heard(p.Hints[0]) + " " + p.Heard(p.Hints[1]), "the save has the one heard before it");
+        p.Record = new TrackRecord { Whole = true };
+        Eq("Hints heard = 0 / 2", Rows(p), "a new game has none");
+        Eq(0, PortChecks.Parse(Json).Hints.Count, "a seed without hints");
+    }
+
     public static void RecordText()
     {
         var r = new TrackRecord { Whole = true };
         r.Taken.UnionWith(new[] { 96, 2, 7 });
+        r.Heard.UnionWith(new[] { 543, 31 });
         var back = TrackRecord.Parse(r.Serialize());
-        Eq("True 2 7 96", back.Whole + " " + string.Join(" ", back.Taken), "read back");
+        Eq("True 2 7 96 / 31 543", back.Whole + " " + string.Join(" ", back.Taken) + " / " + string.Join(" ", back.Heard), "read back");
         back = TrackRecord.Parse("track 1\r\nwhole 1\r\nlater words here\r\ntaken 4 x 5\r\n");
         Eq("True 4 5", back.Whole + " " + string.Join(" ", back.Taken), "a later kit's words, and noise");
         foreach (var text in new[] { null, "", "v1;00;00;00", "whole 1" })
@@ -172,15 +200,18 @@ static class TrackChecks
               "A2": {"name": "bit_set", "prim": "event_bit", "size": 2, "args": [["bit", "b"]]},
               "DE": {"name": "reward", "prim": "unsupported", "size": 2, "args": [["slot", "b"]]},
               "DF": {"name": "tint", "prim": "unsupported", "size": 2, "args": [["slot", "b"]]},
+              "C8": {"name": "message", "prim": "message", "size": 2, "args": [["dlg", "b"]]},
               "FF": {"name": "end", "prim": "return", "size": 1, "args": []}}}
             """);
         using var pd = System.Text.Json.JsonDocument.Parse(
-            "{\"code\": \"" + Convert.ToBase64String(Convert.FromHexString("DE07A209DF05DE60FF")) + "\", \"events\": [0, 0]}");
+            "{\"code\": \"" + Convert.ToBase64String(Convert.FromHexString("DE07A209DF05DE60C82AFF")) + "\", \"events\": [0, 0]}");
         var d = SnesEventDialect.Parse(dd.RootElement);
         var given = new List<int>();
-        var vm = new SnesEventVm(d, SnesEventPackage.Parse(pd.RootElement), new SnesEventState(d.BitCount, d.WordCount), new QuietHost()) { Rewarded = (slot, at) => { given.Add(slot); given.Add(at); } };
+        var said = new List<int>();
+        var vm = new SnesEventVm(d, SnesEventPackage.Parse(pd.RootElement), new SnesEventState(d.BitCount, d.WordCount), new QuietHost()) { Rewarded = (slot, at) => { given.Add(slot); given.Add(at); }, Said = said.Add };
         vm.Start(0);
         for (int i = 0; i < 20 && vm.Running; i++) vm.Tick();
         Eq("7 0 96 6", string.Join(" ", given), "the slots given, and where");
+        Eq("42", string.Join(" ", said), "the line shown");
     }
 }

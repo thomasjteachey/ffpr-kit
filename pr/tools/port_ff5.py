@@ -1552,6 +1552,7 @@ class Port(SnesPort):
     #  worlds  {2 or 3: {"open": the story bit set while it can be entered, "needs": [key item ids], "then": what else
     #          opens it, or "never": why it stays shut in this seed}}
     #  places  {slot: SNES map}: the place to show, where its own room's PR area says something else
+    #  hints   {"opening": how each hint begins, "people": [{"lines": [dialogue lines that say it], "who", "map": SNES map}]}
     check_names, check_copies, check_rules = {}, (), {}
 
     def write_track(self, pkg, rw, dl):
@@ -1561,14 +1562,15 @@ class Port(SnesPort):
         ("name", self.check_names: {slot: text}; it is shown before the check is taken, so it must be the same in every
         seed), the story bits that show it taken ("marks", ff5_track.marks), and what reaching it takes by the mod's own
         rules ("needs": key items' ids, null where no rule tells; "worlds": where it is); "copies", where the event code
-        gives a reward that is another check's; "shares": checks that take a turn each from the same key items), and the
+        gives a reward that is another check's; "shares": checks that take a turn each from the same key items), the
+        people who tell where rewards are and what this seed has them say ("hints"; none where it has no hints), and the
         world maps ("open": the story bit set while it can be entered; "needs", "then": what opens it; "never"). Names are
         system-text keys with English beside them (the kit shows the key's text in the game's language).
         The slots New Game itself gives are no checks."""
         import ff5_events as EV
         import ff5_track as TR
         sys_en = self.gd.messages("system")
-        own_text = self.mm.text("system")
+        own_text = self.mm.text("system_en")
         maps, areas = self.gd.table("map").rows, self.gd.table("area").rows
         entries = pkg.get("entries", {})
 
@@ -1664,18 +1666,27 @@ class Port(SnesPort):
             pid = ((pkg["maps"].get(str(w)) or {}).get("pr") or {}).get("id")
             worlds.append({"name": f"World {w + 1}", "pr_map": pid, "key_items": worlds_of.get(w + 1, []),
                            **rules.get("worlds", {}).get(w + 1, {})})
+        hints = []
+        story = {**self.gd.messages("story_mes"), **self.mm.text("story_mes_en")} if rules.get("hints") else {}
+        for p in rules.get("hints", {}).get("people", []):
+            line = pkg["dialog"].get(str(p["lines"][0])) or {}
+            said = " ".join((line.get("text") or story.get(line.get("key")) or "").split())
+            if said.startswith(rules["hints"]["opening"]):
+                place = area_of(p["map"])
+                hints.append({"lines": p["lines"], "who": p["who"], "place": place["key"], "place_text": place["text"],
+                              "text": said})
         track = {"about": "the Track pages' data (tools/port_ff5.py write_track; PrKit/Events/PortTrack.cs)",
                  "key_items": key_items, "checks": checks, "copies": facts.copies, "shares": rules.get("shares", []),
-                 "worlds": worlds}
+                 "worlds": worlds, "hints": hints}
         EV.write_json(os.path.join(self.out, "track.json"), track)
         placed = sum(1 for c in checks if c["place"])
         told = sum(1 for c in checks if c["marks"])
         locks = sum(len(k["locks"]) for k in key_items)
         self.report["track"] = {"key_items": len(key_items), "locks": locks, "checks": len(checks), "placed": placed,
                                 "marked": told, "named": sum(1 for c in checks if c["name"]),
-                                "ruled": sum(1 for c in checks if c["needs"] is not None)}
+                                "ruled": sum(1 for c in checks if c["needs"] is not None), "hints": len(hints)}
         self.log(f"track: {len(key_items)} key items ({locks} locks), {len(checks)} checks ({placed} placed, "
-                 f"{told} with a story bit of their own, {self.report['track']['ruled']} with a rule)")
+                 f"{told} with a story bit of their own, {self.report['track']['ruled']} with a rule), {len(hints)} hints")
 
     BIT_CASE_BASE = 0x300000     # the package's bit-case entries (bit_cases)
 

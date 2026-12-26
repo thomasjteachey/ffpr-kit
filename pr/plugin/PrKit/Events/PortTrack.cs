@@ -16,8 +16,10 @@ namespace PrKit.Events
     //  Worlds     each world map, "here" on it, open or what opens it, the key items that bring its vehicles
     //  Checks     each reward place by its neutral name: in reach or what it needs, and what the seed put there only once
     //             it is taken (dim then)
+    //  Hints      what the people who tell where rewards are have told the player so far (a seed with hints only)
     // The data and the rules are PortChecks' (Name, Taken, WayTo, MayShowReward). This class reads the file, asks the game, and
-    // keeps the game's record beside its saves: the reward slots the event VM gave (SnesEventRunner.Run hands it Give).
+    // keeps the game's record beside its saves: the reward slots the event VM gave and the hints it showed
+    // (SnesEventRunner.Run hands it Give and Hear).
     public static class PortTrack
     {
         public const string File = "track.json";
@@ -34,6 +36,8 @@ namespace PrKit.Events
 
         // a check was just taken (a stream tracker's or a multiworld's cue)
         public static event Action<PortChecks.Check> CheckTaken;
+        // a hint was just heard for the first time in this game
+        public static event Action<PortChecks.Hint> HintHeard;
 
         // track.json from the hosted port's folder (again when the port changed: another seed is written to the same file)
         public static bool Load()
@@ -74,6 +78,15 @@ namespace PrKit.Events
             if (Data.Give(slot, at) is { } c)
                 try { CheckTaken?.Invoke(c); }
                 catch (Exception e) { Hooks.WarnOnce("track-check-taken", e); }
+        }
+
+        // the event VM shows this dialogue line
+        public static void Hear(int line)
+        {
+            Load();
+            if (Data.Hear(line) is { } h)
+                try { HintHeard?.Invoke(h); }
+                catch (Exception e) { Hooks.WarnOnce("track-hint-heard", e); }
         }
 
         // --- the game as it is now ---------------------------------------------------------------------------
@@ -162,11 +175,11 @@ namespace PrKit.Events
             return rows;
         }
 
-        // Progress, In Reach, Key Items, Worlds, Checks; a mod adds its own (its seed) after
+        // Progress, In Reach, Key Items, Worlds, Checks, and Hints when the seed has any; a mod adds its own (its seed) after
         public static List<Page> Pages()
         {
             Load();
-            return new List<Page>
+            var pages = new List<Page>
             {
                 new Page { Title = "Progress", Rows = ProgressRows },
                 new Page { Title = "In Reach", Rows = () => Data.ReachRows() },
@@ -174,6 +187,8 @@ namespace PrKit.Events
                 new Page { Title = "Worlds", Rows = WorldRows },
                 new Page { Title = "Checks", Rows = () => Data.CheckRows() },
             };
+            if (Data.Hints.Count > 0) pages.Add(new Page { Title = "Hints", Rows = () => Data.HintRows() });
+            return pages;
         }
     }
 }
