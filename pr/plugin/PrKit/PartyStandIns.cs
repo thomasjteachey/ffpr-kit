@@ -12,21 +12,19 @@ namespace PrKit
     // of them may never have joined: the slot stays empty, and the fight the script starts next never comes up. Then
     // somebody the player has takes the place: the first of the game's own stand-ins for that character, else the first
     // character not in the slot already. Until the next lineup, that fight's scripts mean the stand-in by the absent one's
-    // id too (Current): PlayBattleEffect [side, unit, effect] here, a game's own calls in its folder.
+    // id too: a game's own folder asks for it (Current) or has a loaded script's operands say so (Retarget).
     public static class PartyStandIns
     {
         const int FirstMember = 1, Members = 4;     // the operands after the slot; a member of 0 or less is no character
-        const int Side = 0, Unit = 1, PlayerSide = 1;
         static IReadOnlyDictionary<int, int[]> standIns;
         static readonly Dictionary<int, int> current = new();
+        static readonly List<(Il2CppStructArray<int> Values, int At, int Id)> retargeted = new();
 
         public static void Enable(Harmony h, IReadOnlyDictionary<int, int[]> of)
         {
             if (standIns != null) return;
             standIns = of;
-            var type = typeof(PartyStandIns);
-            Hooks.Patch(h, typeof(External.PartySlot), "OrganizePartySlot", type, prefix: nameof(Organize_Prefix), finalizer: nameof(Restore));
-            Hooks.Patch(h, typeof(External.Battle), "PlayBattleEffect", type, prefix: nameof(Effect_Prefix), finalizer: nameof(Restore));
+            Hooks.Patch(h, typeof(External.PartySlot), "OrganizePartySlot", typeof(PartyStandIns), prefix: nameof(Organize_Prefix), finalizer: nameof(Restore));
         }
 
         // who stands in for a character in the lineup of now (the character itself when nobody does)
@@ -38,6 +36,7 @@ namespace PrKit
             __state = default;
             try
             {
+                PutBack();
                 current.Clear();
                 var values = __0?.op?.iValues;
                 var list = UserDataManager.Instance()?.OwnedCharacterList;
@@ -59,18 +58,25 @@ namespace PrKit
             catch (Exception e) { Hooks.WarnOnce("PartyStandIns", e); }
         }
 
-        public static void Effect_Prefix(MainCore __0, out (Il2CppStructArray<int> Values, int[] Before) __state)
+        // The operand of every such instruction in a running script that names an absent character names the stand-in, until
+        // PutBack (for an instruction that can't be hooked itself).
+        public static void Retarget(MainCore script, string instruction, int operand)
         {
-            __state = default;
-            if (current.Count == 0) return;
-            try
+            if (current.Count == 0 || script?.mnemonics == null) return;
+            foreach (var line in script.mnemonics)
             {
-                var values = __0?.op?.iValues;
-                if (values == null || values.Length <= Unit || values[Side] != PlayerSide || Current(values[Unit]) == values[Unit]) return;
-                __state = (values, Copy(values));
-                values[Unit] = Current(values[Unit]);
+                if (line?.mnemonic != instruction) continue;
+                var values = line.operands?.iValues;
+                if (values == null || values.Length <= operand || Current(values[operand]) == values[operand]) continue;
+                retargeted.Add((values, operand, values[operand]));
+                values[operand] = Current(values[operand]);
             }
-            catch (Exception e) { Hooks.WarnOnce("PartyStandIns.Effect", e); }
+        }
+
+        public static void PutBack()
+        {
+            foreach (var (values, at, id) in retargeted) values[at] = id;
+            retargeted.Clear();
         }
 
         public static void Restore((Il2CppStructArray<int> Values, int[] Before) __state)
