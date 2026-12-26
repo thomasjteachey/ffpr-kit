@@ -65,6 +65,9 @@ namespace PrKit.Seeds
         string Status()
         {
             if (Reset.TestHold && Reset.Resets > resets) Reset.TestHold = false;
+            // refused (a map was just loading): let go and hold again, as a player does
+            else if (Reset.TestHold && Reset.Last.StartsWith("refused")) { Reset.TestHold = false; Reset.Last = "again"; }
+            else if (!Reset.TestHold && Reset.Last == "again") Reset.TestHold = true;
             var c = Timer.Clock;
             var race = Timer.CornerRace();
             return $"{Timer.Report()}; end {(c.Finished ? Timer.NameOfEnd(c.End) : "-")}, runs {c.Runs}, battles {c.Battles}, practice {c.Practice}, final {RunClock.Format(c.Final)}; " +
