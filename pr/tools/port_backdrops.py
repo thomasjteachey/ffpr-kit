@@ -138,7 +138,7 @@ def rows(mod):
     return out
 
 
-def map_entry(rom, m):
+def _map_byte(rom, m):
     """The background entry SNES map m's properties name."""
     ext = S.extended(rom, "map_properties")
     if m <= MAPS:
@@ -148,7 +148,7 @@ def map_entry(rom, m):
 
 def room_row(mod, m):
     """The row map m shows in the mod, None for a profile that registers no table."""
-    return rows(mod).get(map_entry(mod, m)) if looks(mod) else None
+    return rows(mod).get(_map_byte(mod, m)) if looks(mod) else None
 
 
 def map_look(van, mod, m):
@@ -157,7 +157,7 @@ def map_look(van, mod, m):
     mine = looks(mod)
     if not mine or m > MAPS:
         return None
-    b, v = map_entry(mod, m), map_entry(van, m)
+    b, v = _map_byte(mod, m), _map_byte(van, m)
     k = mine.get(b)
     if k is None or not k.row or k.row == pr_rows().get(v):
         return None

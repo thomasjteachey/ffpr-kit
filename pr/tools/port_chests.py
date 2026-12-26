@@ -877,7 +877,7 @@ def room_ground(rom, sub):
     party = P.Table("monster_party").rows.get(map_party(sub) or 0)
     if party:
         return party[BG]
-    entries = {B.map_entry(rom, m) for m, _ in snes_maps.snes_maps(sub) if not snes_maps.foreign(m, sub)}
+    entries = {B._map_byte(rom, m) for m, _ in snes_maps.snes_maps(sub) if not snes_maps.foreign(m, sub)}
     if len(entries) > 1:
         entries.discard(0)
     return B.rows(rom).get(entries.pop()) if len(entries) == 1 else None
