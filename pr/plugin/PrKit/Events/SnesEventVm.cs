@@ -120,6 +120,7 @@ namespace PrKit.Events
         public int[] NpcList = Array.Empty<int>();
         readonly Stack<Frame> stack = new Stack<Frame>();
         readonly HashSet<int> toggledOff = new HashSet<int>();   // objects a "toggle" action hid in this run
+        public Action<int> Began;             // an event begins, by its number: a trigger's, or one another event calls
         bool dark;                                               // a "fade_toggle" faded the screen out
         SnesEventWait wait;
         SnesEventInstr waitFor;
@@ -375,6 +376,7 @@ namespace PrKit.Events
             if (!Package.Events.TryGetValue(ev, out var a)) { Fail($"event {ev} isn't in the package"); return; }
             Write(en, k);
             Pc = a;
+            Began?.Invoke(ev);
         }
 
         // the bits an entry's case writes (its "sets")
@@ -521,6 +523,7 @@ namespace PrKit.Events
                     if (ins.Targets.Count == 0 || ins.Targets[0] < 0) { Trace.Add("unsupported", $"{ins.Code:X2} {ins.Name}: no event {ins.Arg("event")}"); Next(ins); return; }
                     stack.Push(new Frame { Ret = ins.Addr + ins.Size, Start = ins.Targets[0], Count = 1 });
                     Pc = ins.Targets[0];
+                    if (ins.Args.TryGetValue("event", out int called)) Began?.Invoke(called);
                     return;
                 case "call_times":
                     stack.Push(new Frame { Ret = ins.Addr + ins.Size, Start = ins.Targets[0], Count = Math.Max(1, ins.Arg("count", 1)) });

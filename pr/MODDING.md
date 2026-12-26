@@ -15,7 +15,7 @@ how to build on them.
 | Tests | `tools/prkit/headless.py`, `plugin/PrKit/TestRun.cs`, `Harness.cs` | headless runs (no window, no sound, no saves), commands over TCP |
 | Plugin library | `plugin/PrKit/*.cs` (+ `PrKit.props`) | safe hooks, switchable features, master data/text, live data, gamepad fix |
 | Start a mod | `tools/prkit/scaffold.py` | plugin + example feature + data script + test + manifest entry |
-| Seeds in game (randomizers) | `plugin/PrKit/Seeds` (opt-in `<PrKitSeeds>`), `tools/seed_live.py`, `seed_info.py` | a randomizer's flags screen, its generator run in the background, seeds applied live and kept per save (Worlds Collide, Beyond Chaos) |
+| Seeds in game (randomizers) | `plugin/PrKit/Seeds` (opt-in `<PrKitSeeds>`), `tools/seed_live.py`, `seed_info.py` | a randomizer's flags screen, its generator run in the background, seeds applied live and kept per save (Worlds Collide, Beyond Chaos), a run timer with splits, LiveSplit, tracker and races (`docs/hooks.md`, "Seed runs") |
 
 Everything is behind one command: `.venv/Scripts/python tools/kit.py <command>` (from `pr/`).
 
