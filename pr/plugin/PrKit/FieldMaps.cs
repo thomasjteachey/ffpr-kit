@@ -15,7 +15,8 @@ namespace PrKit
     // freeze for ~3 frames twice a second (the user, 2026-11-29; measured with a mod's walk log).
     // Current reads the field from the game's scene manager instead (its loaded sub-scenes: a short
     // list), keeps it while that object lives, and answers the way FindObjectOfType did: the field map
-    // while it's loaded and its GameObject active (not during a battle or the title), else null.
+    // while it's loaded and its GameObject active (not during a battle or the title), else null. (In FF V the
+    // search still finds the field behind a battle; this answers null there too.)
     // It looks at most once a frame and checks the scene manager again every 15 frames, so a new field
     // after a map change is seen.
     //
