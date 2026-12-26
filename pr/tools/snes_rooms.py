@@ -1147,6 +1147,16 @@ def _reached(coll, dx, dy):
     return {(int(x), int(y)) for y, x in zip(*np.nonzero(near))}
 
 
+# Cyan's dream of Doma Castle has the castle's art, and an area, a step count and a sepia look of its own: a mod's room
+# drawn like the castle goes to the castle's group, not the dream's
+COPY_GROUPS = {"map_30850", "map_30851"}
+
+
+def groups_by_cells(counts):
+    """The map groups of a count ({group: cells}), the one with the most cells first; another place's copy (COPY_GROUPS) last."""
+    return sorted(counts, key=lambda gr: (gr in COPY_GROUPS, -counts[gr]))
+
+
 def model(rom, m, props=SM.PROPS, group=None, exclude_map=None, min_cells=200, rows=None, t=None, rows2=None):
     """The converter for map m of `rom` (a mod's map, read at its own properties table `props`):
     the vanilla tiers that share its look; the map group (or `group`) is the one whose atlases
@@ -1168,10 +1178,10 @@ def model(rom, m, props=SM.PROPS, group=None, exclude_map=None, min_cells=200, r
                 counts.subtract(exclude[key].groups)
             counts = +counts
             if sum(counts.values()) >= min_cells:
-                group = counts.most_common(1)[0][0]
+                group = groups_by_cells(counts)[0]
                 break
         else:
-            group = next((t.groups.most_common(1)[0][0] for _, t in tier_tiles if t.groups), None)
+            group = next((groups_by_cells(t.groups)[0] for _, t in tier_tiles if t.groups), None)
     lk = look(g)
     try:
         formation = SM.tileset(rom, lk["ts1"])
@@ -1187,7 +1197,7 @@ def model(rom, m, props=SM.PROPS, group=None, exclude_map=None, min_cells=200, r
     if rows is not None and tier_tiles:
         cands = []
         for _, tt in tier_tiles:
-            cands += [gr for gr, _ in tt.groups.most_common() if gr not in cands]
+            cands += [gr for gr in groups_by_cells(tt.groups) if gr not in cands]
         best = max(cands, key=lambda gr: (mdl.coverage(rows, gr), -cands.index(gr)), default=None)
         if best and best != mdl.group:
             mdl = Model(tier_tiles, v.every(), best, exclude, formation, lk_obj)
