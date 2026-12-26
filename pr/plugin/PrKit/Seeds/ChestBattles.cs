@@ -28,17 +28,19 @@ namespace PrKit.Seeds
 
         public static void Patch(Harmony h)
         {
-            var open = AccessTools.Method(typeof(global::Last.Map.EventAction), "OpenTreasureBox");
+            var open = AccessTools.Method(typeof(global::Last.Map.EventActionTreasure), "CreateTask");
             if (open != null) h.Patch(open, prefix: new HarmonyMethod(typeof(ChestBattles), nameof(OpenChest_Prefix)));
-            Kit.Info($"{Tag} monster-in-a-box chests: {(open != null ? "hooked" : "EventAction.OpenTreasureBox not found")}");
+            Kit.Info($"{Tag} monster-in-a-box chests: {(open != null ? "hooked" : "EventActionTreasure.CreateTask not found")}");
         }
 
-        // EventAction.OpenTreasureBox: the coroutine reads the chest's property later, so emptying it
-        // here gives the "Monster-in-a-box!" line and nothing else
-        public static void OpenChest_Prefix(FieldTresureBox entity)
+        // EventActionTreasure.CreateTask makes the coroutine that opens the chest: it reads the flag and the
+        // property once it runs, so emptying the chest here gives the "Monster-in-a-box!" line and nothing else.
+        // (Not EventAction.OpenTreasureBox: its body is inlined where a chest is opened, so nothing calls it.)
+        public static void OpenChest_Prefix(FieldTresureBox __0)
         {
             try
             {
+                var entity = __0;
                 var chests = Chests();
                 if ((OtherChest == null && (chests == null || chests.Count == 0)) || entity == null || entity.isOpen) return;
                 var p = entity.tresureBoxProperty;
