@@ -101,7 +101,7 @@ namespace PrKit.Seeds
                 var script = MapScripts.EndAll();
                 var battle = BattlePlugManager.Instance();
                 bool fight = battle?.IsBattle() == true;
-                if (fight) battle.Clear();
+                if (fight) battle.isBattle = false;   // (its Clear() needs the battle's scene, gone by now; the next battle sets it all up)
                 if (script != null || fight)
                     Kit.Info($"{Tag} soft reset: left behind and ended: {string.Join(", ", new[] { script == null ? null : "script " + script, fight ? "a battle" : null }.Where(x => x != null))}");
             }
