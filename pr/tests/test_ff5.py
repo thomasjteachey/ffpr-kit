@@ -941,6 +941,50 @@ class OwnClearsTest(unittest.TestCase):
         self.assertFalse(EV.quiet_on_arrival([[392, 1], [0x1F1, 0]]))
 
 
+class TrackTest(unittest.TestCase):
+    """What the Track menu knows of a port's reward slots (tools/ff5_track.py), on a small package of our own."""
+
+    def package(self, events, **more):
+        """(package, dialect): events by number, their commands in hex; more: the package's other fields"""
+        import base64
+        import ff5_events as EV
+        code, at = b"", [0] * (max(events) + 1)
+        for e, h in sorted(events.items()):
+            at[e] = len(code)
+            code += bytes.fromhex(h)
+        return ({"code": base64.b64encode(code).decode(), "events": at, "entries": {}, "pr_ops": {}, **more},
+                EV.dialect({0xDE: "reward"}))
+
+    def marks(self, events, copies=(), spoken_for=(), **more):
+        import ff5_track as TR
+        pkg, dl = self.package(events, **more)
+        facts = TR.Facts(pkg, dl, copies)
+        return TR.marks(pkg, dl, facts, spoken_for), facts
+
+    def test_a_bit_only_its_event_writes(self):
+        # 1: reward 5, set 0x10, clear NPC bit 0x204 (set at the start), set 0x11; 2: sets 0x11 too
+        got, _ = self.marks({1: "DE05A210CB0400A211FF", 2: "A211FF"}, init_bits={"first": 0x200, "hex": "10"})
+        self.assertEqual(got, {5: [[0x10, 1], [0x204, 0]]})
+
+    def test_bits_that_say_nothing(self):
+        # written back by another event, set from the start, a key item's own, a case command's
+        got, _ = self.marks({1: "DE05A210A211A212A213FF", 2: "A310FF"}, spoken_for=[0x12],
+                            init_bits={"first": 0x10, "hex": "02"}, entries={"9": {"cases": [], "sets": [[[0x13, 1]]]}})
+        self.assertEqual(got, {5: []})
+
+    def test_a_slot_two_events_give(self):
+        got, _ = self.marks({1: "DE05A210FF", 2: "DE05A211FF"})
+        self.assertEqual(got, {5: [[0x10, 1], [0x11, 1]]})
+        got, _ = self.marks({1: "DE05A210FF", 2: "DE05FF"})     # taken in event 2, bit 0x10 would say it isn't
+        self.assertEqual(got, {5: []})
+
+    def test_another_checks_reward_handed_out(self):
+        events = {1: "DE05A210FF", 2: "A220DE05FF"}
+        got, facts = self.marks(events, copies=[2])
+        self.assertEqual((got, facts.copies), ({5: [[0x10, 1]]}, [7]))      # where event 2's reward command is
+        self.assertEqual(self.marks(events)[1].copies, [])
+
+
 class UnusedGearTest(unittest.TestCase):
     """Gear FF V holds and never gives, handed out by a mod (Port.add_gear): the new PR row's name."""
 
