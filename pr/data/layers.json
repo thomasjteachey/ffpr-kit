@@ -1,0 +1,67 @@
+{
+ "_doc": [
+  "The three levels tools/layer_check.py holds every repository to (docs/layers.md): shared -> game -> mod. A mod may use",
+  "the kit, a game's part of the kit may use the shared part, and nothing points the other way or sideways.",
+  "This file is the one place in the kit that may name a mod: the check needs the names to look for.",
+  "mods.<id>: repo; hints = a file without one of these (any case) can't name the mod, so it isn't searched; names =",
+  "regular expressions that mean this mod in code, data or a comment; modules = its Python modules (fnmatch), so a",
+  "message can say whose module an import reaches.",
+  "shared: the kit's Python tools that work for every game (they import only each other); ff4 / ff5: a game's own; every",
+  "tool named in none of them is FF VI's, the first game ported. any_game: command-line tools that serve several games",
+  "and call each game's reader.",
+  "third_party: Python packages the tools may import."
+ ],
+ "mods": {
+  "bnw": {
+   "hints": ["bnw", "brave"],
+   "repo": "ff6pr-brave-new-world",
+   "names": ["(?i:bnw)", "(?i:brave[ _-]?new[ _-]?world)"],
+   "modules": ["bnw_*", "port_bnw*", "profile_bnw", "port_boss_events", "ai_fights", "probe_check"]
+  },
+  "wc": {
+   "hints": ["wc", "collide"],
+   "repo": "ff6pr-worlds-collide",
+   "names": ["(?i:worlds[ _-]?collide)", "\\bWC(?![A-Za-z0-9])", "\\bWC_", "\\bWc[A-Z]\\w+", "(?i:(?<![a-z0-9])wc_)", "[\"'/|-]wc[\"'|/),]", "(?<=\\s)wc(?=[|/),])", "\\.py wc\\b"],
+   "modules": ["wc_*", "profile_worlds_collide", "snes_doma_siege", "port_trace", "test_wc*"]
+  },
+  "bc": {
+   "hints": ["bc", "beyond"],
+   "repo": "ff6pr-beyond-chaos",
+   "names": ["(?<!\\.\\.\\.)(?i:beyond[ _-]?chaos)", "(?<![$\\w/])BC's\\b", "\\bBC (?:seed|mode|test|bundle|lead|release)", "(?<!\\$)\\bBC_(?!FF\\d)[A-Z]", "\\bBc[A-Z][a-z]\\w+\\.(?:cs|PR)\\b", "(?<![\\w*])bc_(?!ff\\d|PH|p0)[a-z]\\w+", "(?<!0xBC, )(?<!\"name\": )[\"'|]bc[\"'|]"],
+   "modules": ["bc_*", "profile_beyond_chaos", "test_bc*"]
+  },
+  "ted": {
+   "hints": ["ted", "t-ed"],
+   "repo": "ff6pr-t-edition",
+   "names": ["(?i:\\bt-?edition)", "(?i:tedition)", "\\bTED[:_]", "\\bted_\\w+", "\\bTed[A-Z]\\w+", "[\"'|]ted[\"'|]"],
+   "modules": ["ted_*", "profile_tedition", "test_ted*"]
+  },
+  "cd": {
+   "hints": ["cd", "career"],
+   "repo": "ff5pr-career-day",
+   "names": ["(?i:career[ _-]?day)", "\\bcd_[a-z]\\w+", "\\bCd(?:Screen|Seeds|Harness)\\b", "[\"'|]cd[\"'|]"],
+   "modules": ["cd_*", "career_day_data", "ff5_careerday_base", "test_cd*"]
+  },
+  "eo": {
+   "hints": ["options", "bo_"],
+   "repo": "ffpr-battle-options",
+   "names": ["Extra Options", "(?i:battle[ _-]?options)", "\\bbo_[a-z]\\w+"],
+   "modules": ["bo_*", "battle_options*", "test_bo*"]
+  }
+ },
+ "third_party": ["PIL", "UnityPy", "fontTools", "numpy", "scipy", "texture2ddecoder"],
+ "shared": [
+  "engine_routines", "extract", "game_harness", "gen_bundle", "groups", "hook_audit", "kit", "kit_cs_check", "kit_data",
+  "layer_check", "learn", "magicite_check", "magicite_merge", "nes_common", "package_mod", "patch_catalog", "port_diff",
+  "pr_atlas", "pr_bundle", "pr_chests", "pr_flags", "pr_images", "pr_rewards", "pr_scene_cut", "pr_script", "prdata",
+  "prkit", "quick_mirror", "script_machine", "snes_asm", "snes_basedata", "snes_disasm", "snes_event_common", "snes_field_alignment",
+  "snes_font", "snes_harness", "snes_hooks", "snes_idmap", "snes_japanese",
+  "snes_line_map", "snes_line_map_ja", "snes_map_twins", "snes_native_scripts", "snes_patch", "snes_port",
+  "snes_pr_map", "snes_rip", "snes_room_actors", "snes_song_map", "snes_tile_seams", "snes_wording", "test_batch",
+  "vcache"
+ ],
+ "ff4": ["ff4*", "port_ff4", "snes_ff4_portraits"],
+ "ff5": ["ff5*", "port_ff5"],
+ "any_game": ["audit", "audit_*", "autobind_play", "bo_*", "gamedata", "nes_*", "snes_art", "snes_art_45", "snes_art_map_audit",
+  "snes_tile_*", "dialog_lint"]
+}
