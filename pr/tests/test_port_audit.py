@@ -16,7 +16,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), "tools")
 sys.path.insert(0, TOOLS)
-from audit import checks, columns, gate, lint, model, prscript, walker  # noqa: E402
+from audit import checks, columns, gate, lint, model, party_ff5, prscript, walker  # noqa: E402
 from audit import snes_ff5  # noqa: E402
 
 SERIAL = ("Assets", "GameAssets", "Serial")
@@ -1189,6 +1189,130 @@ class Ff5Recorder(unittest.TestCase):
         at = snes_ff5.SPELLS[0] - base
         after[at + 1] |= 0x80 >> 4                      # spell 12: byte 1, the fifth bit from the top
         self.assertEqual(sorted(snes_ff5.gains(bytes(before), bytes(after))), ["gil +500", "spell +12"])
+
+
+class Package(SimpleNamespace):
+    __hash__ = object.__hash__      # (what is read from a port is kept by the port)
+
+
+class Arrivals(unittest.TestCase):
+    """The start states of `walk --starts` (tools/audit/party_ff5.py) on a made-up package in FF V's own dialect: which
+    scenes can go by who is there, the parties a player can bring, and the SNES's side of a start."""
+    # event: its commands. 1 the New Game (all four), 2 Faris falls asleep, 3 she wakes, 4 Galuf becomes Krile, 5 the
+    # tower's gate (Lenna and Faris stay outside), 6 the way out (both again), 7 nobody named, 8 hurts Lenna,
+    # 9 asks for a flag nothing sets, 10 hides the figure on object 3, 11 calls 8, 12 the ending (Krile joins, credits)
+    EVENTS = {1: "B701 B702 B703", 2: "A210 B783", 3: "A310 B703", 4: "A211 B70C", 5: "A212 B781 B783 E08901010100",
+              6: "A312 B701 B703 E00500010100", 7: "A213", 8: "BB0180", 9: "B782", 10: "830A", 11: "CD0800",
+              12: "B70C B6F0"}
+    CELLS = {5: (2, 3, 4, 5, 7, 8, 9, 10, 11, 12), 393: (6, 7)}         # SNES map: the events its step triggers start
+    FLAGS = {2: [[0x10, 0]], 3: [[0x10, 1]], 4: [[0x11, 0]], 5: [[0x10, 0], [0x12, 0]], 6: [[0x12, 1]], 9: [[0x55, 1]]}
+
+    def setUp(self):
+        import ff5_events as EV
+        code, events = bytearray(b"\xFF"), [0]
+        for e in range(1, len(self.EVENTS) + 1):
+            events.append(len(code))
+            code += bytes.fromhex(self.EVENTS[e]) + b"\xFF"
+        maps = {str(m): {"rooms": [{"name": f"room{m}", "entities": {"3": -4},
+                                    "triggers": [["tile", x, 1, 100 + e, 0, 0, 100 + e] for x, e in enumerate(cells)]}]}
+                for m, cells in self.CELLS.items()}
+        self.s = Package(
+            dl=EV.dialect(), code=bytes(code), events=events, owned=set(self.CELLS), met=lambda room, entity: {True},
+            pkg={"maps": maps, "start": {"event": 1},
+                 "entries": {str(100 + e): {"cases": [[self.FLAGS.get(e, []), e]]} for e in self.EVENTS}})
+
+    def test_scenes_by_what_their_commands_do(self):
+        got = {e: r["why"] for e, r in party_ff5.scenes(self.s).items()}
+        self.assertEqual(sorted(got), [2, 3, 4, 5, 6, 8, 9, 10, 11, 12])       # 7 names nobody
+        self.assertEqual(got[2], ["leaves Faris"])
+        self.assertEqual(got[4], ["joins Krile"])
+        self.assertEqual(got[5], ["leaves Lenna, Faris"])
+        self.assertEqual(got[10], ["moves Faris"])                             # by the figure the package gives object 3
+        self.assertEqual(got[8], got[11])                                      # (a called event's commands are its own)
+        self.assertNotIn(9, party_ff5.startable(self.s))                       # nothing sets the flag it asks for
+
+    def test_the_party_command_as_the_snes_runs_it(self):
+        krile = party_ff5.command(((0, True), (1, True), (2, True), (3, True)), 0x0C)
+        self.assertEqual(party_ff5.members(krile), (1, 2, 5, 4))               # she takes Galuf's own record
+        gone = party_ff5.command(krile, 0x82)
+        self.assertEqual(party_ff5.members(gone), (1, 2, 4))                   # either name takes it out
+        self.assertEqual(party_ff5.members(party_ff5.command(gone, 0x02)), (1, 2, 5, 4))
+        self.assertEqual(party_ff5.command(((0, True),), 0x81), ((0, True),))
+
+    def test_the_parties_a_player_can_bring(self):
+        made, meets = party_ff5.parties(self.s)
+        self.assertEqual({p for p, tower, _way in made if not tower}, {(1, 2, 3, 4), (1, 2, 3), (1, 2, 5, 4), (1, 2, 5)})
+        # the gate asks that Faris is awake: she and Lenna are the ones who stay outside
+        self.assertEqual({p for p, tower, _way in made if tower}, {(1, 3), (1, 5)})
+        self.assertEqual({p for e, p, _way in meets if e == 6}, {(1, 3), (1, 5)})
+        self.assertFalse({9, 12} & {e for e, _p, _way in meets})
+
+    def test_the_plays(self):
+        plays, by = party_ff5.plays(self.s), {}
+        for e, start in plays:
+            by.setdefault(start.name.split("-")[0].rstrip("0123456789"), []).append((e, start))
+        self.assertEqual(sorted(by), ["chain", "full", "krile", "tower", "trio"])
+        self.assertFalse({9, 12} & {e for e, _s in plays})                     # (the ending is played on its own)
+        self.assertEqual({(s.party, s.down, s.leader, s.bits[0x10]) for _e, s in by["trio"]}, {((1, 2, 3), (1,), 2, 1)})
+        self.assertNotIn(5, {e for e, _s in by["trio"]})                       # (its gate is shut while Faris sleeps)
+        for i, (e, start) in enumerate(plays):
+            if start.after:                                                    # each goes on from the play before it
+                self.assertEqual((plays[i - 1][0], plays[i - 1][1].name), (start.after[-1], start.name))
+
+    def test_a_start_in_both_games_words(self):
+        s = party_ff5.Start("x", (1, 2, 5), down=(1,), leader=2)
+        self.assertEqual(s.options(), ["party=1,2,5", "down=1", "leader=2"])
+        self.assertEqual(s.snes().hex(), "b70cb783bb0080")                     # Krile for Galuf, Faris out, Bartz down
+        self.assertEqual(party_ff5.Start("x", (2,)).snes().hex(), "b780b782b783")
+        self.assertEqual(s.text(), "Bartz, Lenna, Krile; knocked out: Bartz; Lenna walks for the party")
+
+    def test_who_is_there_at_the_end_of_a_record(self):
+        who = ((0, True), (1, True), (2, True), (3, False))
+        got = party_ff5._party_of(["probe 1 05A0 02->44", "probe 1 05F0 43->83", "probe 1 056A 00->80"], who, (1,))
+        self.assertEqual(got, {"party": [1, 2, 4], "down": [1, 2]})
+
+
+class StartCases(Tmp):
+    """The start states in the walker: its batch, what it reads in a run's log, and how it judges the party."""
+
+    def case(self, i, **more):
+        return dict({"id": f"c{i:04d}", "kind": "start", "key": f"start/x/event:{i}", "map": 1, "point": 1,
+                     "snes_map": 5, "target": "@1,2"}, **more)
+
+    def test_a_chain_stays_in_one_launch(self):
+        todo = [self.case(0, words=["party=1,2", "leader=2"]), self.case(1), self.case(2, keep=True, words=["party=1"]),
+                self.case(3, keep=True)]
+        runs = walker.batch("n", "port", "dll", todo, {}, per_launch=2)["runs"]
+        steps = [[r["steps"][0] for r in run["requests"][1:]] for run in runs]
+        self.assertEqual([len(s) for s in steps], [1, 3])
+        self.assertIn(" party=1,2 leader=2", steps[0][0])
+        self.assertIn(" keep", steps[1][1])
+        self.assertNotIn("party=", steps[1][1])                                # nothing is put back between
+
+    def test_the_first_error_logged_during_a_case(self):
+        log = write(self.tmp, "run.log", "[Info   :Host] [walk] walk done c0000 | members 1,2; cell 3,4\n"
+                                         "[Error  :Il2CppInterop] During invoking\nException: NullReferenceException: a\n"
+                                         "  at Last.Map.FieldPlayerKeyController.OnKeyDown () [0x0]\n"
+                                         "[Error  :Il2CppInterop] During invoking\nException: NullReferenceException: b\n"
+                                         "--- BEGIN ---\n  at Last.Map.Other.Run (int x) [0x0]\n[Error  : Unity] another\n"
+                                         "[Info   :Host] [walk] walk done c0001 | members 1; placeless 5; up 2\n")
+        got = walker.read_log(log)
+        self.assertEqual(got["c0000"], ["members 1,2", "cell 3,4"])
+        self.assertEqual(got["c0001"][-1], "logged Exception: NullReferenceException: b at Last.Map.Other.Run")
+        g = walker.game_shape(got["c0001"])
+        self.assertEqual((g["members"], g["placeless"], g["up"]), ([1], [5], {2}))
+
+    def test_the_party_at_the_end(self):
+        g = walker.game_shape(["members 1,2,3,4", "cell 5,6", "map 7 5 6"])
+        four = {"party": [1, 2, 3, 4], "down": []}
+        self.assertEqual(walker.party_differs(g, four, {}), [])
+        self.assertEqual(len(walker.party_differs(g, dict(four, party=[1, 2, 5, 4]), {})), 1)
+        self.assertEqual(walker.party_differs(g, dict(four, down=[1]), {"down": [1]}), [])
+        self.assertEqual(len(walker.party_differs(g, four, {"down": [1]})), 1)
+        full = walker.game_shape(["members 1,2,3,4", "cell 5,7", "map 7 5 7"])
+        self.assertIn("ends at 5,6", walker.party_differs(g, {}, {}, full)[0])
+        lost = walker.game_shape(["members 1,2,3,4", "placeless 5"])
+        self.assertIn("in no place", walker.party_differs(lost, {}, {})[0])
 
 
 if __name__ == "__main__":

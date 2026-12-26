@@ -1026,15 +1026,16 @@ def vehicle_ops(op, b, mn):
 # handler ORs it in) -> the PR's own named SysCalls, one per character (Last.Interpreter.Instructions.SystemCall.Current
 # JoinButz ... SecededKrile): Bartz, Lenna, Galuf, Faris, Krile
 PARTY_NAMES = ["バッツ", "レナ", "ガラフ", "ファリス", "クルル"]
-PARTY_JOIN, PARTY_LEAVE = "パーティ加入：", "パーティ離脱："
+MEMBER = "KIT:member"         # PrKit/Ff5/PartyPlaces.cs
 
 
 def party_ops(b, mn):
-    """B7 <char> -> [SysCall "パーティ加入：<name>"] or, with bit 7, "パーティ離脱：<name>"; None for no character."""
+    """B7 <char> -> the kit's own party command, "KIT:member +<character status id>" or, with bit 7, "-<id>"; None for no
+    character. Not the remaster's joins and departures: those know Galuf and Krile as two members (on the SNES she takes
+    his place in the party, with everything he has), and they heal."""
     if not b or (b[0] & 7) >= len(PARTY_NAMES):
         return None
-    return [mn("SysCall", s=[(PARTY_LEAVE if b[0] & 0x80 else PARTY_JOIN) + PARTY_NAMES[b[0] & 7]],
-               comment=f"SNES B7 {b[0]:02X}")]
+    return [mn("SysCall", s=[f"{MEMBER} {'-' if b[0] & 0x80 else '+'}{(b[0] & 7) + 1}"], comment=f"SNES B7 {b[0]:02X}")]
 
 
 GAME_OVER = "コンティニュー画面を表示"

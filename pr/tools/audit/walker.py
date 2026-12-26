@@ -16,6 +16,8 @@ lands. A case is one such question:
             Never harmless; the record is the evidence that nothing there answers the player.
   routed    a difference the SNES comparison found on a routed trigger: its PR object's action, from the SNES run's
             flags, against the SNES record. Harmless when the game agrees with the SNES.
+  start     a scene that can depend on who is there, from a start state a player can arrive in (`walk --starts`): its
+            trigger's action, against the SNES record from the same state, the party compared too.
 
 The game's side is PrKit's `snesev walk` (plugin/PrKit/Events/SnesEventWalker.cs): one case from the base story state
 (a New Game of the port, past its opening), the record in the SNES recorder's lines. A launch installs one port on
@@ -34,6 +36,7 @@ import os
 import re
 import subprocess
 import sys
+from functools import lru_cache
 
 import snes_event_common as C
 
@@ -218,6 +221,25 @@ def cases(seed, findings, evidence, jobs=None):
     return out
 
 
+def start_cases(seed, plays, evidence=None, jobs=None):
+    """[case] of the game's party module's plays [(event, Start)]: the event from the trigger that starts it, from that
+    start state. evidence: a play it has the answer to is left out; a chain of plays stays whole or goes whole."""
+    evidence, asked, out = evidence or {}, {}, []
+    ev = Events(seed)
+    for e, start in plays:
+        if e not in asked:
+            asked[e] = cases(seed, [finding("snes", "asked", f"event:{e}", "high", "", event=e)], {}, jobs)[:1]
+        for base in asked[e]:
+            mine = {c[1:] for c in base.get("set") or ()}
+            sets = sorted((base.get("set") or []) + [f"{'+' if v else '-'}{b}" for b, v in start.bits.items() if str(b) not in mine])
+            raw = json.dumps([VERSION, start.text(), sorted(start.bits.items()), [ev.bytes_of(x).hex() for x in sorted(ev.calls(e))]])
+            out.append(dict(base, key=f"start/{start.name}/event:{e}", kind="start", set=sets, start=start.name, words=start.options(),
+                            text=start.text(), keep=bool(start.after), after=list(start.after), down=list(start.down),
+                            content=hashlib.sha256(raw.encode()).hexdigest()[:12]))
+    known = {c["start"] for c in out if c["start"].startswith("chain") and (evidence.get(c["key"]) or {}).get("content") != c["content"]}
+    return [c for c in out if c["start"] in known or (evidence.get(c["key"]) or {}).get("content") != c["content"]]
+
+
 def start_bits(records, marker, events):
     """The flags the SNES run of a case's first recorded event started from (the marker's own bit cleared)."""
     for e in events:
@@ -247,9 +269,12 @@ FAIL = r"walk error|error: snesev|error: walk"
 def batch(name, port_dir, dll, todo, bits, per_launch=150, saves=None, seconds=90):
     """A tools/test_batch.py batch: the port installed on the host build (the workshop's tools/ff5_port_check.py
     setup, which a remote machine's runner turns into its own install), a New Game, the cases. bits: {case id: hex}."""
-    runs = []
-    for k in range(0, len(todo), per_launch):
-        part = todo[k:k + per_launch]
+    runs, k = [], 0
+    while k < len(todo):
+        # (a chain of plays stays in one launch, one longer than the limit too)
+        ends = [n for n in range(k + 1, len(todo) + 1) if n == len(todo) or not todo[n].get("keep")]
+        n = max((n for n in ends if n <= k + per_launch), default=ends[0])
+        part, k = todo[k:n], n
         reqs = [{"id": "walk-start", "from": "the port's New Game, past its opening: the base every case starts from",
                  "steps": START, "pass": ["walk base: map"], "fail": r"Exception|\[Error", "keep_going": False}]
         for c in part:
@@ -262,12 +287,16 @@ def batch(name, port_dir, dll, todo, bits, per_launch=150, saves=None, seconds=9
                 cmd += f" face={c['face']}"
             if c.get("gil"):
                 cmd += f" gil={c['gil']}"
+            for word in () if c.get("keep") else c.get("words") or ():
+                cmd += " " + word
+            if c.get("keep"):
+                cmd += " keep"
             if c.get("near"):
                 cmd += f" near={c['near'][0]},{c['near'][1]}"
             reqs.append({"id": c["id"], "from": f"{c['kind']}: {c['key']}",
                          "steps": [cmd, f"until walk (done|error) {c['id']} {seconds * 3 + 60} check snesev walk status every 0.5"],
                          "pass": [f"walk done {c['id']} "], "fail": FAIL})
-        run = {"name": f"{name}-{k // per_launch + 1}", "kind": "kit", "game": "ff5", "graphics": True, "reuse": False,
+        run = {"name": f"{name}-{len(runs) + 1}", "kind": "kit", "game": "ff5", "graphics": True, "reuse": False,
                "minutes": int(6 + len(part) * 0.35), "reqfile": "battleoptions_test.request",
                "setup": [["python", "tools/ff5_port_check.py", "setup", port_dir.replace("\\", "/"), dll.replace("\\", "/")]],
                "undo": [["python", "tools/ff5_port_check.py", "undo", port_dir.replace("\\", "/")]],
@@ -280,17 +309,39 @@ def batch(name, port_dir, dll, todo, bits, per_launch=150, saves=None, seconds=9
             "runs": runs}
 
 
+# An error the remaster logs by itself in any scene a button is pressed in: its check for something to talk to asks the
+# party's own scene figures for data they don't have. Nothing comes of it.
+HARMLESS_ERROR = "FieldPlayerKeyController"
+
+
+def _error(block):
+    """"logged ..." for an error's lines in a log, or None (no error, or the one that means nothing)."""
+    if not block or any(HARMLESS_ERROR in x for x in block):
+        return None
+    said = next((x for x in block if "Exception: " in x), block[0]).strip()
+    where = next((x.strip() for x in block[1:] if x.lstrip().startswith("at ")), "")
+    return "logged " + (said.split("] ", 1)[-1].split("Il2CppException: ")[-1][:110] + " " + where.split(" (")[0].split(" [0x")[0][:110]).strip().replace("; ", ", ")
+
+
 def read_log(path):
-    """{case id: [record lines]} from a run's log (the game's lines "[walk] walk done ID | line; line")."""
-    out = {}
+    """{case id: [record lines]} from a run's log (the game's lines "[walk] walk done ID | line; line"), with the first
+    error the game logged while the case ran ("logged ...": its words, and where it came from)."""
+    out, error, block = {}, None, None
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
+            if line.startswith("["):
+                error, block = error or _error(block), [line] if line.startswith("[Error") else None
+            elif block is not None:
+                block.append(line)
             if "[walk] walk " not in line:
                 continue
             m = DONE.search(line.rstrip())
             if m:
                 out[m.group(2)] = (["error " + m.group(3)] if m.group(1) == "error" else
                                    [x.strip() for x in m.group(3).split("; ") if x.strip()])
+                if error:
+                    out[m.group(2)].append(error)
+                error = None
     return out
 
 
@@ -299,7 +350,8 @@ def read_log(path):
 def game_shape(lines):
     """A game record as what it leaves, in compare.shape's terms, plus the remaster's own flags and how it started."""
     out = {"bits": {}, "map": None, "fights": 0, "items": {}, "got": [], "gil": 0, "party": [], "prflags": [],
-           "stuck": None, "how": "", "scripts": [], "near": "", "seconds": 0.0, "here": None}
+           "stuck": None, "how": "", "scripts": [], "near": "", "seconds": 0.0, "here": None,
+           "members": None, "cell": None, "down": set(), "up": set(), "placeless": [], "logged": None}
     for line in lines:
         p = line.split()
         if not p:
@@ -327,6 +379,16 @@ def game_shape(lines):
             out["how"] = (out["how"] + ", " if out["how"] else "") + line
         elif p[0] == "script":
             out["scripts"].append(p[1])
+        elif p[0] == "members":
+            out["members"] = [int(v) for v in line.partition(" ")[2].split(",") if v]
+        elif p[0] == "cell":
+            out["cell"] = p[1]
+        elif p[0] in ("down", "up"):
+            out[p[0]].add(int(p[1]))
+        elif p[0] == "placeless":
+            out["placeless"].append(int(p[1]))
+        elif p[0] == "logged":
+            out["logged"] = line
         elif p[0] == "near":
             out["near"] = line
         elif p[0] == "here" and len(p) > 2:
@@ -469,14 +531,33 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     return out
 
 
+def party_differs(g, rec, case, full=None):
+    """[difference] in who is there at the end between a game record and an SNES record from the same start state. full:
+    the game's record of the same event from the New Game's party: both leave the party on the same cell."""
+    out = []
+    if g["placeless"]:
+        out.append("with the player and in no place of the party: " + ", ".join(map(str, g["placeless"])))
+    if g["logged"]:
+        out.append("the game " + g["logged"])
+    if rec.get("party") is not None and g["members"] is not None and rec["party"] != g["members"]:
+        out.append(f"the SNES party is {rec['party']} at the end, the game's {g['members']}")
+    if rec.get("down") is not None and g["members"] is not None and not g["fights"]:
+        down = sorted((set(case.get("down") or ()) | g["down"]) - g["up"] & set(g["members"]))
+        if down != sorted(rec["down"]):
+            out.append(f"knocked out at the end on the SNES: {rec['down'] or 'nobody'}, in the game: {down or 'nobody'}")
+    if full and full["cell"] and g["cell"] and full["map"] == g["map"] and full["cell"] != g["cell"]:
+        out.append(f"the party ends at {g['cell']}, from the New Game's party at {full['cell']}")
+    return out
+
+
 def unplayed(lines):
     """Whether the game never got to the case, held by what the case before left (a battle the walker couldn't end, a
     screen over the field): no record, the case is the next walk's."""
     return any(x.startswith(("error the game is held", "stuck on entering: no field map")) for x in lines)
 
 
-def judge(seed, case, lines, records, reads):
-    """("harmless" | "confirmed", why) for one case's record."""
+def judge(seed, case, lines, records, reads, full=None):
+    """("harmless" | "confirmed", why) for one case's record. full: party_differs'."""
     g = game_shape(lines)
     gave = _gave(g)
     how = g["how"] or "nothing said"
@@ -504,6 +585,8 @@ def judge(seed, case, lines, records, reads):
         diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e), case)
         if diffs is None:
             continue
+        if case["kind"] == "start":
+            diffs += party_differs(g, rec, case, full)
         if best is None or len(diffs) < len(best[1]):
             best = (e, diffs)
     if best is None:
@@ -543,6 +626,9 @@ def valid(evidence, f):
     return e if e.get("content") == c else next((o for o in e.get("others", []) if o.get("content") == c), None)
 
 
+AT_THE_END = ("members ", "down ", "cell ", "map ", "stuck ")       # what a start state's evidence keeps of a good play
+
+
 def record(evidence, done, port_name, tools):
     """Evidence from judged cases: [(case, lines, verdict, why)]. A finding with several cases is harmless when one of
     them is (one of the objects on the cell does the mod's event)."""
@@ -553,7 +639,8 @@ def record(evidence, done, port_name, tools):
         rows.sort(key=lambda r: r[2] != "harmless")
         case, lines, verdict, why = rows[0]
         new = {"verdict": verdict, "why": why, "kind": case["kind"], "content": case["content"],
-               "seen": [x for x in lines if not x.startswith("seconds")][:14], "port": port_name,
+               "seen": [x for x in lines if x.startswith(AT_THE_END)] if case["kind"] == "start" and verdict == "harmless" else
+                       [x for x in lines if not x.startswith("seconds")][:14 if case["kind"] != "start" else None], "port": port_name,
                "tools": tools, "date": datetime.date.today().isoformat()}
         old = evidence.get(key)
         if old and old.get("content") != new["content"]:      # another port's wording of the finding: both stand
@@ -589,6 +676,7 @@ def after(path):
 
 # --- one command -----------------------------------------------------------------------------------------------------
 
+@lru_cache(maxsize=None)
 def host_dll(workshop, kit_plugin, out, target="battleoptions-ff5@main"):
     """The host build with this kit's sources (the workshop's kit.py build-all) -> the DLL's path."""
     r = subprocess.run([sys.executable, os.path.join(workshop, "tools", "kit.py"), "build-all", "--only", target,
@@ -712,21 +800,128 @@ def settle_rechecks(evidence, done):
     return by
 
 
+def play_starts(profile, evidence_path, workshop, machine, image_of, cache, only=None, per_launch=150, dry=False,
+                say=print, names=(), events=(), dll=None, logs=()):
+    """The scenes that can depend on who is there, from the start states a player can arrive in (the profile's `party`
+    module: party_ff5.plays), set against the SNES's records from the same states. names: only the start states whose
+    name begins with one of these; events: only these scenes. only: ports by name, or port folders made before, played as
+    they are (an older build's, to see a fault again) and kept out of the evidence. Kept as start/<state>/event:<N>.
+    logs: the run logs of the same cases, played before: judged again, nothing is played."""
+    done = []
+    for port, given in _ports(profile, only):
+        evidence = load(evidence_path)
+        plays = [(e, s) for e, s in profile.party.plays(port)
+                 if (not names or s.name.startswith(tuple(names))) and (not events or e in events or s.name.startswith("chain"))]
+        jobs = compare.jobs(port)
+        todo = start_cases(port, plays, {} if names or events else evidence, jobs)
+        for i, c in enumerate(todo):
+            c["id"] = f"c{i:04d}"
+        if not todo:
+            say(f"walker: {port.name}: no start state to walk")
+            continue
+        say(f"walker: {port.name}: {len(todo)} start(s): "
+            + ", ".join(f"{k} {n}" for k, n in _count(re.split(r"[-\d]", c["start"])[0] for c in todo)))
+        starts = {(s.name, e): s for e, s in plays}
+        image = image_of(port)
+        recs = profile.party.records(port, image, [(c["id"], c["events"][0], tuple(jobs[c["events"][0]][:3]), starts[c["start"], c["events"][0]],
+                                                    [(b, tuple(jobs[b][:3])) for b in c["after"]]) for c in todo], cache, say=say) if image else {}
+        marker = compare.snes.Rom(port, open(image, "rb").read()).marker if image else 0
+        bits = {c["id"]: start_bits({c["events"][0]: recs.get(c["id"])}, marker, c["events"]) for c in todo if not c["keep"]}
+        seen, tail, took, launches = _play(profile, port, workshop, machine, todo, bits, per_launch, dry, "-".join(["starts", *names]), dll, logs)
+        if dry:
+            continue
+        evidence = load(evidence_path)      # (as it is now: another state's plays can have ended meanwhile)
+        reads, full = read_bits(port), {} if given else {int(k.rpartition(":")[2]): game_shape(v["seen"]) for k, v in evidence.items()
+                                                         if k.startswith("start/full/")}
+        rows = []
+        for c in todo:
+            if c["id"] not in seen:
+                continue
+            if c["start"] == "full":
+                full[c["events"][0]] = game_shape(seen[c["id"]])
+            rec = recs.get(c["id"])
+            rows.append((c, seen[c["id"]], *judge(port, c, seen[c["id"]], {c["events"][0]: rec} if rec else {}, reads,
+                                                  full.get(c["events"][0]) if c["start"] != "full" and not c["keep"] else None)))
+        if not given:
+            save(evidence_path, record(evidence, rows, port.name, _tools(profile)))
+        for c, lines, verdict, why in rows:
+            if verdict != "harmless":
+                say(f"walker: {port.name}: {c['key']} ({c['text']}): {why}\n    seen: " + "; ".join(lines))
+        good = sum(1 for r in rows if r[2] == "harmless")
+        say(f"walker: {port.name}: {len(rows)}/{len(todo)} start(s) answered in {took:.0f} s ({launches} launch(es)): "
+            f"{good} as on the SNES, {len(rows) - good} not" + ("" if len(rows) == len(todo) else f"\n{tail}"))
+        done += rows
+    return done
+
+
+def _count(names):
+    out = {}
+    for n in names:
+        out[n] = out.get(n, 0) + 1
+    return sorted(out.items())
+
+
+def _tools(profile):
+    from . import gate
+    return gate.digest(profile.depends)
+
+
+def _ports(profile, only):
+    from . import gate
+    made = [n for n in only or () if os.path.isdir(os.path.join(n, "port"))]
+    for folder in made or gate.seeds(profile, only):
+        yield profile.open(folder), folder in made
+
+
+def _play(profile, port, workshop, machine, todo, bits, per_launch, dry, word="", dll=None, logs=()):
+    """The cases played on the port -> ({case id: lines}, the runner's last words, seconds, launches). logs: read, instead."""
+    import shutil
+    import time
+    if logs:
+        return _seen(logs), "", 0, len(logs)
+    work = os.path.join(profile.work, "walker")
+    os.makedirs(work, exist_ok=True)
+    # the port under the name its files carry (a Magicite folder's name is the port's), and a mark of this checkout:
+    # another checkout's walk of the same port can be in the same machine's queue
+    name = f"walk-{port.name}{'-' + word if word else ''}-{hashlib.sha256(os.path.abspath(work).lower().encode()).hexdigest()[:4]}"
+    dest = os.path.join(work, "ports", port.name + ("-" + word if word else ""), profile.port_name)
+    shutil.rmtree(os.path.dirname(dest), ignore_errors=True)
+    shutil.copytree(port.port, dest)
+    if not dry:
+        dll = dll or host_dll(workshop, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "plugin", "PrKit"),
+                       os.path.join(work, "dll"))
+    doc = batch(name, dest, dll or "DLL", todo, bits, per_launch, saves=os.path.join(workshop, "build", "ff5_check", "saves"))
+    path = os.path.join(work, name + ".json")
+    with open(os.path.join(work, name + ".cases.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(todo, f, indent=1)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(doc, f, indent=1)
+    if dry:
+        return {}, "", 0, len(doc["runs"])
+    t = time.time()
+    logs, tail = run_batch(workshop, path, machine)
+    return _seen(logs), tail, time.time() - t, len(doc["runs"])
+
+
+def _seen(logs):
+    seen = {}
+    for log in logs:
+        seen.update(read_log(log))
+    return {k: v for k, v in seen.items() if not unplayed(v)}
+
+
 def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, limit=None, per_launch=150, dry=False,
-         say=print, events=(), triggers=(), recheck=False):
+         say=print, events=(), triggers=(), recheck=False, dll=None):
     """Every port's unwalked candidates played, port by port (a later port only plays what the earlier ones didn't
     settle: most findings are the base's, the same in every seed). image_of(port) -> the port's SNES ROM or None.
     events: SNES events to play as well, finding or not (each from the trigger the SNES comparison starts it at), set
     against the SNES's record; what the game did is printed and kept under "snes/asked/event:N".
-    recheck: only the confirmed scripts the audit no longer lists (recheck_cases), on every port asked for."""
+    recheck: only the confirmed scripts the audit no longer lists (recheck_cases), on every port asked for.
+    dll: a host build made already (host_dll's), not built again."""
     from . import gate
-    import shutil
-    import time
     work = os.path.join(profile.work, "walker")
     os.makedirs(work, exist_ok=True)
-    kit_plugin = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "plugin", "PrKit")
     tools = gate.digest(profile.depends)
-    dll = None
     stats = []
     for folder in gate.seeds(profile, only):
         port = profile.open(folder)
@@ -775,36 +970,12 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
             for e, rec in records.items():
                 rec["map"] = need[e][0]
         bits = {c["id"]: start_bits(records, marker, c["events"]) for c in todo if c["events"]}
-        # the port under the name its files carry (a Magicite folder's name is the port's)
-        # (and a mark of this checkout: another checkout's walk of the same port can be in the same machine's queue)
-        name = f"walk-{port.name}-{hashlib.sha256(os.path.abspath(work).lower().encode()).hexdigest()[:4]}"
-        dest = os.path.join(work, "ports", port.name, profile.port_name)
-        shutil.rmtree(os.path.dirname(dest), ignore_errors=True)
-        shutil.copytree(port.port, dest)
-        doc = batch(name, dest, dll or "DLL", todo, bits, per_launch,
-                    saves=os.path.join(workshop, "build", "ff5_check", "saves"))
-        path = os.path.join(work, name + ".json")
-        with open(os.path.join(work, name + ".cases.json"), "w", encoding="utf-8", newline="\n") as f:
-            json.dump(todo, f, indent=1)
-        kinds = ", ".join(f"{k} {sum(1 for c in todo if c['kind'] == k)}" for k in sorted({c["kind"] for c in todo}))
-        say(f"walker: {port.name}: {len(todo)} case(s) ({kinds}) in {len(doc['runs'])} launch(es)")
+        kinds = ", ".join(f"{k} {n}" for k, n in _count(c["kind"] for c in todo))
+        say(f"walker: {port.name}: {len(todo)} case(s) ({kinds})")
+        seen, tail, took, launches = _play(profile, port, workshop, machine, todo, bits, per_launch, dry, dll=dll)
         if dry:
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
-                json.dump(doc, f, indent=1)
             continue
-        if dll is None:
-            dll = host_dll(workshop, kit_plugin, os.path.join(work, "dll"))
-            doc = batch(name, dest, dll, todo, bits, per_launch, saves=os.path.join(workshop, "build", "ff5_check", "saves"))
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(doc, f, indent=1)
-        t = time.time()
-        logs, tail = run_batch(workshop, path, machine)
-        took = time.time() - t
-        seen = {}
-        for log in logs:
-            seen.update(read_log(log))
         reads = read_bits(port)
-        seen = {k: v for k, v in seen.items() if not unplayed(v)}
         done = [(c, seen[c["id"]], *judge(port, c, seen[c["id"]], records, reads)) for c in todo if c["id"] in seen]
         again = [d for d in done if d[0]["content"] == ""]
         for key, rows in sorted(settle_rechecks(evidence, again).items()):
@@ -814,13 +985,13 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         n = {v: sum(1 for d in done if d[2] == v) for v in ("harmless", "confirmed")}
         play = sum(game_shape(d[1])["seconds"] for d in done)
         say(f"walker: {port.name}: {len(done)}/{len(todo)} case(s) answered in {took:.0f} s ({play:.0f} s of cases, "
-            f"{len(doc['runs'])} launch(es)): {n['harmless']} harmless, {n['confirmed']} confirmed"
+            f"{launches} launch(es)): {n['harmless']} harmless, {n['confirmed']} confirmed"
             + ("" if len(done) == len(todo) else f"\n{tail}"))
         for c, lines, verdict, why in done:
             if c["key"].startswith("snes/asked/"):
                 say(f"walker: {port.name}: {c['key']}: {verdict}: {why}\n    seen: " + "; ".join(lines))
         stats.append({"port": port.name, "cases": len(todo), "answered": len(done), "seconds": round(took),
-                      "launches": len(doc["runs"]), **n})
+                      "launches": launches, **n})
     with open(os.path.join(work, "last.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(stats, f, indent=1)
     return stats

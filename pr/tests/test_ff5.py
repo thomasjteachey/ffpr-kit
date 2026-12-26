@@ -1185,14 +1185,14 @@ class HostCommandsTest(unittest.TestCase):
 
 
     def test_party_and_sound(self):
-        """B7 (a character joins or leaves) -> the PR's named party SysCalls; D0 (the sound driver's interrupts) ->
+        """B7 (a character joins or leaves) -> the kit's own SysCall (PartyPlaces.cs); D0 (the sound driver's interrupts) ->
         per-track volume in the event host, and PR StopBGM / StopSE commands."""
         import ff5_events as EV
         import port_ff5
         mn = port_ff5.script_op
-        self.assertEqual(EV.party_ops(bytes([0x0B]), mn)[0]["operands"]["sValues"][0], "パーティ加入：ファリス")
-        self.assertEqual(EV.party_ops(bytes([0x80]), mn)[0]["operands"]["sValues"][0], "パーティ離脱：バッツ")
-        self.assertEqual(EV.party_ops(bytes([0x0C]), mn)[0]["operands"]["sValues"][0], "パーティ加入：クルル")
+        self.assertEqual(EV.party_ops(bytes([0x0B]), mn)[0]["operands"]["sValues"][0], "KIT:member +4")
+        self.assertEqual(EV.party_ops(bytes([0x80]), mn)[0]["operands"]["sValues"][0], "KIT:member -1")
+        self.assertEqual(EV.party_ops(bytes([0x0C]), mn)[0]["operands"]["sValues"][0], "KIT:member +5")
         self.assertIsNone(EV.party_ops(bytes([0x07]), mn))
         self.assertEqual(EV.dialect()["ops"]["D0"]["prim"], "sound_driver")
         self.assertEqual(EV.spc_ops(bytes([0x81, 0x80]), mn), {"ops": [], "bgm_fade": [0.0, 2.1298]})

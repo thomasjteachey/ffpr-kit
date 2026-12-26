@@ -47,8 +47,7 @@ namespace PrKit
                 "and its gil (read only; gil N sets it); vehicles: the save's vehicles as the game stores them (read only); no argument: the party");
         }
 
-        static List<Last.Data.User.OwnedCharacterData> Owned() =>
-            UserDataManager.Instance()?.OwnedCharacterList?.ToArray().Where(c => c != null).ToList() ?? new List<Last.Data.User.OwnedCharacterData>();
+        static List<Last.Data.User.OwnedCharacterData> Owned() => PartyRecords.Met();
 
         internal static List<Last.Data.User.OwnedCharacterData> Party()
         {
@@ -108,6 +107,48 @@ namespace PrKit
             Last.Interpreter.Instructions.SystemCall.Current.SecededCharacter(status, true);
 #endif
         }
+
+        // a game's own part of Arrange, before the shared one: characters a plain join doesn't bring
+        internal static Action<IReadOnlyList<int>> Arranging;
+
+        // The party is these, in this order, and nobody else; all well
+        internal static void Arrange(IReadOnlyList<int> want)
+        {
+            Arranging?.Invoke(want);
+            foreach (int who in Party().Select(c => c.characterStatusId).Except(want).ToList()) Leave(who);
+            var places = PartyRecords.Places();
+            foreach (int who in want.Except(places).ToList()) Join(who);
+            var corps = Last.Management.CorpsClient.Instance();
+            for (int i = 0; i < places.Count; i++)
+                if (i < want.Count) corps.Set(i, Owned().Find(o => o.characterStatusId == want[i]).Id, Last.Defaine.User.CorpsId.Front);
+                else corps.Remove(i);
+            Cure();
+        }
+
+        // everybody well: no condition, HP and MP full
+        static void Cure()
+        {
+            var chars = new OwnedCharacterClient();
+            foreach (var c in Party())
+            {
+                foreach (var k in c.Parameter?.CurrentConditionList?.ToArray() ?? Array.Empty<Last.Data.Master.Condition>())
+                    if (k != null) chars.RemoveCondition(c.Id, k.Id);
+                chars.AddHp(c.Id, 99999);
+                chars.AddMp(c.Id, 9999);
+            }
+        }
+
+        // knocked out, as a fight or a script leaves one (the scripts' condition 5 takes the HP too)
+        internal static void KnockOut(int status)
+        {
+            if (Party().Find(c => c.characterStatusId == status) is { } c)
+                Last.Interpreter.Instructions.External.Character.AddCondition(c.Id, (int)Last.Defaine.ConditionType.UnableFight);
+        }
+
+#if FF5_BUILD
+        // the one who walks for the party on the field (the player's own choice in the menu)
+        internal static void Lead(int status) => Last.Interpreter.Instructions.SystemCall.Current.ChangePlayableCharacterCommon(status);
+#endif
 
         // a level at a time through the battle result's own provider (the one a won battle runs: its level-ups grow HP,
         // MP and stats and teach what a level teaches); AddExp alone only adds experience

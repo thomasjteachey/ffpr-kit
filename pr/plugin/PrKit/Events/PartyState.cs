@@ -15,15 +15,23 @@ namespace PrKit.Events
         static readonly ConditionType[] Down = { ConditionType.UnableFight, ConditionType.Mineralization, ConditionType.Zombie };
 
         // the party, in its order
-        internal static List<OwnedCharacterData> Members() =>
 #if FF4_BUILD
-            HarnessFixture.Party();      // (FF IV has no party list call)
+        internal static List<OwnedCharacterData> Members() => HarnessFixture.Party();      // (FF IV has no party list call)
 #else
-            UserDataManager.Instance()?.GetPartyMemberData()?.ToArray().Where(m => m != null).ToList() ?? new List<OwnedCharacterData>();
+        // The game's own list call gives nothing at all once one of the party's places is empty (FF V: a party of fewer than
+        // four): then the places are gone through one by one.
+        internal static List<OwnedCharacterData> Members()
+        {
+            var user = UserDataManager.Instance();
+            var all = user?.GetPartyMemberData()?.ToArray().Where(m => m != null).ToList() ?? new List<OwnedCharacterData>();
+            if (all.Count == 0)
+                for (int i = 0, places = user?.GetCorpsListClone()?.Count ?? 0; i < places; i++)
+                    if (user.GetMemberData(i) is { } m) all.Add(m);
+            return all;
+        }
 #endif
 
-        static OwnedCharacterData Character(int id) =>
-            UserDataManager.Instance()?.OwnedCharacterList?.ToArray().FirstOrDefault(m => m != null && m.characterStatusId == id);
+        static OwnedCharacterData Character(int id) => PartyRecords.Of(id);
 
         static bool Fit(OwnedCharacterData m)
         {
