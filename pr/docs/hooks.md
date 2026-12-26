@@ -222,6 +222,16 @@ The highest-priority claim on a table owns it, and equal priorities keep registr
 
 `HitLimit.Set(max)` (FF6) uses it for the most one hit or heal can do. The `MAX_HIT_VALUE` constant in the data is only read by one status-spell function (`BattleFunctionMagicDuplation`): 9999 stands in the calculators for physical hits, spells and percent damage, Throw, the Dice weapons, the Super Ball and fixed heals, and in the number shown for a heal. It changes all of them or none, and sets `BattleCalcRules.MaxValue`, which `BattleCalcs` and `SnesHpAmountCap` keep to. The mod passes its own limit (T-Edition: 32000, from its `MAX_HIT_VALUE`). A number of five digits also needs more digit slots in the damage prefab (T-Edition's `TedDamageDigits`).
 
+`MagitekStrike.Set(ability)` (FF6) names the attack a fighter in Magitek armor makes when the game picks for it (auto-battle, confusion, berserk, a Mimic of a plain attack). The game uses ability 218, Fire Beam, by its number; T-Edition has another attack there.
+
+`InterceptorCounter.Set(first, second)` (FF6) names the two attacks Interceptor counters with after a block (the game: abilities 226 and 227, by their numbers).
+
+`DamageIncrements.Applied(calc, critical)` (FF6) lists the attacker's bonuses the game has multiplied into a physical hit (a jump 1 step, with a spear 2; Berserk 1; a critical hit 2), and `DamageIncrementRules.Factor(added, applied)` gives the correction to the SNES's sum: each step adds half of the base hit, so Berserk with a critical hit is x2.5 there and x3 in the game. `added` is for steps the game doesn't apply, such as Morph's once the mod has taken the game's x2 out. The bonuses that depend on the target (a hit in the back, weapons with a bonus on some targets) are a second group that multiplies in both games.
+
+`TwoHandGrip.Apply(harmony, on, attack)` (FF6) replaces the doubled attack of a weapon held in both hands. A mod whose grip gives another attack passes a function of the plain one. A mod whose grip raises the damage instead passes nothing and compares `TwoHandGrip.Reads` before and after the hit is worked out. `Gripping(character)` is the game's own answer.
+
+`SnesDice.Apply(harmony, on)` (FF6) rolls the Dice weapons as the SNES does: two dice from one random number, so 5 and 6 come up less often, and the face counted again only when three dice match (the game also does it for a pair). `Faces` holds the last roll for a mod whose damage for them differs.
+
 ### FF6 HP-based amounts
 
 `SnesHpAmountCap.Apply(harmony, on, log)` keeps an attack or heal worth a unit's HP (functions 32-34: Pearl Wind, Exploder, Life) at 9999 at most, as on the SNES (or at the mod's own `HitLimit`). The native functions have no cap, so a monster with more HP than that could take or give all of it at once. It hooks `BaseValueFixedHPFunction.Calc`, before the `BattleCalcs` sites.

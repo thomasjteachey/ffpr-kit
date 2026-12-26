@@ -55,6 +55,8 @@ static class Program
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
         Test("spell effects: a mod's list, and one it can't mean", SpellEffectChecks.Reading);
         Test("spell effects: hits, targets, statuses and amounts by the rules", SpellEffectChecks.Math);
+        Test("damage increments: the attacker's bonuses summed", SpellEffectChecks.Increments);
+        Test("SNES dice: the faces of one number, a pair and three alike", SpellEffectChecks.Dice);
         Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
         Test("SNES AI: a formation change, animation commands, a free cell", SnesFormationChange);

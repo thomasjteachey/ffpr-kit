@@ -350,6 +350,17 @@ class VeldtFlags(unittest.TestCase):
         self.assertEqual(kept, [5, 6, 8, 9])
         self.assertEqual(dropped, [0, 1, 2, 3, 4, 7])
 
+    def test_veldt_keeps_every_rage(self):
+        """port_veldt.with_every_rage: a Rage whose formations all fall past the limit gets one of them back."""
+        import port_veldt as V
+        teaches = {0: [10], 1: [10], 2: [11], 3: [12], 4: [12, 13]}
+        rages = sorted(teaches)
+        self.assertEqual(V.cap_formations(rages, [], 4, rages, [1])[0], [0, 1, 2, 3])     # without 4, the only one with 13
+        required = V.with_every_rage(rages, [], rages, [1], teaches.get, limit=4)
+        self.assertEqual(required, [1, 4])
+        self.assertEqual(V.cap_formations(rages, [], 4, rages, required)[0], [0, 1, 2, 4])
+        self.assertEqual(V.with_every_rage(rages, [], rages, [], teaches.get, limit=5), [])
+
 
 class ItemIdentity(unittest.TestCase):
     def test_the_baseline_holds_a_mods_slots_past_255(self):

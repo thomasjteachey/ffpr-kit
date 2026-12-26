@@ -88,4 +88,27 @@ static class SpellEffectChecks
         Eq((2000, 1000), (r[95].Scale(1000, true, 1, 1, 1, 1), r[95].Scale(1000, false, 1, 1, 1, 1)), "twice on a human");
         Eq((25, 0), (r[373].Scale(103, false, 1, 1, 1, 1), r[373].Scale(0, true, 1, 1, 1, 1)), "a quarter, and nothing of nothing");
     }
+
+    // each value: the game's own factors, times the correction, against the SNES's 1 + steps / 2
+    public static void Increments()
+    {
+        Eq(1.0, DamageIncrementRules.Factor(0), "nothing");
+        Eq(1.0, DamageIncrementRules.Factor(0, 2), "a critical hit alone: the game's x2 stands");
+        Eq(2.5, 1.5 * 2 * DamageIncrementRules.Factor(0, 1, 2), "Berserk and a critical hit");
+        Eq(3.0, 2.0 * 2 * DamageIncrementRules.Factor(0, 2, 2), "a jump with a spear and a critical hit");
+        Eq(1.5, DamageIncrementRules.Factor(1), "one step the game does not apply");
+        Eq(2.5, 1.5 * DamageIncrementRules.Factor(2, 1), "Berserk under a grip of two steps");
+    }
+
+    public static void Dice()
+    {
+        Eq("1 1", string.Join(" ", SnesDiceRules.Faces(2, 0, 0)), "two dice of one number");
+        Eq("4 4", string.Join(" ", SnesDiceRules.Faces(2, 0x9F, 0)), "15 and $90 left of a division by six");
+        Eq("6 6 3", string.Join(" ", SnesDiceRules.Faces(3, 0x5B, 20)), "the third by the timer");
+        var seen = new int[7];
+        for (int n = 0; n < 256; n++) seen[SnesDiceRules.Faces(2, n, 0)[1]]++;
+        Eq("48 48 48 48 32 32", string.Join(" ", seen.Skip(1)), "5 and 6 come up less often");
+        Eq(3 * 3 * 2 * 40, SnesDiceRules.Damage(new[] { 3, 3 }, 40), "nothing more for a pair");
+        Eq(216 * 6 * 2 * 40, SnesDiceRules.Damage(new[] { 6, 6, 6 }, 40), "three alike");
+    }
 }
