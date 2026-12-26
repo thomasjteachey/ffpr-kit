@@ -153,7 +153,7 @@ def vanilla_shop_groups():
 
 def routines(rom, pattern):
     """Event offsets of the ROM's copies of the routine that starts with the bytes `pattern`, in its event banks."""
-    key = (id(rom), pattern)
+    key = (P.image_key(rom), pattern)
     if key not in _routines:
         data = getattr(rom, "data", b"")
         _routines[key] = {m.start() - 0x0A0000 for m in re.finditer(re.escape(pattern), data)
@@ -2695,9 +2695,9 @@ _npc_cache = {}
 
 def snes_npcs(rom):
     """{(SNES map, NPC index): its record's details (x, y, sprite, bit)} (entry_points' NPCs, per ROM)."""
-    if id(rom) not in _npc_cache:
-        _npc_cache[id(rom)] = {(e[2], e[3]["npc"]): e[3] for e in E.entry_points(rom) if e[1] in ("npc", "npc_object")}
-    return _npc_cache[id(rom)]
+    if P.image_key(rom) not in _npc_cache:
+        _npc_cache[P.image_key(rom)] = {(e[2], e[3]["npc"]): e[3] for e in E.entry_points(rom) if e[1] in ("npc", "npc_object")}
+    return _npc_cache[P.image_key(rom)]
 
 
 _parents = {}
@@ -2710,7 +2710,7 @@ def parent_spot(rom, m, prog=None):
     (an entrance of a tile or two). Read at the ROM's own map tables. A map no exit leads into (a place reached only
     by a scene) is looked up again with the warps of the walked event code (`prog`) as ways in: a world-map event
     tile's scene gives its tile, another map's scene that map."""
-    if id(rom) not in _parents:
+    if P.image_key(rom) not in _parents:
         import snes_maps as SM
         t = rom_map_tables(rom) or SM.US
         world, into = collections.defaultdict(set), collections.defaultdict(set)
@@ -2726,13 +2726,13 @@ def parent_spot(rom, m, prog=None):
                     world[e["dest"]].update((v, x, y) for x, y in e["tiles"])
                 else:
                     into[e["dest"]].add(v)
-        _parents[id(rom)] = world, into, None
-    world, into, by_event = _parents[id(rom)]
+        _parents[P.image_key(rom)] = world, into, None
+    world, into, by_event = _parents[P.image_key(rom)]
     spots = _parent_search(m, world, into)
     if spots is None and prog is not None:
         if by_event is None:
             by_event = _event_ways_in(prog)
-            _parents[id(rom)] = world, into, by_event
+            _parents[P.image_key(rom)] = world, into, by_event
         ev_world, ev_into = by_event
         both = lambda a, b: {k: a.get(k, set()) | b.get(k, set()) for k in a.keys() | b.keys()}
         spots = _parent_search(m, both(world, ev_world), both(into, ev_into))
@@ -2897,18 +2897,18 @@ def rom_map_tables(rom):
     gets what tools/mod_maps.locate finds from its field code; read at vanilla's places its layouts are garbage."""
     if rom.name in ("us", "jp"):
         return None
-    if id(rom) not in _rom_map_tables:
+    if P.image_key(rom) not in _rom_map_tables:
         import mod_maps as MM
         import snes_rooms as R
         t, _ = MM.locate(rom.data, R.vanilla().us)
-        _rom_map_tables[id(rom)] = t if MM.moved(t) else None
-    return _rom_map_tables[id(rom)]
+        _rom_map_tables[P.image_key(rom)] = t if MM.moved(t) else None
+    return _rom_map_tables[P.image_key(rom)]
 
 
 def rom_layouts(rom, m):
     """(BG1, BG2, tile props) of SNES map m as the map loads, read at the ROM's own map tables (rom_map_tables).
     A layout that doesn't decode is None (no plan: the tile change stays a stub)."""
-    key = (id(rom), m)
+    key = (P.image_key(rom), m)
     if key not in _vanilla_layouts:
         import snes_maps as SM
         t = rom_map_tables(rom)
@@ -2977,7 +2977,7 @@ def vanilla_tile_plan(rom, prog, m, pr_map, x, y, w, h, tiles):
     mine = {(k[1], k[2], k[3]): v for k, v in rom_tile_writes(rom, prog).items() if k[0] == m}
 
     def model():
-        key = (id(rom), m, pr_map)
+        key = (P.image_key(rom), m, pr_map)
         if key not in _tile_models:
             _tile_models[key] = (R.model(rom.data, m, group=R.group_of(pr_map), rows=bg1, rows2=bg2) if t is None else
                                  R.model(rom.data, m, props=t.props, group=R.group_of(pr_map), rows=bg1, rows2=bg2, t=t))
@@ -2992,7 +2992,7 @@ _looks = {}
 def sprite_assets(rom):
     """{SNES NPC sprite: (PR asset ids it became, most often first)}: learned from the NPCs found on
     their own spot in their PR room (a tile or two off at most), over every map of the ROM."""
-    if id(rom) not in _looks:
+    if P.image_key(rom) not in _looks:
         import snes_maps
         votes = collections.defaultdict(collections.Counter)
         for (m, n), det in snes_npcs(rom).items():
@@ -3003,9 +3003,9 @@ def sprite_assets(rom):
                 for name, x, y, eid, asset in objs:
                     if eid and asset and name not in NOT_NPCS and abs(x - r[1]) + abs(y - r[2]) <= 1:
                         votes[det["sprite"]][asset] += 1
-        _looks[id(rom)] = {sp: tuple(a for a, c in v.most_common() if c >= max(2, v.most_common(1)[0][1] // 4))
+        _looks[P.image_key(rom)] = {sp: tuple(a for a, c in v.most_common() if c >= max(2, v.most_common(1)[0][1] // 4))
                            for sp, v in votes.items()}
-    return _looks[id(rom)]
+    return _looks[P.image_key(rom)]
 
 
 NOT_NPCS = {"PointIn", "GotoMap", "OpenTrigger", "TileAnimRegion", "MoveArea", "MapRange", "EffectEntity_fire"}

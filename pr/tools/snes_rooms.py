@@ -327,7 +327,7 @@ _looks = {}
 def look_of(rom, m, t=None):
     """The Look of map m (shared by every map with the same graphics and palette)."""
     t = t or SM.US
-    key = (id(rom), graphics(rom, m, t.props), SM.properties(rom, m, t.props)["palette"], t.gfx_ptrs, t.palettes)
+    key = (P.image_key(rom), graphics(rom, m, t.props), SM.properties(rom, m, t.props)["palette"], t.gfx_ptrs, t.palettes)
     if key not in _looks:
         _looks[key] = Look(rom, m, t)
     return _looks[key]
@@ -503,7 +503,7 @@ _samples = {}
 
 def samples(rom, m, pr, dx, dy, t=None):
     """A vanilla pair's learning cells: Tiles over the PR room's shown cells (cached)."""
-    key = (id(rom), m, pr, dx, dy)
+    key = (P.image_key(rom), m, pr, dx, dy)
     if key in _samples:
         if _reach_log is not None and key in _reach:
             _reach_log.append(_reach[key])
