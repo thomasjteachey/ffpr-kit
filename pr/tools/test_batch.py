@@ -1185,7 +1185,7 @@ def warp_free(h, transcript, ctx=None):
     r0 = h.ask("state")
     if "scene field" in r0 and "map 609;" in r0 and "; script " not in r0 and "title window" not in r0:
         t0 = time.time()
-        while time.time() - t0 < 20:
+        while time.time() - t0 < 60:   # three games at once on a laptop: 20 s cut the opening short
             r0 = h.ask("state")
             if "scene field" in r0 and map_of(r0) not in (609, -1):
                 transcript.append(f"  ~ warpfree: the opening's own map change landed first (map {map_of(r0)}, "
@@ -1193,7 +1193,7 @@ def warp_free(h, transcript, ctx=None):
                 break
             time.sleep(POLL)
         else:
-            transcript.append("  ~ warpfree: no map change from 609 in 20 s: warping")
+            transcript.append("  ~ warpfree: no map change from 609 in 60 s: warping")
     sped = False
     try:
         r = h.ask("speed 4")
