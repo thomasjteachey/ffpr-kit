@@ -272,7 +272,7 @@ namespace PrKit.Events
             if (!now && (UnityEngine.Time.frameCount - addedFrame < 10 || SnesEventRunner.Busy && settled == FieldMaps.Active?.Revision)) return;
             addedFrame = UnityEngine.Time.frameCount;
             if (MapScripts.Busy && !SnesEventRunner.Busy) return;     // the room's own load script places its objects first
-            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var fc = FieldMaps.Controller;
             if (fc?.entityList == null) return;
             int snes = Current()?.SnesMap ?? -1;
             var there = OnField(true);
@@ -296,7 +296,7 @@ namespace PrKit.Events
         public static bool Stage(int entity, bool shows, int dx = 0, int dy = 0)
         {
             if (entity <= 0 || staged.Contains(entity)) return true;
-            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var fc = FieldMaps.Controller;
             if (fc?.entityList == null) return true;
             foreach (var e in fc.entityList)
             {
@@ -336,7 +336,7 @@ namespace PrKit.Events
                 ShowAdded(MapScripts.MapId, true);
                 if (p.InitFirst < 0) return;
                 if (Here() is not { } here) return;
-                var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+                var fc = FieldMaps.Controller;
                 if (fc?.entityList == null) return;
                 var gone = new List<int>();
                 foreach (var e in fc.entityList)
@@ -358,7 +358,7 @@ namespace PrKit.Events
         // the PR entity ids of the objects on the field now (shown: without the hidden ones), or null off the field
         public static HashSet<int> OnField(bool shown = false, bool steppedOn = false)
         {
-            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var fc = FieldMaps.Controller;
             if (fc?.entityList == null) return null;
             var ids = new HashSet<int>();
             foreach (var e in fc.entityList)

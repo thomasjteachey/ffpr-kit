@@ -154,9 +154,10 @@ namespace PrKit
             return null;
         }
 
-        // tests: this answer against the search, and what each costs
+        // tests: the answer callers get now (kept) and a fresh one against the search, and what each costs
         public static string Report()
         {
+            var kept = Current;
             var sw = Stopwatch.StartNew();
             askedFrame = -1;
             checkedFrame = -1000;
@@ -167,8 +168,9 @@ namespace PrKit
             double slow = sw.Elapsed.TotalMilliseconds;
             FieldMap listed = null;
             try { listed = FromScenes(); } catch (Exception) { }
-            bool same = (mine == null && search == null) || (mine != null && search != null && mine.Pointer == search.Pointer);
-            return $"fieldmaps: {(same ? "same" : "DIFFERENT")}; current {(mine == null ? "none" : "yes")} {fast:0.###} ms, " +
+            bool Is(FieldMap a) => (a == null && search == null) || (a != null && search != null && a.Pointer == search.Pointer);
+            bool same = Is(kept) && Is(mine);
+            return $"fieldmaps: {(same ? "same" : "DIFFERENT")}{(Is(kept) ? "" : " (kept)")}; current {(mine == null ? "none" : "yes")} {fast:0.###} ms, " +
                    $"search {(search == null ? "none" : "yes")} {slow:0.###} ms; in the scene lists {(listed == null ? "no" : listed.Pointer == search?.Pointer ? "yes (same)" : "yes")}" +
                    $"{(listed != null ? $" active {listed.gameObject.activeInHierarchy}" : "")}; " +
                    $"scenes work {scenesWork}, searching {searching}, changes {Changes}, searches {Searches}";

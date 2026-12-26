@@ -179,7 +179,7 @@ namespace PrKit.Events
         // the player's tilemap cell (SetPos's cells, as Positions gives them), or null off the field
         public static (int X, int Y)? PlayerCell()
         {
-            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var fc = FieldMaps.Controller;
             if (fc?.player == null) return null;
             return CellOf(fc, fc.player.transform.position);
         }
@@ -196,7 +196,7 @@ namespace PrKit.Events
         // "e<entity id>@x,y" each entity. The game's cells count from the map range's corner.
         public static string Positions()
         {
-            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var fc = FieldMaps.Controller;
             if (fc?.entityList == null) return "none";
             var (ox, oy) = Origin(fc);   // FF IV's map data has no range: its cells count from 0, 0
             string Cell(UnityEngine.Vector3 w)
@@ -267,7 +267,7 @@ namespace PrKit.Events
 
         static string WalkGrid(int x, int y, int r)
         {
-            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var fc = FieldMaps.Controller;
             if (fc?.player == null) return "error: not on the field";
             var sb = new System.Text.StringBuilder($"walkable around {x},{y} (player {Positions().Split(' ')[1]}):");
             for (int yy = y - r; yy <= y + r; yy++)
@@ -386,7 +386,7 @@ namespace PrKit.Events
         // id: the router's path in a test run
         static string Talk(int objectId, int entityId = -1)
         {
-            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+            var fc = FieldMaps.Controller;
             var ep = UnityEngine.Object.FindObjectOfType<global::MainGame>()?.eventProcedure;
             if (fc?.entityList == null || ep == null) return "error: not on the field";
             foreach (var e in fc.entityList)
@@ -462,7 +462,7 @@ namespace PrKit.Events
                         return a.Length > 1 && a[1].StartsWith("e") ? Talk(-1, int.Parse(a[1].Substring(1))) : Talk(a.Length > 1 ? int.Parse(a[1]) : -1);
                     case "objects":
                         {
-                            var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
+                            var fc = FieldMaps.Controller;
                             return fc?.entityList == null ? "error: not on the field" : Objects(fc);
                         }
                     case "routed":
