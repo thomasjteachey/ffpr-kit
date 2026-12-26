@@ -89,7 +89,7 @@ AFLOAT_ROWS = (12, 14, 15, 17, 18)
 WORLD_SNES = 32768             # the alignment's id of world map n (0-4)
 WORLDS = 5
 NEW_GAME_EVENT = 0x10        # field-main.asm NewGame: `ldx #$0010` (the intro) before the field loop
-# The party's gil when that event starts. Measured in the emulator (2026-12-24, Career Day seed 12345): $0947 reads 500
+# The party's gil when that event starts. Measured in the emulator (2026-12-24, a randomizer's seed): $0947 reads 500
 # once its new-game event has run, and that event's `AF 32` gives 500 by itself. The remaster starts a new game with
 # INIT_GIL 500 and its opening grants none: a port that runs the mod's event on top of that started with 1000.
 NEW_GAME_GIL = 0
@@ -693,7 +693,7 @@ class Rom:
     def npc_overrides(self):
         """({(map, slot): NPC script index}, [(start, end) file offsets of the extra lists]): cond_overrides for talking:
         the NPCs beside a cell from which the mod's own code gives the talk a case list of its own
-        (ff5_mod_code.npc_overrides: Career Day's Odin, who waits for a flag). The extra lists follow the table's own,
+        (ff5_mod_code.npc_overrides: an Odin who waits for a flag). The extra lists follow the table's own,
         one for each NPC, whose own script still numbers the flag that shows it (npc_switch)."""
         if self.vanilla is None:
             return {}, []
@@ -803,11 +803,6 @@ class Rom:
 
 
 # --- PR rooms --------------------------------------------------------------------------------------------------------
-
-def snes_map_key(m):
-    """An SNES map index (0-4 world maps) -> the alignment's id."""
-    return WORLD_SNES + m if m < WORLDS else m
-
 
 KEEP_SONG_BIT = 510           # a map that loads plays its own song unless this flag is set (C0/57BD-57C9)
 PROP_SIZE = 26                 # map properties (MapProp): bg1 layout word at 12, bg2 at 13 (bits 2-11), tileset at 8
@@ -1006,12 +1001,9 @@ def npc_looks():
                 if p and "asset_id" in p:
                     votes[sprites[m][slot]][p["asset_id"]] += 1
     return {g: c.most_common(1)[0][0] for g, c in votes.items()}
+
+
 match_object = C.match_object
-
-
-def _ff4():
-    import ff4_events as F4E
-    return F4E
 
 
 def vehicle_ops(op, b, mn):
