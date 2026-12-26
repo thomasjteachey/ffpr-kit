@@ -32,7 +32,7 @@ class Bg3Maps(unittest.TestCase):
             return O.bg3_maps(mod, van, maps=range(5))
 
     def test_a_new_layer_is_drawn(self):
-        # BNW's Cave to the Ancient Castle: layout 245, graphics 81 where vanilla had no BG3
+        # a mod's Cave to the Ancient Castle: layout 245, graphics 81 where vanilla had no BG3
         draw, skipped = self.run_maps({1: props(245, 81), 2: props(0)}, {1: props(0), 2: props(0)})
         self.assertEqual((draw, skipped), ([1], []))
 
@@ -78,7 +78,7 @@ class Blend(unittest.TestCase):
 
 
 class SpriteOrder(unittest.TestCase):
-    """BNW's pool: the SNES draws BG3 over the party (half blend), so a character in it is under the water"""
+    """A mod's pool: the SNES draws BG3 over the party (half blend), so a character in it is under the water"""
     def frames(self, over):
         blank = np.zeros((4, 4, 3), int)
         floor = np.full((4, 4, 3), 6)

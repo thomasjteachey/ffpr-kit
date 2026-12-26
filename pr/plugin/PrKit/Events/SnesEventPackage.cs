@@ -44,9 +44,57 @@ namespace PrKit.Events
             public bool Copy;
             // the PR objects that stand for the SNES map's tile and NPC triggers in this room
             public readonly List<Trigger> Triggers = new List<Trigger>();
+            // the PR objects (entity ids) whose own script must not run here: the SNES map has nothing on their cell
+            public readonly HashSet<int> Cut = new HashSet<int>();
+            // the PR's people (entity ids) who stand for an NPC the mod took off the SNES map: not here (SnesEventRouter.Settle)
+            public readonly HashSet<int> Gone = new HashSet<int>();
+            // the PR objects whose SNES event changes the map's tiles (a wall opens, a switch turns), which the PR's room
+            // shows with a script of its own: entity id -> the script, and the events that make the change
+            public readonly Dictionary<int, (string Script, HashSet<int> Events)> Shows = new Dictionary<int, (string, HashSet<int>)>();
+            // a room that holds several parts of the SNES map moved apart: the SNES cells each takes (inclusive) and its offset
+            public readonly List<(int Dx, int Dy, int X0, int Y0, int X1, int Y1)> Parts = new List<(int, int, int, int, int, int)>();
+            // the PR cell of an SNES cell of the map
+            public (int X, int Y) Cell(int x, int y)
+            {
+                foreach (var p in Parts)
+                    if (x >= p.X0 && x <= p.X1 && y >= p.Y0 && y <= p.Y1) return (x + p.Dx, y + p.Dy);
+                return (x + Dx, y + Dy);
+            }
+            // the SNES cell of a PR cell (Cell backwards)
+            public (int X, int Y) SnesCell(int x, int y)
+            {
+                foreach (var p in Parts)
+                {
+                    int sx = x - p.Dx, sy = y - p.Dy;
+                    if (sx >= p.X0 && sx <= p.X1 && sy >= p.Y0 && sy <= p.Y1 && Cell(sx, sy) == (x, y)) return (sx, sy);
+                }
+                return (x - Dx, y - Dy);
+            }
+            // the SNES map's step triggers no PR object stands for, or only one that can be missing (the room's
+            // "steps"): SNES cell -> its entry. The router starts one when the party steps on the cell
+            // (SnesEventRouter.Stepped)
+            public readonly Dictionary<(int X, int Y), int> Steps = new Dictionary<(int, int), int>();
         }
-        // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties)
-        public sealed class Trigger { public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1; }
+        // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties).
+        // A trigger row's eighth column: what the remaster's object is to the SNES trigger it is tied to.
+        //   Plain    the object is the trigger: its action starts the entry
+        //   Pass     a door on a step trigger's cell: it gives way to the entry's event and opens when the case list
+        //            runs none (the SNES checks a cell's event before its exit)
+        //   Gated    a scene actor's stand-in for an SNES NPC: the entry while that NPC's own switch is set, the
+        //            remaster's own action otherwise
+        //   StandIn  a scripted object in an SNES NPC's place: the entry while that NPC's switch is set, nothing once
+        //            it is off (the object's own script never runs)
+        //   Beside   next to a step trigger's cell: it shows the entry's change of the room. An action on it starts the
+        //            entry, and so does the cell itself (the room's Steps)
+        public enum TriggerRole { Plain = 0, Pass = 1, Gated = 2, StandIn = 3, Beside = 4 }
+        public sealed class Trigger
+        {
+            public string Kind; public int X, Y, Event, ObjectId = -1, PropObjectId = -1, EntityId = -1;
+            public TriggerRole Role;
+            public bool Pass => Role == TriggerRole.Pass;
+            public bool Gated => Role == TriggerRole.Gated;
+            public bool StandIn => Role == TriggerRole.StandIn;
+        }
         public sealed class Npc { public int Index, X, Y, Event, ShowBit; }
         // an SNES map: its first PR room (PrMap, PrName, Entities: phase 1's form), all its PR rooms, and its own
         // triggers from the ROM's tables (entrance event, tile events, NPC talk events)
@@ -54,6 +102,7 @@ namespace PrKit.Events
         {
             public int PrMap = -1; public string PrName; public readonly Dictionary<int, int> Entities = new Dictionary<int, int>();
             public int Entrance = -1;
+            public int Song = -1;       // the SNES song the map starts when it loads ("song"); -1: the PR's own business
             public readonly List<PrRoom> PrRooms = new List<PrRoom>();
             public readonly Dictionary<(int X, int Y), int> Tiles = new Dictionary<(int, int), int>();
             public readonly List<Npc> Npcs = new List<Npc>();
@@ -67,7 +116,8 @@ namespace PrKit.Events
             // each case's state compares (beside its bits; empty for most): game state the VM doesn't keep, which the
             // host reads (ISnesEventQuantities: gil, the vehicle ridden ...); a compare the host can't read is unmet
             public readonly List<Compare[]> Compares = new List<Compare[]>();
-            // a bit-case entry's writes per case ("sets"; bit_cases): the bits the first holding case sets or clears
+            // an entry's writes per case ("sets"): the bits the first holding case sets or clears (a bit-case entry's whole
+            // effect, or a trigger's whose own code writes them before its event)
             public readonly List<(int Bit, bool Set)[]> Sets = new List<(int, bool)[]>();
             public int[] NpcList = Array.Empty<int>();
         }
@@ -97,13 +147,43 @@ namespace PrKit.Events
         // effect is story flags the VM's own conditions read, beside what the PR shows)
         public sealed class Ops
         {
+            // the command does all this only while these story bits are so ("when": [[bit, 1|0], ...]): a mod's command
+            // behind a test of its own
+            public List<(int Bit, bool Set)> When = new List<(int, bool)>();
+            public Offer Offer;        // "offer": the VM's offer command
+            // "name": the VM's name_check command, by its first use in an event and its second: a character's name is kept
+            // aside, then (the player named them in between) compared with Text; the same: Bits are written. The name
+            // kept aside comes back.
+            public (int Character, string Text)? Name;
             public int AfterWarp = -1; // run the PR instructions after this warp if the VM executes both commands
             public int[] StartingJobs = Array.Empty<int>();
-            // fade the playing BGM to this volume (0-1) over these seconds ("bgm_fade": a sound-driver command)
-            public (float Volume, float Seconds)? BgmFade;
+            // fade the playing BGM, or the sounds, to this volume (0-1; sounds at 0 stop) over these seconds ("bgm_fade",
+            // "se_fade": a sound-driver command)
+            public (float Volume, float Seconds)? BgmFade, SeFade;
             public List<PrScriptBuilder.Op> Main = new List<PrScriptBuilder.Op>();
             public List<(string Label, List<PrScriptBuilder.Op> Ops)> Blocks = new List<(string, List<PrScriptBuilder.Op>)>();
             public List<(int Bit, bool On)> Bits = new List<(int, bool)>();
+        }
+
+        // A yes/no line with a price (an inn's): "no" ends the event; "yes" with too little gil says Poor and ends it;
+        // else Paid is said, the price paid (not when Free: the event charges it itself) and the event goes on
+        public sealed class Offer { public int Price, Ask = -1, Paid = -1, Poor = -1; public bool Free; }
+
+        // On these SNES maps a step trigger answers only while the party rides one of these transportations (0: on foot);
+        // a cell may take more ("step_riding": {"maps", "riding", "cells": [[map, x, y, [transportation, ...]]]})
+        readonly HashSet<int> ridingMaps = new HashSet<int>(), riding = new HashSet<int>();
+        readonly Dictionary<(int Map, int X, int Y), HashSet<int>> ridingCells = new Dictionary<(int, int, int), HashSet<int>>();
+        public bool HasRidingRule(int snesMap) => ridingMaps.Contains(snesMap);
+        public bool Answers(int snesMap, int x, int y, int transportation) =>
+            !ridingMaps.Contains(snesMap) || riding.Contains(transportation)
+            || ridingCells.TryGetValue((snesMap, x, y), out var more) && more.Contains(transportation);
+
+        // An event battle: the SNES formation and its PR monster party (-1: none); a group's second formation, fought
+        // Odds times in 256 (0: the group has one)
+        public sealed class Pack
+        {
+            public int Formation, Party = -1, RareParty = -1, Odds;
+            public int Choose(Random rng) => Odds > 0 && RareParty > 0 && rng.Next(256) < Odds ? RareParty : Party;
         }
 
         public string Name = "", Game = "";
@@ -112,8 +192,8 @@ namespace PrKit.Events
         public byte[] Code = Array.Empty<byte>();
         public readonly Dictionary<int, Line> Dialog = new Dictionary<int, Line>();
         public readonly Dictionary<int, int> Items = new Dictionary<int, int>(), Songs = new Dictionary<int, int>(),
-            Sounds = new Dictionary<int, int>(), Characters = new Dictionary<int, int>();
-        public readonly Dictionary<int, (int Formation, int Party)> Packs = new Dictionary<int, (int, int)>();
+            Sounds = new Dictionary<int, int>(), Ambience = new Dictionary<int, int>(), Characters = new Dictionary<int, int>();
+        public readonly Dictionary<int, Pack> Packs = new Dictionary<int, Pack>();
         public readonly Dictionary<int, Room> Maps = new Dictionary<int, Room>();
         public readonly HashSet<int> Owned = new HashSet<int>();                 // SNES maps whose triggers the VM runs
         public readonly Dictionary<int, Ops> PrOps = new Dictionary<int, Ops>(); // command address -> PR ops
@@ -131,9 +211,41 @@ namespace PrKit.Events
             if (ParentWarps.Contains(addr)) return Parents.TryGetValue(snesMap, out w);
             return Warps.TryGetValue(addr, out w);
         }
-        // SNES map -> the SNES maps its own exits lead to (the ROM's exit tables): which story copy of a shared PR room
-        // the party walked into from the room before
-        public readonly Dictionary<int, HashSet<int>> Exits = new Dictionary<int, HashSet<int>>();
+        // SNES map -> its ways out: the ROM's exits (cell, the SNES map each leads to) and the step triggers whose events
+        // can warp (cell, To -1, the trigger's entry); Lands: event -> the SNES maps its warps lead to
+        public readonly Dictionary<int, List<(int X, int Y, int To, int Entry)>> Exits = new Dictionary<int, List<(int, int, int, int)>>();
+        public readonly Dictionary<int, int[]> Lands = new Dictionary<int, int[]>();
+        // cells: how far from an SNES door the remaster put its own
+        const int DoorReach = 1;
+
+        // Which of the SNES maps `among` the party can have walked into from SNES map `from`, last seen on its cell `at`:
+        // the one the SNES door there leads to. A cell's trigger comes before its exit, as on the SNES: its case list
+        // answers from the state as it is (eventOf: the event an entry would run, 0 for none), which is how the SNES
+        // picks a place's story copy. Without a door there (a scene's warp; the cell unknown), every map a way out of
+        // `from` leads to, and `from` itself (a room the remaster cut from the same map). Empty: none of them.
+        public HashSet<int> LeadsTo(int from, (int X, int Y)? at, ICollection<int> among, Func<int, int> eventOf)
+        {
+            var any = new HashSet<int>();
+            if (among.Contains(from)) any.Add(from);
+            if (!Exits.TryGetValue(from, out var ways)) return any;
+            int[] To((int X, int Y, int To, int Entry) w, bool now)
+            {
+                if (w.To >= 0) return new[] { w.To };
+                if (!Entries.TryGetValue(w.Entry, out var en)) return Array.Empty<int>();
+                var events = now ? new[] { eventOf(w.Entry) } : en.Cases.Select(c => c.Event);
+                return events.SelectMany(e => Lands.TryGetValue(e, out var to) ? to : Array.Empty<int>()).ToArray();
+            }
+            if (at is { } c)
+                foreach (var spot in ways.Where(w => Math.Abs(w.X - c.X) <= DoorReach && Math.Abs(w.Y - c.Y) <= DoorReach)
+                                         .GroupBy(w => (w.X, w.Y)).OrderBy(g => Math.Abs(g.Key.X - c.X) + Math.Abs(g.Key.Y - c.Y)))
+                    foreach (var w in spot.OrderBy(w => w.To >= 0))
+                    {
+                        var here = To(w, true).Where(among.Contains).ToHashSet();
+                        if (here.Count > 0) return here;
+                    }
+            foreach (var w in ways) any.UnionWith(To(w, false).Where(among.Contains));
+            return any;
+        }
 
         // every SNES map drawn as this PR room
         public IEnumerable<(int SnesMap, Room Room, PrRoom Pr)> Candidates(int prMap)
@@ -223,13 +335,17 @@ namespace PrKit.Events
                 }
             Ints(e, "items", p.Items);
             Ints(e, "songs", p.Songs);
+            Ints(e, "ambience", p.Ambience);      // a song that is a place's sound: the PR SE its ambient channel plays
             Ints(e, "sounds", p.Sounds);
             Ints(e, "characters", p.Characters);
             if (e.TryGetProperty("packs", out var pk))
                 foreach (var x in pk.EnumerateObject())
                 {
-                    int party = x.Value.TryGetProperty("party", out var pp) && pp.ValueKind == JsonValueKind.Number ? pp.GetInt32() : -1;
-                    p.Packs[int.Parse(x.Name)] = (x.Value.GetProperty("formation").GetInt32(), party);
+                    int Num(JsonElement of, string key, int none) =>
+                        of.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : none;
+                    var pack = new Pack { Formation = x.Value.GetProperty("formation").GetInt32(), Party = Num(x.Value, "party", -1) };
+                    if (x.Value.TryGetProperty("rare", out var rare)) { pack.RareParty = Num(rare, "party", -1); pack.Odds = Num(rare, "odds", 0); }
+                    p.Packs[int.Parse(x.Name)] = pack;
                 }
             if (e.TryGetProperty("maps", out var mp))
                 foreach (var x in mp.EnumerateObject())
@@ -243,6 +359,7 @@ namespace PrKit.Events
                     if (x.Value.TryGetProperty("entities", out var ents))
                         foreach (var en in ents.EnumerateObject()) room.Entities[Convert.ToInt32(en.Name, 16)] = en.Value.GetInt32();
                     if (x.Value.TryGetProperty("entrance", out var ent) && ent.ValueKind == JsonValueKind.Number) room.Entrance = ent.GetInt32();
+                    if (x.Value.TryGetProperty("song", out var song) && song.ValueKind == JsonValueKind.Number) room.Song = song.GetInt32();
                     if (x.Value.TryGetProperty("tiles", out var tl))
                         foreach (var t in tl.EnumerateArray()) room.Tiles[(t[0].GetInt32(), t[1].GetInt32())] = t[2].GetInt32();
                     if (x.Value.TryGetProperty("npcs", out var np))
@@ -266,7 +383,22 @@ namespace PrKit.Events
                                     {
                                         Kind = t[0].GetString(), X = t[1].GetInt32(), Y = t[2].GetInt32(), Event = t[3].GetInt32(),
                                         ObjectId = t[4].GetInt32(), PropObjectId = t[5].GetInt32(), EntityId = t[6].GetInt32(),
+                                        Role = t.GetArrayLength() > 7 && t[7].ValueKind == JsonValueKind.Number && Enum.IsDefined(typeof(TriggerRole), t[7].GetInt32())
+                                            ? (TriggerRole)t[7].GetInt32() : TriggerRole.Plain,
                                     });
+                            if (r.TryGetProperty("cut", out var cu))
+                                foreach (var v in cu.EnumerateArray()) pr2.Cut.Add(v.GetInt32());
+                            if (r.TryGetProperty("gone", out var gn))
+                                foreach (var v in gn.EnumerateArray()) pr2.Gone.Add(v.GetInt32());
+                            if (r.TryGetProperty("shows", out var sh))
+                                foreach (var v in sh.EnumerateObject())
+                                    pr2.Shows[int.Parse(v.Name)] = (v.Value[0].GetString(), v.Value[1].EnumerateArray().Select(n => n.GetInt32()).ToHashSet());
+                            if (r.TryGetProperty("parts", out var pts))
+                                foreach (var t in pts.EnumerateArray())
+                                    pr2.Parts.Add((t[0].GetInt32(), t[1].GetInt32(), t[2].GetInt32(), t[3].GetInt32(), t[4].GetInt32(), t[5].GetInt32()));
+                            if (r.TryGetProperty("steps", out var stepRows))
+                                foreach (var t in stepRows.EnumerateArray())
+                                    pr2.Steps[(t[0].GetInt32(), t[1].GetInt32())] = t[2].GetInt32();
                             room.PrRooms.Add(pr2);
                         }
                     p.Maps[int.Parse(x.Name)] = room;
@@ -276,10 +408,15 @@ namespace PrKit.Events
             if (e.TryGetProperty("exits", out var ex))
                 foreach (var x in ex.EnumerateObject())
                 {
-                    var to = new HashSet<int>();
-                    foreach (var v in x.Value.EnumerateArray()) to.Add(v.GetInt32());
-                    p.Exits[int.Parse(x.Name)] = to;
+                    var ways = p.Exits[int.Parse(x.Name)] = new List<(int, int, int, int)>();
+                    foreach (var v in x.Value.EnumerateArray())
+                        // (a package written before the exits had cells: the maps alone)
+                        ways.Add(v.ValueKind == JsonValueKind.Number ? (int.MinValue / 2, int.MinValue / 2, v.GetInt32(), -1)
+                            : (v[0].GetInt32(), v[1].GetInt32(), v[2].GetInt32(), v.GetArrayLength() > 3 ? v[3].GetInt32() : -1));
                 }
+            if (e.TryGetProperty("lands", out var la))
+                foreach (var x in la.EnumerateObject())
+                    p.Lands[int.Parse(x.Name)] = x.Value.EnumerateArray().Select(v => v.GetInt32()).ToArray();
             if (e.TryGetProperty("warps", out var wp))
                 foreach (var x in wp.EnumerateObject())
                     p.Warps[int.Parse(x.Name)] = (x.Value[0].GetInt32(), x.Value[1].GetInt32(), x.Value[2].GetInt32());
@@ -374,6 +511,14 @@ namespace PrKit.Events
                     }
                     p.Entries[int.Parse(x.Name)] = en;
                 }
+            if (e.TryGetProperty("step_riding", out var sr) && sr.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var v in sr.GetProperty("maps").EnumerateArray()) p.ridingMaps.Add(v.GetInt32());
+                foreach (var v in sr.GetProperty("riding").EnumerateArray()) p.riding.Add(v.GetInt32());
+                if (sr.TryGetProperty("cells", out var cells))
+                    foreach (var c in cells.EnumerateArray())
+                        p.ridingCells[(c[0].GetInt32(), c[1].GetInt32(), c[2].GetInt32())] = c[3].EnumerateArray().Select(v => v.GetInt32()).ToHashSet();
+            }
             if (e.TryGetProperty("bit_cases", out var bc))
                 foreach (var x in bc.EnumerateObject()) p.BitCases[int.Parse(x.Name)] = x.Value.GetInt32();
             if (e.TryGetProperty("pr_ops", out var po))
@@ -392,8 +537,10 @@ namespace PrKit.Events
             if (v.TryGetProperty("after_warp", out var warp)) ops.AfterWarp = warp.GetInt32();
             if (v.TryGetProperty("starting_jobs", out var jobs))
                 ops.StartingJobs = jobs.EnumerateArray().Select(j => j.GetInt32()).ToArray();
-            if (v.TryGetProperty("bgm_fade", out var fade) && fade.GetArrayLength() == 2)
-                ops.BgmFade = ((float)fade[0].GetDouble(), (float)fade[1].GetDouble());
+            (float, float)? Fade(string key) => v.TryGetProperty(key, out var f) && f.GetArrayLength() == 2
+                ? ((float)f[0].GetDouble(), (float)f[1].GetDouble()) : null;
+            ops.BgmFade = Fade("bgm_fade");
+            ops.SeFade = Fade("se_fade");
             foreach (var o in v.GetProperty("ops").EnumerateArray()) ops.Main.Add(ReadOp(o));
             if (v.TryGetProperty("blocks", out var bl))
                 foreach (var b in bl.EnumerateArray())
@@ -402,8 +549,21 @@ namespace PrKit.Events
                     foreach (var o in b[1].EnumerateArray()) l.Add(ReadOp(o));
                     ops.Blocks.Add((b[0].GetString(), l));
                 }
-            if (v.TryGetProperty("bits", out var bits))
-                foreach (var b in bits.EnumerateArray()) ops.Bits.Add((b[0].GetInt32(), b[1].GetInt32() != 0));
+            void Bits(string key, List<(int, bool)> into)
+            {
+                if (v.TryGetProperty(key, out var bits))
+                    foreach (var b in bits.EnumerateArray()) into.Add((b[0].GetInt32(), b[1].GetInt32() != 0));
+            }
+            Bits("bits", ops.Bits);
+            Bits("when", ops.When);
+            if (v.TryGetProperty("offer", out var offer))
+                ops.Offer = new Offer
+                {
+                    Price = offer.GetProperty("price").GetInt32(), Ask = offer.GetProperty("ask").GetInt32(),
+                    Paid = offer.GetProperty("paid").GetInt32(), Poor = offer.GetProperty("poor").GetInt32(),
+                    Free = offer.TryGetProperty("free", out var free) && free.ValueKind == JsonValueKind.True,
+                };
+            if (v.TryGetProperty("name", out var name)) ops.Name = (name[0].GetInt32(), name[1].GetString() ?? "");
             return ops;
         }
 

@@ -26,9 +26,18 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 - `SnesSteal` supplies the calculator's original outcome and the target's loot slots. Return a `StealOutcome` to override the hit and slot, or return null to keep the original. The optional observer sees both engine and overridden successes.
 - `SnesRecruitLevels` supplies the recruit, first-join flag, party average, and the engine's expected target. Return null for the engine's correction, zero to keep the current level, or a higher target to use the engine's EXP and growth calculation. `Raise` is also available for applying a level floor to a saved character.
 - `SnesCharacterJoin` calls a mod's callback after `JoinCharacter` finishes and the owned character exists. Use it for post-join ability, name, or save-flag reconciliation; without a callback, the game is unchanged.
-- `SnesBattleRewards` can adjust the collected EXP and wallet gil, alter EXP before distribution, and inspect the actual result after distribution. A policy that enables `SeparateMagicPoints` can provide different values for Morph, Esper learning, and the result screen. The game object's original value is restored when the calculation exits.
+- `SnesBattleRewards` puts a reward policy on FF6's result builder through the shared `BattleResultHooks` (see Battle rewards below). A policy that enables `SeparateMagicPoints` can provide different values for Morph, Esper learning, and the result screen.
 - `SnesCommandWeapons.Apply` follows a seed and restores the original Runic and Bushido lists when it is cleared. A fixed table can call `Replace` with its expected contents to leave unfamiliar lists alone.
 - `SnesVeldtReturn` observes the script local after the game chooses the Veldt return mode. A pre-join callback can return an interpreter result to handle the rejoin or null to let the game run it.
+
+### Battle rewards and a port's own battle rules
+
+- `BattleResultHooks.Apply<TResult, TStatus>(harmony, mod)` takes a game's result builder and one `BattleRewardMod`. It can adjust the collected EXP and wallet gil, alter EXP and ability points before distribution, and inspect the actual result after it. The game objects' original values are restored when the calculation exits. `PrKit.Ff5.BattleRewards` and `PrKit.Ff6.SnesBattleRewards` name each game's classes.
+- `PortRule` starts a rule an installed port names in its `combat.json`: one plugin a process, and nothing is hooked when no port names it. `PortRewards` (`"rewards"`: EXP and ability points so many times over, up to a cap; harness `rewards`), `PortEncounters` (`"encounters": "every_step"`) and `PortStart` (`"battle_speed"`, a new game's setting) read theirs with `CombatRules.PortSetting`. A porter writes them from `SnesPort.combat_settings`.
+
+### Seeds with their own saves
+
+- `SeedLibrary.SavesPerSeed` gives each seed its own save list. A mod that takes seeds in itself, so that one can be waiting for a restart, sets `Playing` to the seed the running game has: the list follows that one. `UnrecordedSaves` says which seed the saves from before the lists belong to.
 
 ### Event and battle time hooks
 
@@ -207,6 +216,12 @@ Do not patch a method that takes a struct such as `KeyValuePair<EquipSlotType, O
 
 The highest-priority claim on a table owns it, and equal priorities keep registration order. Other claims report `Yielded`. Every write is checked against the native contents read before the first write, so a new owner never has to match an earlier owner's values. `Release` hands the table to the next claim or restores the native contents, and a released constant's hook abstains. `State` returns one claim's state and `Report` lists every claim. Source-built copies share one engine through an AppDomain command delegate that passes only BCL and Harmony types. A reader hook that fails to install reports `Failed` and leaves the game's own check in place.
 
+### FF6 HP-based amounts
+
+`SnesHpAmountCap.Apply(harmony, on, log)` keeps an attack or heal worth a unit's HP (functions 32-34: Pearl Wind, Exploder, Life) at 9999 at most, as on the SNES. The native functions have no cap, so a monster with more HP than that could take or give all of it at once. It hooks `BaseValueFixedHPFunction.Calc`, before the `BattleCalcs` sites.
+
+`SnesUndeadAbsorb.Apply(harmony, on, log)` lets a monster's heal on an undead monster that absorbs the heal's element heal it. The SNES flips heal and damage twice there. The game's `IsReverseRecovery` skips the undead flip between monsters, so only the absorb flip is left and the heal hurts. Heals cast by the party already get both.
+
 ### FF6 battle calculator policies
 
 `BattleCalcs` composes mod policies on every battle result that starts as a number. A battle function's `Calc` sets the attacker, target, ability, and item on the calculator, then calls a site through `ICalcControllerProvider` and keeps the returned `ICalcResult`. The function's `UpdateParameter` applies that result to HP or MP later. The physical, magic, and recovery sites run `CalcExecuteFF6.PhysicalExecution` or `MagicExecution`, then `ExchangeValueForCondition`, then build the `CalcResult`. `RecoveryExection` only calls `MagicExecution`. The execution methods keep the number within ±9999. The sites have no direct callers, and none shares its code with another method.
@@ -262,9 +277,26 @@ Other paths are owned elsewhere or are not a result value:
 
 - **Derived results.** `AbsorptionFunction.CreateAttackCalc` gives the attacker a share of the composed target value. `BattleFunction13` splits party absorption, and `BattleFunctionMagicDuplation` and `BattleBasicFunction` copy results. They follow the composed value.
 - **Inputs.** `ConfirmedMagic`, resistance tables, `CalcExecuteCorrection` getters such as accessories, Hawk Eye, and dice, `ExchangeValueForEquipment`, and the int base values from `BaseValueFixedHP*Function.Calc` change the native value before the base phase. The callers that set them keep them. BNW's Spirit and magic scoping prefixes are inputs of this kind.
-- **Other owners.** `GetStealStatus` belongs to `SnesSteal`. `GetAddConditionStatus` and `GetRecoveryCondition` belong to `StatusChanges`. Periodic damage and healing belong to `StatusTickHooks`.
+- **Other owners.** `GetStealStatus` belongs to `SnesSteal`. `GetAddConditionStatus` and `GetRecoveryCondition` belong to `StatusChanges`; `SpellEffects` picks among the statuses of its own abilities there. Periodic damage and healing belong to `StatusTickHooks`.
 - **Accuracy.** BNW turns a blinded thrower's GP Rain hit into a miss in a `BattleFunction23.HitCalc` postfix, after the observers. That rule decides whether the throw lands, not its value.
 - **Not a number.** `GetFixedStatus(hitType)` returns value 0 with a hit type. The enemy summon functions `BattleFunction20` and `BattleFunction70` share a stub `HitCalc`.
+
+### FF6 spell effects
+
+A spell's SNES record names a routine of the battle code by its special effect byte. A mod that rewrote those routines describes them as data in its porter profile (`effect_routines`, over the list of vanilla's in `tools/snes_spell_effects.py`). The porter then builds each ability row from what the record does under those routines, and `plugin_rules` writes a rule for each ability that does something no function of the game's does. `SpellEffectRule.Parse` reads that list from the mod's plugin data, and `SpellEffects.Apply(harmony, rules, on, tag)` applies it. `SpellEffectRules.cs` documents the format and needs no game.
+
+| Rule | Where it is applied |
+| --- | --- |
+| hits on random targets, only targets with a status, each target one time in n | A `BattleTargets` policy, once per act. Each of the act's functions gets the same units. Reflect's targets are kept, and an act that Runic took is left alone. |
+| several hits | `BattleBasicFunction.HitCalc` and its overrides. The game's loop calculates each entry of the act's targets and adds up the entries of one unit, so the targets are repeated for that loop only. `GetCalcInfo` keeps the act's own number of targets for damage that is split. |
+| amounts from steps, a level, or MP, or a set amount of MP; factors for the caster's HP, humans, a part | `BattleCalcs`: an override and a multiplier, with a clamp at the game's `MAX_HIT_VALUE`. `SpellEffects.SetsAmount(ability)` tells a mod's own damage steps to leave such an ability alone. |
+| one status of several, statuses one time in n | `CalcControllerProvider.GetAddConditionStatus`. The result decides both what is shown and what is applied. |
+| a theft one time in n | `BattleFunction52FF6.StealItem`. `SpellEffects.StealFailed` tells a mod's own steal rule. |
+| strikes once | An ability the game repeats by its ID (`SpecialSwordActFunction`: Tempest and Flurry, each hit an act of its own) is taken out of that list. |
+
+With the harness on, every act of such an ability writes `[spell effect]` lines: the targets picked, the amount with the game's own beside it, and each function's result with its statuses. `spelleffects` repeats the last ones.
+
+`audit/ff6.py` has the offline check, `spell_effects(profile)`: it reads every ability row of a finished port back into the same words and compares them with the ROM's record.
 
 ### FF6 map transition requests
 

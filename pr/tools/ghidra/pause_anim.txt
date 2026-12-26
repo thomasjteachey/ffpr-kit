@@ -1,4 +1,4 @@
-# Battle Options Pause: what marks an action (and its animation) as playing
+# A battle pause: what marks an action (and its animation) as playing
 BattleActExection\$\$GetStatingAct$
 BattleActExection\$\$ChangeState$
 BattleActExection\$\$UpdateExection$

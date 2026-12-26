@@ -1,2 +1,2 @@
-# Noise Blaster self-test: where a Tools act gets its function group (2026-11-20, bnw-engine)
+# Noise Blaster self-test: where a Tools act gets its function group (2026-11-20)
 FunctionUtility\$\$GetAbilityFunction

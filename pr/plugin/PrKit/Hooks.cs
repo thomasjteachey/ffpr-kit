@@ -111,7 +111,7 @@ namespace PrKit
         // Each loaded assembly is asked for the name (a table lookup). Not AccessTools.TypeByName: it
         // tries only the caller's assembly by name and then loads every type of every assembly, the
         // game's interop included (tens of thousands of types). That first scan took about 20 s of
-        // Battle Options' start on the Steam Deck (2026-11-18), 0.45 s on a desktop PC.
+        // a plugin's start on the Steam Deck (2026-11-18), 0.45 s on a desktop PC.
         public static Type TypeByName(string fullName)
         {
             Type t = null;
@@ -316,7 +316,7 @@ namespace PrKit
         // game hasn't set up yet has no entry: try again later). gameCode: the game's own code, for a self-test.
         //   delegate byte OnlyAccessoryFn(IntPtr self, int characterStatusId, IntPtr method);
         //   Hooks.ReplaceVirtual<CharacterInfomationData>(m, (OnlyAccessoryFn)OnlyAccessory, out var what, out _);
-        // Worlds Collide's WcRecruits and the mod's MenuRules did this by hand (Umaro's equip menu, 2026-11-21).
+        // Two mods' plugins did this by hand (Umaro's equip menu, 2026-11-21).
         static readonly Dictionary<(IntPtr Class, IntPtr Method), (Delegate Fn, string What)> replaced =
             new Dictionary<(IntPtr, IntPtr), (Delegate, string)>();
 

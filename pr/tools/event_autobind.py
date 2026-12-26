@@ -152,7 +152,7 @@ def event_parties(rom_path, name, encounters, log=print, dialect="us"):
             why["a random set's party"] += 1
             continue
         template = encounters.vmp.rows.get(idmap.party(f))
-        if template is None or not PE.formation(encounters.bnw, f):
+        if template is None or not PE.formation(encounters.mod, f):
             why["no vanilla party or no monsters"] += 1
             continue
         made.add(encounters.party_for(f, template))
@@ -286,7 +286,6 @@ def _removal_targets(rows, index, rooms, vanilla_prog):
 
 
 # --- entities the PR room lacks --------------------------------------------------------------------------------------
-NPC_INIT_TABLE = 0x00E0A0    # C0/E0A0: the NPC show bits (300-6FF) the field code sets for a new game (128 bytes)
 STANDIN_LOOK = 51            # a PR townsperson (the guard) for an SNES sprite the PR has no look for
 FIRST_ENTITY_ID = 5000       # entity / Tiled object ids of added objects (the PR's own stay far below)
 SPAWN_NPC, SPAWN_TILE = "KitNPC_%d_%d", "KitTile_%d_%d_%d"
@@ -307,7 +306,7 @@ def npc_records(rom, m):
 
 def show_bits(rom, prog):
     """(bits on at a new game, bits some reachable event sets, bits some reachable event clears) of the NPC range."""
-    init = {0x300 + 8 * i + k for i in range(0x80) for k in range(8) if rom.data[NPC_INIT_TABLE + i] >> k & 1}
+    init = {0x300 + 8 * i + k for i in range(0x80) for k in range(8) if rom.data[E.NPC_INIT_TABLE + i] >> k & 1}
     sets, clears = set(), set()
     for ins in prog.code.values():
         if ins.name in ("bit_set", "bit_clear") and isinstance(ins.args.get("bit"), tuple):
@@ -434,9 +433,9 @@ class Spawner:
             self.items[room].append((m, n, bit, eid))
         return eid
 
-    def tile(self, index, m, x, y):
-        """A step-on trigger (no script yet) for SNES map m's event tile (x, y) where its PR room has none ->
-        (PR room, entity id) or (None, why)."""
+    def tile(self, index, m, x, y, entry):
+        """A trigger (no script yet) for SNES map m's event tile (x, y) running `entry`, where its PR room has none: to
+        step on, or to examine (event_bindings.tile_object) -> (PR room, entity id) or (None, why)."""
         room, spot = self.room_for(index, m, x, y)
         if room is None:
             return None, spot
@@ -445,7 +444,7 @@ class Spawner:
         if self._occupied(index, room, spot, 0, entities=False):
             return None, "another object on its spot"
         eid = self._free(index, room)
-        self._add(index, room, EB.trigger_object(spot[0], spot[1], eid, 0, SPAWN_TILE % (m, x, y)))
+        self._add(index, room, EB.tile_object(self.prog, entry, x, y, *spot, eid, 0, SPAWN_TILE % (m, x, y)))
         self.tiles[(room, m, x, y)] = eid
         return room, eid
 
@@ -670,11 +669,11 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
         if s["kind"] == "npc":
             spawner.npc(index, s["map"], s["source_detail"]["npc"])
         else:
-            room, why = spawner.tile(index, s["map"], *s["source_detail"])
+            room, why = spawner.tile(index, s["map"], *s["source_detail"], E.parse_addr(s["entry"]))
             if room is None:
                 spawn_why["tile: " + why] += 1
     spawn_why.update(spawner.skipped)
-    log(f"events: added {len(spawner.created)} NPCs and {len(spawner.tiles)} step-on tiles their PR rooms lack")
+    log(f"events: added {len(spawner.created)} NPCs and {len(spawner.tiles)} event tiles their PR rooms lack")
     index = index_now()
     review = EB.suggest(inventory, prog, index, map_matches=rooms.matches)
     bound, left, notes = [], [], {}

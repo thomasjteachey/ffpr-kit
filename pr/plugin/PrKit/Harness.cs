@@ -43,7 +43,7 @@ namespace PrKit
     // a handler that returns null is called again every frame (with tick = 1, 2, ...) until it
     // answers or two minutes pass:  Harness.Register("untilbattle", (args, tick) => InBattle ? "in battle" : null, ...)
     // and adds to "state":  Harness.StateParts.Add(() => $"espers {n}");
-    public static class Harness
+    public static partial class Harness
     {
         public const int DefaultPort = 47811;
         public static bool Active { get; private set; }
@@ -79,8 +79,8 @@ namespace PrKit
         static bool idleQuitting;
         static void Touch() => Interlocked.Exchange(ref lastActivity, Environment.TickCount64);
 
-        // the press under way: its key (by pointer), first frame, release frame, quiet-until frame
-        static IntPtr pressKey = IntPtr.Zero;
+        // the press under way: its key (by pointer) and a second one held with it, first frame, release frame, quiet-until frame
+        static IntPtr pressKey = IntPtr.Zero, pressWith = IntPtr.Zero;
         static int pressFrom, pressUntil, quietUntil, waitUntil;
 
         // in a class of its own: the game's Key type loads on the first press, not with Harness, so code that only
@@ -313,6 +313,7 @@ namespace PrKit
             IdleCheck();
             MeasureClock();
             KeepAliveTick();
+            FilmTick();
             int f = Time.frameCount;
             if (pending != null)
             {
@@ -391,7 +392,7 @@ namespace PrKit
         }
 
         // a battle in its set-up phases or opening messages (the phases tools/test_batch.py waits out too)
-        static bool BattleOpening()
+        internal static bool BattleOpening()
         {
             if (!InBattle || StaleBattle()) return false;
             try
@@ -429,9 +430,14 @@ namespace PrKit
 
         static string StartPress(string[] parts, int frame)
         {
-            if (parts.Length < 2 || !KeyNames.All.TryGetValue(parts[1], out var key)) return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}";
+            // "cancel+right": two keys at once
+            var names = parts.Length < 2 ? new[] { "" } : parts[1].Split('+');
+            Func<Key> with = null;
+            if (!KeyNames.All.TryGetValue(names[0], out var key) || names.Length > 2 || (names.Length == 2 && !KeyNames.All.TryGetValue(names[1], out with)))
+                return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}, or two of them as KEY+KEY";
             int hold = parts.Length > 2 && int.TryParse(parts[2], out var hv) ? Math.Max(1, hv) : 3;
             pressKey = key().Pointer;
+            pressWith = with?.Invoke().Pointer ?? IntPtr.Zero;
             pressFrom = frame + 1;
             pressUntil = pressFrom + hold;
             quietUntil = pressUntil + 3;
@@ -474,8 +480,10 @@ namespace PrKit
             {
                 var error = StartPress(new[] { "hold" }.Concat(a).ToArray(), Time.frameCount);
                 return error ?? $"holding {a[0]} for {pressUntil - pressFrom} frames";
-            }, "hold <key> <frames>: start a timed key hold and allow other commands while the key is down");
+            }, "hold <key>[+<key>] <frames>: start a timed key hold and allow other commands while the key is down");
             Add("state", _ => State(), "state: scene, map, battle, script");
+            Add("naming", NamingWindow.Drive, "naming [NAME]: the window that names a character: whether it is open, or NAME entered in it (then `press action`)");
+            Add("uitext", HarnessUiText.Read, "uitext [regex]: the text on screen, a line of the screen each, top to bottom (> where a menu cursor points)");
 #if FF6_BUILD
             Add("eventstate", Ff6.HarnessStory.ReadEventState,
                 "eventstate [CATEGORY:INDEX|item:CONTENT_ID ...]: read the active party, gil, flags and item counts");
@@ -532,6 +540,7 @@ namespace PrKit
                 "frame cap is off, so the game runs as fast as the CPU allows. No argument: on or off, and the measured clock. " +
                 "Never for timing checks");
             HarnessHookTime.Register();
+            HarnessSounds.Register();
 #if FF4_BUILD || FF5_BUILD || FF6_BUILD
             HarnessFixture.Register();
             WeaponProcProbe.Register();
@@ -574,6 +583,8 @@ namespace PrKit
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
             Add("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras " +
                 "('layers': each off-screen layer too) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
+            Add("film", Film, "film <count> <every> <sheet.png> [width] [when <regex>]: count pictures, one each `every` frames, on one sheet " +
+                "(10 across): from now, or from the battle log line that matches. No arguments: how far it is (\"filmed\" once written)");
             Add("shotinfo", _ => ShotInfo(), "shotinfo: the screen, every camera (target, viewport), image showing a texture and root canvas (mode, camera): what shot draws");
             Add("quit", _ => { TestRun.Quit("harness: quit"); return "quitting"; }, "quit: end the run");
         }
@@ -899,6 +910,17 @@ namespace PrKit
                    (note != "" ? note : waited > 0.4f ? $" (after {waited:0.0} s for the field to settle)" : "");
         }
 
+        // the warp itself, at once (the walker waits for the field itself): null, or why not
+        internal static string WarpNow(int map, int point)
+        {
+            var ep = Object.FindObjectOfType<MainGame>()?.eventProcedure;
+            if (ep == null || map < 0) return "no event procedure or map";
+            var ld = new LoadData();
+            ld.NextMapData(map, point, (ViewType)0);
+            ep.EventGotoMap(ld, true, false);
+            return null;
+        }
+
         static float mapLoadAsked;
 
         // the field's map load: a load that stalls leaves the field in ChangeMap (a probe for the title's load of a save)
@@ -938,7 +960,7 @@ namespace PrKit
         // why the field isn't ready for a harness warp (null: it is). A map's own script (sc_map_*) can stay alive the
         // whole time the player walks it (map 112's sc_map_20160: every state for 40 s, a mod's atb-configcheck,
         // 2026-11-21), so a script counts only when it isn't one; the main game's sub-scene state says the rest.
-        static string FieldBusy()
+        internal static string FieldBusy()
         {
             // Only a map change in flight waits (a map-change race). Waiting out a running event or message did harm: a mod's
             // warps sent in its opening then fired at the 20 s cap, mid-scene, and map 112's own script never let go
@@ -954,7 +976,7 @@ namespace PrKit
 
         // the main game's sub-scene (Player = the player has the field; ChangeMap, FieldReady, Event, Message ...), null
         // when there's none or it can't be read
-        static SubSceneManagerMainGame.State? FieldState()
+        internal static SubSceneManagerMainGame.State? FieldState()
         {
             try
             {
@@ -1464,7 +1486,7 @@ namespace PrKit
 
         // the battle flag left up with no battle: no units and no battle phase (live, 2026-11-20: the title's attract
         // demo went back to the title mid-battle, and "scene battle" stayed through the next New Game's field)
-        static bool StaleBattle()
+        internal static bool StaleBattle()
         {
             try
             {
@@ -1587,7 +1609,8 @@ namespace PrKit
                     outRt = new RenderTexture(ow, oh, 0);
                     Graphics.Blit(rt, outRt);
                 }
-                File.WriteAllBytes(path, Png(outRt, out bool blank));
+                bool blank = false;
+                if (filming) FilmFrame(outRt); else File.WriteAllBytes(path, Png(outRt, out blank));
                 if (outRt != rt) Free(ref outRt);
                 var notes = new List<string>();
                 if (layers)
@@ -1720,7 +1743,7 @@ namespace PrKit
         }
 #if !FF6_BUILD
 
-        static string EndFight()
+        internal static string EndFight()
         {
             if (!InBattle) return "error: not in battle";
             var battle = BattlePlugManager.Instance();
@@ -1876,6 +1899,7 @@ namespace PrKit
                 battleLog.Add(line);
                 if (battleLog.Count > 400) battleLog.RemoveAt(0);
             }
+            FilmCue(line);
             Kit.Info($"[harness] {line}");
         }
 
@@ -1929,7 +1953,7 @@ namespace PrKit
 
         // --- the injected presses ---------------------------------------------------------------------
 
-        static bool Is(Key key) => pressKey != IntPtr.Zero && key != null && key.Pointer == pressKey;
+        static bool Is(Key key) => pressKey != IntPtr.Zero && key != null && (key.Pointer == pressKey || key.Pointer == pressWith);
 
         public static bool KeyDown_Prefix(Key key, ref bool __result)
         {

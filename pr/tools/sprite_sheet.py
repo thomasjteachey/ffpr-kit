@@ -2,7 +2,7 @@
 image, the PR's art it starts from, the result, and the mod's SNES sprite. Dev PC only (reads the
 game's bundles and the mod's ROM); the picture stays on this PC.
 
-    .venv/Scripts/python tools/sprite_sheet.py [recipe.json|<mod data>.json] [out.png] [--rom <mod.sfc>]
+    .venv/Scripts/python tools/sprite_sheet.py <recipe.json|mod data .json> [out.png] --rom <mod.sfc>
 """
 import argparse
 import base64
@@ -47,9 +47,9 @@ def build(img):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("recipe", nargs="?", default=os.path.join(PR, "mods", "BraveNewWorld", "bnw_data.json"))
+    ap.add_argument("recipe")
     ap.add_argument("out", nargs="?", default=os.path.join(PR, "build", "sprites", "monster_images.png"))
-    ap.add_argument("--rom", default=os.path.join(os.path.dirname(PR), "build", "brave-new-world", "Brave New World 3.0 FRC.sfc"))
+    ap.add_argument("--rom", required=True)
     ap.add_argument("--zoom", type=int, default=2)
     a = ap.parse_args()
     data = json.load(open(a.recipe, encoding="utf-8"))

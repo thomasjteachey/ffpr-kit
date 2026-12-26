@@ -21,9 +21,8 @@ differ). The image lives in memory (ff6snes.MEMORY), never on disk. A mod's prof
 import os
 
 import ff6snes as S
+import prdata as P
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-PROJECT = os.path.normpath(os.path.join(HERE, "..", ".."))
 JP_ROM_NAME = "Final Fantasy VI (Japan).sfc"
 JP_CRC = 0x45EF5AC8   # FF6 JP v1.0 (no header); a mod's base ROM
 
@@ -35,7 +34,7 @@ JP_ADDRESS = {
 
 
 def jp_rom_path():
-    for p in (os.environ.get("FF6_JP_ROM"), os.path.join(PROJECT, "rom", "vanilla", JP_ROM_NAME)):
+    for p in (os.environ.get("FF6_JP_ROM"), os.path.join(P.ROOT, "..", "rom", "vanilla", JP_ROM_NAME)):
         if p and os.path.exists(p):
             return p
     raise SystemExit(f"no Japanese ROM ({JP_ROM_NAME} in rom/vanilla): set FF6_JP_ROM")

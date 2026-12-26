@@ -253,20 +253,29 @@ VANILLA = [
 for _k, _n in enumerate(("set", "clear")):
     for _r in range(7):
         VANILLA.append((0xD0 + 2 * _r + _k, f"bit_{_n}", 2, f"bit:{_r}", "next", "flag"))
+# C0-C7: jump when ANY of the n terms holds (the handler C0/B2C8 leaves for the target at the first one that does);
+# C8-CF: jump when ALL of them do (C0/B32D gives up at the first that doesn't)
 for _k in range(8):
-    VANILLA.append((0xC0 + _k, f"if_all{_k + 1}" if _k else "if", None, "", "cond", "flow"))
-    VANILLA.append((0xC8 + _k, f"if_any{_k + 1}", None, "", "cond", "flow"))
+    VANILLA.append((0xC0 + _k, f"if_any{_k + 1}" if _k else "if", None, "", "cond", "flow"))
+    VANILLA.append((0xC8 + _k, f"if_all{_k + 1}", None, "", "cond", "flow"))
 
-# object action codes: (name, argument bytes)
+
+def matches_any(op):
+    """Whether a condition's opcode (field C0-CF, world map B0-BF) jumps when any of its terms holds, not all."""
+    return op & 0x0F < 8
+
+# object action codes: (name, argument bytes), as the field engine's own table has them (US C0/7807; the codes it has no
+# routine for are named by their number)
 OBJ_ACTIONS = {0xC6: ("walk_anim_on", 0), 0xC7: ("walk_anim_off", 0), 0xC8: ("layer", 1),
-               0xC9: ("c9", 0), 0xCA: ("ca", 0), 0xCB: ("cb", 0),
+               0xC9: ("vehicle", 1), 0xCA: ("ca", 0), 0xCB: ("cb", 0),
                0xCC: ("face_up", 0), 0xCD: ("face_right", 0), 0xCE: ("face_down", 0), 0xCF: ("face_left", 0),
                0xD0: ("show", 0), 0xD1: ("hide", 0), 0xD2: ("d2", 0), 0xD3: ("d3", 0), 0xD4: ("d4", 0),
-               0xD5: ("pos", 2), 0xD6: ("d6", 0), 0xD7: ("camera_center", 0), 0xD8: ("d8", 0),
+               0xD5: ("pos", 2), 0xD6: ("d6", 0), 0xD7: ("to_leader", 0), 0xD8: ("d8", 0),
                0xD9: ("d9", 0), 0xDA: ("da", 0), 0xDB: ("db", 0),
-               0xDC: ("jump_low", 0), 0xDD: ("jump_high", 0),
-               0xE0: ("wait", 1), 0xE1: ("e1", 0), 0xE2: ("e2", 1), 0xE5: ("e5", 1),
-               0xF9: ("f9", 3), 0xFA: ("rand_back", 1), 0xFB: ("rand_fwd", 1), 0xFC: ("back", 1),
+               0xDC: ("jump_low", 0), 0xDD: ("jump_high", 0), 0xE0: ("wait", 1),
+               0xE1: ("bit_set0", 1), 0xE2: ("bit_set1", 1), 0xE3: ("bit_set2", 1),
+               0xE4: ("bit_clear0", 1), 0xE5: ("bit_clear1", 1), 0xE6: ("bit_clear2", 1),
+               0xF9: ("event", 3), 0xFA: ("rand_back", 1), 0xFB: ("rand_fwd", 1), 0xFC: ("back", 1),
                0xFD: ("fwd", 1), 0xFE: ("fe", 0), 0xFF: ("end", 0)}
 for _s in range(6):
     OBJ_ACTIONS[0xC0 + _s] = (f"speed{_s}", 0)
@@ -314,6 +323,11 @@ def obj_actions(raw):
     return out
 
 
+def action_bits(actions):
+    """The event bits an object queue sets or clears itself (E1-E6: bits 0xx, 1xx, 2xx): [(bit, on)]."""
+    return [(int(name[-1]) << 8 | args[0], name.startswith("bit_set")) for name, args in actions if name[:-1] in ("bit_set", "bit_clear")]
+
+
 class Dialect:
     """One ROM's command set: VANILLA, plus a mod's added or changed commands (its events module)."""
 
@@ -354,10 +368,12 @@ class Tables:
 
 
 class Rom:
-    def __init__(self, path, dialect, tables=None, name=None):
+    def __init__(self, path, dialect, tables=None, name=None, data=None):
+        """data: the ROM's bytes, for a mod whose profile holds a rebuilt image under its ROM's path (ff6snes.MEMORY)
+        while its events are read from the ROM as it is."""
         self.path, self.name = path, name or dialect.name
         import ff6snes   # a ROM held in memory (a ROM-free generator's output), a ROM-free output file, or the file
-        self.data = ff6snes.rom_bytes(path)
+        self.data = ff6snes.rom_bytes(path) if data is None else data
         self.dialect, self.tables = dialect, tables or Tables()
         self.size = len(self.data)
         self.dialog_choices = None      # dialogue number -> choice count (set by load())
@@ -490,6 +506,13 @@ def _show(k, v):
 
 
 WORLD_MAPS = (0, 1, 2)    # World of Balance, World of Ruin, the Serpent Trench (the world map's engine)
+# the event bits' bytes the engine's own code writes ($1E80 + bit / 8), as well as events: what the walked events do to
+# these bits isn't all that happens to them
+ENGINE_WRITTEN = tuple(range(a, b) for a, b in ((0x128, 0x130), (0x168, 0x170), (0x180, 0x190), (0x1A0, 0x1D0),
+                                             (0x1E8, 0x200), (0x248, 0x250), (0x2B8, 0x2D0), (0x2E0, 0x300),
+                                             (0x400, 0x408), (0x600, 0x608)))
+NPC_BITS = range(0x300, 0x700)      # the NPC records' show bits
+NPC_INIT_TABLE = 0x00E0A0           # C0/E0A0: their values for a new game (128 bytes, copied to $1EE0); story bits start clear
 PARENT_MAP = 0x1FF        # back to the parent map: a world map when a town is left by an event (vehicle
                           # code follows), a field map otherwise; the walk tells them apart by look-ahead
 MAX_BIT = 0x6FF           # event bits 7E/1E80-1F3F
@@ -618,7 +641,7 @@ def _valid(rom, ins):
 
 
 # the world map's vehicle-script commands (EE/76FB, US; the JP ROM's world code is the same):
-# 00-7F move (+ frames), 80-B7 / B8-BF if all / any of n bits (as field C0-CF), C8/C9 set/clear a bit,
+# 00-7F move (+ frames), B0-B7 / B8-BF if any / all of n bits (as field C0-CF; EE/7107), C8/C9 set/clear a bit,
 # CA-CF battle (pack, background), D2/D3 load a map (field code follows when it isn't a world map),
 # E0 wait, FF end
 VEHICLE_SIZES = {0xC0: 2, 0xC8: 3, 0xC9: 3, 0xD0: 1, 0xD1: 1, 0xD2: 6, 0xD3: 6, 0xDE: 3, 0xDF: 1, 0xE0: 2, 0xFF: 1}
@@ -640,7 +663,7 @@ def decode_vehicle(rom, off, b):
         ins.args = {"dir": op, "frames": b[1]}
     elif op < 0xC0:
         bits, t = _bits(b, (op & 7) + 1, 1)
-        ins.size, ins.name, ins.flow, ins.cls = 1 + 2 * len(bits) + 3, "v_if_any" if op >= 0xB8 else "v_if_all", "cond", "flow"
+        ins.size, ins.name, ins.flow, ins.cls = 1 + 2 * len(bits) + 3, "v_if_any" if matches_any(op) else "v_if_all", "cond", "flow"
         ins.args = {"bits": bits, "event": t}
         ins.targets = [("cond", t)]
     else:
@@ -707,6 +730,11 @@ def script(rom, off, limit=4000, ctx=None, mode="field"):
 
 
 # --- entry points ------------------------------------------------------------------------------------
+# NPCs on a mount (Magitek soldiers, the chocobo merchant): for them bit 7 of the x byte is "show the rider", and their
+# talk events are events. A mod that changed one sets this True when its events module is imported.
+MOUNTED_TALK = False
+
+
 def entry_points(rom, *, kind=None):
     """[(event address, kind, map, detail)] for all map tables or one of entrance, tile, npc."""
     t, d = rom.tables, rom.data
@@ -727,13 +755,14 @@ def entry_points(rom, *, kind=None):
             r = d[t.npc_data + o:t.npc_data + o + 9]
             ev = r[0] | r[1] << 8 | (r[2] & 3) << 16
             bit = 0x300 + ((r[3] >> 1) << 3 | (r[2] >> 6) | (r[3] & 1) << 2)
-            det = {"npc": n, "x": r[4] & 0x7F, "y": r[5] & 0x3F, "sprite": r[6], "bit": bit}
+            det = {"npc": n, "x": r[4] & 0x7F, "y": r[5] & 0x3F, "sprite": r[6], "bit": bit, "walks": r[7] & 0x0F != 0}
             # an address past the event code (CD/xxxx in vanilla: dialogue) marks a decoration
             # (animated multi-part objects reuse those bytes): no event. So does bit 7 of the x byte (special
             # graphics: every one in the US and JP ROMs is a decoration or an actor column, 244 of them with
             # bytes below the code's end, which were decoded as events; the ROM-hack mod's code reaches 0x40000, where
             # they all look like events). Found 2026-11-21; the mod's repurposed dialogues gain 2962.
-            out.append((ev, "npc" if ev < t.code_end and not r[4] & 0x80 else "npc_object", m, det))
+            decoration = r[4] & 0x80 and not (MOUNTED_TALK and r[7] & 0xC0)
+            out.append((ev, "npc" if ev < t.code_end and not decoration else "npc_object", m, det))
     return out
 
 
@@ -752,6 +781,7 @@ class Program:
         self.dead = {}                                 # conditionals whose fall-through isn't code
         self.map_ends = {}                             # map loads that end their event
         self.bad_entries = []                          # NPC addresses that aren't code
+        self._bit_uses = None
 
     def walk(self, entries):
         """Follow every path from [(address, kind, map, detail)]: world-map entries (maps 0-2) start in
@@ -851,6 +881,30 @@ class Program:
                 c[(b, s)] += 1
         return c
 
+    def bit_uses(self):
+        """{event bit: {"set" / "clear" / "test": [addresses]}} over every walked instruction."""
+        if self._bit_uses is None or self._bit_uses[0] != len(self.code):
+            uses = collections.defaultdict(lambda: collections.defaultdict(list))
+            for (off, _), ins in self.code.items():
+                if isinstance(ins.args.get("bit"), tuple):
+                    bit, on = ins.args["bit"]
+                    uses[bit]["set" if on else "clear"].append(off)
+                for bit, _on in ins.args.get("bits", ()):
+                    uses[bit]["test"].append(off)
+                for bit, on in action_bits(ins.args.get("actions", ())):
+                    uses[bit]["set" if on else "clear"].append(off)
+            self._bit_uses = (len(self.code), uses)
+        return self._bit_uses[1]
+
+    def constant_bit(self, bit):
+        """The value event bit `bit` has for the whole game: its new-game value, when no walked event gives it the other
+        one and the engine doesn't write its byte (ENGINE_WRITTEN). None: it can change, or only part of the ROM's events
+        were walked (walk, not walk_all)."""
+        if not self.entries or bit >= NPC_BITS.stop or any(bit in r for r in ENGINE_WRITTEN):
+            return None
+        start = bool(self.rom.data[NPC_INIT_TABLE + (bit - 0x300 >> 3)] >> (bit & 7) & 1) if bit in NPC_BITS else False
+        return None if self.bit_uses().get(bit, {}).get("clear" if start else "set") else start
+
     def _map_sensitive(self, off):
         return self.rom.byte(off) in self.rom.dialect.map_sensitive
 
@@ -914,7 +968,7 @@ def _walk_key(prog):
     try:
         d = rom.dialect
         h = hashlib.sha1(bytes(rom.data))
-        h.update(repr((len(rom.data), rom.size, sorted(vars(rom.tables).items()),
+        h.update(repr((MOUNTED_TALK, len(rom.data), rom.size, sorted(vars(rom.tables).items()),
                        sorted((k, o.name, o.size, tuple(o.args), o.flow, o.cls) for k, o in d.ops.items()),
                        sorted(d.map_sensitive),
                        sorted(map(repr, rom.dialog_choices.items())) if rom.dialog_choices else rom.dialog_choices)).encode())

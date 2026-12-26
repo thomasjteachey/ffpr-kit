@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 
 namespace PrKit.Events
@@ -17,7 +18,12 @@ namespace PrKit.Events
         public (string Key, string Kind)[] Args = Array.Empty<(string, string)>();
         // each arg's placement and adjustments (a row's optional third element; null: read in order, as is)
         public SnesEventArg[] Mods = Array.Empty<SnesEventArg>();
-        public int Stride;            // random_skip: bytes per option
+        public int Stride;            // random_skip, fit_skip: bytes per option
+        public (int Character, int Bit)[] Fit = Array.Empty<(int, int)>();   // fit_skip: PR character -> its bit
+        // restore, status: the PR characters each of the SNES's character numbers stands for (the one in the party counts)
+        public int[][] Characters = Array.Empty<int[]>();
+        public int Full = -1;         // restore: the amount that means all of it
+        public int[] Statuses = Array.Empty<int>();   // status: the PR condition of each bit of the mask, lowest first (0: none)
         public int Bits;              // cond: how many bit words
         public bool Any;              // cond: any of them (else all)
         public override string ToString() => $"{Code:X2} {Name}";
@@ -26,11 +32,12 @@ namespace PrKit.Events
     // How one operand is read when it isn't simply the next byte(s): a set byte and bit field, a constant added, bits of
     // other bytes that add to it, and adjustments by the map the script runs on (a game whose maps come in banks numbers
     // its battles, NPCs and map texts per bank). All optional; a dialect row's third element: {"at", "mask", "shift",
-    // "mul", "add", "plus": [[at, mask, add]], "map_bank": [first map, add], "map_shift": n (adds map << n), "npc_list": true
+    // "mul", "mul_if": [mask, factor] (another factor when the operand has that bit), "add", "plus": [[at, mask, add]], "map_bank": [first map, add], "map_shift": n (adds map << n), "npc_list": true
     // (the byte indexes the talking NPC's own list, SnesEventVm.NpcList)}.
     public sealed class SnesEventArg
     {
         public int At = -1, Mask = -1, Shift, Add, MapBankFirst = -1, MapBankAdd, MapShift = -1, Mul = 1;
+        public int MulIfMask, MulIf = 1;
         public int Signed;      // a field this many bits wide, two's complement (a relative step: 4 bits, -8..7)
         public bool NpcList;
         public (int At, int Mask, int Add)[] Plus = Array.Empty<(int, int, int)>();
@@ -40,6 +47,7 @@ namespace PrKit.Events
             static int I(JsonElement e, string k, int f) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : f;
             var a = new SnesEventArg { At = I(o, "at", -1), Mask = I(o, "mask", -1), Shift = I(o, "shift", 0), Add = I(o, "add", 0), MapShift = I(o, "map_shift", -1), Mul = I(o, "mul", 1), Signed = I(o, "signed", 0) };
             a.NpcList = o.TryGetProperty("npc_list", out var nl) && nl.ValueKind == JsonValueKind.True;
+            if (o.TryGetProperty("mul_if", out var mi) && mi.ValueKind == JsonValueKind.Array) { a.MulIfMask = mi[0].GetInt32(); a.MulIf = mi[1].GetInt32(); }
             if (o.TryGetProperty("map_bank", out var mb) && mb.ValueKind == JsonValueKind.Array) { a.MapBankFirst = mb[0].GetInt32(); a.MapBankAdd = mb[1].GetInt32(); }
             if (o.TryGetProperty("plus", out var pl) && pl.ValueKind == JsonValueKind.Array)
             {
@@ -88,7 +96,17 @@ namespace PrKit.Events
         public readonly SnesEventOp[] Ops = new SnesEventOp[256];
         public readonly SnesEventByteActions ByteActions = new SnesEventByteActions();
 
+        // Bits the game itself clears, with no event command: when the party starts a step (the player's or an event's:
+        // FF V's 1FC and 1FD, which an event sets to keep the trigger it stands on quiet until the party walks on), and
+        // when a map loads. The VM clears them for an event's own steps and warps, the router for the player's.
+        public int[] StepClears = Array.Empty<int>(), LoadClears = Array.Empty<int>();
+
         public bool IsQueue(int op) => op >= QueueFirst && op <= QueueLast;
+        // one of the party's own objects (its figure on the field, or a party slot)
+        public bool IsParty(int obj) => PartyFirst >= 0 && obj >= PartyFirst && obj < PartyFirst + 4;
+
+        // A map that loads plays its own song (the package's Room.Song) unless this bit is set: the one that plays goes on.
+        public int KeepSongBit = -1;
 
         static int Int(JsonElement o, string key, int fallback)
         {
@@ -109,8 +127,11 @@ namespace PrKit.Events
                 CaseFirstBit = Int(e, "case_first_bit", -1),
                 WordCount = Int(e, "word_count", 0),
                 BattleLostBit = Int(e, "battle_lost_bit", -1),
+                KeepSongBit = Int(e, "keep_song_bit", -1),
             };
             if (e.TryGetProperty("frame_rate", out var fr) && fr.ValueKind == JsonValueKind.Number) d.FrameRate = fr.GetDouble();
+            if (e.TryGetProperty("step_clears", out var sc)) d.StepClears = sc.EnumerateArray().Select(v => v.GetInt32()).ToArray();
+            if (e.TryGetProperty("load_clears", out var lc)) d.LoadClears = lc.EnumerateArray().Select(v => v.GetInt32()).ToArray();
             if (e.TryGetProperty("queue", out var q))
             {
                 d.QueueFirst = Int(q, "first", -1); d.QueueLast = Int(q, "last", -1);
@@ -147,6 +168,10 @@ namespace PrKit.Events
                     Stride = Int(o, "stride", 0),
                     Any = o.TryGetProperty("any", out var any) && any.ValueKind == JsonValueKind.True,
                 };
+                if (o.TryGetProperty("characters", out var who)) op.Characters = who.EnumerateArray().Select(x => x.EnumerateArray().Select(v => v.GetInt32()).ToArray()).ToArray();
+                if (o.TryGetProperty("statuses", out var states)) op.Statuses = states.EnumerateArray().Select(v => v.GetInt32()).ToArray();
+                op.Full = Int(o, "full", -1);
+                if (o.TryGetProperty("fit", out var fit)) op.Fit = fit.EnumerateArray().Select(x => (x[0].GetInt32(), x[1].GetInt32())).ToArray();
                 var size = o.GetProperty("size");
                 if (size.ValueKind == JsonValueKind.Number) op.Size = size.GetInt32();
                 else op.SizeKind = size.GetString();

@@ -32,6 +32,9 @@ import snes_pr_map as SM  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = os.path.normpath(os.path.join(HERE, "..", "data", "ff5_idmap.json"))
 CONTENT_TYPE = IM.CONTENT_TYPE
+SONGS = range(87, 95)                   # the bard's songs
+SONG_ANCHOR = ("Requiem", "Requiem")    # the one song with the same name in both games (RPGe's, the PR's)
+SONG_SCORE = 6.0                        # placed by order inside the block (port_ff5.SPELL_TRUST takes it)
 KEYS = ("items", "spells", "monsters", "jobs", "shops")
 
 
@@ -116,8 +119,17 @@ def build(rom_path=None, gd=None, verbose=True):
     # 87 and up (songs, summon effects, dances, blue magic, monster attacks) move in blocks, each with
     # its own shift (summon effects + 82, blue magic and monster attacks + 253), and the PR keeps
     # extra copies of many names: the run vote places them
+    # the bard's songs: RPGe names them after what they do (Power Song), the PR's English gives them titles (Sinewy
+    # Etude), so no name links them; both games keep them in one block in the same order, the Requiem's name the anchor
+    song = {ab_name(r): int(r["id"]) for r in Ab if ab_name(r) == SONG_ANCHOR[1]}
+    anchor = next((s.id for s in spells if s.name == SONG_ANCHOR[0] and s.id in SONGS), None)
+    if song and anchor is not None:
+        for s in spells:
+            if s.id in SONGS:
+                out["spells"][str(s.id)] = song[SONG_ANCHOR[1]] + s.id - anchor
+                out["score"][f"spells:{s.id}"] = SONG_SCORE
     taken = set(out["spells"].values())
-    rest = [s for s in spells if s.id >= F5.SPELL_NAMES]
+    rest = [s for s in spells if s.id >= F5.SPELL_NAMES and str(s.id) not in out["spells"]]
     pool = [r for r in Ab if int(r["id"]) not in taken]
 
     def mp_agrees(s, r):

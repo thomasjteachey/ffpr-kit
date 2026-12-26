@@ -59,6 +59,9 @@ class Port:
         self.name = os.path.basename(os.path.normpath(folder))
         self.shared = {}      # what one audit found that a later one reads (the order is the caller's)
         self.extra_keys = set()   # line keys the mod's plugin gives text itself (its own dialogue file): the profile's
+        # {SNES map: [[kind, x, y, entry]]}: the triggers and NPCs the mod left as the original game has them (the
+        # profile's, from the two ROMs: ff5_events.vanilla_triggers); None when the profile couldn't tell
+        self.vanilla_triggers = None
 
     def __hash__(self):
         return id(self)
@@ -134,10 +137,10 @@ class Port:
             return json.load(f)
 
     @lru_cache(maxsize=None)
-    def table(self, name):
-        """{id: row} of a master table, the port's rows over the game's."""
+    def table(self, name, game=False):
+        """{id: row} of a master table, the port's rows over the game's (game: the game's alone)."""
         out = {}
-        for root in [self.van] + self.roots:
+        for root in [self.van] + ([] if game else self.roots):
             p = os.path.join(root, *MASTER, name + ".csv")
             if os.path.exists(p):
                 with open(p, encoding="utf-8-sig") as f:
@@ -219,6 +222,22 @@ class Port:
                     out.append({"layer": fn[:-5], "type": p.get("object_type"), "name": o.get("name", ""),
                                 "x": int(o["x"] // 16), "y": int(o["y"] // 16) - ("gid" in o), "props": p})
         return out
+
+    @lru_cache(maxsize=None)
+    def _layouts(self):
+        from room_layouts import Layouts
+
+        def script(room):
+            name = self.map_script(room)
+            fn = next((f for f in self.room_files(room) if name and f.lower() == name.lower() + ".json"), None)
+            return self.json_file(*self.room_rel(room), fn) if fn else None
+        return Layouts(lambda room: [(o["layer"], o["type"], o["x"], o["y"], o["props"]) for o in self.room_objects(room)],
+                       script, self.pkg.get("native_flags"))
+
+    def met(self, room, entity):
+        """{True, False}: whether a room's object can be on the field in this port, and whether it can be missing
+        (room_layouts.Layouts, as the package's writer goes by it)."""
+        return self._layouts()(room, entity)
 
     @lru_cache(maxsize=None)
     def rooms(self):

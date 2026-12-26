@@ -13,8 +13,12 @@ ports like one with source (whose asm is only a cross-check in tests/test_ff5.py
         the routine its branch calls (JSL)}).
       - "reward_line": rewrites itself as the dialogue command (LDA #$C8, STA $DE) and picks the line from the
         type a reward command kept: the reward's "obtained" line.
-      - "vehicle_if": rewrites itself as the vehicle command (D2) after its own test (a D2 with a condition).
-      - "destination": stores its operand in RAM ("ram"), then steps the event pointer by 2.
+      - "vehicle_if": rewrites itself as the vehicle command (D2) after its own test (a D2 with a condition):
+        "when" = [[vehicle byte, address, mask]], the RAM bit each vehicle byte needs set.
+      - "destination": stores its operand in RAM ("ram"), then steps the event pointer by 2; "read": whether any code of
+        the mod's loads that RAM again.
+      - "name_check": compares a character's name ("ram", its letters' address) with text of the ROM's ("text", "letters")
+        and sets RAM bits when they are the same ("bits": [[address, mask]]); its first use keeps the name aside.
       - "starting_jobs": sets job bits from fixed seed-table entries, then builds the opening party.
       - "size<n>": any other handler that ends by stepping the event pointer by n (IncEventPtrN).
   * reward_slots(mod, van, cmds): the reward table's slots the mod's events use, each with the vanilla reward
@@ -148,6 +152,33 @@ def _alias(ins):
     return None
 
 
+def _name_shape(ins):
+    """{"ram", "text", "letters", "bits"} of a handler that compares consecutive RAM bytes with consecutive ROM bytes
+    (LDA abs / CMP long / BNE, two or more) and then sets bits (LDA #mask / TSB abs), else None."""
+    pairs = [(a.value, b.value) for a, b, c in zip(ins, ins[1:], ins[2:])
+             if a.mn == "LDA" and a.mode == D.ABS and b.mn == "CMP" and b.mode == D.LONG and c.mn == "BNE"]
+    bits = [[b.value, a.value] for a, b in zip(ins, ins[1:])
+            if a.mn == "LDA" and a.mode == D.IMM_M and b.mn == "TSB" and b.mode == D.ABS]
+    if len(pairs) < 2 or not bits or any(p != (pairs[0][0] + k, pairs[0][1] + k) for k, p in enumerate(pairs)):
+        return None
+    return {"ram": pairs[0][0], "text": pairs[0][1], "letters": len(pairs), "bits": bits}
+
+
+def _vehicle_tests(ins):
+    """[[operand byte, address, mask]] of a chain LDA [$D6],Y / CMP #v ... LDA flag / AND #mask: the bit that must be set
+    for a command with that byte."""
+    out, byte, ram = [], None, None
+    for k, i in enumerate(ins):
+        if i.mn == "CMP" and i.mode == D.IMM_M and k and ins[k - 1].mn == "LDA" and ins[k - 1].value == EV_PTR:
+            byte = i.value
+        elif i.mn == "LDA" and i.mode in (D.ABS, D.LONG):
+            ram = i.value & 0xFFFF
+        elif i.mn == "AND" and i.mode == D.IMM_M and byte is not None and ram is not None:
+            out.append([byte, ram, i.value])
+            byte = ram = None
+    return out
+
+
 def _skip_size(ins):
     """n of `LDA $D6; (CLC); ADC #n; STA $D6` (a handler that steps over its own n bytes), or None."""
     for k, i in enumerate(ins):
@@ -173,8 +204,14 @@ def own_commands(mod, van, sizes=None):
         first = ins[:3]
         if (len(first) == 3 and first[0].mn == "LDA" and first[0].mode == D.DP and first[0].value == EV_ARG
                 and first[1].mn == "STA" and _inc_size(_jump_target(first[2])) == 2):
-            d.update(kind="destination", size=2, ram=first[1].value)
+            ram = first[1].value
+            d.update(kind="destination", size=2, ram=ram,
+                     read=mod.find(bytes((0xAF, ram & 0xFF, ram >> 8 & 0xFF, ram >> 16))) >= 0)
             out[code] = d
+            continue
+        name = _name_shape(ins)
+        if name:
+            out[code] = dict(d, kind="name_check", size=1, **name)
             continue
         shape = _reward_shape(ins)
         if shape:
@@ -213,6 +250,7 @@ def own_commands(mod, van, sizes=None):
             d["size"] = d["size"] or 1
         elif d["alias"] == VEHICLE:
             d["kind"] = "vehicle_if"
+            d["when"] = _vehicle_tests(_follow(rom, _walk(rom, d["handler"], stop_at_return=False, stop_at_inc=True)))
     for d in out.values():
         if not d.get("kind") and d.get("size"):
             d["kind"] = f"size{d['size']}"
@@ -446,8 +484,11 @@ MAP_RAM = 0x0AD5                # a 16-bit read here: low byte = map index high 
 
 
 def _long_hook(rom, at):
-    """A JML's target when the mod put one at `at`, else None."""
-    i = D.decode(rom, at)
+    """A JML's target when the mod put one at `at`, else None (nor in a ROM too short to have code there)."""
+    try:
+        i = D.decode(rom, at)
+    except ValueError:
+        return None
     return i.target if i.mn == "JML" and i.mode == D.LONG else None
 
 
@@ -497,21 +538,21 @@ def item_events(mod, van):
 
 
 TRIGGER_CONDS = 0xC0046C       # the field's event-trigger check loads the trigger's condition list range here
+NPC_CONDS = 0xC02F9C           # talking to an NPC loads the range of its script's case list here
 XY_RAM = 0x0AD8                 # a 16-bit read here: low byte = the party's x, high byte = y
 MAP_ID_RAM = 0x0AD6             # a 16-bit read here: the map index
 
 
-@fact
-def cond_overrides(mod, van):
-    """[{"map", "x", "y", "start", "end", "base"}]: spots where a mod's hook on the event-trigger check (C0/046C)
-    swaps the trigger's condition list range for its own: each block reads the map index ($0AD6) and the party's
-    cell ($0AD8: x low, y high), compares each with an immediate, then stores new range offsets (LDA #start, STA $23;
-    LDA #end, STA $26). base = the condition table the offsets count from (the hook's own LDA long,X). Nothing
-    without the hook (vanilla loads the trigger's own range there)."""
+def _spot_lists(mod, van, site):
+    """[{"map", "x", "y", "start", "end", "base"}]: the spots where a mod's hook on the code at `site`, which loads the
+    range of a case list, swaps it for a list of its own: each block reads the map index ($0AD6) and the party's cell
+    ($0AD8: x low, y high), compares each with an immediate, then stores new range offsets (LDA #start, STA $23; LDA
+    #end, STA $26). base = what the offsets count from (the table of the hook's own LDA long,X). Nothing without the
+    hook (vanilla loads the trigger's or the NPC's own range there)."""
     rom = _rom(mod)
-    if _long_hook(_rom(van), TRIGGER_CONDS) is not None:
+    if _long_hook(_rom(van), site) is not None:
         return []
-    at = _long_hook(rom, TRIGGER_CONDS)
+    at = _long_hook(rom, site)
     if at is None:
         return []
     out, base, reg, cur, acc = [], None, None, {}, None
@@ -527,11 +568,147 @@ def cond_overrides(mod, van):
         elif i.mn == "STA" and i.mode == D.DP and i.value in (0x23, 0x26) and acc is not None:
             cur[i.value] = acc
         elif i.mn in ("JMP", "JML", "BRA", "BRL"):
-            if {MAP_ID_RAM, XY_RAM, 0x23, 0x26} <= set(cur) and base is not None:
+            if {MAP_ID_RAM, XY_RAM, 0x23, 0x26} <= set(cur):
                 out.append({"map": cur[MAP_ID_RAM], "x": cur[XY_RAM] & 0xFF, "y": cur[XY_RAM] >> 8,
-                            "start": cur[0x23], "end": cur[0x26], "base": base})
+                            "start": cur[0x23], "end": cur[0x26]})
             cur, reg, acc = {}, None, None
+    return [dict(o, base=base) for o in out] if base is not None else []
+
+
+@fact
+def cond_overrides(mod, van):
+    """_spot_lists of the event-trigger check (C0/046C): the cells whose trigger gets a condition list of the mod's own."""
+    return _spot_lists(mod, van, TRIGGER_CONDS)
+
+
+@fact
+def npc_overrides(mod, van):
+    """_spot_lists of the talk to an NPC (C0/2F9C): the cells from which an NPC answers by a case list of the mod's own."""
+    return _spot_lists(mod, van, NPC_CONDS)
+
+
+TRIGGER_SCAN = 0xC00654         # the field's search of a map's event triggers for the party's cell (X = its next row)
+START_DP, END_DP = 0x26, 0x23   # where that search keeps its first row's offset, and its end
+
+
+@fact
+def trigger_spots(mod, van):
+    """[{"map", "x", "y", "from", "to", "table", "unless", "sets"}]: the cells for which a mod's hook on the event-trigger
+    search (C0/0654) makes the game look through rows of the mod's own (table + from .. to: x, y, condition list; from
+    None: from the map's own first row on), so a map whose list has no room for another trigger gets one. Blocks as in
+    _spot_lists; a block may first test a RAM bit that turns it off (LDA flag / AND #mask / BNE: "unless" [address,
+    mask]) and set bits of its own ("sets" [[address, mask]], through a setter routine)."""
+    rom = _rom(mod)
+    if _long_hook(_rom(van), TRIGGER_SCAN) is not None:
+        return []
+    at = _long_hook(rom, TRIGGER_SCAN)
+    if at is None:
+        return []
+    out, table, cur, reg, acc, x = [], None, {}, None, None, None
+    ins = _walk(rom, at, limit=600, m8=False, x8=False, stop_at_return=True)
+    for k, i in enumerate(ins):
+        if i.mode == D.LONGX and i.mn in ("CMP", "LDA"):
+            table = i.value
+            break
+        if i.mn == "LDA" and i.mode == D.ABS:
+            reg = i.value
+            if reg == MAP_ID_RAM:
+                cur = {}
+        elif i.mn == "CMP" and i.mode == D.IMM_M and reg in (MAP_ID_RAM, XY_RAM):
+            cur[reg] = i.value
+        elif i.mn == "AND" and i.mode == D.IMM_M and ins[k + 1].mn == "BNE":
+            cur["unless"] = [reg, i.value]
+        elif i.mn == "LDA" and i.mode == D.IMM_M:
+            acc = i.value
+        elif i.mn == "LDX" and i.mode == D.IMM_X:
+            x = i.value
+        elif i.mn == "STA" and i.mode == D.DP and i.value in (START_DP, END_DP):
+            cur[i.value] = acc
+        elif i.mn == "TAX":
+            cur["from"] = acc
+        elif i.mn == "JSL":
+            s = _setter(rom, i.target)
+            if s and s[0] == "set" and x is not None:
+                cur.setdefault("sets", []).append([s[1] + x, acc])
+        elif i.mn == "JMP" and {MAP_ID_RAM, XY_RAM, END_DP} <= set(cur):
+            out.append({"map": cur[MAP_ID_RAM], "x": cur[XY_RAM] & 0xFF, "y": cur[XY_RAM] >> 8, "from": cur.get("from"),
+                        "to": cur[END_DP], "unless": cur.get("unless"), "sets": cur.get("sets", [])})
+            cur = {}
+    return [dict(o, table=table) for o in out] if table is not None else []
+
+
+STEP_RIDING = 0xC0061E          # the world map's step check reads the vehicle ridden here
+RIDING_RAM = 0x0ADC
+
+
+@fact
+def step_riding(mod, van):
+    """[{"vehicle", "map", "x", "y", "needs"}]: the world map cells whose triggers answer the party in one more vehicle
+    than the game's own rule allows, from a mod's hook on that check (C0/061E): CMP #vehicle / BEQ to a chain of LDA
+    address / CMP #value tests (the party's map and cell; "needs" [[address, value]]: the rest)."""
+    rom = _rom(mod)
+    at = _long_hook(rom, STEP_RIDING)
+    if at is None or _long_hook(_rom(van), STEP_RIDING) is not None:
+        return []
+    ins, out = _walk(rom, at, limit=60, stop_at_return=True), []
+    own = {i.value for i in _walk(_rom(van), STEP_RIDING, limit=8) if i.mn == "CMP" and i.mode == D.IMM_M}
+    for a, b in zip(ins, ins[1:]):
+        if a.mn != "CMP" or a.mode != D.IMM_M or b.mn != "BEQ" or a.value in own:
+            continue
+        tests, reg = {}, None
+        for i in _walk(rom, b.target, limit=16, stop_at_return=True):
+            if i.mn == "LDA" and i.mode == D.ABS:
+                reg = i.value
+                tests[reg] = 0                  # (a BNE right after the load: 0)
+            elif i.mn == "CMP" and i.mode == D.IMM_M:
+                tests[reg] = i.value
+            elif i.mn != "BNE":
+                break
+        if {MAP_ID_RAM, XY_RAM, XY_RAM + 1} <= set(tests):
+            out.append({"vehicle": a.value, "map": tests.pop(MAP_ID_RAM), "x": tests.pop(XY_RAM),
+                        "y": tests.pop(XY_RAM + 1), "needs": sorted([k, v] for k, v in tests.items())})
     return out
+
+
+INN_TEXT, INN_GIL = 0xE02D41, 0xC0BBFD   # the inn command's lines are found, and its price taken, here
+INN_ARG, INN_PRICE_RAM, GIL_RAM = 0x0BDF, 0x0B37, 0x0947
+TEXT_PTR, TEXT_BANK = 0xB1, 0x19D5
+
+
+@fact
+def inn_offers(mod, van):
+    """[{"arg", "price", "ask", "paid", "free"}]: the inn command's operands a mod's hooks give a price and lines of
+    their own (E0/2D41, where a line's address is found, and C0/BBFD, where the gil is taken): ask / paid the lines'
+    addresses, free: the hook never writes the party's gil (the mod's event charges it itself)."""
+    rom, vrom = _rom(mod), _rom(van)
+    text, gil = _long_hook(rom, INN_TEXT), _long_hook(rom, INN_GIL)
+    if text is None or gil is None or _long_hook(vrom, INN_TEXT) is not None:
+        return []
+
+    def block(at, m8):
+        """(the operand a hook's first CMP picks, that block's instructions)."""
+        ins = _walk(rom, at, limit=60, m8=m8, stop_at_return=False)
+        k = next((k for k, i in enumerate(ins) if i.mn == "CMP" and k and ins[k - 1].value == INN_ARG), None)
+        if k is None or ins[k + 1].mn != "BNE":
+            return None, []
+        return ins[k].value, [i for i in ins[k + 2:] if i.addr < ins[k + 1].target]
+    arg, ins = block(text, False)
+    arg2, pays = block(gil, True)
+    if arg is None or arg != arg2:
+        return []
+    lines, at = [], None
+    for a, b in zip(ins, ins[1:]):
+        if a.mn == "LDA" and a.mode == D.IMM_M and b.mn == "STA":
+            if b.value == TEXT_PTR:
+                at = a.value
+            elif b.value == TEXT_BANK and at is not None:
+                lines.append(a.value << 16 | at)
+    price = {b.value - INN_PRICE_RAM: a.value for a, b in zip(pays, pays[1:])
+             if a.mn == "LDA" and a.mode == D.IMM_M and b.mn == "STA" and b.value in (INN_PRICE_RAM, INN_PRICE_RAM + 1)}
+    if len(lines) != 2 or not price:
+        return []
+    return [{"arg": arg, "price": price.get(0, 0) | price.get(1, 0) << 8, "ask": lines[0], "paid": lines[1],
+             "free": not any(i.mn == "STA" and i.value == GIL_RAM for i in pays)}]
 
 
 SHOP_KINDS = 0xC0F1EC           # the shop menu's kind byte per shop type ($80 = sells spells)

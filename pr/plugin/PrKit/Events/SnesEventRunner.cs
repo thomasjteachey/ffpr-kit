@@ -30,9 +30,10 @@ namespace PrKit.Events
             updated = UnityEngine.Time.frameCount;
             SnesEventRouter.Update();
             ItemEvents.Update();
-#if FF6_BUILD
-            PrKit.Ff6.FieldTimers.Update();
+#if FF4_BUILD || FF5_BUILD
+            SnesEventWalker.Update();
 #endif
+            FieldTimers.Update();
             if (Vm == null) return;
             try
             {
@@ -43,6 +44,7 @@ namespace PrKit.Events
                     finishing = false;
                     if (Host.PositionMarks) Vm.Trace.Add("pos", "end " + Positions());
                     Kit.Info($"[snesev] done: {Vm.Steps} instructions, {Host.Scripts} PR scripts" + (Vm.Error != null ? $", error {Vm.Error}" : ""));
+                    if (Vm.Error == null) SnesEventRouter.EventDone(Host.Landing);
                 }
             }
             catch (Exception e) { Kit.Warn($"[snesev] {e}"); Vm.Stop("exception"); finishing = false; }
@@ -81,6 +83,7 @@ namespace PrKit.Events
         // a new game's state: the package's initial bits set (the game's own initial switch table)
         static SnesEventState Fresh()
         {
+            FieldTimers.Clear();     // (nor does a timer of the game played before go on)
             var s = new SnesEventState(Dialect.BitCount, Dialect.WordCount);
             Initial(s, null);
             return s;
@@ -104,6 +107,9 @@ namespace PrKit.Events
         // an event address: "CC9B71", "CC/9B71" (SNES bank/offset) or the VM's own offset from the dialect's bank
         public static int Address(string s)
         {
+            // an event by its number in the SNES's table ("event:1238"): its place in the code moves with every port
+            if (s.StartsWith("event:"))
+                return Package.Events.TryGetValue(int.Parse(s.Substring(6)), out int start) ? start : throw new FormatException("no " + s);
             if (s.Contains('/'))
             {
                 var p = s.Split('/');
@@ -126,24 +132,24 @@ namespace PrKit.Events
         static bool persisted, commands;
 
         // the kit's own script commands (SysCall "KIT:...") that the package's PR ops use (the porter's translation of
-        // tiles, shops, unequips, timers, level averages), answered while a package is loaded. A timer's expiry event runs on the VM:
+        // tiles, shops, unequips, timers, parties, level averages), answered while a package is loaded. A timer's expiry event runs on the VM:
         // the package writes its script as "snesev:<event address>".
         static void EnableScriptCommands(HarmonyLib.Harmony h)
         {
             if (commands) return;
             commands = true;
             Func<bool> loaded = () => Package != null;
+            FieldTimers.Enable(h, loaded);
+            FieldTimers.Starters["snesev"] = TimerEvent;
             ItemEvents.Enable(h, loaded);      // items whose field use runs an event (package "item_events")
             NativeStoryFlags.Enable(h);        // the remaster's scenario flags for scenes the VM plays (package "native_flags")
+            NamingWindow.Enable(h);            // the field takes no input behind the window that names a character
+            MissingActors.Enable(h, loaded);   // a translated scene's extra the room hasn't loaded is left out
 #if FF5_BUILD || FF6_BUILD
             FieldShops.Enable(h, loaded);
 #endif
 #if FF6_BUILD
-            PrKit.Ff6.FieldTiles.Enable(h, loaded);
-            PrKit.Ff6.FieldEquip.Enable(h, loaded);
-            PrKit.Ff6.FieldTimers.Enable(h, loaded);
-            PrKit.Ff6.FieldTimers.Starters["snesev"] = TimerEvent;
-            PrKit.Ff6.SnesRecruitLevels.EnableLevelAverage(h, loaded);
+            PrKit.Ff6.EventCommands.Enable(h, loaded);
 #endif
             // test runs (snesev positions on): where everyone stands once a waited object queue is done, for the SNES
             // comparison (tools/event_vm_compare.py); the argument is the SNES address the event goes on at
@@ -285,12 +291,23 @@ namespace PrKit.Events
                 text =>
                 {
                     if (Dialect == null) { pendingSave = text; return; }
+                    Leave();
                     State = Fresh();
                     if (text == null) return;
                     if (!State.Deserialize(text)) { Kit.Warn("[snesev] a save's event state didn't read: fresh"); State = Fresh(); }
                     else Initial(State, "a save's");
                 },
-                () => { if (Dialect != null) State = Fresh(); else pendingSave = null; });
+                () => { if (Dialect != null) { Leave(); State = Fresh(); } else pendingSave = null; });
+        }
+
+        // another game is loaded or begun: an event of the one before (a game over's, which never ends) goes with it
+        static void Leave()
+        {
+            if (Vm == null) return;
+            if (Busy) { Kit.Info($"[snesev] the event at {Vm.Pc:X6} ends with its game"); Vm.Stop("its game ended"); }
+            finishing = false;
+            Vm = null;
+            Host.Reset();
         }
 
         static HarmonyLib.Harmony own;
@@ -313,7 +330,7 @@ namespace PrKit.Events
 #endif
             Host.Room = room;
             if (room == null && (SnesEventRouter.Current() ?? Package.ByPrMap(MapScripts.MapId)) is { } hit && hit.SnesMap == snesMap) Host.Room = hit.Pr;
-            Vm = new SnesEventVm(Dialect, Package, State, Host) { SnesMap = snesMap };
+            Vm = new SnesEventVm(Dialect, Package, State, Host) { SnesMap = snesMap, Rng = Host.Rng };
             foreach (var a in answers) Vm.Answers.Enqueue(a);
             Vm.Trace.Echo = l => Kit.Info("[snesev] " + l);
             Vm.Start(addr);
@@ -347,13 +364,15 @@ namespace PrKit.Events
         public static void Register()
         {
             Harness.Register("snesev", Command,
-                "snesev load <dialect.json> <package.json> | bits <hex> | bit <hex bit> [0|1] | answer <n ...> | run <address> [SNES map] | status | trace | " +
-                "route on|off [own <SNES map ...>] | talk <object id>|e<entity id> | objects | routed | here | stop | cores | state | host | positions [on|off] | items | useitem [content]: the kit's SNES event VM (paths from BepInEx/); " +
+                "snesev load <dialect.json> <package.json> | bits <hex> | bit <hex bit> [0|1] | answer <n ...> | run <address|event:number> [SNES map] | status | trace | " +
+                "route on|off [own <SNES map ...>] | talk <object id>|e<entity id> | objects | routed | here | from <SNES map> <x> <y> | stop | cores | state | host | positions [on|off] | items | useitem [content]: the kit's SNES event VM (paths from BepInEx/); " +
                 "run answers when the event starts, status says done or running (and where a PR script waits); route: the trigger router in the package's owned " +
-                "rooms (own adds rooms); here: which SNES map the room on the field stands for and why; stop: end the VM's event and its PR script; cores: the interpreter's running cores; " +
+                "rooms (own adds rooms); here: which SNES map the room on the field stands for and why; from: the next room is chosen as if the party left that SNES cell for it; stop: end the VM's event and its PR script; cores: the interpreter's running cores; " +
                 "positions: where the field's actors stand (tilemap cells); on: each waited object queue's end and the event's end go into the trace; " +
                 "items: the package's item events (ItemEvents) and the last use; useitem: what the field item menu does for an item that runs a script (one taken, its script run), " +
                 "default the package's first item event; " +
+                "walk base | start ID MAP POINT SNESMAP e<entity>|enter [bits=HEX] [secs=N] [near=X,Y] | status | stop: the port audit's walker, " +
+                "one candidate played and what the game did (Events/SnesEventWalker.cs); " +
                 "host: the installed port's package the plugins' host loaded (SnesEventHost; another plugin's kit copy that hosts it answers every snesev command)");
         }
 
@@ -416,12 +435,12 @@ namespace PrKit.Events
                         }
                     case "answer":
                         if (Dialect == null) return "error: snesev load first";
-                        Vm ??= new SnesEventVm(Dialect, Package, State, Host);
+                        Vm ??= new SnesEventVm(Dialect, Package, State, Host) { Rng = Host.Rng };
                         Vm.Answers.Clear();
                         foreach (var x in a.Skip(1)) Vm.Answers.Enqueue(int.Parse(x));
                         return $"answers {string.Join(" ", Vm.Answers)}";
                     case "run":
-                        if (a.Length < 2) return "error: snesev run <address> [SNES map]";
+                        if (a.Length < 2) return "error: snesev run <address|event:number> [SNES map]";
                         return Run(Address(a[1]), a.Length > 2 ? int.Parse(a[2]) : -1);
                     case "status":
                         return StatusLine();
@@ -450,6 +469,11 @@ namespace PrKit.Events
                                 : $"here: map {MapScripts.MapId}: SNES map {c.Value.SnesMap}{(Package.Owned.Contains(c.Value.SnesMap) ? " owned" : " not owned")}" +
                                   $" entrance {c.Value.Room.Entrance:X6}; {SnesEventRouter.LastChoice}";
                         }
+                    case "from":
+                        if (Package == null) return "error: snesev load first";
+                        if (a.Length < 4) return "error: snesev from <SNES map> <x> <y>";
+                        SnesEventRouter.LeftFrom = (int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]));
+                        return $"from: SNES map {a[1]} at ({a[2]},{a[3]})";
                     case "stop":
                         return Stop();
                     case "cores":
@@ -472,6 +496,10 @@ namespace PrKit.Events
                         // no content: the package's first item event
                         return Package == null || Package.ItemEvents.Count == 0 ? "useitem: the package has no item event"
                             : ItemEvents.UseLikeMenu(Package.ItemEvents.Keys.Min());
+#if FF4_BUILD || FF5_BUILD
+                    case "walk":
+                        return SnesEventWalker.Command(a);
+#endif
                     case "start":
                         return "start: " + (Package?.Start is { } st ? $"event {st.Event} on SNES map {st.SnesMap}, PR map {st.Map} point {st.Point}; " : "none; ") + PortStart.State;
                     default:

@@ -104,7 +104,7 @@ namespace PrKit.Ff6
             Note($"{Who(attacker)}'s act at a unit in the air goes to {Who(pick)}");
         }
 
-        static BattleUnitData[] Side(BattleUnitData u)
+        internal static BattleUnitData[] Side(BattleUnitData u)
         {
             var battle = BattlePlugManager.Instance();
             if (battle == null) return null;
@@ -123,7 +123,7 @@ namespace PrKit.Ff6
             return b;
         }
 
-        static bool Standing(BattleUnitData u)
+        internal static bool Standing(BattleUnitData u)
         {
             var p = u?.BattleUnitDataInfo?.Parameter;
             if (p == null || p.CurrentHP <= 0) return false;
@@ -134,7 +134,7 @@ namespace PrKit.Ff6
 
         // the unit's statuses as the game reads them (BattleUnitDataInfo.GetConfirmedConditionType: the list the
         // harness prints; a status from the battle's own condition system as well as a forced one)
-        static bool Has(BattleUnitData u, int type)
+        internal static bool Has(BattleUnitData u, int type)
         {
             var list = u?.BattleUnitDataInfo?.GetConfirmedConditionType();
             if (list != null)

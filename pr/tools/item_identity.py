@@ -20,7 +20,7 @@ whose row isn't the default one, a vanilla baseline per row (each row diffed aga
 item it held, so the porters' slot-by-slot diffs write every difference), and the look columns
 copied from each template's row (`apply_looks`).
 
-    .venv/Scripts/python tools/item_identity.py tedition     (prints the assignment)
+    .venv/Scripts/python tools/item_identity.py <profile>     (prints the assignment; the mod's profile_<profile>.py)
 """
 import collections
 import difflib
@@ -241,9 +241,9 @@ def baseline_image(van, slots):
         for k in range(1, 9):
             a = SHOPS + 9 * sh + k
             img[a] = ren(img[a])
-    for base, size, count, fields in ((MONSTER_ITEMS[0], 4, 384, range(4)), (CHAR_INIT[0], 22, 64, range(15, 21)),
-                                      (MORPH_SETS[0], 4, 26, range(4))):
-        for i in range(count):
+    for base, size, rows, fields in ((MONSTER_ITEMS[0], 4, 384, range(4)), (CHAR_INIT[0], 22, 64, range(15, 21)),
+                                     (MORPH_SETS[0], 4, 26, range(4))):
+        for i in range(rows):
             for k in fields:
                 img[base + size * i + k] = ren(img[base + size * i + k])
     ptr = [int.from_bytes(img[CHEST_PTRS + 2 * m:CHEST_PTRS + 2 * m + 2], "little") for m in range(CHEST_MAPS + 1)]
@@ -317,8 +317,7 @@ def prepare(profile, van, mod, tables, messages, log=print):
         P.ADDED_ROWS.pop(t, None)
     if not getattr(profile, "item_identity", False):
         return van, {}, []
-    items = profile.item_mod_items(mod) if hasattr(profile, "item_mod_items") else mod_items_from(mod)
-    slots = identify(items, Vanilla(), log)
+    slots = identify(profile_items(profile, mod), Vanilla(), log)
     M.ITEM_OVERRIDES.update(overrides(slots))
     changed = collections.defaultdict(set)
     for part in (make_rows(tables, slots, messages, log), apply_looks(tables, slots, log)):
@@ -327,6 +326,11 @@ def prepare(profile, van, mod, tables, messages, log=print):
     key = os.path.abspath(P.VANILLA_ROM) + "#item-identity"
     S.MEMORY[key] = baseline_image(van, slots)
     return S.Rom(key), dict(changed), slots
+
+
+def profile_items(profile, mod):
+    """the mod's ModItems: the profile's own reading of them, else the ROM's"""
+    return profile.item_mod_items(mod) if hasattr(profile, "item_mod_items") else mod_items_from(mod)
 
 
 def mod_items_from(rom, names=None, icons=None):
@@ -341,14 +345,11 @@ def mod_items_from(rom, names=None, icons=None):
 
 
 def main(argv):
-    if not argv or argv[0] != "tedition":
+    if len(argv) != 1:
         sys.exit(__doc__)
-    import profile_tedition as T
-    data = T.build()
-    rom = S.Rom(T.MATO)
-    assert rom.data is data
-    n = T._Image.names
-    slots = identify(mod_items_from(rom, n.items, n.item_icons))
+    import profiles
+    prof = profiles.PROFILES[argv[0]]
+    slots = identify(profile_items(prof, S.Rom(prof.rom)))
     van = Vanilla()
     for s in slots:
         if s.identity != s.slot or s.how not in ("pr", "snes"):
