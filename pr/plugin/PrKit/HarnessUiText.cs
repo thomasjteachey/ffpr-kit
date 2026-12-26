@@ -20,7 +20,7 @@ namespace PrKit
             var parts = new List<(float X, float Y, string Text)>();
             foreach (var t in UnityEngine.Object.FindObjectsOfType<Text>())
                 if (t != null && t.enabled && !string.IsNullOrWhiteSpace(t.text) && t.color.a > 0.05f && Place(t.rectTransform, out var at))
-                    parts.Add((at.x, at.y, Regex.Replace(t.text, "<[^>]*>|\\s+", " ").Trim()));
+                    parts.Add((at.x, at.y, Regex.Replace(t.text, "(<[^>]*>|\\s)+", " ").Trim()));
             var cursors = new List<(float X, float Y, string Text)>();
             foreach (var c in UnityEngine.Object.FindObjectsOfType<Last.UI.Cursor>())
                 if (c != null && c.image != null && c.image.enabled && Place(c.image.rectTransform, out var at)) cursors.Add((at.x, at.y, ">"));
