@@ -56,6 +56,10 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 - `AtbDisplayHooks` resolves the ATB chant duration and the player gauge's input and draw phases. `TryGetChant` reads the current action and clock for a unit. FF4 can read the live clock when no duration hook attaches. FF5 offers the gauge boundary. FF1–3 skip ATB registration. A wait policy can use normal Harmony priority, a duration observer can use `Priority.Last`, and gauge callers can select `Priority.First` for the native input or `Priority.Last` for the final displayed value. Wait formulas, display choices, and rendering belong to callers.
 - `BattleLedger` listens to `BattleLifecycle`, `BattleActionEvents` and `DamagePopups` and installs no patch of its own. It keeps the last battles' actions and hits for a bug report: see [Battle ledger and bug reports](../MODDING.md#battle-ledger-and-bug-reports-prkitbattleledgercs-prkitbugreportcs).
 
+### Marks on the world map
+
+`PrKit.MinimapMarks` draws a mod's own marks on the world map, on the corner minimap and on the map menu, in every game. The mod sets `On` (its option; nothing runs while it is false) and `Source` (a map id to the marks of that world, each a position in the game's `gps_point` table or a parked vehicle), and calls `Tick()` once a frame. `Refresh()` redraws at once after a change. The marks sit above the towns' points and below the vehicles' and the party's, and hold with the high contrast minimap on or off. `Size`, `Fill` and `Rim` set the look. It installs no hooks.
+
 ### FF6 command usability
 
 `SnesCommandAvailability.Register` observes the FF6 engine's `IsAvailable` result. Return null to abstain. The highest-priority decision wins, and a denial wins at equal priority. Every policy sees the same incoming value. Source-built plugins share a dispatcher and policy order for each site. Use `RegisterRelease` for `IsCommandRelease`, which controls whether a command is listed.
