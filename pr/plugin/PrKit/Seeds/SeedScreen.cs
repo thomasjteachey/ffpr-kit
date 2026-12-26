@@ -228,6 +228,7 @@ namespace PrKit.Seeds
         {
             if (initialized) return;
             initialized = true;
+            Harness.GuiPage(() => Open, Draw);      // a test run's picture shows the screen too
             values = new FlagValues(Defs);
             var active = Lib.Active;
             if (active != null)
@@ -1005,9 +1006,7 @@ namespace PrKit.Seeds
 
         GUIStyle LeftValue() => leftValue ??= Style(18, new Color(1f, 0.88f, 0.45f), TextAnchor.MiddleLeft);
 
-        public void Draw() => Harness.Gui(DrawScreen);      // a test run's picture shows the screen too
-
-        void DrawScreen()
+        public void Draw()
         {
             var e = Event.current;
             if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.F7 && editing == null)

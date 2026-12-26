@@ -1517,7 +1517,8 @@ namespace PrKit
         //      (_MainGameTex + _OverlayTex) and the frame around it;
         //   3. canvases drawn straight to the screen, on top, through a camera of our own that sees
         //      only their layers (far from the map, so no world object gets in);
-        //   4. a plugin's own screen (IMGUI, on no camera or canvas) if one is open: its next pass draws over the picture (Gui);
+        //   4. a plugin's own screen (IMGUI, on no camera or canvas) if one is open (GuiPage). Unity makes no IMGUI pass in a
+        //      windowless run, so Paint makes one here, the way UI Toolkit does for an IMGUIContainer;
         //   5. scaled to the size asked for (a width alone keeps the screen's shape), then the PNG.
         // 'layers' also writes each layer as <name>_layer<i>_<layer>.png (with its alpha).
         // The user, 2026-11-20: "use the PC to take screenshots" (of a mod's dialogue; never the desktop),
@@ -1529,47 +1530,56 @@ namespace PrKit
             public int LayerCams, ScreenCams, Canvases;
             public bool Page;           // a plugin's screen drew over it
         }
-        static Picture picture;         // the one being made: it may wait a frame for an IMGUI pass
-        static int guiFrame = -10;
+        static readonly List<(Func<bool> Open, Action Draw)> guiPages = new List<(Func<bool>, Action)>();
+        static ObjectGUIState guiState;
+        static Event guiEvent;              // kept: the engine holds its pointer
 
-        // A plugin screen's OnGUI goes through here, so that "shot" shows the screen too.
-        public static void Gui(Action draw)
+        // a screen a plugin draws in its OnGUI: "shot" shows it too while it is open
+        public static void GuiPage(Func<bool> open, Action draw) => guiPages.Add((open, draw));
+
+        static void Paint(Action draw, RenderTexture rt)
         {
-            draw();
-            if (!Active || Event.current == null || Event.current.type != EventType.Repaint) return;
-            guiFrame = Time.frameCount;
-            if (picture == null || picture.Page) return;
-            picture.Page = true;
-            var was = RenderTexture.active;
-            RenderTexture.active = picture.Rt;
-            try { draw(); }
-            finally { RenderTexture.active = was; }
+            var target = RenderTexture.active;
+            var ev = Event.current;
+            RenderTexture.active = rt;
+            GL.PushMatrix();
+            GL.LoadPixelMatrix(0, rt.width, rt.height, 0);
+            GUIUtility.BeginContainer(guiState ??= new ObjectGUIState());
+            try
+            {
+                Event.current = guiEvent = new Event { type = EventType.Repaint, mousePosition = new Vector2(-1000, -1000) };
+                GUIUtility.ResetGlobalState();
+                GUIClip.Internal_PushParentClip(Matrix4x4.identity, new Rect(0, 0, rt.width, rt.height));
+                try { draw(); }
+                finally { GUIClip.Internal_PopParentClip(); }
+            }
+            finally
+            {
+                GUIUtility.EndContainer();
+                if (ev != null) Event.current = ev;
+                else Event.s_Current = null;    // the setter takes no null
+                GL.PopMatrix();
+                RenderTexture.active = target;
+            }
         }
 
         static string Shot(string[] a, int tick)
         {
             if (a.Length < 1) return "error: shot <file.png> [width [height]] [layers] [world]";
-            string said;
+            Picture p = null;
             try
             {
-                if (tick == 0)
+                p = Compose(canvases: !a.Skip(1).Any(x => x.Equals("world", StringComparison.OrdinalIgnoreCase)));
+                foreach (var (open, draw) in guiPages)
                 {
-                    Drop();
-                    picture = Compose(canvases: !a.Skip(1).Any(x => x.Equals("world", StringComparison.OrdinalIgnoreCase)));
+                    if (!open()) continue;
+                    Paint(draw, p.Rt);
+                    p.Page = true;
                 }
-                bool pageOpen = Time.frameCount - guiFrame <= 2;
-                if (picture != null && !picture.Page && pageOpen && tick < 120) return null;
-                said = picture == null ? "error: shot: no picture" : WriteShot(a, picture);
+                return WriteShot(a, p);
             }
-            catch (Exception e) { said = $"error: {e.GetType().Name}: {e.Message}"; }
-            Drop();
-            return said;
-        }
-
-        static void Drop()
-        {
-            if (picture != null) Free(ref picture.Rt);
-            picture = null;
+            catch (Exception e) { return $"error: {e.GetType().Name}: {e.Message}"; }
+            finally { if (p != null) Free(ref p.Rt); }
         }
 
         // canvases false: only what the cameras that are on see. A scene the game shows with its UI camera off (a title's
