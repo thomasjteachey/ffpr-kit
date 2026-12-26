@@ -119,7 +119,7 @@ def run(rom, order=ORDER, slot_taken=False, frames=40000):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("rom", nargs="?", default=P.VANILLA_ROM)
-    ap.add_argument("--slot-taken", action="store_true", help="a menu slot held during the wait (BNW: no Quickfill)")
+    ap.add_argument("--slot-taken", action="store_true", help="a menu slot held during the wait (a mod without Quickfill)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--trace", action="store_true", help="the still frames' (frame, timer, $2F41, $3A8F, $7BC2)")
     a = ap.parse_args()

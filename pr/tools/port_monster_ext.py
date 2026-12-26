@@ -2,7 +2,7 @@
 formations 576-767).
 
 A profile whose mod grew the monster and formation tables registers them from its image build
-(register(): profile_tedition.build): ff6snes.EXTENDED gets the grown tables (offset, record size,
+(register(), from the profile): ff6snes.EXTENDED gets the grown tables (offset, record size,
 count in the image) and the profile's data (names, a sprite reader, where the mod's events fight each
 formation), idmap.MONSTER_EXT the PR monster id of each new monster (e.g. 1000 + e; the PR's own
 rows end at 611). The shared porter then reads formations past 576 (port_encounters.formation), their
@@ -460,7 +460,7 @@ class _FormationBytes:
 def snes_ai_extend(sa, limit=512, formations_to=768):
     """The new monsters (384 to limit) and the grown formations' parties (576 to formations_to) in a mod's
     SNES AI data (port_ai's snes_ai dict, the kit's SnesAiHost; call it after port_ai, before the dict is
-    written: profile_tedition's extra_data). Each new monster whose script the plugin can run: scripts[e]
+    written: the profile's extra_data). Each new monster whose script the plugin can run: scripts[e]
     (the mod's script: snes_ai.script reads it through the profile's hook), battle/special (the template's
     Battle, its own special ability SPECIAL_BASE + e), weak, copies {PR id: e} (the host maps a PR monster to
     its SNES id through them), e in plugin, and its PR row on a shim the plugin answers (the template's shim

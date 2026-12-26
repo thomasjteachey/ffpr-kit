@@ -116,7 +116,7 @@ class GenericBytes(unittest.TestCase):
 
     def test_runs_are_not_evidence(self):
         for text in ("00 " * 40,                                   # a fill (the 1 MB zero block)
-                     "00 01 02 03 04 05 06 07",                    # a counter table (WC Magitek)
+                     "00 01 02 03 04 05 06 07",                    # a counter table
                      " ".join(f"{0x66 + i:02X}" for i in range(40)),  # a tile-index run
                      "B8 E9 BA E9 BC E9 BE E9 C0 E9 C2 E9 C4 E9 C6 E9",  # an interleaved pointer run
                      "8B 0C 00 8C 8B 0C 00 8C 8B 0C 00 8C",        # a short repeated step

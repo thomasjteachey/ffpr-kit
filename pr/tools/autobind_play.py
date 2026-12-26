@@ -19,7 +19,7 @@ are left out (a headless run can't choose the party). A scene passes
 when it starts (the interpreter runs its script), ends within --seconds (messages pressed through,
 menus answered with their first choice) and the log shows no exception. The other Magicite mods and plugins are set
 aside for the run and put back after it. The host DLL only answers the harness (a mod's plugin whose own rules stay
-off without its data: TEdition.PR.dll); the port itself ships without one.
+off without its data); the port itself ships without one.
 """
 import argparse
 import json

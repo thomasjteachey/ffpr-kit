@@ -1,6 +1,6 @@
 """Package one mod for players: a zip to extract into the game folder (next to its .exe).
 
-    .venv/Scripts/python tools/package_mod.py bnw|wc|<any mod in pr/modkit.json> [--out build/dist]
+    .venv/Scripts/python tools/package_mod.py <a mod in pr/modkit.json> [--out build/dist]
 
 Same as `tools/kit.py package <mod>`: the mod's parts come from pr/modkit.json (tools/prkit/package.py
 writes the zip). Mods are separate from each other (2026-11-07:

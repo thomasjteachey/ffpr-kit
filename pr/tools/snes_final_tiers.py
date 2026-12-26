@@ -2,7 +2,7 @@
 (snes_harness.py): vanilla's and a mod's, for porting the tower image (the PR draws the three tiers as
 one 240x456 picture, MN_FF6_147_C00; a mod redrew them).
 
-    .venv/Scripts/python tools/snes_final_tiers.py [--rom <sfc>] [--out build/sprites/tiers] [--sprites]
+    .venv/Scripts/python tools/snes_final_tiers.py --rom <sfc> [--out build/sprites/tiers] [--sprites]
 
 A New Game is played to its first battle (A mashed, up held, as snes_status_ticks.to_battle), with the
 battle's formation ($11E0) and background ($11E2) written every frame until the battle starts: tier 1 =
@@ -20,8 +20,6 @@ import prdata as P  # noqa: E402
 from snes_harness import Snes  # noqa: E402
 
 TIERS = [(1, 471, 0x33), (2, 512, 0x34), (3, 513, 0x35)]
-BNW = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                   "build", "brave-new-world", "Brave New World 3.0 FRC.sfc")
 
 
 class RetroVariable(ctypes.Structure):
@@ -79,7 +77,7 @@ def capture(rom, out, formation, bg, tag, sprites=False, settle=420):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--rom", default=BNW)
+    ap.add_argument("--rom", required=True)
     ap.add_argument("--vanilla", action="store_true", help="the US ROM instead")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "sprites", "tiers"))
     ap.add_argument("--sprites", action="store_true")
