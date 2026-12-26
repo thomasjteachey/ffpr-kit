@@ -51,6 +51,8 @@ None but FF6 is installed on this PC (2026-11-11). With one installed through St
 
 The first `kit.py deploy` of a mod to the Deck sends BepInEx there and sets that game's Proton
 prefix to load BepInEx's `winhttp.dll` (`tools/deck_winhttp_override.py <appid> <process>`).
+A PC that must never push to a Deck keeps a note in `~/.prkit/no-deck-installs`: `kit.py deploy` and
+`tools/deploy.sh` then install on the PC only, and `--deck` stops with the note's text.
 
 ## Game data (Magicite)
 
