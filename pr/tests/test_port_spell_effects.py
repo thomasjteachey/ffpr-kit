@@ -1,5 +1,5 @@
 """What the FF VI porter takes from a mod's spell that the template's row used to decide (port_spells.effect_fields,
-fraction_func, effect_programs, the Reflect and menu bits; BNW audit 2026-12-18): the MP bit, the special effect's
+fraction_func, effect_programs, the Reflect and menu bits; spell audit 2026-12-18): the MP bit, the special effect's
 process_prog, fractions of HP, X-Zone's banish, invalid_reflection and the menu. Offline, seconds; the checks against
 vanilla's data skip without the US ROM in rom/vanilla and the PR's tables in vanilla/.
 
@@ -75,7 +75,7 @@ class Fractions(unittest.TestCase):
     def test_revives_as_vanilla_writes_them(self):
         self.assertEqual(PS.fraction_func(34, 2), [34, 2, 5, 8])       # Life
         self.assertEqual(PS.fraction_func(34, 4), [34, 2, 5, 4])       # vanilla Phoenix
-        self.assertEqual(PS.fraction_func(34, 16), [34, 2, 4, 100])    # Life 2, BNW's Phoenix
+        self.assertEqual(PS.fraction_func(34, 16), [34, 2, 4, 100])    # Life 2, a mod's Phoenix
 
     def test_phoenix_full_revive(self):
         p = porter({1: [[12, 428, 0, 0], [34, 2, 5, 4]]})
@@ -86,7 +86,7 @@ class Fractions(unittest.TestCase):
 
     def test_fraction_on_a_plain_template(self):
         p = porter({1: [[3, 1, 0, 0], [9, 16, 0, 0]]})                # Aero + Sap
-        t, b = spell(flags3=0x20, power=37), spell(effect=0x30, flags3=0x90, power=8)   # BNW's Air Blast
+        t, b = spell(flags3=0x20, power=37), spell(effect=0x30, flags3=0x90, power=8)   # a mod's Air Blast
         new, funcs = run(p, t, row(1, sv="37"), b)
         self.assertEqual(funcs, [[33, 2, 2, 50], [9, 16, 0, 0]])
         self.assertEqual(new["standard_value"], "8")
@@ -95,12 +95,12 @@ class Fractions(unittest.TestCase):
 class MpBit(unittest.TestCase):
     def test_hp_damage_becomes_mp(self):
         p = porter({1: [[3, 1, 0, 0]]})
-        new, funcs = run(p, spell(power=20), row(1, sv="20"), spell(flags2=0x80, power=5))    # BNW's Purge
+        new, funcs = run(p, spell(power=20), row(1, sv="20"), spell(flags2=0x80, power=5))    # a mod's Purge
         self.assertEqual(funcs, [[3, 2, 0, 0]])
 
     def test_drain_and_heal(self):
         p = porter({1: [[69, 1, 0, 0], [13, 1, 100, 2]], 2: [[1, 2, 2, 0], [12, 7, 0, 0]]})
-        _, funcs = run(p, spell(), row(1), spell(flags2=0x80))         # BNW's Leech without its effect
+        _, funcs = run(p, spell(), row(1), spell(flags2=0x80))         # a mod's Leech without its effect
         self.assertEqual(funcs[0], [69, 2, 0, 0])
         _, funcs = run(p, spell(flags3=0x01), row(2), spell(flags2=0x80, flags3=0x01))
         self.assertEqual(funcs[0], [1, 2, 3, 0])
@@ -119,14 +119,14 @@ class Programs(unittest.TestCase):
 
     def test_level_program_leaves_with_the_level_flag(self):
         p = porter({1: [[3, 1, 0, 0]]}, self.IMPL, self.PROGS)
-        t, b = spell(flags3=0x40, power=66), spell(flags3=0x20, power=48)      # L.4 Flare -> BNW's Black Omen
+        t, b = spell(flags3=0x40, power=66), spell(flags3=0x20, power=48)      # L.4 Flare -> a mod's Black Omen
         new, funcs = run(p, t, row(1, "LEVEL4", "66"), b)
         self.assertEqual(new["process_prog"], "None")
         self.assertEqual(funcs, [[3, 1, 0, 0]])
 
     def test_dischord_and_its_boss_immunity_leave(self):
         p = porter({1: [[23, 0, 0, 0], [10, 2017, 0, 0]]}, self.IMPL, self.PROGS)
-        new, funcs = run(p, spell(effect=0x1F), row(1, "DISCHORD", boss="1"), spell())   # BNW's Discord
+        new, funcs = run(p, spell(effect=0x1F), row(1, "DISCHORD", boss="1"), spell())   # a mod's Discord
         self.assertEqual((new["process_prog"], new["invalid_boss"]), ("None", "0"))
         self.assertEqual(funcs, [[10, 2017, 0, 0]])
 
@@ -139,7 +139,7 @@ class Programs(unittest.TestCase):
 
     def test_fixed_damage_on_a_group_keeps_the_template(self):
         p = porter({1: [[3, 1, 0, 0]]}, self.IMPL, self.PROGS, fixed={0x1A: 50})
-        t, b = spell(power=200), spell(effect=0x1A, power=200, targets=0x6E)     # BNW's ability 160 (SNES 159)
+        t, b = spell(power=200), spell(effect=0x1A, power=200, targets=0x6E)     # a mod's ability 160 (SNES 159)
         new, funcs = run(p, t, row(1, sv="200"), b)
         self.assertEqual((new["process_prog"], new["standard_value"]), ("None", "200"))
         self.assertEqual(funcs, [[3, 1, 0, 0]])
@@ -152,7 +152,7 @@ class Programs(unittest.TestCase):
 
     def test_level_flag_beside_an_effect_keeps_the_program(self):
         p = porter({1: [[23, 0, 0, 0]]}, self.IMPL, self.PROGS | {"GOLEM"})
-        t, b = spell(effect=0x11, flags3=0x20), spell(effect=0x11, flags3=0x60)   # BNW's Golem
+        t, b = spell(effect=0x11, flags3=0x20), spell(effect=0x11, flags3=0x60)   # a mod's Golem
         new, funcs = run(p, t, row(1, "GOLEM"), b)
         self.assertEqual(new["process_prog"], "GOLEM")
         self.assertEqual(funcs, [[23, 0, 0, 0]])
@@ -175,7 +175,7 @@ class Programs(unittest.TestCase):
 class XZone(unittest.TestCase):
     def test_death_without_x_zone(self):
         p = porter({1: [[9, 68, 0, 0]]})
-        _, funcs = run(p, spell(effect=0x23), row(1), spell())        # BNW's Snare
+        _, funcs = run(p, spell(effect=0x23), row(1), spell())        # a mod's Snare
         self.assertEqual(funcs, [[9, 5, 0, 0]])
 
 
@@ -186,7 +186,7 @@ class Vanilla(unittest.TestCase):
         self.assertEqual(PS.power_token("data_b", "12", 49), "power/4")
         self.assertEqual(PS.power_token("data_b", "12", 0), "12")
         self.assertEqual(PS.power_value("power/4", 25), "6")   # Leech, Bedevil
-        self.assertEqual(PS.power_value("power/4", 75), "18")  # BNW's Empowerer
+        self.assertEqual(PS.power_value("power/4", 75), "18")  # a mod's Empowerer
         self.assertEqual(PS.power_value("3", 75), "3")
 
     def test_learned_programs(self):

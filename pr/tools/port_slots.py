@@ -24,6 +24,7 @@ The reel layout and the de-rigging are code (plugin SlotRules.cs).
 """
 import ff6snes as S
 import idmap as M
+import profiles
 
 SEVENS_FOES, SEVENS_PARTY, LOSING = 216, 215, 210
 LIFE, CURE, CURE3 = 34, 31, 33
@@ -35,13 +36,13 @@ def fsig(sp, gid):
     return [list(f) for f in port_spells.fsig(sp.fg, gid)]
 
 
-def port(van, bnw, tables, sp, log, profile=None):
+def port(van, mod, tables, sp, log, profile=None):
     changed = {"ability": set()}
     jackpot = getattr(profile, "slot_jackpot", None)
     if jackpot is None:
         return changed
     ab, vab = sp.ab, sp.vab
-    spell = {s.id: s for s in S.spells(bnw)}[jackpot]
+    spell = {s.id: s for s in S.spells(mod)}[jackpot]
 
     def setv(aid, col, val):
         row = ab.rows[aid]
@@ -65,18 +66,18 @@ def port(van, bnw, tables, sp, log, profile=None):
     # 215 and 216 share one name key (MSG_MAGIC_NAME_144): Jackpot gets its own
     own, other = sp.content_by_ability.get(SEVENS_FOES), sp.content_by_ability.get(SEVENS_PARTY)
     if own and other and own["mes_id_name"] == other["mes_id_name"]:
-        own["mes_id_name"] = f"MSG_BNW_MAGIC_NAME_{SEVENS_FOES}"
+        own["mes_id_name"] = f"MSG_{profiles.KEY_TAG}_MAGIC_NAME_{SEVENS_FOES}"
         sp.changed["content"].add(int(own["id"]))
     sp.set_text(SEVENS_FOES, SEVENS_FOES, spell.name, "Cures HP and revives allies")
     # 7-7-Bar: a losing spin
     for col, val in loser.items():
         if col not in COPY_SKIP:
             setv(SEVENS_PARTY, col, val)
-    lose_name = {s.id: s.name for s in S.spells(bnw)}.get(254)  # SNES 254: Lagomorph / Go Fish
+    lose_name = {s.id: s.name for s in S.spells(mod)}.get(254)  # SNES 254: Lagomorph / Go Fish
     sp.set_text(SEVENS_PARTY, LOSING, lose_name, None)
     log(f"slot: 7-7-7 -> {spell.name} (ability {SEVENS_FOES}: power {spell.power}, functions {funcs}); "
         f"7-7-Bar -> the losing spin (ability {SEVENS_PARTY} = {LOSING})")
-    for name, ids in bar_espers(van, bnw, tables, sp, log).items():
+    for name, ids in bar_espers(van, mod, tables, sp, log).items():
         changed.setdefault(name, set()).update(ids)
     return changed
 
@@ -85,9 +86,9 @@ BAR_ROLL = 0x0237DC   # C2/37DC: Bar-Bar-Bar's esper roll
 BAR_GROUP = 9         # ability_random_group of PR ability 214 (function 46)
 
 
-def bar_espers(van, bnw, tables, sp, log):
+def bar_espers(van, mod, tables, sp, log):
     import prdata as P
-    code = bnw.b(BAR_ROLL, 9)
+    code = mod.b(BAR_ROLL, 9)
     if not (code[0] == 0xA9 and code[2] == 0x20 and code[5:7] == b"\x18\x69" and code[8] == 0x60):
         return {}  # not a mod's plain "random(n) + base": leave the PR's list
     count, base = code[1], code[7]

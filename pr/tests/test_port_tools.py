@@ -1,7 +1,7 @@
 """port_tools: a tool that casts a spell takes the spell's accuracy, and 255 when the spell can't miss
 (content flag 1). An item has no content flags, so CalcExecuteFF6.MagicExecution would roll the
 spell's accuracy against the target's magic evasion: a mod's Mana Battery (accuracy 100) missed
-allies, shown as "0 MP" (Deck, BNW, 2026-12-16 and 12-18). Offline, seconds; the check against a
+allies, shown as "0 MP" (Deck, 2026-12-16 and 12-18). Offline, seconds; the check against a
 ported mod's tables skips without them (FF6PR_PORT_MASTER = a port's .../Serial/Data/Master).
 
     .venv/Scripts/python -m unittest tests.test_port_tools -v
@@ -65,9 +65,9 @@ def rows(name):
 
 @unittest.skipUnless(os.path.exists(os.path.join(MASTER, "ability.csv")) and _vanilla(), "no ported tables")
 class PortedMod(unittest.TestCase):
-    """BNW's Defibrillator and Mana Battery spells (SNES 154/155 -> PR abilities 155/156) can't miss."""
+    """A mod's Defibrillator and Mana Battery spells (SNES 154/155 -> PR abilities 155/156) can't miss."""
 
-    def test_bnw_tool_spells(self):
+    def test_mod_tool_spells(self):
         tables = {"content_flag_group": rows("content_flag_group")}
         ab = {r["id"]: r for r in rows("ability")}
         for k in ("155", "156"):
