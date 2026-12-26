@@ -24,4 +24,12 @@ namespace PrKit
         static partial void EnableForGame(Harmony h) => Ff5.TaughtAbilities.Enable(h);
     }
 }
+
+namespace PrKit.Events
+{
+    public static partial class SnesEventRunner
+    {
+        static partial void EnableForGame(Harmony h, Func<bool> loaded) => SnesEventPrHost.StartJobs = Ff5.StartingJobs.Apply;
+    }
+}
 #endif

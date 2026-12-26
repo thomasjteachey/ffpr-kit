@@ -10,7 +10,7 @@ namespace PrKit.Events
     // battles, warps, party). tools/event_vm_compare.py compares that trace with the real SNES running the same
     // event. For players, SnesEventHost loads an installed port's package and turns the trigger router on; the story
     // state goes with each save (Persist).
-    public static class SnesEventRunner
+    public static partial class SnesEventRunner
     {
         public static SnesEventDialect Dialect;
         public static SnesEventPackage Package;
@@ -134,6 +134,8 @@ namespace PrKit.Events
         // the kit's own script commands (SysCall "KIT:...") that the package's PR ops use (the porter's translation of
         // tiles, shops, unequips, timers, parties, level averages), answered while a package is loaded. A timer's expiry event runs on the VM:
         // the package writes its script as "snesev:<event address>".
+        static partial void EnableForGame(HarmonyLib.Harmony h, Func<bool> loaded);   // a game's own (its folder's PortHosts.cs)
+
         static void EnableScriptCommands(HarmonyLib.Harmony h)
         {
             if (commands) return;
@@ -148,9 +150,7 @@ namespace PrKit.Events
 #if FF5_BUILD || FF6_BUILD
             FieldShops.Enable(h, loaded);
 #endif
-#if FF6_BUILD
-            PrKit.Ff6.EventCommands.Enable(h, loaded);
-#endif
+            EnableForGame(h, loaded);
             // test runs (snesev positions on): where everyone stands once a waited object queue is done, for the SNES
             // comparison (tools/event_vm_compare.py); the argument is the SNES address the event goes on at
             SysCalls.Register(h, PositionMark, (args, mc) =>
@@ -181,8 +181,14 @@ namespace PrKit.Events
         {
             var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
             if (fc?.player == null) return null;
+            return CellOf(fc, fc.player.transform.position);
+        }
+
+        // the tilemap cell of a place on the field
+        internal static (int X, int Y) CellOf(Last.Map.FieldController fc, UnityEngine.Vector3 at)
+        {
             var (ox, oy) = Origin(fc);
-            var c = fc.ConvertWorldPositionToCellPosition(fc.player.transform.position);
+            var c = fc.ConvertWorldPositionToCellPosition(at);
             return (UnityEngine.Mathf.FloorToInt(c.x + 0.5f) + ox, UnityEngine.Mathf.FloorToInt(c.y + 0.5f) + oy);
         }
 
@@ -195,8 +201,8 @@ namespace PrKit.Events
             var (ox, oy) = Origin(fc);   // FF IV's map data has no range: its cells count from 0, 0
             string Cell(UnityEngine.Vector3 w)
             {
-                var c = fc.ConvertWorldPositionToCellPosition(w);
-                return $"{UnityEngine.Mathf.FloorToInt(c.x + 0.5f) + ox},{UnityEngine.Mathf.FloorToInt(c.y + 0.5f) + oy}";
+                var (x, y) = CellOf(fc, w);
+                return $"{x},{y}";
             }
             var sb = new System.Text.StringBuilder($"o@{ox},{oy} ");   // the origin added (the map range's corner)
             if (fc.player != null) sb.Append("p@").Append(Cell(fc.player.transform.position));

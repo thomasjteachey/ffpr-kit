@@ -19,7 +19,7 @@ namespace PrKit
         const string SnesCounterKey = "prkit.encounterFrequency.snesCounter";
         const int Never = int.MaxValue;   // a threshold no step reaches
         static MethodInfo step;
-        static PropertyInfo encounterMonitor;
+        internal static readonly PropertyInfo EncountMonitor = AccessTools.Property(typeof(FootMonitoring), "encountMonitor");
         static Harmony owner;
         static Func<bool> everyStep;
         static bool counterChecked, snesCounter, forcingEncounter;
@@ -60,9 +60,8 @@ namespace PrKit
             owner = harmony;
             everyStep = forceEveryStep;
             if (rate != null) AppDomain.CurrentDomain.SetData(RateKey, rate);
-            encounterMonitor = AccessTools.Property(typeof(FootMonitoring), "encountMonitor");
             var method = AccessTools.Method(typeof(FootMonitoring), "ImmediatelyBeforeMoveingAction");
-            if (encounterMonitor == null || !Hooks.Patch(harmony, method, typeof(RandomEncounterFrequency),
+            if (EncountMonitor == null || !Hooks.Patch(harmony, method, typeof(RandomEncounterFrequency),
                 prefix: nameof(BeforeStep), priority: Priority.First, finalizer: nameof(AfterStep))) return false;
             step = method;
             if (everyStep != null)
@@ -137,8 +136,8 @@ namespace PrKit
             }
         }
 
-        static EncounterLot LotOf(FootMonitoring foot) =>
-            (encounterMonitor.GetValue(foot) as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)?.TryCast<EncounterLot>();
+        internal static EncounterLot LotOf(FootMonitoring foot) =>
+            (EncountMonitor?.GetValue(foot) as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)?.TryCast<EncounterLot>();
 
         public static void BeforeStep(FootMonitoring __instance, out (EncounterLot Lot, int Original, int Scaled, int SavedProgress) __state)
         {

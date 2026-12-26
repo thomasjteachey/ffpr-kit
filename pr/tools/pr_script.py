@@ -89,14 +89,14 @@ def load(name):
     return json.load(open(path(name), encoding="utf-8"))
 
 
-def op(mnemonic, i=(), s=(), r=(), label="", kind=1):
+def op(mnemonic, i=(), s=(), r=(), label="", kind=1, comment=""):
     """One instruction. A jump target in `i` may be "@name": the index of label(name) in the
     same block (resolved by append/hook)."""
     iv = list(i) + [0] * (8 - len(i))
     sv = list(s) + [""] * (8 - len(s))
     rv = list(r) + [0] * (8 - len(r))
     return {"label": label, "mnemonic": mnemonic, "operands": {"iValues": iv, "rValues": rv, "sValues": sv},
-            "type": kind, "comment": ""}
+            "type": kind, "comment": comment}
 
 
 def label(name, kind=1):

@@ -120,12 +120,7 @@ namespace PrKit.Events
         public static bool Loaded => Hosting && loading == null && SnesEventRunner.Package != null;
 
         // the Magicite folders that hold a port's package
-        static string[] Find()
-        {
-            var dir = MagiciteDir.ImportDir;
-            if (!Directory.Exists(dir)) return Array.Empty<string>();
-            return Directory.GetDirectories(dir).Where(f => File.Exists(Path.Combine(f, PackageFile))).OrderBy(f => f).ToArray();
-        }
+        static string[] Find() => PortData.FoldersWith(PackageFile);
 
         // off the main thread: JSON only, nothing of the game's
         static (SnesEventDialect, SnesEventPackage, string) Read(string folder)

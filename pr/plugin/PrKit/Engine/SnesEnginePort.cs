@@ -38,11 +38,8 @@ namespace PrKit.Engine
             harmony = h;
             Harness.Register("snesengine", Command,
                 "snesengine [status] | load <folder> | run <routine> name=value ... : the port's own battle-engine routines on the kit's 65816 core");
-            var dir = MagiciteDir.ImportDir;
-            var found = Directory.Exists(dir)
-                ? Directory.GetDirectories(dir).Where(f => File.Exists(Path.Combine(f, PackageFile))).OrderBy(f => f).ToArray()
-                : Array.Empty<string>();
-            if (found.Length == 0) { State = "no port engine package in " + dir; started = false; return; }   // Start may look again
+            var found = PortData.FoldersWith(PackageFile);
+            if (found.Length == 0) { State = "no port engine package in " + MagiciteDir.ImportDir; started = false; return; }   // Start may look again
             if (found.Length > 1) { State = "several ports' engine packages, none run"; Kit.Warn("[snesengine] " + State); return; }
             // the plugin that ships the port hosts it (PortClaim); another copy only when none does
             var turn = PortClaim.Check(found[0], () => Start(h), out string why);

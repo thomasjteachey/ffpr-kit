@@ -101,14 +101,6 @@ def hooks(mod_data, van_data, banks, tables=(), mapper=None):
     return long_hooks(mod, van, banks) + table_hooks(mod, van, tables)
 
 
-def load_classes(path):
-    """A mod's classification file: {"mod", "match": [globs of port/mod names], "hooks": {address: row}} where a row
-    is {"status": "ported", "by": "<port file>#<json key>" (or a list; the port must ship a non-empty value),
-    "what", "proof" (what showed it works, if anything did)} or {"status": "not ported", "what", "reason"}."""
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-
 def known_limits(doc):
     """Markdown bullets of a classification file's rows that aren't fully ported (a release's "Known limits"):
     the partly ported first."""
