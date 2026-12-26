@@ -31,7 +31,8 @@ DUMP = "\n".join(
     method(0x100, "public virtual void Engine() { }", " Slot: 4") +
     method(0x140, "public void Helped() { }") +
     method(0x180, "public void Grouped() { }") +
-    method(0x1C0, "public void Unread() { }"))
+    method(0x1C0, "public void Unread() { }") +
+    method(0x240, "public void Theirs() { }"))
 
 RULES = """namespace PrKit
 {
@@ -166,12 +167,14 @@ class Check(unittest.TestCase):
         self.assertIn("2 to settle", out)
 
     def test_a_run_shows_what_the_reading_missed(self):
+        rows = [("Called", "prmod.x"), ("Helped", "prkit.x"), ("Unread", "prmod.x"), ("Theirs", "other.plugin")]
         log = write(os.path.join(self.dir.name, "LogOutput.log"), "\n".join(
-            f"[Info   :Mod] [hooks] Game.UI.Menu::{name} prkit.mod" for name in ("Called", "Helped", "Unread")))
+            f"[Info   :Mod] [hooks] Game.UI.Menu::{name} {owner}" for name, owner in rows))
         code, out = self.run_tool("--patched", log)
-        self.assertIn("the run patched 3 methods; 2 of the", out)
+        self.assertIn("the run patched 4 methods; 2 of the", out)
         self.assertIn("patched in the run, not read from the source (1):", out)
-        self.assertIn("Game.UI.Menu.Unread (prkit.mod)", out)
+        self.assertIn("Game.UI.Menu.Unread (prmod.x)", out)
+        self.assertIn("another plugin's patches (1): Game.UI.Menu.Theirs (other.plugin)", out)
         self.assertIn("3 to settle", out)
 
 

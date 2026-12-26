@@ -29,8 +29,9 @@ to) is only named (--all checks those too). The source can't show every branch: 
 A comment "hook-audit: <why>" on the patch call's line or the 3 lines above accepts a finding. Exit 1 if any is left.
 
 To check the reading itself: run the game with the mod, give the harness the command `hooks` once (it logs every method
-Harmony really patched), and pass that log as --patched. A game method patched in the run that no patch call here names
-is left to settle: the source wrote it in a way hook_scan.py doesn't read."""
+Harmony really patched), and pass that log as --patched. A game method the mod patched in the run that no patch call
+here names is left to settle: the source wrote it in a way hook_scan.py doesn't read. Other plugins' patches in the
+same run are only listed."""
 import argparse
 import bisect
 import collections
@@ -213,23 +214,34 @@ def patched_methods(lines):
 
 
 def compare(dump, patched, targets, log=print):
-    """A run's real patches against the ones read from the source -> how many the reading missed."""
+    """A run's real patches against the ones read from the source -> how many the reading missed.
+
+    A method nothing read names is missed when its Harmony owner is one this mod's matched hooks use, or the kit's
+    ("prkit."); any other owner is another plugin's (Magicite, BepInEx) and only listed."""
     read = {(e[0], e[1]) for t in targets for e in t.entries}
-    ran, missed, other = set(), [], []
+    ran, ours, unmatched, other = set(), set(), [], []
     for type_name, method, owners in patched:
+        who = set(filter(None, owners.strip().split(",")))
         classes = dump.find_classes(type_name.replace("+", "."))
         keys = {(e[0], e[1]) for c in classes for e in dump.methods(c, method)}
+        row = f"{type_name}.{method} ({owners})"
         if not keys:
-            other.append(f"{type_name}.{method} ({owners})")
+            other.append(row)
         elif keys & read:
             ran |= keys & read
+            ours |= who
         else:
-            missed.append(f"{type_name}.{method} ({owners})")
+            unmatched.append((row, who))
+    missed = [row for row, who in unmatched
+              if not ours or not who or who & ours or any(o.startswith("prkit.") for o in who)]
+    theirs = [row for row, _ in unmatched if row not in missed]
     log(f"the run patched {len(patched)} methods; {len(ran)} of the {len(read)} read from the source were among them")
     if missed:
         log(f"patched in the run, not read from the source ({len(missed)}):")
         for row in missed:
             log(f"  {row}")
+    if theirs:
+        log(f"another plugin's patches ({len(theirs)}): " + ", ".join(theirs))
     if other:
         log(f"patched in the run, not a method of the game ({len(other)}): " + ", ".join(other))
     if read - ran:
