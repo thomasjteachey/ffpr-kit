@@ -407,8 +407,8 @@ class Port(SnesPort):
         self.log(f"monster: {len(t.changed)} rows")
 
     def port_pictures(self, van, mod, pid):
-        """A monster the mod draws with another one's picture (Career Day's portal boss) takes that one's PR picture.
-        Its own SNES colors have no place in the PR."""
+        """A monster the mod draws with another one's picture (a boss put in an old one's slot) takes that one's PR
+        picture. Its own SNES colors have no place in the PR."""
         t, base = self.mm.table("monster"), self.gd.table("monster")
         done = self.report.setdefault("monster pictures", {})
         for v, m in zip(van, mod):
