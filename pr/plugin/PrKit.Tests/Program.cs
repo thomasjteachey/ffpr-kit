@@ -48,6 +48,7 @@ static class Program
         Test("Track: taken by the record, by a story bit, or not known", TrackChecks.Taken);
         Test("Track: the record's text, and a save without one", TrackChecks.RecordText);
         Test("Track: the reward command tells the record", TrackChecks.RewardCommand);
+        Test("Track: chests by their treasure flags, and every address", TrackChecks.Chests);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
         Test("event VM: an offer, a table by who is fit, amounts, words, a trigger's own writes", EventVmCommands);
@@ -67,6 +68,11 @@ static class Program
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
         Test("a port's reward rules: multiplied, capped, absent", PortRewardRules);
         Test("seed options: a typed value's spelling", FlagSpelling);
+        Test("multiworld: addresses, items by index", MultiworldChecks.Protocol);
+        Test("multiworld: the client against a room's server", MultiworldChecks.Client);
+        Test("multiworld: what a slot holds, read for a generator", MultiworldChecks.SlotReader);
+        Test("multiworld: a session (offline checks, busy game, older save, goal)", MultiworldChecks.Session);
+        Test("multiworld: the web host's room page", MultiworldChecks.WebRoom);
         Test("battle ledger: the ring keeps the newest rows", LedgerChecks.Ring);
         Test("battle ledger: CSV cells, columns and notes", LedgerChecks.Csv);
         Test("bug report: zip names, the file plan, a log's tail", LedgerChecks.BundlePlan);
