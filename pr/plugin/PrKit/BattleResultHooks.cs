@@ -63,25 +63,30 @@ namespace PrKit
     public static class BattleResultHooks
     {
         static BattleRewardMod policy;
-        static bool learningHook;
+        static bool learningHook, totalAtBuilder;
         static Func<Il2CppObjectBase, bool> isResult, isStatus;
         [ThreadStatic] static BattleRewardContext current;
 
         // this kit copy has a policy already (one plugin, one policy)
         public static bool Applied => policy != null;
 
-        // TResult: the game's result builder; TStatus: its level-up step (StatusUpProvider)
-        public static bool Apply<TResult, TStatus>(Harmony harmony, BattleRewardMod mod, int gilPriority = Priority.Normal)
+        // TResult: the game's result builder; TStatus: its level-up step (StatusUpProvider). experienceAtBuilder: this
+        // game copies BattleAddExpPlug.GetExp into the code that calls the builder (nothing calls the method), so
+        // ExperienceTotal is applied to the total as the builder gets it.
+        public static bool Apply<TResult, TStatus>(Harmony harmony, BattleRewardMod mod, int gilPriority = Priority.Normal,
+                                                   bool experienceAtBuilder = false)
             where TResult : Il2CppObjectBase where TStatus : Il2CppObjectBase
         {
             policy = mod ?? throw new ArgumentNullException(nameof(mod));
             isResult = Hooks.IsA<TResult>;
             isStatus = Hooks.IsA<TStatus>;
+            totalAtBuilder = experienceAtBuilder && mod.ExperienceTotal != null;
             var hooks = new HookGroup(harmony, typeof(BattleResultHooks), "battle rewards");
-            if (mod.Prepare != null)
+            if (mod.Prepare != null || totalAtBuilder)
                 hooks.Add(typeof(TResult), "Genelate", prefix: nameof(ResultPrefix),
                     postfix: nameof(ResultPostfix), finalizer: nameof(ResultCleanup));
-            if (mod.ExperienceTotal != null)
+            if (mod.ExperienceTotal != null && !totalAtBuilder)
+                // hook-audit: only where StartWinResult really calls it (FF VI); FF V passes experienceAtBuilder
                 hooks.Add(typeof(BattleAddExpPlug), "GetExp", postfix: nameof(ExperiencePostfix));
             if (mod.GilTotal != null)
                 hooks.Add(typeof(BattleAddExpPlug), "GetGil", postfix: nameof(GilPostfix), priority: gilPriority);
@@ -115,6 +120,8 @@ namespace PrKit
             if (!isResult(__instance)) return;
             try
             {
+                if (totalAtBuilder) expValue = policy.ExperienceTotal(expValue);
+                if (policy.Prepare == null) return;
                 var reward = new BattleRewardContext(targets, expValue, gilValue, battleSkillUpInformation);
                 reward.Completed = policy.Prepare(reward);
                 expValue = reward.Experience;

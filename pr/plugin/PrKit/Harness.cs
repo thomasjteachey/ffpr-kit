@@ -194,6 +194,7 @@ namespace PrKit
                     _ => null,
                 };
                 if (name == null) continue;
+                // hook-audit: nothing in FF IV to VI calls AnyKeyUp; the family is answered whole
                 try { h.Patch(m, prefix: new HarmonyMethod(typeof(Harness), name)); n++; }
                 catch (Exception e) { Kit.Warn($"[harness] {m.Name} not hooked: {e.Message}"); }
             }
