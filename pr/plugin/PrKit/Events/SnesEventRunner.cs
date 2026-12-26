@@ -20,6 +20,7 @@ namespace PrKit.Events
         static bool finishing;
 
         public static bool Busy => Vm != null && (Vm.Running || finishing);
+        public static event Action<int> EventBegan;   // an event of the package begins, by its number (SnesEventVm.Began)
 
         static int updated = -1;
 
@@ -341,12 +342,19 @@ namespace PrKit.Events
             Host.Room = room;
             if (room == null && (SnesEventRouter.Current() ?? Package.ByPrMap(MapScripts.MapId)) is { } hit && hit.SnesMap == snesMap) Host.Room = hit.Pr;
             Vm = new SnesEventVm(Dialect, Package, State, Host) { SnesMap = snesMap, Rng = Host.Rng };
+            Vm.Began = Began;
             foreach (var a in answers) Vm.Answers.Enqueue(a);
             Vm.Trace.Echo = l => Kit.Info("[snesev] " + l);
             Vm.Start(addr);
             if (Host.PositionMarks) Vm.Trace.Add("pos", "start " + Positions());
             finishing = true;
             return $"event {addr:X6} started on SNES map {snesMap}";
+        }
+
+        static void Began(int ev)
+        {
+            try { EventBegan?.Invoke(ev); }
+            catch (Exception e) { Hooks.WarnOnce("snesev-began", e); }
         }
 
         // end the VM's event (a test's hung scene): the VM stops, what gathered is dropped and its PR script ended
