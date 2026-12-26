@@ -1322,6 +1322,10 @@ every PR):
   `Report()` / `HiddenDrawing()` for tests. Don't hook `EffectReaction.End`: its native code throws at a battle's end,
   and through a managed hook that exception is logged as an error. To find a spell's bright layers: WC's `flashes_scan`
   check + `tools/flash_scan.py`.
+- A mod's own logo (2026-12-26): `TitlePicture.Install(harmony, png)` puts it on the title screen (any game: 1728x530, the
+  logo 986 wide in its middle), and in FF VI `Ff6.TitleDemoLogo.Install(harmony, letters, emblem)` in the title's demo, on
+  one 2048x1024 sheet each. The demo's letters are a stencil: an opaque sheet with clear holes, and the flames show through
+  the holes only, without a soft edge. `Ff6.TitleDemoColors` recolours the demo and leaves pictures named `logo_*` alone.
 - A mod's own cursor stops in a game menu (`PrKit/MenuKeys.cs`; BNW's esper screen: the name and EL rows around the
   spell list): `MenuKeys.Apply(harmony)` once; in the screen's input update `Begin()`, `Hide(key)` for keys your stop
   owns this frame, `Pressed(key)` to read them, `End()` in its postfix. When a press moves the hand between your stop
