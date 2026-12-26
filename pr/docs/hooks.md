@@ -216,9 +216,15 @@ Do not patch a method that takes a struct such as `KeyValuePair<EquipSlotType, O
 
 The highest-priority claim on a table owns it, and equal priorities keep registration order. Other claims report `Yielded`. Every write is checked against the native contents read before the first write, so a new owner never has to match an earlier owner's values. `Release` hands the table to the next claim or restores the native contents, and a released constant's hook abstains. `State` returns one claim's state and `Report` lists every claim. Source-built copies share one engine through an AppDomain command delegate that passes only BCL and Harmony types. A reader hook that fails to install reports `Failed` and leaves the game's own check in place.
 
+### Numbers written into the game's code
+
+`NativeLiterals.Set(method, original, value, count)` changes a number the compiler wrote into a method's machine code (`cmp ebx, 9999`). Neither the master data nor a Harmony hook reaches such a number: a postfix sees the result after the limit was applied. The method's extent comes from the DLL's own unwind table. If the number doesn't stand there exactly `count` times, nothing changes and the answer says why. A later `Set` moves the same places to another number. Call it at load, not while the method runs.
+
+`HitLimit.Set(max)` (FF6) uses it for the most one hit or heal can do. The `MAX_HIT_VALUE` constant in the data changes nothing by itself: 9999 stands in the calculators for physical hits, spells and percent damage, Throw, the Dice weapons, the Super Ball and fixed heals, and in the number shown for a heal. It changes all of them or none, and sets `BattleCalcRules.MaxValue`, which `BattleCalcs` and `SnesHpAmountCap` keep to. The mod passes its own limit (T-Edition: 32000, from its `MAX_HIT_VALUE`). A number of five digits also needs more digit slots in the damage prefab (T-Edition's `TedDamageDigits`).
+
 ### FF6 HP-based amounts
 
-`SnesHpAmountCap.Apply(harmony, on, log)` keeps an attack or heal worth a unit's HP (functions 32-34: Pearl Wind, Exploder, Life) at 9999 at most, as on the SNES. The native functions have no cap, so a monster with more HP than that could take or give all of it at once. It hooks `BaseValueFixedHPFunction.Calc`, before the `BattleCalcs` sites.
+`SnesHpAmountCap.Apply(harmony, on, log)` keeps an attack or heal worth a unit's HP (functions 32-34: Pearl Wind, Exploder, Life) at 9999 at most, as on the SNES (or at the mod's own `HitLimit`). The native functions have no cap, so a monster with more HP than that could take or give all of it at once. It hooks `BaseValueFixedHPFunction.Calc`, before the `BattleCalcs` sites.
 
 `SnesUndeadAbsorb.Apply(harmony, on, log)` lets a monster's heal on an undead monster that absorbs the heal's element heal it. The SNES flips heal and damage twice there. The game's `IsReverseRecovery` skips the undead flip between monsters, so only the absorb flip is left and the heal hurts. Heals cast by the party already get both.
 

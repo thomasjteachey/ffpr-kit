@@ -194,7 +194,7 @@ namespace PrKit
             return field == null ? IntPtr.Zero : (IntPtr)field.GetValue(null);
         }
 
-        static unsafe IntPtr NativeCode(MethodBase method)
+        internal static unsafe IntPtr NativeCode(MethodBase method)
         {
             var info = MethodInfoPtr(method);
             return info == IntPtr.Zero ? IntPtr.Zero : *(IntPtr*)info;
