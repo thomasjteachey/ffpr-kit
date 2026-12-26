@@ -118,6 +118,10 @@ namespace PrKit.Events
         public readonly Queue<int> Answers = new Queue<int>();
         // the texts of the NPC whose case list started this run (SnesEventPackage.Entry.NpcList; SnesEventArg.NpcList)
         public int[] NpcList = Array.Empty<int>();
+        // a mod's own reward command ran, for this slot of its reward table, at this address (a randomizer's checks: PortTrack)
+        public Action<int, int> Rewarded;
+        // a dialogue line is shown (its number in the package's Dialog)
+        public Action<int> Said;
         readonly Stack<Frame> stack = new Stack<Frame>();
         readonly HashSet<int> toggledOff = new HashSet<int>();   // objects a "toggle" action hid in this run
         bool dark;                                               // a "fade_toggle" faded the screen out
@@ -654,6 +658,7 @@ namespace PrKit.Events
                 case "unsupported":
                     if ((Host as ISnesEventMirror)?.Mirror(this, ins) == true) Trace.Add("pr", $"{ins.Name} at {ins.Addr:X6}");
                     else Trace.Add("unsupported", $"{ins.Code:X2} {ins.Name} at {ins.Addr:X6}");
+                    if (ins.Name == "reward") Rewarded?.Invoke(ins.Arg("slot"), ins.Addr);
                     Next(ins);
                     return;
                 case "yield":
@@ -709,8 +714,7 @@ namespace PrKit.Events
             switch (ins.Prim)
             {
                 case "message":
-                    LastDialog = ins.Arg("dlg") & d.DialogMask;
-                    Trace.Add("line", LastDialog.ToString());
+                    Told(ins.Arg("dlg"));
                     break;
                 case "item": Trace.Add("item", (ins.Name.EndsWith("remove") ? "-" : "+") + ins.Arg("item")); break;
                 case "gil": Trace.Add("gil", (ins.Name.EndsWith("remove") ? "-" : "+") + ins.Arg("gil")); break;
@@ -749,11 +753,17 @@ namespace PrKit.Events
             else After(ins, null);
         }
 
-        // a line by a command that isn't a message's own
-        void Say(SnesEventInstr ins, int line)
+        void Told(int line)
         {
             LastDialog = line & Dialect.DialogMask;
             Trace.Add("line", LastDialog.ToString());
+            Said?.Invoke(LastDialog);
+        }
+
+        // a line by a command that isn't a message's own
+        void Say(SnesEventInstr ins, int line)
+        {
+            Told(line);
             ins.Args["dlg"] = line;
             ins.Prim = "message";
             Host.Run(this, ins);

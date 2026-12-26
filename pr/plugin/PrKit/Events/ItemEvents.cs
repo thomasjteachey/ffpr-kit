@@ -82,10 +82,17 @@ namespace PrKit.Events
         static Last.Data.Master.Script ScriptOf(int content)
         {
             var mm = Last.Data.Master.MasterManager.Instance;
-            var c = mm?.GetData<Last.Data.Master.Content>(content);
-            var item = c != null ? mm.GetData<Last.Data.Master.Item>(c.TypeValue) : null;
-            var g = item != null && item.MenuFunctionGroupId > 0 ? mm.GetData<Last.Data.Master.FunctionGroup>(item.MenuFunctionGroupId) : null;
+            int group = MenuFunctionOf(content);
+            var g = group > 0 ? mm.GetData<Last.Data.Master.FunctionGroup>(group) : null;
             return g != null ? mm.GetData<Last.Data.Master.Script>(g.Function1Value1) : null;
+        }
+
+        // the function group an item runs from the menu, or 0
+        internal static int MenuFunctionOf(int content)
+        {
+            var mm = Last.Data.Master.MasterManager.Instance;
+            var c = mm?.GetData<Last.Data.Master.Content>(content);
+            return (c != null ? mm.GetData<Last.Data.Master.Item>(c.TypeValue) : null)?.MenuFunctionGroupId ?? 0;
         }
 
         static string Use(string arg)

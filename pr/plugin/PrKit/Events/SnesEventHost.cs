@@ -77,6 +77,7 @@ namespace PrKit.Events
                 }
                 Folder = found[0];
                 SnesEventRunner.Persist(h);
+                PortTrack.Persist(h);
                 string folder = Folder;
                 clock = System.Diagnostics.Stopwatch.StartNew();
                 loading = Task.Run(() => Read(folder));
