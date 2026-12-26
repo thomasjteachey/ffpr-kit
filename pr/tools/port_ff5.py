@@ -38,6 +38,7 @@ from snes_basedata import fact  # noqa: E402
 from snes_port import PR_ROOT, SnesPort, a_an, clean, pr_plain, readable, with_icon  # noqa: E402
 
 SPELL_TRUST = 6.0       # spells past the offset run need this id-map score to be ported
+SPELL_PRICES = 0xA0     # the spells a magic shop can sell: every kind the menu lists, blue magic ($82-$9F) last
 LEARN = "KIT:learn"       # the kit's SysCall that teaches abilities by content (PrKit/LearnAbility.cs)
 BITS = "KIT:snesev_bits"  # the kit's SysCall that sets event VM bits (PrKit/Events/SnesEventRunner.cs)
 GET = "KIT:get"           # the kit's SysCall that gives a chain's first content the party lacks (PrKit/GiveFirst.cs)
@@ -336,6 +337,26 @@ class Port(SnesPort):
 
     def port_spells(self):
         self.port_spell_rows()
+        self.port_spell_prices()
+
+    def mod_price(self, table, i):
+        """Entry i of a price table of the mod's own (ff5_mod_code), in gil."""
+        at = (table & 0x3FFFFF) + 2 * i
+        return F5.price(self.mod.data[at] | self.mod.data[at + 1] << 8)
+
+    def port_spell_prices(self):
+        """What a magic shop asks for each spell, when the mod has a price table of its own (ff5_mod_code.spell_prices)."""
+        import ff5_mod_code as MC
+        table, t, n = MC.spell_prices(self.mod.data, self.van.data), self.mm.table("ability"), 0
+        if table is None:
+            return
+        for s in self.mod.spells()[:SPELL_PRICES]:
+            pid, price = self.ability_of_spell(s.id), self.mod_price(table, s.id)
+            if pid in t.rows and int(t[pid]["buy"]) != price:
+                t.set(pid, "buy", price)
+                n += 1
+        self.report["spell_prices"] = n
+        self.log(f"spell prices: {n} of the mod's own")
 
     def port_monsters(self):
         van, mod = self.van.monsters(), self.mod.monsters()
@@ -464,7 +485,7 @@ class Port(SnesPort):
         """Use the seed's buy price for unchanged stock when the seed reprices the underlying item."""
         products = self.mm.table("product")
         contents = self.gd.table("content").rows
-        kinds = {"1": "item", "2": "weapon", "3": "armor"}
+        kinds = {"1": "item", "2": "weapon", "3": "armor", "4": "ability"}
         for pid, product in products.rows.items():
             if product["group_id"] == "0" or product["coefficient"] == "0":
                 continue
@@ -525,10 +546,7 @@ class Port(SnesPort):
             else:
                 c = None
         if c is not None:
-            price = 0
-            if sells.get("prices") is not None:
-                a = (sells["prices"] & 0x3FFFFF) + 2 * sid
-                price = F5.price(self.mod.data[a] | self.mod.data[a + 1] << 8)
+            price = self.mod_price(sells["prices"], sid) if sells.get("prices") is not None else 0
             items, ct = self.mm.table("item"), self.mm.table("content")
             iid = items.add({"buy": price, "sell": 0, "sales_not_possible": 1, "menu_function_group_id": 0,
                              "battle_function_group_id": 0, "drink_flag": 0, "throw_flag": 0}, copy_of=self.STAND_IN_OF)
