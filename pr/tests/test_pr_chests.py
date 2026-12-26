@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
 import pr_chests as PC  # noqa: E402
@@ -66,6 +67,35 @@ class DeletedChests(unittest.TestCase):
         bc = {k: chest for k in (kept, moved_to, (next(iter(C.MOVED_MAPS)), 5, 5))}
         flags = {k: [{}] for k in vc if k != (9, 9, 9)}     # (9, 9, 9): no PR chest
         self.assertEqual(C.deleted_chests(vc, bc, flags, {moved_to: moved_from}), [gone])
+
+
+class MatchFlags(unittest.TestCase):
+    """Which PR chest is which SNES chest (port_chests.match_flags), on a room of two chests."""
+    HERE, COPY = (1, 20, 20), (2, 20, 20)        # one treasure bit: map 2 holds a second copy of map 1's room
+
+    def match(self, changed, overrides=None):
+        import idmap as M
+        import port_chests as C
+        ents = [{"file": "a/r/x.json", "group": "g", "obj": i, "x": 16 * at, "y": 16 * at, "script": 0, "flag": 50 + i,
+                 "key": ("content", M.default_item(i))} for i, at in enumerate((10, 20))]
+        chest = {"type": C.ITEM, "size": (32, 32), "id": 9999}     # an id no area lists
+        vanilla = {(1, 10, 10): dict(chest, map=1, x=10, y=10, contents=0, bit=7),
+                   self.HERE: dict(chest, map=1, x=20, y=20, contents=1, bit=8),
+                   self.COPY: dict(chest, map=2, x=20, y=20, contents=1, bit=8)}
+        with mock.patch.multiple(C, pr_chests=lambda: ents, _flags=lambda e: e, miab_scripts=dict,
+                                 pr_size=lambda d: None), \
+                mock.patch.object(M, "item_content", M.item), mock.patch.dict(M.ITEM_OVERRIDES, overrides or {}):
+            out = C.match_flags(vanilla, changed=changed)
+            self.assertEqual(M.ITEM_OVERRIDES, overrides or {})
+        return {k: [e["flag"] for e in v] for k, v in out.items()}
+
+    def test_a_changed_copy_takes_the_chest(self):
+        self.assertEqual(self.match(set()), {(1, 10, 10): [50], self.HERE: [51]})
+        self.assertEqual(self.match({self.COPY}), {(1, 10, 10): [50], self.COPY: [51]})
+        self.assertEqual(self.match({self.COPY, self.HERE}), {(1, 10, 10): [50], self.HERE: [51]})
+
+    def test_a_mods_item_numbering_changes_nothing(self):
+        self.assertEqual(self.match(set(), {0: ("armor", 9), 1: None}), {(1, 10, 10): [50], self.HERE: [51]})
 
 
 if __name__ == "__main__":
