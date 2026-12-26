@@ -29,6 +29,9 @@ namespace PrKit.Multiworld
         public int ItemsHandling = 7;              // others' items, our own, our starting inventory
         public string[] Tags = Array.Empty<string>();
         public bool WantSlotData;                  // ask for the slot's own data (SlotData), for a mod that has no patch file
+        // asks where the server is now, before each try to connect (a hosted room that slept can wake at another port);
+        // the port it had stands when the answer doesn't come. Null: the port never moves.
+        public Func<Task<int>> FindPort;
         public string Uuid = Guid.NewGuid().ToString("N");
         public Action<string> Log = _ => { };
 
@@ -161,6 +164,9 @@ namespace PrKit.Multiworld
             while (!token.IsCancellationRequested)
             {
                 bool refused = false;
+                if (FindPort != null)
+                    try { Port = await FindPort(); }
+                    catch (Exception e) { Log($"[ap] the room's port: {e.Message}"); }
                 foreach (var url in Urls(Host, Port))
                 {
                     if (token.IsCancellationRequested) break;

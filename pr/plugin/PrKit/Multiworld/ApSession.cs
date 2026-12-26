@@ -42,6 +42,7 @@ namespace PrKit.Multiworld
         protected virtual IEnumerable<string> DoneInSave() => Array.Empty<string>();
         protected virtual IEnumerable<string> ToScout() => Array.Empty<string>();
         protected virtual void Connected(ApClient c) { }
+        protected virtual string NameOf(string key) => key;       // a location as the player knows it
 
         // --- its state ---------------------------------------------------------------------------------------------
 
@@ -181,11 +182,11 @@ namespace PrKit.Multiworld
             if (Seed == null || string.IsNullOrEmpty(key)) return;
             if (pendingFor != Seed) LoadPending();
             if (pending.Add(key)) SavePending();
-            LastSent = key;
+            LastSent = NameOf(key);
             var c = Client;
             long id = c == null ? -1 : LocationId(c, key);
             if (id >= 0) c.Check(new[] { id });
-            Log($"[ap] checked {key} (id {id}){(c?.State == "connected" ? "" : ": sent when connected")}");
+            Log($"[ap] checked {LastSent} (id {id}){(c?.State == "connected" ? "" : ": sent when connected")}");
         }
 
         public void Goal()

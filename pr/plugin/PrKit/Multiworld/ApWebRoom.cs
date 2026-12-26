@@ -133,6 +133,15 @@ namespace PrKit.Multiworld
             return await RunningPort(client ?? Http, deadline.Token).ConfigureAwait(false);
         }
 
+        // the port of a room by its link alone: its page is read first, which wakes it
+        public static async Task<int> PortOf(Uri room, HttpClient client = null)
+        {
+            client ??= Http;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            await Get(room, client, deadline.Token).ConfigureAwait(false);
+            return await new ApWebRoom(RoomPath.Match(room.AbsolutePath).Groups[1].Value, null, new List<Slot>()).RunningPort(client, deadline.Token).ConfigureAwait(false);
+        }
+
         async Task<int> RunningPort(HttpClient client, CancellationToken token)
         {
             var status = new Uri(Site, "/api/room_status/" + id);

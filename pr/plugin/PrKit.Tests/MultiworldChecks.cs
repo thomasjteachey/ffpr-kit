@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using PrKit.Events;
 using PrKit.Multiworld;
 
 // PrKit/Multiworld: the Archipelago client and a mod's session against a room's server in this process (ApTestServer),
@@ -80,7 +81,8 @@ static class MultiworldChecks
             bob.Check(new long[] { 101 });
             True(Wait(() => me.ReceivedCount == 2) && me.OurItemName(me.Received[1].Item) == "Sword", "ours arrives from Bob");
             // the server goes away and comes back at the same port; a check made meanwhile goes out
-            int port = room.Port;
+            int port = room.Port, asked = 0;
+            me.FindPort = () => { asked++; return Task.FromResult(port); };
             room.Stop();
             True(Wait(() => me.State != "connected"), "the lost connection is noticed");
             me.Check(new long[] { 102 });
@@ -89,6 +91,8 @@ static class MultiworldChecks
             room.Start(port);
             True(Wait(() => me.State == "connected" && room.HasChecked("Me", 102) && me.PendingCount == 0, 25), "reconnects by itself and sends it");
             True(Wait(() => room["Me"].Goal), "and the goal");
+            True(asked > 0 && me.Port == port, "it asked where the room is now");
+            me.FindPort = null;
             Eq(3, me.ReceivedCount, "the whole list again, each item once");
         }
         finally { me.Stop(); bob.Stop(); wrong.Stop(); }
@@ -101,10 +105,83 @@ static class MultiworldChecks
         Eq("1/12345678901234567890/2", $"{slot.Player}/{slot.Seed}/{slot.SlotData.GetProperty("mode").GetInt32()}", "who, which multiworld, its options");
         Eq("Cave=Bob's Hook, Tower=Me's Potion, Shop=Me's Key",
            string.Join(", ", slot.Placements.Select(p => $"{p.LocationName}={p.PlayerName}'s {p.ItemName}")), "what is where");
-        True(slot.ToJson().Contains("\"SlotData\":{\"mode\":2"), "as a file for the generator");
+        var json = slot.ToJson();
+        True(json.StartsWith("{\"game\":\"Our Game\",\"seed\":\"12345678901234567890\",\"slot\":\"Me\",\"player\":1,\"slotData\":{\"mode\":2") &&
+             json.Contains("\"placements\":[{\"location\":101,\"locationName\":\"Cave\",\"item\":1,\"itemName\":\"Hook\",\"player\":2,\"playerName\":\"Bob\""),
+             "as a file for the generator: " + json);
+        using (var copy = ApTestServer.Of(json))
+        {
+            copy.Start();
+            var again = ApSlot.Read(Client(copy)).GetAwaiter().GetResult();
+            Eq(json, again.ToJson(), "a test server made of that file says the same");
+        }
         True(Wait(() => room.PeerCount == 0), "the connection is closed after");
         try { ApSlot.Read(Client(room, "Nobody")).GetAwaiter().GetResult(); throw new Exception("a wrong name was read"); }
         catch (InvalidOperationException e) { True(e.Message.Contains("no player of that name"), e.Message); }
+    }
+
+    public static void Join()
+    {
+        using var room = Room("secret");
+        var join = new ApJoin(new ApGame("Our Game", "Ours"));
+        ApJoin.Joined got = null;
+        string error = null;
+        bool Ends() => Wait(() => join.Take(out got, out error));
+        join.Direct("localhost", room.Port, "Me", "secret");
+        True(join.Running && join.Status != "", "it says what it waits for");
+        True(Ends() && error == null && got.Slot.Placements.Count == 3 && got.Port == room.Port, $"a typed server and slot: {error}");
+        Eq(ApJoin.SeedName("12345678901234567890", 1), got.Seed, "the seed's name comes from the multiworld and the player");
+        True(ApJoin.SeedName("1", 1) != ApJoin.SeedName("1", 2) && ApJoin.SeedName("1", 1) != ApJoin.SeedName("2", 1), "each its own");
+        True(!got.Slot.ToJson().Contains("secret"), "the password isn't in what is kept");
+        True(!join.Running && !join.Take(out _, out _), "taken once");
+        join.Direct("localhost", room.Port, "Me", "wrong");
+        True(Ends() && got == null && error.Contains("password"), $"a wrong password, in words: {error}");
+        try { join.Open("https://example.org/room/x"); throw new Exception("a link that is no room's was opened"); }
+        catch (InvalidDataException e) { True(e.Message.Contains("archipelago.gg") && !join.Running, e.Message); }
+    }
+
+    const string RoomJson = """
+        {"game": "G", "seed": "s", "slot": "Me", "player": 1, "goal": "pianos", "pianos": [90, 91], "also": {"12647210": 12647208},
+         "closed": {"40": "The Castle"},
+         "locations": {
+          "1001": {"address": 12647208, "item": 5, "line": "Sword", "own": true},
+          "1002": {"address": 13709842, "item": 6, "line": "Key", "own": true, "gone": 40},
+          "1003": {"address": 13709846, "item": 1, "line": "Bob's Hook", "gone": 40},
+          "1004": {"address": 12647408, "item": 5, "line": "Sword", "own": true, "bit": 70, "name": "The Dragon", "by_plugin": true},
+          "1005": {"address": 12647300, "item": 5, "line": "Sword", "own": true}},
+         "items": {"5": {"name": "Sword", "kind": "item", "ops": [{"op": "GetItem", "i": [60, 1], "s": []}], "bits": []}, "6": {"name": "Key", "kind": "key"}}}
+        """;
+    const string RoomTrack = """
+        {"key_items": [], "checks": [{"slot": 60, "address": 12647208, "marks": [[50, 1]]}, {"slot": 61, "address": 12647210, "marks": [[51, 1]]}],
+         "chests": [{"chest": 1, "address": 13709842, "flags": [7]}, {"chest": 2, "address": 13709846, "flags": [8]}], "worlds": []}
+        """;
+
+    // a port's room.json: which places are taken, which closed with their contents left, what the plugin gives
+    public static void Room_Places()
+    {
+        var bits = new HashSet<int>(); var flags = new HashSet<int>();
+        var track = PortChecks.Parse(RoomTrack);
+        track.Bit = bits.Contains; track.Flag = flags.Contains;
+        var room = PortRoom.Parse(RoomJson, track);
+        room.Bit = bits.Contains;
+        string Of(Func<PortRoom.Place, bool> f) => string.Join(" ", room.Places.Values.Where(f).Select(p => p.Key));
+        Eq("1005", Of(p => !p.Known), "a place nothing tells of");
+        Eq("|", Of(room.Taken) + "|" + Of(room.Closed), "a new game");
+        flags.Add(8); bits.Add(51);
+        Eq("1001 1003", Of(room.Taken), "the second of two that are one place; an opened chest");
+        bits.Add(40);
+        Eq("1002", Of(room.Closed), "left behind when the castle closed, and not the one that was taken");
+        bits.Add(70);
+        Eq("1002 1004", Of(room.PluginGives), "ours that no place gives: the one left behind, the boss's");
+        True(!room.PianosDone && bits.Add(90) && bits.Add(91) && room.PianosDone, "a goal that is a set of story bits");
+        Eq("The Castle/Sword", room.ClosedBy[40] + "/" + room.Items[5].Name, "names");
+
+        var r = new RoomRecord { Room = "ap-1-p1", Applied = 12 };
+        r.Given.Add("1004");
+        var back = RoomRecord.Parse(r.Serialize());
+        Eq("ap-1-p1/12/1004", $"{back.Room}/{back.Applied}/{string.Join(",", back.Given)}", "kept with the save");
+        True(back.For("ap-1-p1") == back && back.For("ap-2-p1").Applied == 0, "another room's record counts for nothing");
+        Eq(0, RoomRecord.Parse(null).Applied, "a save without one");
     }
 
     // a game that is only fields: its save is (Applied, bag)

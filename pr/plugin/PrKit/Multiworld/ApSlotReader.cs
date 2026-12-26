@@ -24,13 +24,15 @@ namespace PrKit.Multiworld
             public int Flags { get; set; }                 // 1: progression, 2: useful, 4: a trap
         }
 
+        public string Game { get; set; }
         public string Seed { get; set; }                   // the multiworld's seed name
         public string Slot { get; set; }
         public int Player { get; set; }
         public JsonElement SlotData { get; set; }
         public List<Placement> Placements { get; set; } = new List<Placement>();
 
-        public string ToJson() => JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = false });
+        // {"game", "seed", "slot", "player", "slotData", "placements": [{"location", "locationName", "item", ...}]}
+        public string ToJson() => JsonSerializer.Serialize(this, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 
         // client: where and as whom, not started (its Game is the world's); throws with what to tell the player
         public static async Task<ApSlot> Read(ApClient client, double seconds = 40)
@@ -47,7 +49,7 @@ namespace PrKit.Multiworld
                 await Until(() => client.ScoutedCount >= all.Count, client, end, "the room didn't say what is at each location").ConfigureAwait(false);
                 return new ApSlot
                 {
-                    Seed = client.SeedName, Slot = client.Slot, Player = client.MySlot, SlotData = client.SlotData.Value,
+                    Game = client.Game, Seed = client.SeedName, Slot = client.Slot, Player = client.MySlot, SlotData = client.SlotData.Value,
                     Placements = all.OrderBy(l => l).Select(l =>
                     {
                         var i = client.Scouted(l);

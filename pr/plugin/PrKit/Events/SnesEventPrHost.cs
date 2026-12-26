@@ -35,6 +35,8 @@ namespace PrKit.Events
 
         // nothing gathered and nothing playing
         public bool Idle => !playing && script.Empty;
+        // the mod's last event handed over to the remaster's own ending (its credits): the game is won
+        public static event Action EndingBegan;
         // why a gathered PR script hasn't started (status lines)
         public string Held => playing || script.Empty ? null
             : Integrator.Instance == null ? "a PR script waits: no interpreter on this scene"
@@ -315,7 +317,13 @@ namespace PrKit.Events
             else if (ops.Main.Count > 0 || ops.Blocks.Count > 0)
                 script.AddRaw(ops.Main, ops.Blocks, $"SNES {ins.Name} {ins.Addr:X6}");
             Write(vm, ops.Bits);
-            if (ops.Ends) { Landing = null; vm.Stop("the remaster's own script goes on"); }
+            if (ops.Ends)
+            {
+                Landing = null;
+                vm.Stop("the remaster's own script goes on");
+                try { EndingBegan?.Invoke(); }
+                catch (Exception e) { Hooks.WarnOnce("ending-began", e); }
+            }
             return true;
         }
 

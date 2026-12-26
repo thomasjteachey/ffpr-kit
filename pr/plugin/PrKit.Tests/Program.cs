@@ -71,6 +71,8 @@ static class Program
         Test("multiworld: addresses, items by index", MultiworldChecks.Protocol);
         Test("multiworld: the client against a room's server", MultiworldChecks.Client);
         Test("multiworld: what a slot holds, read for a generator", MultiworldChecks.SlotReader);
+        Test("multiworld: joining a room by its server and slot", MultiworldChecks.Join);
+        Test("multiworld: a port's places (taken, closed, given by the plugin) and a save's record", MultiworldChecks.Room_Places);
         Test("multiworld: a session (offline checks, busy game, older save, goal)", MultiworldChecks.Session);
         Test("multiworld: the web host's room page", MultiworldChecks.WebRoom);
         Test("battle ledger: the ring keeps the newest rows", LedgerChecks.Ring);

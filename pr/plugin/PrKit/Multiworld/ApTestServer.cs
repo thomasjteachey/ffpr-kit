@@ -44,6 +44,37 @@ namespace PrKit.Multiworld
         public Slot this[string name] => Slots.First(s => s.Name == name);
         public int PeerCount { get { lock (gate) return peers.Count(p => p.Slot != null); } }
 
+        // one slot as ApSlot writes it (ToJson), and a slot for each player its things belong to
+        public static ApTestServer Of(string slotJson)
+        {
+            using var doc = JsonDocument.Parse(slotJson);
+            var r = doc.RootElement;
+            var s = new ApTestServer { SeedName = r.GetProperty("seed").GetString() };
+            var me = new Slot
+            {
+                Number = r.GetProperty("player").GetInt32(), Name = r.GetProperty("slot").GetString(), Game = r.GetProperty("game").GetString(),
+                Data = r.GetProperty("slotData").Clone(),
+            };
+            s.Slots.Add(me);
+            (Dictionary<string, long> Items, Dictionary<string, long> Locations) Of(string game)
+            {
+                if (!s.Names.TryGetValue(game, out var n)) s.Names[game] = n = (new Dictionary<string, long>(), new Dictionary<string, long>());
+                return n;
+            }
+            foreach (var p in r.GetProperty("placements").EnumerateArray())
+            {
+                int who = p.GetProperty("player").GetInt32();
+                long at = p.GetProperty("location").GetInt64(), item = p.GetProperty("item").GetInt64();
+                string game = p.GetProperty("game").GetString(), where = p.GetProperty("locationName").GetString();
+                if (s.Slots.All(x => x.Number != who)) s.Slots.Add(new Slot { Number = who, Name = p.GetProperty("playerName").GetString(), Game = game });
+                me.Holds[at] = new ApClient.NetItem { Item = item, Player = who, Location = at, Flags = p.GetProperty("flags").GetInt32() };
+                Of(game).Items[p.GetProperty("itemName").GetString()] = item;
+                var here = Of(me.Game).Locations;
+                here[here.TryGetValue(where, out long other) && other != at ? $"{where} ({at})" : where] = at;
+            }
+            return s;
+        }
+
         // port 0: a free one; the same port again after Stop is the server coming back
         public void Start(int port = 0)
         {

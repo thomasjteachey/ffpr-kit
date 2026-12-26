@@ -207,6 +207,8 @@ class Port(SnesPort):
         f = self.content_of_ability if kind == "ability" else self.content_of_spell
         return [c for c in (f(v) for v in self.chain_of(kind, value)) if c]
 
+    COMMAND_CONTENT = "7"       # content.csv type_id: a battle command
+
     def content_of_ability(self, index):
         """A learned-abilities index (the menu's ability list) -> the PR content its job learns (learning.csv), or
         None: the SNES job lists and the PR's learning rows agree job by job, in order."""
@@ -220,6 +222,11 @@ class Port(SnesPort):
                 if len(pr) == len(job["abilities"]):
                     for (_, a), c in zip(job["abilities"], pr):
                         self._learned[F5.learned_index(a)] = c
+            # a job's own command that none learns (the Monk's Kick): the command's content, by its name's number
+            named = {r["mes_id_name"]: int(i) for i, r in self.gd.table("content").rows.items() if r["type_id"] == self.COMMAND_CONTENT}
+            for own in {F5.learned_index(a) for job in self.van.jobs()[:21] for a in job["commands"]} - {None}:
+                if own not in self._learned and f"MSG_CMD_NAME_{own:02d}" in named:
+                    self._learned[own] = named[f"MSG_CMD_NAME_{own:02d}"]
         return self._learned.get(index)
 
     def starting_job_slots(self):
@@ -1198,6 +1205,7 @@ class Port(SnesPort):
         return {"ops": [script_op("GetItem", i=[cid, 1])], "bits": bits}
 
     FREELANCER = 21
+    GIL_CONTENT = 1         # content.csv: gil, an amount of which a chest holds or a script gives
 
     def job_command(self, job):
         """The PR command that opens a job, or None. Every PR party has the Freelancer from the start and no command
@@ -1215,6 +1223,8 @@ class Port(SnesPort):
             return self.job_command(value)
         if kind == "other":
             return mn("Nop", comment="reward: another game's")
+        if kind == "gil":
+            return mn("GetItem", i=[self.GIL_CONTENT, value]) if value else None       # as the PR's own scripts give it
         if kind == "ability":
             # no PR command teaches an ability: the kit's (PrKit/LearnAbility.cs), every owned character
             cs = self.reward_contents("ability", value)
