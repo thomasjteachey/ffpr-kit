@@ -17,12 +17,47 @@
     "note": "World of Ruin: as the World of Balance"
    }
   ],
+  "2": [
+   {
+    "pr": "Map_40001",
+    "dx": 0,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: The Serpent Trench: the PR keeps the SNES ride's 128x128 grid. CA/8AE3 enters at (117,120) and CA/8C41 at (83,67); the PR's points 1 and 3 are (116,119) and (83,68), reached from the same two caves (SNES 168 and 167 = Map_30490 and Map_30491_1)"
+   }
+  ],
+  "3": [
+   {
+    "pr": "Map_40012",
+    "dx": 8,
+    "dy": -4,
+    "scene": true,
+    "note": "2026-12-24: The new game's first map (C0/0004) and a dark stage with map 5's layout: CA/138F, CA/26BD and CA/2913 fade to it between the ending's scenes, where the PR's sc_e_10xx fade to Map_40012"
+   }
+  ],
+  "4": [
+   {
+    "pr": "Map_40012",
+    "dx": 8,
+    "dy": -4,
+    "scene": true,
+    "note": "2026-12-24: Map 5's layout: CA/CD69's dream lines are the PR's sc_e_0955 on Map_40012"
+   }
+  ],
+  "5": [
+   {
+    "pr": "Map_40012",
+    "dx": 8,
+    "dy": -4,
+    "note": "the dark room scenes fade to: CC/D2F8's 6B 05 (8,7) and the PR's sc_e_0135 (Map_40012, point 1 at (16, 3)), the one scene of the pair with one such change on each side; eight PR scenes use it so"
+   }
+  ],
   "6": [
    {
     "pr": "Map_20170",
     "dx": 0,
     "dy": 0,
-    "note": "BO SNES Graphics 2026-11-29: the Blackjack's deck (WC starts there). Map 6's exit to the cabins (map 7) is at (20, 6), as Map_20170's GotoMap to PR map 120; WC's events load map 0x06 at (16, 6). Its BG1 layout is 32x16 under a 32x32 map, so tiles alone paired the deck with castle map 67 at (-14, -18)"
+    "note": "2026-11-29: the Blackjack's deck (a randomizer starts there). Map 6's exit to the cabins (map 7) is at (20, 6), as Map_20170's GotoMap to PR map 120; its events load map 0x06 at (16, 6). Its BG1 layout is 32x16 under a 32x32 map, so tiles alone paired the deck with castle map 67 at (-14, -18)"
    }
   ],
   "7": [
@@ -30,7 +65,16 @@
     "pr": "Map_20171_2",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; the Blackjack's cabins (WoB; 14 of 17 event spots walk, walk agreement 1.0)"
+    "note": "2026-11-21: a mod's event spots no pair placed; the Blackjack's cabins (WoB; 14 of 17 event spots walk, walk agreement 1.0)"
+   }
+  ],
+  "9": [
+   {
+    "pr": "Map_40012",
+    "dx": 8,
+    "dy": -4,
+    "scene": true,
+    "note": "2026-12-24: Map 5's layout: CA/AD8C's three lines are the PR's sc_e_0065_2 on Map_40012"
    }
   ],
   "12": [
@@ -38,7 +82,24 @@
     "pr": "Map_20391_2",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 2 of the 2 SNES entities no pair placed; PR-side tiles 0.88, coverage 1.0, walk 1.0 over 25 cells"
+    "note": "2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 2 of the 2 SNES entities no pair placed; PR-side tiles 0.88, coverage 1.0, walk 1.0 over 25 cells"
+   }
+  ],
+  "13": [
+   {
+    "pr": "Map_40010",
+    "dx": 1,
+    "dy": -1,
+    "note": "CA/4F3A's 6B 0D (15,7) and the PR's sc_e_0607_5 (point 1 at (16, 6)): the Floating Continent's fall, the change before the two last lines and the world map"
+   }
+  ],
+  "18": [
+   {
+    "pr": "Map_40037",
+    "dx": 15,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: The opening's cliff: the PR's sc_e_0001_3 follows Map_20260 (SNES 244) as CC/98EC follows map 244; both arrive in the middle, (11,7) and (26,7). The PR drew it wider"
    }
   ],
   "19": [
@@ -57,18 +118,36 @@
     "note": "Opening snowfield uses map 21’s exact layout. The town and mine doors match the native north approach, including the mine stair at (31,20)."
    }
   ],
+  "54": [
+   {
+    "pr": "Map_40015",
+    "dx": 0,
+    "dy": 7,
+    "scene": true,
+    "note": "2026-12-24: Figaro Castle leaving through the sand: CA/61C7's lines are the PR's sc_e_0036_1; both arrive at column 13, (13,24) and (13,31). The PR drew the towers taller"
+   }
+  ],
   "55": [
    {
     "pr": "Map_20050",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; tiles 1.0/0.32, coverage 1.0"
+    "note": "2026-11-21: a mod's event spots no pair placed; tiles 1.0/0.32, coverage 1.0"
    },
    {
     "pr": "Map_20370",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; its other-world twin"
+    "note": "2026-11-21: a mod's event spots no pair placed; its other-world twin"
+   }
+  ],
+  "56": [
+   {
+    "pr": "Map_40016",
+    "dx": -3,
+    "dy": -26,
+    "scene": true,
+    "note": "2026-12-24: Kefka and his soldiers (CC/B818, the PR's sc_e_0249_2): 10 of the 13 people stand on the PR's at this offset"
    }
   ],
   "78": [
@@ -76,7 +155,7 @@
     "pr": "Map_20361_4",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; South Figaro pub, WoR (ted-ex: owner CA/7D09 at 38,40)"
+    "note": "2026-11-21: a mod's event spots no pair placed; South Figaro pub, WoR (owner CA/7D09 at 38,40)"
    }
   ],
   "86": [
@@ -84,7 +163,7 @@
     "pr": "Map_20361_23",
     "dx": 0,
     "dy": 3,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; South Figaro old man's house, WoR (ted-events); WoB twin Map_20071_23 at -22,3, same 103 walkable cells"
+    "note": "2026-11-21: a mod's event spots no pair placed; South Figaro old man's house, WoR (ted-events); WoB twin Map_20071_23 at -22,3, same 103 walkable cells"
    }
   ],
   "92": [
@@ -92,13 +171,13 @@
     "pr": "Map_20321_3",
     "dx": 0,
     "dy": 3,
-    "note": "ted-maps 2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): tiles 0.95/0.84, coverage 0.92, walk 0.96 over 276 cells"
+    "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): tiles 0.95/0.84, coverage 0.92, walk 0.96 over 276 cells"
    },
    {
     "pr": "Map_20181_3",
     "dx": 0,
     "dy": 3,
-    "note": "ted-maps 2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): its other-world twin (walk 0.96, 285 cells)"
+    "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): its other-world twin (walk 0.96, 285 cells)"
    }
   ],
   "113": [
@@ -109,12 +188,36 @@
     "note": "Lethe River approach: Map_20081_6 exits at (8,60) and arrives at (30,50) in both games. The return exit is at (30,49)."
    }
   ],
+  "114": [
+   {
+    "pr": "Map_30381_1",
+    "dx": 0,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: The Lethe River's first resting cave (the eastern half of the SNES map): save point (20,21) and raft (20,24) on the PR's; walk 0.82"
+   },
+   {
+    "pr": "Map_30391_1",
+    "dx": 0,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: The second resting cave (the western half): save point (6,13) and the arrival below it on the PR's; walk 0.77"
+   }
+  ],
   "119": [
    {
     "pr": "Map_30410",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; 4 of 4 spots, tiles 0.83/0.58, coverage 1.0"
+    "note": "2026-11-21: a mod's event spots no pair placed; 4 of 4 spots, tiles 0.83/0.58, coverage 1.0"
+   }
+  ],
+  "120": [
+   {
+    "pr": "Map_20100",
+    "dx": 0,
+    "dy": 0,
+    "note": "Doma Castle in the scenes of its poisoning: map 121's layouts and graphics (9, 10), a map of its own only for the events; the tiles alone paired it with the castle of Cyan's dream"
    }
   ],
   "126": [
@@ -122,7 +225,7 @@
     "pr": "Map_20451_2",
     "dx": 0,
     "dy": 3,
-    "note": "Doma Castle (WoR) east wing: BNW's merchant room, the Remedy chest SNES (55, 5) = PR (55, 8) (profile_bnw.py)"
+    "note": "Doma Castle (WoR) east wing: a mod's merchant room, the Remedy chest SNES (55, 5) = PR (55, 8)"
    }
   ],
   "136": [
@@ -130,7 +233,16 @@
     "pr": "Map_30040",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): tiles 0.91/0.70, coverage 1.0, walk 0.99 over 319 cells"
+    "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): tiles 0.91/0.70, coverage 1.0, walk 0.99 over 319 cells"
+   }
+  ],
+  "137": [
+   {
+    "pr": "Map_30450",
+    "dx": 1,
+    "dy": -1,
+    "scene": true,
+    "note": "2026-12-24: The Phantom Train leaving the platform (CB/BE7F, the PR's sc_e_0214): arrival (12,10) = (13,9), the person at (15,11) = (16,10)"
    }
   ],
   "146": [
@@ -138,7 +250,7 @@
     "pr": "Map_30441_14",
     "dx": 1,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; tiles 0.82/0.66, coverage 0.94"
+    "note": "2026-11-21: a mod's event spots no pair placed; tiles 0.82/0.66, coverage 0.94"
    }
   ],
   "151": [
@@ -146,7 +258,7 @@
     "pr": "Map_30441_11",
     "dx": 3,
     "dy": 2,
-    "note": "ted-maps 2026-11-21: the 11-20 table's tiles pair, which the door-pass rebuild dropped because 321 owns the room by exits (321 has other layouts, the same graphics). 151 is an event-only scene map (no exits); at (3,2): tiles 0.87/0.75, coverage 0.81, walk 0.98 over 108 cells, 6 of 12 SNES entities on PR objects (ted-events' merchant CB/AD3A, NPC 3)"
+    "note": "2026-11-21: the 11-20 table's tiles pair, which the door-pass rebuild dropped because 321 owns the room by exits (321 has other layouts, the same graphics). 151 is an event-only scene map (no exits); at (3,2): tiles 0.87/0.75, coverage 0.81, walk 0.98 over 108 cells, 6 of 12 SNES entities on PR objects (a merchant CB/AD3A, NPC 3)"
    }
   ],
   "153": [
@@ -154,13 +266,58 @@
     "pr": "Map_30441_9",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; tiles 0.86/0.80, coverage 0.93"
+    "note": "2026-11-21: a mod's event spots no pair placed; tiles 0.86/0.80, coverage 0.93"
    },
    {
     "pr": "Map_30441_14",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 5 of the 8 SNES entities no pair placed; PR-side tiles 0.73, coverage 1.0, walk 1.0 over 26 cells"
+    "note": "2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 5 of the 8 SNES entities no pair placed; PR-side tiles 0.73, coverage 1.0, walk 1.0 over 26 cells"
+   }
+  ],
+  "159": [
+   {
+    "pr": "Map_30480",
+    "dx": 6,
+    "dy": 1,
+    "scene": true,
+    "note": "2026-12-24: The top of Baren Falls (CB/C0BF, the PR's sc_e_0218_2): both of the SNES map's edge exits, row 14 and column 15, are the PR's row 15 and column 21; walk 0.90"
+   }
+  ],
+  "170": [
+   {
+    "pr": "Map_30480",
+    "dx": 6,
+    "dy": 1,
+    "scene": true,
+    "note": "2026-12-24: Map 159's layouts; CA/CE57's dream is the PR's sc_e_0957 on this room"
+   }
+  ],
+  "190": [
+   {
+    "pr": "Map_30380",
+    "dx": 0,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: The Lethe River as the ending shows it (CA/34F7; the PR's sc_e_1032_12 on Map_30380); tiles 0.73 over 128x64"
+   }
+  ],
+  "215": [
+   {
+    "pr": "Map_40020",
+    "dx": 8,
+    "dy": 8,
+    "scene": true,
+    "note": "2026-12-24: The birds of the ending's flight (CA/35CD, between maps 130 and 17 as the PR's sc_e_1032_14 between Map_30421_2 and Map_20390); arrival (8,7) = (16,15). The PR's has no tiles"
+   }
+  ],
+  "216": [
+   {
+    "pr": "Map_40032",
+    "dx": 6,
+    "dy": -2,
+    "scene": true,
+    "note": "2026-12-24: Maduin and Madonna's fall (CA/A52D, the PR's sc_e_0413_1); arrival (8,7) = (14,5)"
    }
   ],
   "217": [
@@ -168,7 +325,16 @@
     "pr": "Map_20230",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 (maps T-Edition gives songs; lead): Esper Village: 3 SNES doors into it land on PR doors to this map; tiles 0.91/0.46, coverage 1.0, walk 1.0 over 643 cells"
+    "note": "2026-11-21 (maps a mod gives songs): Esper Village: 3 SNES doors into it land on PR doors to this map; tiles 0.91/0.46, coverage 1.0, walk 1.0 over 643 cells"
+   }
+  ],
+  "236": [
+   {
+    "pr": "Map_40004",
+    "dx": 3,
+    "dy": -23,
+    "scene": true,
+    "note": "2026-12-24: The opera's castle balcony (CA/BB0C's aria, the PR's sc_e_0318_1); arrival (13,26) = (16,3). The PR's has no tiles"
    }
   ],
   "240": [
@@ -176,13 +342,13 @@
     "pr": "Map_20210",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; 3 of 3 spots, tiles 0.96/0.40, coverage 1.0"
+    "note": "2026-11-21: a mod's event spots no pair placed; 3 of 3 spots, tiles 0.96/0.40, coverage 1.0"
    },
    {
     "pr": "Map_20220",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; its other-world twin"
+    "note": "2026-11-21: a mod's event spots no pair placed; its other-world twin"
    }
   ],
   "242": [
@@ -190,13 +356,13 @@
     "pr": "Map_20210",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; as 240"
+    "note": "2026-11-21: a mod's event spots no pair placed; as 240"
    },
    {
     "pr": "Map_20220",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; as 240"
+    "note": "2026-11-21: a mod's event spots no pair placed; as 240"
    }
   ],
   "254": [
@@ -204,7 +370,52 @@
     "pr": "Map_30871_23",
     "dx": 0,
     "dy": 3,
-    "note": "ted-maps 2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 1 of the 9 SNES entities no pair placed; PR-side tiles 0.68, coverage 0.96, walk 0.97 over 135 cells"
+    "note": "2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 1 of the 9 SNES entities no pair placed; PR-side tiles 0.68, coverage 0.96, walk 0.97 over 135 cells"
+   }
+  ],
+  "255": [
+   {
+    "pr": "Map_30871_24",
+    "dx": 1,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: The ending's stairs (CA/14E1, the PR's sc_e_1009); walk 1.0 over 62 cells, 4 of 5 objects"
+   }
+  ],
+  "258": [
+   {
+    "pr": "Map_30871_30",
+    "dx": 6,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: The ending's steel beam (CA/1678, the PR's sc_e_1010 and 1011): the SNES's 16 columns in the middle of the PR's 28; tiles 0.99 / 0.92"
+   }
+  ],
+  "259": [
+   {
+    "pr": "Map_30870_1",
+    "dx": 6,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: The Falcon leaving the falling tower (CA/27EE, the PR's sc_e_1030_1); arrival (7,7) = (13,7)"
+   }
+  ],
+  "260": [
+   {
+    "pr": "Map_30871_31",
+    "dx": 6,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: The ending's falling floor (CA/1F16, the PR's sc_e_1020 and 1021): the SNES's 16 columns in the middle of the PR's 28; tiles 1.0 / 0.78"
+   }
+  ],
+  "266": [
+   {
+    "pr": "Map_30521_10",
+    "dx": 4,
+    "dy": 7,
+    "scene": true,
+    "note": "2026-12-24: The lift out of the Magitek Research Facility (CC/7F6C, the PR's sc_e_0403_1): both people and the arrival on the PR's; tiles 0.97"
    }
   ],
   "278": [
@@ -220,7 +431,7 @@
     "pr": "Map_30650",
     "dx": 6,
     "dy": 1,
-    "note": "ted-maps 2026-11-21 (maps T-Edition gives songs; lead): 2 SNES doors land on PR doors to this map's arrival points; tiles 0.93/0.39, walk 0.96 over 96 cells (a part of the PR map)"
+    "note": "2026-11-21 (maps a mod gives songs): 2 SNES doors land on PR doors to this map's arrival points; tiles 0.93/0.39, walk 0.96 over 96 cells (a part of the PR map)"
    }
   ],
   "299": [
@@ -228,7 +439,7 @@
     "pr": "Map_30651_9",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 5 of the 8 SNES entities no pair placed; PR-side tiles 0.88, coverage 1.0, walk 0.95 over 80 cells"
+    "note": "2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 5 of the 8 SNES entities no pair placed; PR-side tiles 0.88, coverage 1.0, walk 0.95 over 80 cells"
    }
   ],
   "300": [
@@ -236,13 +447,22 @@
     "pr": "Map_30651_11",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; tiles 0.95/0.89, coverage 1.0"
+    "note": "2026-11-21: a mod's event spots no pair placed; tiles 0.95/0.89, coverage 1.0"
    },
    {
     "pr": "Map_30651_10",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 6 of the 21 SNES entities no pair placed; PR-side tiles 0.62, coverage 0.98, walk 0.93 over 70 cells"
+    "note": "2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 6 of the 21 SNES entities no pair placed; PR-side tiles 0.62, coverage 0.98, walk 0.93 over 70 cells"
+   }
+  ],
+  "301": [
+   {
+    "pr": "Map_40005",
+    "dx": 0,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: Darill's Falcon in Setzer's memory (CA/436B, the PR's sc_e_0700_1): 4 of 5 people on the PR's; tiles 0.87"
    }
   ],
   "303": [
@@ -250,7 +470,21 @@
     "pr": "Map_30871_17",
     "dx": 2,
     "dy": 1,
-    "note": "ted-maps 2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): all 6 SNES entities on PR objects, PR-side tiles 0.62, coverage 0.95, walk 0.99 over 118 cells"
+    "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): all 6 SNES entities on PR objects, PR-side tiles 0.62, coverage 0.95, walk 0.99 over 118 cells"
+   }
+  ],
+  "317": [
+   {
+    "pr": "Map_30821_1",
+    "dx": 2,
+    "dy": 0,
+    "note": "2026-12-24: Cyan's dream, the first maze (CB/8484, the PR's sc_e_0895_1): tiles 0.98, walk 0.94 over 217 cells"
+   },
+   {
+    "pr": "Map_30821_2",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-24: The Dream Stooges' room at the maze's end: its three event tiles (45,55) (46,56) (47,55) on the PR's; tiles 0.98, walk 0.97"
    }
   ],
   "320": [
@@ -258,7 +492,16 @@
     "pr": "Map_30841_1",
     "dx": 4,
     "dy": 2,
-    "note": "ted-maps 2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): tiles 0.87/0.79, coverage 1.0, walk 1.0 over 113 cells"
+    "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): tiles 0.87/0.79, coverage 1.0, walk 1.0 over 113 cells"
+   }
+  ],
+  "336": [
+   {
+    "pr": "Map_30871_29",
+    "dx": 1,
+    "dy": 10,
+    "scene": true,
+    "note": "2026-12-24: The top of Kefka's Tower before the last battle (CA/057D, the PR's sc_e_1002_1); tiles 1.0 / 0.76"
    }
   ],
   "340": [
@@ -266,13 +509,13 @@
     "pr": "Map_20270",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 (ted-ex's blocked maps): 6 of its SNES exits arrive where this PR map's doors arrive; tiles 0.83/0.37, coverage 1.0, walk 0.99 over 1177 cells"
+    "note": "2026-11-21 (maps without a pair that a scene needs): 6 of its SNES exits arrive where this PR map's doors arrive; tiles 0.83/0.37, coverage 1.0, walk 0.99 over 1177 cells"
    },
    {
     "pr": "Map_20460",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 (ted-ex's blocked maps): its other-world twin (as 344)"
+    "note": "2026-11-21 (maps without a pair that a scene needs): its other-world twin (as 344)"
    }
   ],
   "344": [
@@ -280,7 +523,7 @@
     "pr": "Map_20460",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 (maps T-Edition gives songs; lead): Thamasa: a SNES door lands on a PR door to it; tiles 0.83/0.37, coverage 1.0, walk 0.99 over 1173 cells, 19 of 36 entities on PR objects"
+    "note": "2026-11-21 (maps a mod gives songs): Thamasa: a SNES door lands on a PR door to it; tiles 0.83/0.37, coverage 1.0, walk 0.99 over 1173 cells, 19 of 36 entities on PR objects"
    }
   ],
   "354": [
@@ -288,13 +531,13 @@
     "pr": "Map_30871_8",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 (ted-ex's blocked maps): 2 SNES doors land on PR doors into it; walk 1.0 over 58 cells, PR-side tiles 0.45, coverage 1.0"
+    "note": "2026-11-21 (maps without a pair that a scene needs): 2 SNES doors land on PR doors into it; walk 1.0 over 58 cells, PR-side tiles 0.45, coverage 1.0"
    },
    {
     "pr": "Map_30871_26",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 (ted-ex's blocked maps): a SNES door lands on a PR door into it; walk 1.0 over 44 cells"
+    "note": "2026-11-21 (maps without a pair that a scene needs): a SNES door lands on a PR door into it; walk 1.0 over 44 cells"
    }
   ],
   "355": [
@@ -302,7 +545,33 @@
     "pr": "Map_30871_25",
     "dx": 0,
     "dy": 3,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; a room of Map_30871_18's map: tiles PR side 0.63, coverage 0.96"
+    "note": "2026-11-21: a mod's event spots no pair placed; a room of Map_30871_18's map: tiles PR side 0.63, coverage 0.96"
+   }
+  ],
+  "356": [
+   {
+    "pr": "Map_30871_29",
+    "dx": 1,
+    "dy": 10,
+    "scene": true,
+    "note": "2026-12-24: Map 336's BG1: CA/0F30 loads it for the last battle, after maps 183 and 184, as the PR's sc_e_1003_2 loads this room after theirs"
+   }
+  ],
+  "357": [
+   {
+    "pr": "Map_30871_29",
+    "dx": 1,
+    "dy": 10,
+    "scene": true,
+    "note": "2026-12-24: Map 336's BG1: CA/0959, the end of the first world view, returns to it (15,17), as the PR's sc_e_1002_2 returns to this room"
+   }
+  ],
+  "358": [
+   {
+    "pr": "Map_30601_1",
+    "dx": 1,
+    "dy": 3,
+    "note": "2026-12-24: The Floating Continent's save room (CA/D923, the PR's sc_e_0591): save point, both event tiles and the arrival on the PR's; walk 1.0"
    }
   ],
   "381": [
@@ -310,15 +579,42 @@
     "pr": "Map_30040",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): 136's layout: tiles 0.91/0.70, walk 0.99"
+    "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): 136's layout: tiles 0.91/0.70, walk 0.99"
+   }
+  ],
+  "389": [
+   {
+    "pr": "Map_40036_1",
+    "dx": 6,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: People as the land breaks (CA/4DE2, the PR's sc_e_0607_4): 6 of 8 on the PR's at this offset; tiles 0.95"
+   }
+  ],
+  "390": [
+   {
+    "pr": "Map_40033",
+    "dx": 11,
+    "dy": -1,
+    "scene": true,
+    "note": "2026-12-24: Narshe's cliffs as the land breaks (CA/4970, the scene before map 389's, the PR's sc_e_0607_3); arrival (9,15) = (20,14)"
    }
   ],
   "391": [
    {
-    "pr": "Map_30871_29",
-    "dx": 8,
-    "dy": 15,
-    "note": "Kefka's Tower's outer stair (16x32, reached from 384): the PR room's 9-wide platform and its one-tile stair lie exactly on the SNES map's walkable platform and stair at this offset (walk 0.96 over 48 cells, tiles share 1.0 / 0.75); confirmed 2026-11-20 by overlaying the two (ted-maps). T-Edition's map 435 copies this layout."
+    "pr": "Map_40034",
+    "dx": 6,
+    "dy": 1,
+    "note": "2026-12-24: The Sealed Gate: map 384's last cave leads here, as the PR's sc_e_0460 leaves Map_30531_7 for this room; arrival (8,21) = (14,22), the gate's two halves (7,6) and (9,6) = (13,7) and (15,7), stairs and platform on the PR's picture. The PR made the room for the scene alone: every cell is wall. Kefka's Tower's last room (Map_30871_29), paired by its walls before, is maps 336, 356 and 357"
+   }
+  ],
+  "395": [
+   {
+    "pr": "Map_40036",
+    "dx": 6,
+    "dy": 0,
+    "scene": true,
+    "note": "2026-12-24: A town's people as the land rises (CA/5BE1, the PR's sc_e_0558_4): all 5 on the PR's at this offset; tiles 0.87"
    }
   ],
   "397": [
@@ -337,6 +633,14 @@
     "note": "Lonely Island fishing shore: both exits return to the island exterior, with 97% agreeing walkable cells at (+6,0)."
    }
   ],
+  "399": [
+   {
+    "pr": "Map_20310",
+    "dx": 22,
+    "dy": 0,
+    "note": "Lonely Island's northern cliff (CA/54BA and the PR's sc_e_0628): the three exit tiles (5-7,31) are the PR's (27-29,31), the walk-in (8,29) its one point (30,29); the PR drew more sea to the west"
+   }
+  ],
   "400": [
    {
     "pr": "Map_20300",
@@ -350,7 +654,7 @@
     "pr": "Map_30861_3",
     "dx": 4,
     "dy": 4,
-    "note": "ted-maps 2026-11-21 (maps T-Edition gives songs; lead): all 14 SNES entities on PR objects at this offset; tiles 0.84/0.66 (the PR redrew its floor: walk 0.68)"
+    "note": "2026-11-21 (maps a mod gives songs): all 14 SNES entities on PR objects at this offset; tiles 0.84/0.66 (the PR redrew its floor: walk 0.68)"
    }
   ],
   "406": [
@@ -358,19 +662,19 @@
     "pr": "Map_30811_5",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 (ted-ex's blocked maps): a room of the map: SNES doors land on PR doors into it; walk 1.0 over 297 cells"
+    "note": "2026-11-21 (maps without a pair that a scene needs): a room of the map: SNES doors land on PR doors into it; walk 1.0 over 297 cells"
    },
    {
     "pr": "Map_30811_3",
     "dx": 1,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 (ted-ex's blocked maps): a room of the map: a SNES door lands on a PR door into it; walk 1.0 over 155 cells"
+    "note": "2026-11-21 (maps without a pair that a scene needs): a room of the map: a SNES door lands on a PR door into it; walk 1.0 over 155 cells"
    },
    {
     "pr": "Map_30811_1",
     "dx": 0,
     "dy": 2,
-    "note": "ted-maps 2026-11-21 (ted-ex's blocked maps): a room of the map: a SNES door lands on a PR door into it; walk 0.98 over 42 cells"
+    "note": "2026-11-21 (maps without a pair that a scene needs): a room of the map: a SNES door lands on a PR door into it; walk 0.98 over 42 cells"
    }
   ],
   "408": [
@@ -378,19 +682,19 @@
     "pr": "Map_30811_5",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: 406's room in another story state (same layouts 268/269, graphics and tilesets): 406's sibling room, at 406's offset"
+    "note": "2026-11-21: 406's room in another story state (same layouts 268/269, graphics and tilesets): 406's sibling room, at 406's offset"
    },
    {
     "pr": "Map_30811_3",
     "dx": 1,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: 406's room in another story state (same layouts 268/269, graphics and tilesets): 406's sibling room, at 406's offset"
+    "note": "2026-11-21: 406's room in another story state (same layouts 268/269, graphics and tilesets): 406's sibling room, at 406's offset"
    },
    {
     "pr": "Map_30811_1",
     "dx": 0,
     "dy": 2,
-    "note": "ted-maps 2026-11-21: 406's room in another story state (same layouts 268/269, graphics and tilesets): 406's sibling room, at 406's offset"
+    "note": "2026-11-21: 406's room in another story state (same layouts 268/269, graphics and tilesets): 406's sibling room, at 406's offset"
    }
   ],
   "411": [
@@ -398,7 +702,7 @@
     "pr": "Map_30871_28",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21: T-Edition events' spots no pair placed; tiles PR side 0.71, coverage 1.0"
+    "note": "2026-11-21: a mod's event spots no pair placed; tiles PR side 0.71, coverage 1.0"
    }
   ],
   "412": [
@@ -406,13 +710,13 @@
     "pr": "Map_20461_5",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): tiles 0.94/0.93, coverage 1.0, walk 0.86 over 79 cells"
+    "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): tiles 0.94/0.93, coverage 1.0, walk 0.86 over 79 cells"
    },
    {
     "pr": "Map_20271_5",
     "dx": 0,
     "dy": 0,
-    "note": "ted-maps 2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): its other-world twin"
+    "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): its other-world twin"
    }
   ]
  },

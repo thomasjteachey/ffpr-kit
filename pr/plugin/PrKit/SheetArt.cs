@@ -7,14 +7,14 @@ using UnityEngine;
 namespace PrKit
 {
     // A scene's own sprite sheets with a mod's pixels. A timeline writes its sprites natively, frame by frame, so nothing
-    // asks ArtSwap for them; but all of a sheet's sprites draw from one texture, and that is overwritten here (TexturePaint).
+    // asks ArtSwap for them; but all of a sheet's sprites draw from one texture, and that is overwritten here (PaintedTextures).
     //   art.json: {"sheets": {texture name: {"png": file}}}       the PNG in the texture's own size
     // Load(folder) with a seed's or a mod's art (null: the game's again), then Show() whenever a scene's assets have loaded
     // (a game's own hook knows when: Ff6/OperaArt).
     public static class SheetArt
     {
         static readonly Dictionary<string, string> files = new Dictionary<string, string>(StringComparer.Ordinal);
-        static readonly TexturePaint paint = new TexturePaint(s => Kit.Warn($"[sheets] {s}"));
+        static readonly PaintedTextures paint = new PaintedTextures("sheets");
         static readonly HashSet<IntPtr> whole = new HashSet<IntPtr>();     // sprites that draw their whole frame
         static string shown = "nothing yet";
 
@@ -45,7 +45,7 @@ namespace PrKit
             {
                 var texture = sprite == null ? null : sprite.texture;
                 if (texture == null || !files.TryGetValue(texture.name, out var file)) continue;
-                if (!paint.Put(texture, file, own => Read(file, own))) continue;
+                if (!paint.Paint(texture, file, _ => Read(file, texture))) continue;
                 sheets.Add(texture.name);
                 sprites++;
                 // the game's sprites are cut along their own outline: another figure needs all of its frame
@@ -58,14 +58,14 @@ namespace PrKit
             return sheets.Count;
         }
 
-        static Color32[] Read(string file, Texture2D own)
+        static Color32[] Read(string file, Texture2D game)
         {
             var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
                 if (!ImageConversion.LoadImage(t, File.ReadAllBytes(file))) throw new InvalidDataException($"{file} is no PNG");
-                if (t.width != own.width || t.height != own.height)
-                    throw new InvalidDataException($"{Path.GetFileName(file)} is {t.width}x{t.height}, the game's {own.width}x{own.height}");
+                if (t.width != game.width || t.height != game.height)
+                    throw new InvalidDataException($"{Path.GetFileName(file)} is {t.width}x{t.height}, the game's {game.width}x{game.height}");
                 return t.GetPixels32();
             }
             finally { UnityEngine.Object.Destroy(t); }

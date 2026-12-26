@@ -58,6 +58,7 @@ PARENT, WORLD_MAPS = 0x1FF, (0, 1, 2)
 SHOW_NAME = 0x04                # an exit's flag (map word bit 11): the SNES shows the map name on arrival
 FIRST_MAP_ID, FIRST_SCRIPT_ID = 644, 629      # PR map ids past the game's 1-643 (800-805: its system maps)
 CHEST_FLAGS = (300, 369)        # treasure flags for new maps' chests (vanilla's chests use 0-272; the PR has 1024)
+SURE_MATCH = 0.6                # a PR room drawing less than this share of the SNES layout may be another map's
 VANILLA_OBJECT_IDS = 3000       # first Tiled object id for objects added to vanilla entity files
 
 # --- 1. where the tables are ----------------------------------------------------------------------
@@ -316,7 +317,7 @@ def diff_map(mod, t, vanilla, m, vt=None):
     elif cells:
         out["kind"] = "cells"
     elif recs or fields:
-        # a recolour (palette) can't be shown with the PR's own art: reported, nothing to redraw
+        # a recolour (palette) redraws no cell: the room's colours are room_colors' work
         out["kind"] = "records"
     else:
         out["kind"] = "same"
@@ -562,7 +563,7 @@ class Builder:
                 continue
             if not self.same_layout(m, v):
                 continue
-            pairs = [t for t in SM.pr_maps(v) if t.pr in SM.pr_tilemaps()]
+            pairs = [t for t in SM.pr_maps(v) if t.pr in SM.pr_tilemaps() and not t.scene]
             if not pairs:
                 continue
             score = (q["layouts"][1] == p["layouts"][1], self.R.graphics(self.us, v) == g,
@@ -642,13 +643,14 @@ class Builder:
         self.after_plan(m)
 
     def after_plan(self, m):
-        """A mod's touches to map m's planned rooms (T-Edition: cells its route opens)."""
+        """A mod's touches to map m's planned rooms (cells its route opens)."""
 
     def chosen_pairs(self, m, pairs):
         """The PR rooms of the vanilla map that hold map m's things (one version of each room)."""
         spots = self.spots(m)
         chosen, covered = [], set()
-        for t in pairs:
+        # a match by its chests alone can be another map's room that happens to hold the spots: after the sure ones
+        for t in sorted(pairs, key=lambda t: t.how == "chests" and t.share < SURE_MATCH):
             wk = SM.pr_walkable(t.pr)
             snes_cells = {(x - t.dx, y - t.dy) for x, y in wk}
             if len(snes_cells & covered) > 0.5 * max(1, len(snes_cells)):
@@ -668,17 +670,39 @@ class Builder:
                 if vb1 and (y >= len(vb1) or x >= len(vb1[0]) or bg1[y][x] != vb1[y][x] or
                             (bg2 and vb2 and y < len(vb2) and x < len(vb2[0]) and bg2[y][x] != vb2[y][x]))]
 
+    def gaps(self, mdl, pair, cells, bg1, bg2):
+        """The SNES cells to redraw with `cells` on a copy of `pair`'s PR room though the mod didn't change them: the
+        remaster draws them in another of the vanilla map's rooms and leaves them void here, among the changed ones."""
+        void, base = mdl.void(), self.R.pr_cells(pair.pr)[0]
+        cells, out = set(cells), []
+
+        def missing(x, y):
+            px, py = x + pair.dx, y + pair.dy
+            return (x, y) not in cells and 0 <= y < len(bg1) and 0 <= x < len(bg1[0]) and 0 <= py < len(base) and \
+                0 <= px < len(base[0]) and all(not r or r in void for r in base[py][px][0]) and \
+                mdl.drawn(bg1[y][x], bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None)
+        beside = lambda x, y: ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
+        todo = [q for p in sorted(cells) for q in beside(*p)]
+        while todo:
+            x, y = todo.pop()
+            if missing(x, y) and sum(q in cells for q in beside(x, y)) >= 2:
+                cells.add((x, y))
+                out.append((x, y))
+                todo += beside(x, y)
+        return sorted(out)
+
     def patch_cells(self, mdl, pr, dx, dy, cells, bg1, bg2, props):
         """{(PR x, PR y): (stack, collision)}: SNES cells redrawn by model `mdl` on PR map `pr`."""
         R = self.R
         patch = {}
         _, tm = R._cells(pr)
+        atlases = {R.atlas_of(ts) for ts in tm["tilesets"]}
         for x, y in cells:
             px, py = x + dx, y + dy
             if not (0 <= py < tm["height"] and 0 <= px < tm["width"]):
                 continue
             b = bg2[y][x] if bg2 and y < len(bg2) and x < len(bg2[0]) else None
-            s, _ = mdl.stack(bg1[y][x], b, R._around(bg1, x, y), R._shape(bg1, props, x, y))
+            s, _ = mdl.redraw(bg1[y][x], b, R._around(bg1, x, y), R._shape(bg1, props, x, y), atlases)
             if s is not None:
                 patch[(px, py)] = (s, mdl.collision(bg1[y][x], b, props[bg1[y][x]]))
         return patch
@@ -692,13 +716,18 @@ class Builder:
             changed = self.clone_changed(m, v, t, bg1, bg2)
             if changed:
                 mdl = R.model(self.data, m, self.t.props, group=group, t=self.t)
-                patch = self.patch_cells(mdl, t.pr, t.dx, t.dy, changed, bg1, bg2, props)
+                changed = list(changed) + self.gaps(mdl, t, changed, bg1, bg2)
+                patch = self.adjust_patch(m, t, self.patch_cells(mdl, t.pr, t.dx, t.dy, changed, bg1, bg2, props), bg1, bg2)
                 wk = set(wk) | {p for p, (_, c) in patch.items() if c == 0}
                 wk -= {p for p, (_, c) in patch.items() if c != 0}
             mid, name, sid = self.room_ids(m, t.pr, group, folder)
             self.rooms[m].append(Room(m, "clone", group, name, mid, sid, t.dx, t.dy, wk, src=t.pr, patch=patch))
         info.update({"how": "clone", "source": {"snes_map": v, "pr_maps": [r.src for r in self.rooms[m]]},
                      "patched_cells": sum(len(r.patch) for r in self.rooms[m])})
+
+    def adjust_patch(self, m, pair, patch, bg1, bg2):
+        """A copied room's redrawn cells {(PR x, y): (stack, collision)} after a mod's own touches."""
+        return patch
 
     def convert_model(self, m, bg1, bg2):
         return self.R.model(self.data, m, self.t.props, rows=bg1, t=self.t, rows2=bg2)
@@ -770,7 +799,7 @@ class Builder:
         return r.pr_id, r.points[(px, py)]
 
     def title_key(self, m):
-        """The text key of map m's name for the arrival banner, or None (a mod's own names: T-Edition)."""
+        """The text key of map m's name for the arrival banner, or None (a mod's own names)."""
         return None
 
     def vanilla_point(self, m, x, y, facing=2):
@@ -919,19 +948,39 @@ class Builder:
         """Fields a mod adds to a new map's record (its song, battles...)."""
         rec["monster_set_id"], rec["bgm_id"] = 0, None
 
+    def door_spot(self, v, x, y):
+        """A mod's door on vanilla map v at SNES (x, y) -> (PR room, x, y). A SNES map's rooms are PR rooms of their own,
+        each drawing the whole map: a door the mod cut into a wall is no room's floor, so it goes in the room its way
+        leads to, over the cells the mod walks on (as its entrance event leaves them)."""
+        near = [mt for mt in SM.pr_maps(v) if any((x + mt.dx + a, y + mt.dy + b) in SM.pr_walkable(mt.pr)
+                                                  for a in (-1, 0, 1) for b in (-1, 0, 1))]
+        bg1 = self.shown(v)[0] if not near and v not in WORLD_MAPS else None
+        if bg1:
+            props, seen, todo = self.tile_props(v), {(x, y)}, collections.deque([(x, y)])
+            while todo:
+                cx, cy = todo.popleft()
+                for mt in SM.pr_maps(v):
+                    if (cx + mt.dx, cy + mt.dy) in SM.pr_walkable(mt.pr):
+                        return mt.pr, x + mt.dx, y + mt.dy
+                for q in ((cx, cy + 1), (cx, cy - 1), (cx - 1, cy), (cx + 1, cy)):
+                    if q not in seen and 0 <= q[1] < len(bg1) and 0 <= q[0] < len(bg1[0]) and props[bg1[q[1]][q[0]]][0] != SM.WALL:
+                        seen.add(q)
+                        todo.append(q)
+        return SM.to_pr(v, x, y)
+
     def into_hit(self, v, e, x, y, hit):
         """A door on vanilla map v into a new map: its PR spot, or None for no door there."""
         return hit
 
     def before_vanilla_chests(self, into):
-        """After the new maps' objects, before the vanilla-map chests (T-Edition: its events)."""
+        """After the new maps' objects, before the vanilla-map chests (its events)."""
 
     def vanilla_chests(self):
         """A mod's chests added on vanilla maps that no PR chest stands for. The porter's
         port_chests moves the PR's own chests."""
 
     def after_objects(self):
-        """After every door and chest, before default arrivals (T-Edition: other workstreams' doors)."""
+        """After every door and chest, before default arrivals (another tool's doors)."""
 
     def build(self, shots=False):
         self.collect_arrivals()
@@ -1014,7 +1063,7 @@ class Builder:
                 tgt = self.point(e["dest"], e["dest_x"], e["dest_y"], facing)
                 placed = []
                 for (x, y) in e["tiles"]:
-                    hit = SM.to_pr(v, x, y)
+                    hit = self.door_spot(v, x, y)
                     door = self.into_hit(v, e, x, y, hit)
                     if door and tgt and door[0] in self.ids:
                         self.additions[door[0]].append(self.goto(door[1], door[2], tgt, facing))
@@ -1060,7 +1109,7 @@ class Builder:
         for m, d in sorted(self.changed.items()):
             if d["kind"] not in ("cells", "room") or not d.get("_cells"):
                 continue
-            pairs = [t for t in SM.pr_maps(m) if not t.lookalike and t.pr in SM.pr_tilemaps()]
+            pairs = [t for t in SM.pr_maps(m) if not t.lookalike and not t.scene and t.pr in SM.pr_tilemaps()]
             row = {"kind": d["kind"], "cells": d["cells"], "pr_maps": []}
             self.changed_report[m] = row
             if not pairs:
@@ -1109,7 +1158,50 @@ class Builder:
             self.R.write_map(out, r.group, r.name, r.pr_id, r.script_id, r.src, r.room, r.objects, map_row=row)
 
     def write_extra(self, out):
-        """A mod's own files beside the maps (T-Edition: events, location names)."""
+        """A mod's own files beside the maps (events, location names)."""
+
+    # --- the rooms' colors (snes_room_colors, PrKit/RoomColors.cs)
+    colors_name = "room_colors.json"
+    room_pairs = {}         # {map: [(old color, new color)]} a mod sets itself (a room it draws with its own choice of tiles)
+
+    def room_colors(self):
+        """Every room that shows the game's tiles in other colors: [(PR map id, PR map, grade name, pairs, softness)]."""
+        import color_grade
+        import snes_room_colors as C
+        R, ids = self.R, {r["map_name"]: int(r["id"]) for r in self.R.P.Table("map")}
+        rows, places = [], collections.defaultdict(list)    # a place: rooms of one look and one painting, which share a grade
+        for m, found in C.vanilla_rooms(C.recolored(self.data, self.t, self.us), self.us, log=self.log).items():
+            for mt in found:
+                if mt.pr in ids:
+                    places["", m, R.group_of(mt.pr)].append((m, ids[mt.pr], mt.pr, mt.pr, None, self.patches.get(mt.pr), mt.dx, mt.dy))
+        painted = C.painted()
+        for m in self.new:
+            for r in self.rooms[m]:
+                if m in self.room_pairs:
+                    rows.append((r.pr_id, r.name, r.name, self.room_pairs[m], color_grade.SOFT))
+                elif C.own_look(self.data, self.t, m, self.us, painted[r.group]):
+                    look = SM.properties(self.data, m, self.t.props)["palette"], C.sets(self.data, m, self.t)
+                    places[look, r.group, r.src if r.kind == "clone" else ""].append(
+                        (m, r.pr_id, r.name, r.src, r.room, r.patch, r.dx, r.dy))
+        known = C.pictures(R.vanilla().every())
+        for place in places.values():
+            drawn = [C.blocks(self.cells_of(src, room, patch), R.group_of(src), dx, dy, *self.shown(m)[:2],
+                              R.look_of(self.data, m, self.t), known)
+                     for m, _, _, src, room, patch, dx, dy in place]
+            pairs, _, _ = C.fitted(drawn)
+            if pairs:
+                rows += [(pr_id, name, place[0][2], pairs, C.NEAR) for _, pr_id, name, *_ in place]
+        self.log(f"rooms in the mod's own colors: {len(rows)}, {len({r[2] for r in rows})} color tables")
+        return rows
+
+    def cells_of(self, src, room=None, patch=None):
+        """The rows of stacks a room draws: a converted `room`'s, else PR map `src`'s with its redrawn cells."""
+        if room is not None:
+            return [[tuple(room.layers[n][y][x] for n in self.R.LAYERS) for x in range(room.width)] for y in range(room.height)]
+        rows = [[tuple(stack) for stack, _ in row] for row in self.R.pr_cells(src)[0]]
+        for (x, y), (stack, _) in (patch or {}).items():
+            rows[y][x] = tuple(stack)
+        return rows
 
     def report_about(self):
         return (f"tools/mod_maps.py: {self.mod_name}'s new maps as PR maps. Per map: how (clone: a copy of the "
@@ -1150,6 +1242,8 @@ class Builder:
             for r in self.rooms[m]:
                 self.write_room(m, r, out)
         self.write_extra(out)
+        import snes_room_colors
+        snes_room_colors.write(os.path.join(out, self.colors_name), self.room_colors())
         for pr, patch in sorted(self.patches.items()):     # vanilla PR maps with cells redrawn in place
             self.R.patch_map(out, pr, patch, self.keys_name)
         for pr in sorted(self.additions.keys() | self.native_chest_edits.keys()):
@@ -1195,7 +1289,7 @@ class Builder:
         R.add_keys(out, group, self.keys_name, [(f"{pr}/entity_default", f"{'/'.join(folder[:-1])}/{pr}/entity_default")])
 
     def edit_native_chests(self, pr, existing):
-        """A mod's edits of the PR's own chest objects in vanilla map `pr` (T-Edition)."""
+        """A mod's edits of the PR's own chest objects in vanilla map `pr`."""
 
     def log_summary(self, out_maps, path):
         hows = collections.Counter(v["how"] for v in out_maps.values())

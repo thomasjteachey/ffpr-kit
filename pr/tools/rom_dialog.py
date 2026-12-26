@@ -12,8 +12,8 @@ How:
     vanilla's or a mod's own) and decodes it in FF3usME's caption form.
   * A dialogue the mod left as vanilla's keeps the PR's translation.
   * A changed dialogue that is still the same scene (the same speakers, or much of the same words)
-    goes onto the PR lines dialog_map places on that dialogue number, through the same placement as
-    a mod's own scripts (its dialog tool's Placement).
+    goes onto the PR lines dialog_map places on that dialogue number (tools/dialog_place.py, which a
+    mod with its own script files uses too).
   * Every other dialogue (the mod's new numbers, and numbers it gave to a scene of its own) gets keys
     of its own, <prefix>_D<number>_<turn>, one per speaker turn, with the speaker's name, so the event
     translator can show it (index: {"keys": [...], "placed": bool, "options": [...]}).
@@ -27,8 +27,8 @@ from dataclasses import dataclass, field
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import bnw_dialog as B  # noqa: E402
 import dialog_lint  # noqa: E402
+import dialog_place as DP  # noqa: E402
 import snes_dialog as D  # noqa: E402
 
 SAME_WORDS = 0.3     # word overlap (Dice) that keeps a changed dialogue on its vanilla scene
@@ -75,8 +75,8 @@ def unquote(page):
 
 def speakers(caption):
     out = []
-    for t in B.turns(caption):
-        m = B.SPEAKER.match(t)
+    for t in DP.turns(caption):
+        m = DP.SPEAKER.match(t)
         out.append(m.group(1).strip().lower() if m else "")
     return out
 
@@ -90,19 +90,8 @@ def same_scene(mod_cap, van_cap):
     return 2 * len(x & y) / max(1, len(x) + len(y)) >= SAME_WORDS
 
 
-def speaker_name(turn):
-    m = B.SPEAKER.match(turn)
-    if not m:
-        return ""
-    s = m.group(1).strip()
-    a = re.fullmatch(r"<A(\d+)>", s)
-    if a:
-        i = int(a.group(1))
-        return B.NAMES[i] if i < len(B.NAMES) else ""
-    return s
-
-
 def build(mod, van, prefix, placement=None, reviewed=None):
+    """placement: a dialog_place.Placement with the mod's own exceptions (None: the kit's line map as it is)."""
     res = Result()
     mod_caps, van_caps = D.captions(mod), D.captions(van)
     st = res.stats
@@ -115,13 +104,12 @@ def build(mod, van, prefix, placement=None, reviewed=None):
             same.add(n)
         else:
             own.append(n)
-    place = placement or B.Placement()
+    place = placement or DP.Placement()
     caps = {n: mod_caps[n] for n in same}
     pst = collections.Counter()
     lines = place.lines(caps, pst, dialogues=same)
     options, _ = place.options(caps, pst)
-    res.lint = dialog_lint.check(lines, place.pre, place.cha, place.dmap, getattr(place, "speakers", None),
-                                 reviewed, named=getattr(B, "NAMED", None))
+    res.lint = place.lint(lines, reviewed)
     for f in res.lint:
         st[f"dialogue check: {f.kind} {f.level}s"] += 1
     lines.update(options)
@@ -137,15 +125,15 @@ def build(mod, van, prefix, placement=None, reviewed=None):
         own.append(n)                              # changed, but no PR line took it: its own keys
     for n in sorted(set(own)):
         keys, opts = [], []
-        for t, turn in enumerate(B.turns(mod_caps[n])):
-            text = B.convert(turn)
+        for t, turn in enumerate(DP.turns(mod_caps[n])):
+            text = DP.convert(turn)
             if not text:
                 continue
             key = f"{prefix}_D{n:04d}_{t:02d}"
             res.story[key] = compose("", [unquote(text)])
-            res.speakers[key] = speaker_name(turn)
+            res.speakers[key] = DP.speaker_name(turn)
             keys.append(key)
-        for i, o in enumerate(B.choices(mod_caps[n]) or []):
+        for i, o in enumerate(DP.choices(mod_caps[n]) or []):
             key = f"{prefix}_D{n:04d}_c_{i + 1:02d}"
             res.story[key] = o
             res.speakers[key] = ""

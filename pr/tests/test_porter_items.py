@@ -5,6 +5,7 @@ the PR's tables in vanilla/, a mod / a mod test ROMs).
 
     .venv/Scripts/python -m unittest tests.test_porter_items -v
 """
+import glob
 import os
 import sys
 import unittest
@@ -19,8 +20,8 @@ import port_spells as PS  # noqa: E402
 import prdata as P  # noqa: E402
 
 PROJECT = os.path.normpath(os.path.join(HERE, "..", ".."))
-WC_ROMS = {os.path.join(HERE, "..", "build", "snes-test", "gaadl68ix7j4.sfc"): (2, 5),
-           os.path.join(HERE, "..", "build", "snes-test", "WC xbcuil6p80kr.sfc"): (11, 1)}
+# two seeds' ROMs that swap the natural-magic learners, on the development PC
+SEED_ROMS = {"gaadl68ix7j4": (2, 5), "xbcuil6p80kr": (11, 1)}
 BC_DIR = os.path.join(PROJECT, "build", "beyond-chaos")
 HAVE_TABLES = os.path.exists(os.path.join(P.MASTER, "weapon.csv"))
 
@@ -188,8 +189,8 @@ class NaturalLearners(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(P.VANILLA_ROM), "no US ROM")
     def test_real_roms(self):
         self.assertEqual(self.learners(S.Rom(P.VANILLA_ROM)), {"terra": 0, "celes": 6})
-        for path, (terra, celes) in WC_ROMS.items():
-            if os.path.exists(path):
+        for seed, (terra, celes) in SEED_ROMS.items():
+            for path in glob.glob(os.path.join(HERE, "..", "build", "snes-test", f"*{seed}.sfc")):
                 self.assertEqual(self.learners(S.Rom(path)), {"terra": terra, "celes": celes})
         bc = sorted(os.path.join(BC_DIR, f) for f in os.listdir(BC_DIR) if f.endswith(".sfc")) if os.path.isdir(BC_DIR) else []
         for path in bc:
@@ -348,6 +349,22 @@ class VeldtFlags(unittest.TestCase):
         kept, dropped = V.cap_formations(list(range(10)), [1, 9], limit=4, rages=[5, 6, 7, 9], required=[8])
         self.assertEqual(kept, [5, 6, 8, 9])
         self.assertEqual(dropped, [0, 1, 2, 3, 4, 7])
+
+
+class ItemIdentity(unittest.TestCase):
+    def test_the_baseline_holds_a_mods_slots_past_255(self):
+        # a mod's slot 257 on the row of vanilla's item 5: the baseline has a slot 257 to compare it with, vanilla's record
+        # in it (the item porters go slot by slot and stop at the shorter list)
+        import item_identity as I
+        at, size, _ = S.ITEMS
+        van = S.Rom.__new__(S.Rom)
+        van.data = bytearray(0x300000)
+        van.data[at + 5 * size:at + 6 * size] = item(b0=5, b20=7)
+        van.data = bytes(van.data)
+        base = S.Rom.__new__(S.Rom)
+        base.data = I.baseline_image(van, [I.Slot(257, "relic", "armor", 100, template=5, occupant=5)])
+        got = S.items(base)
+        self.assertEqual((len(got), got[257].type, got[257].power), (258, "relic", 7))
 
 
 if __name__ == "__main__":

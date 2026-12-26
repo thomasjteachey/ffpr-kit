@@ -5,10 +5,10 @@ using UnityEngine;
 namespace PrKit
 {
     // The colours of a scene that is on screen moved to another palette: a mod needs no picture files for it, and the
-    // pictures' placement, frames and light stay the game's. TexturePaint paints the textures and keeps the game's
+    // pictures' placement, frames and light stay the game's. PaintedTextures paints the textures and keeps the game's
     // pixels; this finds what a renderer draws, and does the colours materials multiply their pictures with.
     //
-    //   var colors = new SceneColors("[my mod]");
+    //   var colors = new SceneColors("my mod");
     //   colors.Texture(texture, grade);          one texture (a second call leaves it as it is)
     //   colors.Pictures(renderer, grade);        what a renderer draws: its sprite's texture, or its materials' main ones
     //   colors.Color(material, property, grade); a colour of a material
@@ -17,11 +17,11 @@ namespace PrKit
     // A texture in a format that takes no single pixels (compressed) is left alone and noted.
     public sealed class SceneColors
     {
-        readonly TexturePaint paint;
+        readonly PaintedTextures paint;
         readonly Dictionary<(IntPtr, string), (Material Of, Color Was)> colors = new Dictionary<(IntPtr, string), (Material, Color)>();
         readonly HashSet<string> refused = new HashSet<string>(StringComparer.Ordinal);
 
-        public SceneColors(string tag) { paint = new TexturePaint(what => Kit.Warn($"{tag} colours: {what}")); }
+        public SceneColors(string tag) { paint = new PaintedTextures(tag + " colours"); }
 
         public int Textures => paint.Count;
         public int Colors => colors.Count;
@@ -40,7 +40,7 @@ namespace PrKit
         public bool Texture(Texture2D game, ColorGrade grade)
         {
             if (game == null || refused.Contains(game.name)) return false;
-            if (paint.Put(game, "scene", grade)) return true;
+            if (paint.Paint(game, "scene", grade)) return true;
             refused.Add(game.name);
             return false;
         }

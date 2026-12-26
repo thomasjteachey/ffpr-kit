@@ -11,13 +11,20 @@ namespace PrKit
     //   art                              the served folder, how many sprites/atlas calls it answered
     //   art load GROUP KEY               load a sprite as the game does: whose it is (the mod's or the game's)
     //   art atlas GROUP ATLAS FRAME      a field atlas's frame, the same
+    //   battlebackdrop                   the background row the last battle loaded, in whose colors (BackdropLooks)
+    //   roomcolors                       the room or tile sheet drawn in the mod's colors (RoomColors)
+    //   weaponlooks                      the weapon sprites drawn in the mod's colors, the last one made (WeaponLooks)
     // A mod registers it under its own name, naming its art in the answers: ArtHarness.Register("bcart", "the seed's").
     public static class ArtHarness
     {
         public static void Register(string name = "art", string whose = "the mod's")
         {
             mine = whose;
-            Harness.Register(name, Run, $"{name} [load GROUP KEY | atlas GROUP ATLAS FRAME | atlasframes GROUP ATLAS | keys TEXT | ui TEXT]: the art ArtSwap serves; inspect loaded resources and live UI images");
+            Harness.Register("battlebackdrop", (a, tick) => $"{BackdropLooks.Describe()}; {BattleBackdropTextures.Describe()}",
+                "battlebackdrop: the background row the last battle loaded and what the mod's colors repainted");
+            Harness.Register("roomcolors", (a, tick) => RoomColors.Describe(), "roomcolors: the room or tile sheet drawn in the mod's colors");
+            Harness.Register("weaponlooks", (a, tick) => WeaponLooks.Describe(), "weaponlooks: the weapon sprites drawn in the mod's colors");
+            Harness.Register(name, Run, $"{name} [load GROUP KEY | atlas GROUP ATLAS FRAME | atlasframes GROUP ATLAS | keys TEXT | text KEY PART | ui TEXT]: the art ArtSwap serves; inspect loaded resources and live UI images (text: whether the loaded text files whose address has KEY contain PART)");
         }
 
         static string group, key, frame, mine = "the mod's";
@@ -40,6 +47,21 @@ namespace PrKit
                             if (hits.Count == 12) break;
                         }
                 return $"loaded addresses matching {a[1]}: {(hits.Count == 0 ? "none" : string.Join(" | ", hits))}";
+            }
+            if (a[0] == "text" && a.Length > 2)
+            {
+                var hits = new List<string>();
+                var dic = rm.completeAssetDic;
+                if (dic != null)
+                    foreach (var k in dic.Keys)
+                    {
+                        if (k == null || k.IndexOf(a[1], StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        var text = dic[k]?.TryCast<UnityEngine.TextAsset>()?.text;
+                        if (text == null) continue;
+                        hits.Add($"{k}: {(text.Contains(a[2]) ? "has" : "has no")} {a[2]} ({text.Length} characters)");
+                        if (hits.Count == 12) break;
+                    }
+                return $"loaded texts at {a[1]}: {(hits.Count == 0 ? "none" : string.Join(" | ", hits))}";
             }
             if (a[0] == "ui" && a.Length > 1)
             {

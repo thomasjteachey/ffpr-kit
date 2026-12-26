@@ -455,16 +455,18 @@ namespace PrKit.Ff6
             // once a battle event the PR's battle script plays (a mode it reads) starts its scene, the turn's later
             // attacks aren't queued: the scene takes the fight from there (a mod's Vargas: F7 07 then Gale Cut in one
             // turn; the PR's Mash-joins scene already blows the party away, and the queued Gale Cut hung the battle)
-            bool prScene = false, formationDeath = false, formationChange = false;
+            bool prScene = false, formationDeath = false, partyCrosses = false;
+            int formationChangeAt = -1;   // how many entries its script gave before its formation change
             int attacksBeforeEnd = 0;
             int exited = 0;
             List<SnesAiAction> afterAttack = null;
+            var animations = new HashSet<int>();
             var owner = units[4 + slot]?.TryCast<BattleEnemyData>();
             Dictionary<int, int> attackExits = null;
             if (lineEnds != null && owner != null) D?.AttackExits.TryGetValue(snesId, out attackExits);
             foreach (var a in acts)
             {
-                if (prScene &&(a.Op == SnesAiOp.Attack || a.Op == SnesAiOp.Item || a.Op == SnesAiOp.Throw || a.Op == SnesAiOp.Command))
+                if (prScene && (a.Op == SnesAiOp.Attack || a.Op == SnesAiOp.Item || a.Op == SnesAiOp.Throw || a.Op == SnesAiOp.Command || a.Op == SnesAiOp.Animation))
                 {
                     if (Verbose) Log($": monster {snesId}: {a} dropped (after a PR-played battle event)");
                     continue;
@@ -511,7 +513,10 @@ namespace PrKit.Ff6
                         int prev = entries.Count;
                         ApplyMisc(f, slot, a, units[4 + slot], entries, units);
                         if (entries.Count > prev && entries[prev].Op == SnesAiOp.Misc)
+                        {
+                            q.RemoveAll(x => animations.Contains(x.Item1));   // one act may close the fight: its attack
                             attacksBeforeEnd = q.Count;
+                        }
                         break;
                     case SnesAiOp.BattleEvent:
                         BattleEvent(f, snesId, a.B1, units[4 + slot], units);
@@ -529,8 +534,16 @@ namespace PrKit.Ff6
                     case SnesAiOp.EntryExit:
                         (afterAttack ?? entries).Add(a);
                         break;
-                    case SnesAiOp.ChangeBattle when QueueFormationChange(f, a, units[4 + slot]?.TryCast<BattleEnemyData>()):
-                        formationChange = true;
+                    case SnesAiOp.Animation:
+                        if (a.B1 == SnesAi.AnimationPartyRunsPast) partyCrosses = true;   // part of the formation change after it
+                        else if (Animate(f, owner, slot, a) is int shown && shown > 0)
+                        {
+                            animations.Add(shown);
+                            q.Add((shown, new Il2CppReferenceArray<BattleUnitData>(new BattleUnitData[] { owner })));
+                        }
+                        break;
+                    case SnesAiOp.ChangeBattle when QueueFormationChange(f, a, units[4 + slot]?.TryCast<BattleEnemyData>(), partyCrosses):
+                        formationChangeAt = entries.Count;
                         break;
                     case SnesAiOp.ChangeBattle when D != null && D.FormationDeaths.Contains(snesId):
                         // F2: a formation change the fight's PR battle routine stages after this monster's death
@@ -548,7 +561,11 @@ namespace PrKit.Ff6
                 }
                 if (priorActs < q.Count) lineEnds?.Add(lines.Count);
             }
-            if (formationChange) entries.Clear(); // The imported wave supplies its own initial visibility.
+            if (formationChangeAt >= 0)
+            {
+                StageFormationChange(f, entries, formationChangeAt);
+                entries.Clear();   // the new wave supplies its own initial visibility
+            }
             else if (D?.FormationFinalOnly.Contains(snesId) == true &&
                 units[4 + slot]?.TryCast<BattleEnemyData>() is BattleEnemyData defeated && f.AtZero.ContainsKey(defeated.UniqueId))
             {
@@ -702,6 +719,7 @@ namespace PrKit.Ff6
                     acts = SnesAi.RunMain(m, 4 + slot, new View(f, units));
                     var entries = new List<SnesAiAction>();
                     q = Plan(f, m, snesId, slot, acts, units, lines, entries, lineEnds);
+                    if (f.Next?.Source == uid) f.Next.Lines += lines.Count;
                     if (EraseAllIn(entries)) q.Insert(0, (EraseAll, null));
                     else
                     {
@@ -887,7 +905,7 @@ namespace PrKit.Ff6
             if (actCounter && attacker != null && attacker.Pointer == actUser) flags |= 0x80;
             var p = me?.BattleUnitDataInfo?.Parameter;
             if (p != null && mpBefore.TryGetValue(me.UniqueId, out int mp) && p.CurrentMP < mp) flags |= 0x02;
-            // melee (a mod's AttkBackup, BNW c3 C3F577): physical and respecting the row. A Fight or Capture with
+            // melee (a mod's AttkBackup, c3 C3F577): physical and respecting the row. A Fight or Capture with
             // only long-range weapons (weapon.csv back_flag: no back-row halving) doesn't respect it: a ranged
             // hit never sets off a melee-only counter (FC 05 xx 01)
             if ((cmd == 0x00 || cmd == 0x06 || attack == 0xEE) && !LongRangeOnly(attacker)) flags |= 0x01;
@@ -1008,9 +1026,11 @@ namespace PrKit.Ff6
             bool prRoutine = dd == null || dd.EventModes.ContainsKey(snesId) || dd.PrEnds.Contains(snesId) ||
                              dd.PrEntrances.Contains(snesId) || dd.ZeroWait.Contains(snesId);
             // A 0-HP counter that brings monsters in (the SNES's hand-off to a next phase) keeps its lines too.
-            bool bringsIn = entries.Any(x => x.Op == SnesAiOp.EntryExit && (x.B2 == 0 || x.B2 == 2));
+            bool bringsIn = f.Next?.Source == uid || entries.Any(x => x.Op == SnesAiOp.EntryExit && (x.B2 == 0 || x.B2 == 2));
             if (q.Count == 0 && lines.Count > 0 && (!atZero || bringsIn) && !prRoutine) q.Add((Nothing, null));
+            if (atZero) EndHeldForFormation(f, me, snesId);
             if (q.Count == 0) return false;
+            if (f.Next?.Source == uid) f.Next.Lines += lines.Count;
             var first = new List<(int, Il2CppReferenceArray<BattleUnitData>)> { q[0] };
             Rewrite(bc, MarkCounter, first, lines, false);
             Plan(me, q);
@@ -1141,6 +1161,16 @@ namespace PrKit.Ff6
             Finals++;
             LastFinal = $"monster {snesId} slot {slot}{(held ? " (held at 0 HP)" : "")}: {string.Join("; ", acts)} => {Show(q)}";
             if (Verbose) Log(" death: " + LastFinal);
+            if (held)
+            {
+                if (f.Next?.Source == uid)
+                {
+                    // the hand-off to another formation keeps its lines too: they ride on the PR's idle act
+                    if (q.Count == 0 && lines.Count > 0) q.Add((Nothing, null));
+                    if (q.Count > 0) f.Next.Lines += lines.Count;
+                }
+                EndHeldForFormation(f, me, snesId);
+            }
             if (q.Count == 0) return false;
             var first = new List<(int, Il2CppReferenceArray<BattleUnitData>)> { q[0] };
             Rewrite(bc, MarkFinal, first, lines, false);
@@ -1182,7 +1212,7 @@ namespace PrKit.Ff6
             int id = SnesIdFor(d, ed.GetMonster()?.Id ?? 0);
             if (!d.Plugin.Contains(id) || !d.BossDeath.Contains(id) && d.FormationChanges.Count == 0) return false;
             var f = EnsureFight();
-            if (!d.BossDeath.Contains(id) && !HoldsFormationDeath(f, ed, id)) return false;
+            if (!d.BossDeath.Contains(id) && !HoldsFormationDeath(f, id)) return false;
             Join(f, ed);
             int uid = ed.UniqueId;
             if (f.Dying.Contains(uid) || !f.SnesId.TryGetValue(uid, out int slotId) || slotId != id || !f.Monsters.ContainsKey(uid)) return false;
@@ -1263,6 +1293,7 @@ namespace PrKit.Ff6
             Counters++;
             LastCounter = $"monster {snesId} slot {slot} at 0 HP, run by the host: {string.Join("; ", acts)} => {Show(q)}";
             if (Verbose) Log(" counter: " + LastCounter);
+            EndHeldForFormation(f, ed, snesId);
             // its acts aren't queued (an act queued outside an AI pass never finishes: 2026-11-19); everyone
             // dying like a boss goes through its death (the erase-all as its final attack)
             if (q.Count > 0 && q[0].ability == EraseAll) EraseThroughDeath(f, ed, dropActs, lines, raiseFinal: true);
@@ -1483,7 +1514,7 @@ namespace PrKit.Ff6
                     continue;
                 }
                 if (!f.AtZero.TryGetValue(ed.UniqueId, out double since)) continue;
-                if (f.FollowupParty != 0 && f.FollowupSource == ed.UniqueId) continue;
+                if (f.Next?.Source == ed.UniqueId) continue;
                 var p = ed.BattleUnitDataInfo?.Parameter;
                 if (p == null) continue;
                 if (p.CurrentHP > 1) { f.AtZero.Remove(ed.UniqueId); continue; }   // healed

@@ -17,7 +17,7 @@ namespace PrKit.Ff6
     // colour over its lifetime, and the calls that read or set that curve aren't in the game's assemblies.
     public static class TitleDemoColors
     {
-        static readonly SceneColors colors = new SceneColors("[title demo]");
+        static readonly SceneColors colors = new SceneColors("title demo");
         static readonly string[] BoltColors = { "_GradientBlackColor", "_GradientWhiteColor", "_AlphaEdgeColor" };
         static ColorGrade change;
         static bool installed;
@@ -39,6 +39,16 @@ namespace PrKit.Ff6
             if (to == null) return;
             var demo = Object.FindObjectOfType<Advertisement>();
             if (demo != null) Apply(demo);
+        }
+
+        // tests: the demo at once, by the call the title makes after 15 seconds left alone (a test run's title never
+        // counts as idle, so it never starts there on its own)
+        public static string Play()
+        {
+            var demo = Object.FindObjectOfType<Advertisement>();
+            if (demo == null) return "error: no title on screen";
+            demo._Update_b__48_0();
+            return $"title demo started; {Status}";
         }
 
         public static void Started(Advertisement __instance)

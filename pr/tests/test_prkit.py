@@ -7,6 +7,7 @@ is started, nothing in the real game folders or Deck is touched.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -406,6 +407,22 @@ class PublishPrivacy(unittest.TestCase):
         self.assertEqual(R.user_paths([], ok), [])
 
 
+class EngineTypesLeftOut(unittest.TestCase):
+    """The games were built without some engine types their own code never uses. The interop assemblies offer them all
+    the same, and the engine crashes (an access violation, no exception) when it makes an array of one."""
+
+    def test_a_gradients_keys_are_never_asked_for(self):
+        found = []
+        for root, _, files in os.walk(os.path.join(PR, "plugin", "PrKit")):
+            for name in files:
+                if name.endswith(".cs"):
+                    with open(os.path.join(root, name), encoding="utf-8-sig") as f:
+                        code = re.sub(r"//.*", "", f.read())
+                    if re.search(r"\bGradient(Color|Alpha)Key\b|\.(colorKeys|alphaKeys|SetKeys)\b", code):
+                        found.append(name)
+        self.assertEqual(found, [], "see EffectRamps.Each(Gradient): change the engine's own colors in place")
+
+
 class HookAudit(unittest.TestCase):
     """tools/hook_audit.py on a made-up dump, code and plugin: a raw hook on code another class shares is a finding,
     so is a Hooks.Patch on tiny code (refused at run time); a same-class twin, a long unique body, a method only looked
@@ -476,6 +493,33 @@ class HookAudit(unittest.TestCase):
         self.assertTrue(any("Raw.cs" in f and "shared with 1 other classes' methods: Unit.set_Evasion" in f
                             and "nothing checks a raw hook" in f for f in findings), findings)
         self.assertTrue(any("Guarded.cs" in f and "Menu.Tiny" in f and "the hook is off" in f for f in findings), findings)
+
+    def test_methods_nobody_calls(self):
+        import hook_audit as A
+        dump = A.Dump(self.DUMP.replace("VA: 0x180000080", "VA: 0x180000080 Slot: 5"))
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "H.cs"), "w", encoding="utf-8") as f:
+                f.write("class H { static void P(Harmony h) {\n"
+                        "  Hooks.Patch(h, typeof(Game.UI.Menu), \"Long\", typeof(H));\n"
+                        "  Hooks.Patch(h, typeof(Game.UI.Menu), \"Tiny\", typeof(H));\n"
+                        "  Hooks.Patch(h, typeof(External.Item), \"GetItem\", typeof(H)); } }\n")
+            found = A.sites(d)
+        self.assertEqual(A.uncalled(dump, {0x40}, found), [])                    # called, virtual, an instruction
+        notes = A.uncalled(dump, set(), found)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("Game.UI.Menu.Long: no code calls it", notes[0])
+
+    def test_call_targets(self):
+        import struct
+        import hook_audit as A
+        code = b"\x90\xe8" + struct.pack("<i", 0x10) + b"\xe9" + struct.pack("<i", -0x20) + b"\xcc" * 8
+        data = bytearray(0x200)
+        struct.pack_into("<I", data, 0x3C, 0x40)
+        struct.pack_into("<H", data, 0x46, 1)                                     # one section, right after the header
+        struct.pack_into("<IIII", data, 0x58 + 8, len(code), 0x1000, len(code), 0x100)
+        struct.pack_into("<I", data, 0x58 + 36, 0x60000020)
+        data[0x100:0x100 + len(code)] = code
+        self.assertEqual(A.call_targets(bytes(data)), {0x1016, 0x100B - 0x20})
 
     def test_skips_without_game_files(self):
         import hook_audit as A

@@ -14,7 +14,10 @@ namespace PrKit
     //   - when the game asks for the new address, ArtSwap answers a copy of `like`'s loaded atlas renamed to the
     //     group's atlas name, so its `atlases` entry under that name (the mod's frames) answers GetSprite for the
     //     copy only: the vanilla NPC that shares the frame names keeps its own atlas.
-    // art.json: {"new_groups": {group: {"like": an existing NPC group, "atlas": name (default: group in capitals)}},
+    // A frame the mod doesn't give is `like`'s own, in the colors of "grade" when there is one (ColorGrade's text): a mod
+    // that recolors one of the game's figures ships that table, never the picture.
+    // art.json: {"new_groups": {group: {"like": an existing NPC group, "atlas": name (default: group in capitals),
+    //                                   "grade": text}},
     //            "atlases": {that atlas name: {frame: {png, rect, pivot}}}, ...} and the mod's mapobject rows point
     //            at the group. Game-free here (PrKit.Tests); ArtSwap does the game side.
     public static class ArtNewGroups
@@ -22,6 +25,7 @@ namespace PrKit
         public sealed class Group
         {
             public string Name, Like, Atlas;
+            public ColorGrade Grade;
         }
 
         // the "new_groups" object of an art.json root (none: empty)
@@ -35,7 +39,9 @@ namespace PrKit
                 if (!p.Value.TryGetProperty("like", out var like) || like.ValueKind != JsonValueKind.String) continue;
                 var atlas = p.Value.TryGetProperty("atlas", out var a) && a.ValueKind == JsonValueKind.String
                     ? a.GetString() : p.Name.ToUpperInvariant();
-                out_.Add(new Group { Name = p.Name, Like = like.GetString(), Atlas = atlas });
+                var grade = p.Value.TryGetProperty("grade", out var c) && c.ValueKind == JsonValueKind.String
+                    ? ColorGrade.Parse(c.GetString()) : null;
+                out_.Add(new Group { Name = p.Name, Like = like.GetString(), Atlas = atlas, Grade = grade });
             }
             return out_;
         }

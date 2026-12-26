@@ -18,7 +18,7 @@ between the marker's set and its clear is the record:
     job / spell / ability +N   a job opened ($0840), a spell known ($0950), an ability learned by anyone ($08F7)
     gil +N              the party's gil ($0947)
     map M X Y           the map and cell afterwards, when either changed ($0AD6, $0AD8)
-    battle              a fight started (the NMI's jump at $1F00 goes to bank C1)
+    battle F            a fight started (the NMI's jump at $1F00 goes to bank C1), against formation F ($04F0)
     stuck               the event had not returned after the frame budget
 
 Nothing here knows the port: tools/audit/compare.py sets this record beside the port's VM's.
@@ -34,6 +34,7 @@ FLAGS, FLAG_BYTES = 0x0A14, 192          # event flags then NPC flags
 GIL = 0x0947
 MAP, CELL = 0x0AD6, 0x0AD8
 DATA = (0x0500, 0x0A14)                  # the party's data
+FORMATION = 0x04F0
 NMI_BANK, BATTLE_BANK = 0x1F03, 0xC1       # the NMI's jump (JML at $1F00): bank C1 while a fight is on
 MONSTER_HP = [0x2000 + 0x80 * s + 6 for s in range(4, 12)]
 BOOT_FRAMES = 1300
@@ -170,7 +171,7 @@ def record(rom, event, m, x, y, budget=BUDGET, noise=frozenset(), log=None):
                     probe[a] = v
             fighting = game.rd(NMI_BANK) == BATTLE_BANK
             if fighting and not fought:
-                trace.append("battle")
+                trace.append(f"battle {game.rd16(FORMATION)}")
             fought = fighting
             if fighting and frames % 20 == 0:        # a fight: the monsters have no HP left, the party attacks
                 for a in MONSTER_HP:
@@ -235,14 +236,16 @@ def gains(before, after):
 
 def event_key(seed, event, m):
     """What a record is kept under: the bytes of the event and of every event it calls, the map, the seed's base
-    (the seed record's "base", when a mod has several) and the reward each of its reward commands gives in this
-    seed (the table is the seed's, not the event's). So a seed costs the emulator only for events no seed before it
+    (the seed record's "base", when a mod has several), the reward each of its reward commands gives in this seed and
+    the formations its fights are (the tables are the seed's, not the event's). So a seed costs the emulator only for events no seed before it
     had the same."""
     from .events import Events
     ev = Events(seed)
     slots = {s["n"]: (s["kind"], s["value"]) for s in seed.report.get("slots", [])}
     gives = sorted(str(slots.get(ev.arg(c, "slot"))) for e in ev.calls(event) for c in ev.cmds(e) if c.op == ev.reward_op)
-    h = hashlib.sha256(json.dumps([seed.info.get("base"), m, gives]).encode())
+    packs = seed.pkg.get("packs") or {}
+    fights = [packs.get(str(b)) for b in ev.effects(event).battles]
+    h = hashlib.sha256(json.dumps([seed.info.get("base"), m, gives] + ([fights] if fights else [])).encode())
     for e in sorted(ev.calls(event)):
         h.update(ev.bytes_of(e))
     return h.hexdigest()[:20]

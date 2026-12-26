@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
@@ -42,6 +43,14 @@ class Ranges(unittest.TestCase):
         offs = [0, 30, 6, 12, 18]
         rom = b"".join(o.to_bytes(2, "little") for o in offs) + bytes(40)
         self.assertEqual(t.ranges(rom, 0), [(0, 6), (30, 30), (6, 12), (12, 18)])
+
+    def test_an_image_after_another(self):
+        # one image is freed, and the next one is often made in its place, with its id(): it has its own ranges still
+        t = SM.Tables(maps=2)
+        for n in range(1, 20):
+            rom = bytes([0, 0, n, 0, 2 * n, 0]) + bytes(1 << 20)
+            self.assertEqual(t.ranges(rom, 0), [(0, n), (n, 2 * n)])
+            del rom
 
 
 class UsTables(unittest.TestCase):
@@ -82,6 +91,29 @@ class Table(unittest.TestCase):
         self.assertEqual(SM.to_pr(126, 55, 5), ("Map_20451_2", 55, 8))
         self.assertEqual(SM.pr_maps(0)[0].pr, "Map_10010")
 
+    @unittest.skipUnless(os.path.isdir(os.path.join(P.VANILLA, "master")), "no PR extract (pr/vanilla)")
+    def test_every_map_accounted_for(self):
+        """Each SNES map has a PR room or a reason it needs none, never both."""
+        unused, paired = SM.unused(), set(SM.table())
+        self.assertEqual(set(range(SM.MAPS)) - paired - set(unused), set())
+        self.assertEqual(paired & set(unused), set())
+        self.assertTrue(all(unused.values()))
+
+    @unittest.skipUnless(os.path.isdir(os.path.join(P.VANILLA, "master")), "no PR extract (pr/vanilla)")
+    def test_scene_rooms(self):
+        # the opera's balcony: a PR room of sprites alone; the save cave below the airship's landing: a real room
+        self.assertEqual(SM.to_pr(236, 13, 26), ("Map_40004", 16, 3))
+        self.assertTrue(SM.pr_maps(236)[0].scene)
+        self.assertEqual(SM.to_pr(358, 8, 10), ("Map_30601_1", 9, 13))
+        self.assertFalse(SM.pr_maps(358)[0].scene)
+
+    def test_unused_maps(self):
+        """No exit of any map leads to an unused map, and the new game doesn't start on one."""
+        rom, unused = us_rom(), set(SM.unused())
+        leads = {e["dest"] for m in range(SM.MAPS - 1) for e in SM.exits(rom, m)}
+        self.assertEqual(leads & unused, set())
+        self.assertNotIn(rom[4] | rom[5] << 8, unused)
+
     def test_world_tags(self):
         """The door pass's rooms and the world tags (snes_maps.build, 2026-11-21): rooms reached by vanilla's
         doors walk where the SNES walks; a World of Ruin scene on a World of Balance room is tagged cross."""
@@ -110,6 +142,14 @@ class Table(unittest.TestCase):
         # Figaro Castle's basement: both worlds (SNES_WORLD_OVERRIDES)
         self.assertTrue(all(e["world"] in ("both", None) or not e["cross"] for m in range(0x3D, 0x43)
                             for e in doc.get(str(m), [])))
+
+    def test_a_room_of_another_map(self):
+        """Two towns' inns drawn alike: each keeps its own town's rooms, where tiles alone would pair all four."""
+        for m, own, others in ((206, {"Map_20151_5", "Map_20431_5"}, {"Map_20191_2", "Map_20331_2"}),
+                               (308, {"Map_20191_2", "Map_20331_2"}, {"Map_20151_5", "Map_20431_5"})):
+            self.assertLessEqual(own | others, {mt.pr for mt in SM.pr_maps(m)})
+            self.assertEqual({r[0] for r in SM.own_rooms(m, [(r, 1) for r in sorted(own | others)])}, own)
+            self.assertEqual(SM.own_rooms(m, [(r, 1) for r in sorted(others)]), [(r, 1) for r in sorted(others)])   # nowhere else
 
     def test_world_tag(self):
         self.assertEqual(SM.world_tag({"WoB"}, {"WoR"}), ("both", True))
@@ -157,6 +197,24 @@ class Rooms(unittest.TestCase):
         walk = {(1, 1)}
         self.assertTrue(R.cut(bg1, props, walk, 2, 1, 0, 0))
         self.assertFalse(R.cut(bg1, props, walk, 0, 0, 0, 0))   # a wall
+
+    def test_a_door_the_mod_cut_into_a_wall(self):
+        """It is in the room its way leads to (each PR room draws the whole map), over the mod's floor."""
+        import mod_maps
+        import types
+        bg1 = [[9] * 7, [9, 1, 1, 1, 1, 1, 9], [9] * 7]
+        props = [(0, 0)] * 256
+        props[9] = (SM.WALL, 0xFF)
+        rooms = [types.SimpleNamespace(pr=name, dx=dx, dy=0) for name, dx in (("Map_1", 0), ("Map_2", 10))]
+        floors = {"Map_1": {(0, 2)}, "Map_2": {(15, 1)}}
+        b = types.SimpleNamespace(shown=lambda m: (bg1, None), tile_props=lambda m: props)
+        with mock.patch.object(SM, "pr_maps", lambda m: rooms), mock.patch.object(SM, "pr_walkable", floors.get), \
+                mock.patch.object(SM, "to_pr", lambda *a: "as the map is"):
+            self.assertEqual(mod_maps.Builder.door_spot(b, 20, 1, 1), "as the map is")      # a room's floor is next to it
+            floors["Map_1"] = set()
+            self.assertEqual(mod_maps.Builder.door_spot(b, 20, 1, 1), ("Map_2", 11, 1))
+            bg1[1][3] = 9                                                                   # no way to that floor
+            self.assertEqual(mod_maps.Builder.door_spot(b, 20, 1, 1), "as the map is")
 
     def test_picture(self):
         rom = us_rom()

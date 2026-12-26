@@ -1,8 +1,10 @@
 """port_native_bits: which SNES bit changes reach the remaster's own rules, items and chests."""
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace as NS
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
@@ -34,6 +36,11 @@ class NativeBits(unittest.TestCase):
             N.rules("ff6", gone)
         with self.assertRaises(kit_data.KitDataMissing):
             C.rules("ff6", gone)
+        import event_translate as T
+        for name in ("MAPS_FILE", "OVERRIDES_FILE"):        # the sounds monsters' scripts play, story flags
+            with mock.patch.object(T, name, str(gone)), mock.patch.object(T, "_maps", None):
+                with self.assertRaises(kit_data.KitDataMissing):
+                    T.maps()
         import ff5_events as E
         saved = E.DATA
         E.DATA = str(gone.parent)
@@ -48,6 +55,44 @@ class NativeBits(unittest.TestCase):
         mod = prog(ins(1, "battle_bit_clear", bit=56), ins(3, "battle_bit_clear", bit=56))
         self.assertEqual(N.battle_bits_set(van), {56})
         self.assertEqual(N.battle_bits_set(mod), set())
+
+    def test_a_rule_that_ends_with_the_story(self):
+        rule = N.rules("ff6")["battle_bits"][0]
+        base = {"Name": "x", "Segments": [], "Mnemonics": [
+            Sc.op("Nop", label="Main"), Sc.op("SysCall", s=[rule["syscall"]]), Sc.op("Exit")]}
+        name, script = N.rule_until(rule["bit"], ("ScenarioFlag3", 7), script=base)
+        self.assertEqual(name, rule["pr_script"])
+
+        def runs(on):
+            ms, i, out = script["Mnemonics"], 0, []
+            while ms[i]["mnemonic"] != "Exit":
+                m, iv = ms[i], ms[i]["operands"]["iValues"]
+                if m["mnemonic"] == "SysCall":
+                    out.append(m["operands"]["sValues"][0])
+                if m["mnemonic"] == "Jump" or m["mnemonic"] == "Branch" and on == iv[1]:
+                    i = iv[0 if m["mnemonic"] == "Jump" else 2]
+                i += 1
+            return out
+        self.assertEqual(runs(0), [rule["syscall"]])
+        self.assertEqual(runs(1), [])
+
+    def test_a_manifest_ends_a_rule(self):
+        import json
+        import tempfile
+        import event_bindings as B
+        import event_translate as T
+        rule = N.rules("ff6")["battle_bits"][0]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.json"
+            path.write_text(json.dumps({"battle_rules": [{"bit": rule["bit"], "until": ["ScenarioFlag3", 7]}]}), encoding="utf-8")
+            routes = B.Routes(str(path))
+        self.assertEqual(routes.translator(T.Translator).battle_rules_ended, {rule["bit"]})
+        self.assertEqual(T.Translator.battle_rules_ended, frozenset())
+        base = {"Name": "x", "Segments": [], "Mnemonics": [Sc.op("SysCall", s=[rule["syscall"]])]}
+        with patch.object(N.Sc, "load_path", return_value=base):
+            [(name, script)] = routes.battle_scripts(None)
+        self.assertEqual(name, rule["pr_script"])
+        self.assertTrue(any(m["mnemonic"] == "Branch" and m["operands"]["iValues"][:2] == [7, 1] for m in script["Mnemonics"]))
 
     def test_item_changes_only_where_vanilla_differs(self):
         van = prog(ins(10, "party_char", char=6, party=0), ins(20, "bit_set", bit=(0x1E3, True)))

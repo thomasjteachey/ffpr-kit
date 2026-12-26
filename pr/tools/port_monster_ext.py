@@ -2,7 +2,7 @@
 formations 576-767).
 
 A profile whose mod grew the monster and formation tables registers them from its image build
-(register(): profile_tedition.build): ff6snes.EXTENDED gets the grown tables (offset, record size,
+(register(), from the profile): ff6snes.EXTENDED gets the grown tables (offset, record size,
 count in the image) and the profile's data (names, a sprite reader, where the mod's events fight each
 formation), idmap.MONSTER_EXT the PR monster id of each new monster (e.g. 1000 + e; the PR's own
 rows end at 611). The shared porter then reads formations past 576 (port_encounters.formation), their
@@ -92,14 +92,45 @@ def new_monsters(rom):
     return sorted({e for f in range(formation_count(rom)) for e in members(rom, f) if e >= 384})
 
 
+ANY_MONSTERS = {"0", "8010", "8021", "9006", "9024", "9026"}   # script ids of the PR's battle scripts that fit any monsters
+KEPT_ROUTINES = set()   # the last port's: PR battle scripts a boss with vanilla's own AI under a new number goes on with
+
+
 def ext_formations(rom):
-    """Formations past 576, or under it holding monsters past 384, that have monsters."""
-    out = []
+    """Formations past 576, or under it holding monsters past 384, that have monsters, and the profile's
+    `event_formations`: {a formation of its event battles that has other monsters than vanilla's: the vanilla formation in
+    the same place, or None}."""
+    out, events = [], S.extended(rom, "event_formations") or {}
     for f in range(formation_count(rom)):
         mons = [e for e, _, _ in E.formation(rom, f)]
-        if mons and (f >= 576 or any(e >= 384 for e in mons)):
+        if mons and (f >= 576 or f in events or any(e >= 384 for e in mons)):
             out.append(f)
     return out
+
+
+def next_forms(rom, rows):
+    """The formations only a boss's script fields, as its next form (F2), that no party stands for yet (profile
+    snes_ai_formation_routes)."""
+    import port_ai as PA
+    import snes_ai as A
+    scripted = {f for e in PA.monster_ids() for section in A.script(rom, e) for f in PA.formation_targets(section)}
+    return [f for f in PA.partyless(rom, scripted - set(ext_formations(rom)), rows) if E.formation(rom, f)]
+
+
+def in_their_cells(row, fight, renumbered):
+    """A fight that goes on with the PR's battle script keeps the PR's places: the script names a monster by its cell
+    (whose mode to read, whom to act on). renumbered: {the PR monster of vanilla's fight: the mod's id for it}. Only
+    where the line-up is the same otherwise."""
+    if not renumbered:
+        return
+    cells = range(1, 10)
+    theirs = {k: renumbered.get(int(fight[f"monster{k}"]), int(fight[f"monster{k}"])) for k in cells}
+    if sorted(theirs.values()) != sorted(int(row[f"monster{k}"]) for k in cells):
+        return
+    for k in cells:
+        row[f"monster{k}"] = str(theirs[k])
+        for col in ("_x_position", "_y_position", "_group"):
+            row[f"monster{k}{col}"] = fight[f"monster{k}{col}"]
 
 
 def random_monsters(rom):
@@ -160,16 +191,17 @@ def match_art(rom, news):
 
 class Looks:
     """Battle backgrounds and music for a mod's event parties. Background: SNES battle background b (map
-    properties byte 2 & 0x7F, the event battle command 4D's second byte) is the PR's asset bg_ff6_<b + 1>
+    properties byte 2 & 0x7F, the event battle command 4D's second byte) is the PR's asset bg_ff6_<b + 1>, or what the
+    mod's own background table makes of b (port_backdrops.rows)
     (battle_background_asset.csv; checked on vanilla: the event battles' parties agree 10 of 11 times, the maps'
     random sets 21 of 26, the rest being sets the PR shares between maps). Music: formation flags byte 3 bits
     4-7 -> the PR music of vanilla's party for formations with those bits (learned)."""
 
-    def __init__(self):
+    def __init__(self, mod=None):
+        import port_backdrops
         van = S.Rom(P.VANILLA_ROM)
         vmp = P.Table("monster_party")
-        names = {r["asset_name"]: r["id"] for r in P.Table("battle_background_asset")}
-        self.bg = {b: names[f"bg_ff6_{b + 1:02d}"] for b in range(0x7F) if f"bg_ff6_{b + 1:02d}" in names}
+        self.bg = port_backdrops.rows(mod) if mod else port_backdrops.pr_rows()
         music = collections.defaultdict(collections.Counter)
         allbg = collections.Counter()
         for f in range(576):
@@ -204,6 +236,7 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     import port_resist as R
     import port_specials as SP
     import groups as G
+    import snes_ai as A
     changed = collections.defaultdict(set)
     mo = tables["monster"]
     vmo = P.Table("monster")
@@ -224,8 +257,8 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     fgroups = SP.FunctionGroups(tables)
     specials = SP.pr_specials()
     content4 = {int(r["type_value"]): r for r in content if r["type_id"] == "4"}
-    placeholders_ai = {}
-    export = {"monsters": {}, "parties": {}}
+    placeholders_ai, own_routine = {}, set()
+    export = {"monsters": {}, "parties": {}, "story_parties": {}}   # story_parties: {a formation's first party: its story fight's}
     stats = collections.Counter()
     for e in news:
         kind, tmpl, size = art[e]
@@ -235,7 +268,9 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
         en = S.Enemy(e, names[e] if e < len(names) else "", raw, items)
         row = dict(vmo[tmpl + 1], id=str(pid))
         ai_from = tmpl
-        if vmo[tmpl + 1]["boss"] == "1":       # a boss's script belongs to its own fight: a placeholder's
+        if vmo[tmpl + 1]["boss"] == "1" and A.script(mod, e) == A.script(van, tmpl):
+            own_routine.add(e)                 # vanilla's boss under a new number, to the letter: the PR's script and fight
+        elif vmo[tmpl + 1]["boss"] == "1":     # a boss's script belongs to its own fight: a placeholder's
             ai_from = min((j for j in random_monsters(S.Rom(P.VANILLA_ROM)) if vmo.rows.get(j + 1, {}).get("boss") == "0"),
                           key=lambda j: (abs(int(vmo[j + 1]["lv"]) - en.level), j))
             row["script_id"] = vmo[ai_from + 1]["script_id"]
@@ -252,10 +287,10 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
             row["boss"] = "0" if e in rand else "1"     # a placeholder: a boss when only events fight it
         mo.rows[pid] = row
         ch = set()
-        # undead (byte 18 bit 7): species bit 0 + the Undead flag (port_enemies' rule)
+        # undead (byte 18 bit 7): species bit 0 + the Undead flag; human (bit 4): species bit 1 (port_enemies' rules)
         undead = bool(raw[18] & 0x80)
-        sp = int(row["species"])
-        PT.setv(row, "species", sp | 1 if undead else sp & ~1, ch)
+        sp = int(row["species"]) & ~(1 | PT.HUMAN_SPECIES)
+        PT.setv(row, "species", sp | undead | (PT.HUMAN_SPECIES if raw[18] & 0x10 else 0), ch)
         gid = PT.flag_group_with(flag_groups, int(row["monster_flag_group_id"]), PT.UNDEAD_FLAG, undead, changed["monster_flag_group"])
         PT.setv(row, "monster_flag_group_id", gid, ch)
         # steals, drops
@@ -337,29 +372,48 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     # parties for the formations no random set needed: the mod's event battles fight them
     mp = tables["monster_party"]
     vmp = P.Table("monster_party")
-    looks = Looks()
+    looks = Looks(mod)
     event_maps = S.extended(mod, "event_maps") or {}
     event_bgs = S.extended(mod, "event_backgrounds") or {}   # {formation: the event battle's SNES background}
+    event_fights = S.extended(mod, "event_formations") or {}
     flags = S.extended(mod, "formation_flags")
+    routines = {r["id"]: r["script_name"] for r in P.Table("script")}
+    KEPT_ROUTINES.clear()
     made = []
-    for f in ext_formations(mod):
+    for f in ext_formations(mod) + (next_forms(mod, mp.rows) if getattr(profile, "snes_ai_formation_routes", False) else []):
         ids = E.party_ids(f, mp.rows)
+        # a story fight of vanilla's with other monsters keeps its look and settings, but the background or song the mod gave it
+        was = event_fights.get(f)
+        fight = vmp.rows.get(M.party(was)) if was is not None and was < 576 and E.formation(van, was) else None
         if ids:
             export["parties"][ids[0]] = f
+        if ids and not fight:
             continue
         bg = looks.bg.get(event_bgs[f] & 0x3F) if f in event_bgs and event_bgs[f] & 0x3F != 0x3F else None   # (0x3F: the map's)
-        bg = bg or next((b for m in event_maps.get(f, []) for b in [looks.map_background(mod, m)] if b), None)
-        vrow = vmp.rows.get(M.party(f)) if f < 576 else None
+        bg = bg or next((b for m in event_maps.get(f, []) if not fight for b in [looks.map_background(mod, m)] if b), None)
+        vrow = fight or (vmp.rows.get(M.party(f)) if f < 576 else None)
         fl = mod.data[flags[0] + 4 * f:flags[0] + 4 * f + 4] if flags else mod.data[0x0F5900 + 4 * f:0x0F5900 + 4 * f + 4]
         mons = [e for e, _, _ in E.formation(mod, f)]
         boss = any(mo.rows.get(M.monster(e), {}).get("boss") == "1" for e in mons) or fl[3] & 1
-        tmpl = dict(vmp[1], **(BOSS_PARTY if boss else EVENT_PARTY))
+        tmpl = dict(fight, script_name="0") if fight else dict(vmp[1], **(BOSS_PARTY if boss else EVENT_PARTY))
         tmpl["battle_background_asset_id"] = bg or (vrow["battle_background_asset_id"] if vrow else looks.default_bg)
-        tmpl["battle_bgm_asset_id"] = looks.music.get(fl[3] >> 4, looks.default_music)
+        if not fight or fl[3] >> 4 != van.data[0x0F5900 + 4 * was + 3] >> 4:
+            tmpl["battle_bgm_asset_id"] = looks.music.get(fl[3] >> 4, looks.default_music)
+        if fight and (own_routine.intersection(mons) or fight["script_name"] in ANY_MONSTERS):
+            tmpl["script_name"] = fight["script_name"]          # its battle script fits the mod's monsters too
+            if own_routine.intersection(mons):
+                KEPT_ROUTINES.add(routines.get(fight["script_name"]))
+        renumbered = {vmo_id: M.monster(e) for e in own_routine.intersection(mons) for vmo_id in [art[e][1] + 1]} if fight else {}
+        if ids:                                                 # the random battles' party has their look: one more
+            export["story_parties"][ids[0]] = pid = encounters.party_for(f, tmpl)
+            in_their_cells(mp.rows[pid], fight, renumbered)
+            changed["monster_party"].add(pid)
+            continue
         pid = E.first_party_id(f)
         if pid in vmp.rows:
             raise ValueError(f"party {pid} would overwrite one of the game's")
         row = encounters.party_row(f, tmpl, pid)
+        in_their_cells(row, fight, renumbered)
         if any(mod.data[0x0F0000 + 32 * e + 19] & 0x08 for e in mons if e < 384) or \
                 any(record(mod, "monsters", e)[19] & 0x08 for e in mons if e >= 384):
             row["not_escape"] = "2"
@@ -369,6 +423,7 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
         made.append(f)
         stats["event parties"] += 1
         stats["event parties on the event's background (its battle's or its map's)" if bg else "event parties on a fallback background"] += 1
+    changed["monster_party"] |= event_looks(van, mod, tables, looks, set(made), event_maps, event_bgs, log)
     map_packs = S.extended(mod, "map_packs") or {}
     if map_packs:
         export["map_sets"] = sets = map_sets(mod, tables, encounters, map_packs, looks, changed, log)
@@ -386,6 +441,38 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
     _STATE.clear()
     _STATE.update(van=van, mod=mod, tables=tables, export=export, out_dir=out_dir, ai_from=placeholders_ai)
     return {k: v for k, v in changed.items() if v}
+
+
+def event_looks(van, mod, tables, looks, made, event_maps, event_bgs, log):
+    """The game's own event parties (formations under 576 the port kept a vanilla party for) where the mod changed the
+    background behind the fight: the battle command's own (event_bgs), else its map's (port_backdrops.map_look, one
+    look over its maps). A party a random set fights too keeps the set's look. -> the party ids changed."""
+    import port_backdrops
+    mine, mp = port_backdrops.looks(mod), tables["monster_party"]
+    if not mine:
+        return set()
+    in_sets = {int(r[f"monster_set{k}"] or 0) for r in tables["monster_set"].rows.values() for k in range(1, 5)}
+    done, notes = set(), []
+    for f in range(576):
+        pid = M.party(f)
+        if f in made or pid not in mp.rows or not (f in event_maps or f in event_bgs):
+            continue
+        b = event_bgs.get(f, 0x3F) & 0x3F
+        if b != 0x3F:
+            to = looks.bg.get(b) if b in mine and looks.bg.get(b) != port_backdrops.pr_rows().get(b) else None
+        else:
+            here = {port_backdrops.map_look(van, mod, m) for m in event_maps.get(f, [])}
+            to = next(iter(here)) if len(here) == 1 else None
+        if not to or mp.rows[pid]["battle_background_asset_id"] == to:
+            continue
+        if pid in in_sets:
+            notes.append(f"{f} (party {pid}) is in a random set: kept")
+            continue
+        mp.rows[pid] = dict(mp.rows[pid], battle_background_asset_id=to)
+        done.add(pid)
+        notes.append(f"{f} (party {pid}) on {to}")
+    log(f"monster ext: {len(done)} of the game's event parties on the mod's background ({'; '.join(notes)})")
+    return done
 
 
 _STATE = {}   # the last port's (for snes_ai_extend, which runs after port_ai)
@@ -460,7 +547,7 @@ class _FormationBytes:
 def snes_ai_extend(sa, limit=512, formations_to=768):
     """The new monsters (384 to limit) and the grown formations' parties (576 to formations_to) in a mod's
     SNES AI data (port_ai's snes_ai dict, the kit's SnesAiHost; call it after port_ai, before the dict is
-    written: profile_tedition's extra_data). Each new monster whose script the plugin can run: scripts[e]
+    written: the profile's extra_data). Each new monster whose script the plugin can run: scripts[e]
     (the mod's script: snes_ai.script reads it through the profile's hook), battle/special (the template's
     Battle, its own special ability SPECIAL_BASE + e), weak, copies {PR id: e} (the host maps a PR monster to
     its SNES id through them), e in plugin, and its PR row on a shim the plugin answers (the template's shim
@@ -485,7 +572,7 @@ def snes_ai_extend(sa, limit=512, formations_to=768):
         if e >= limit:
             continue
         main, counter = A.script(mod, e)
-        why = PA.snes_ai_unsupported(main, counter)
+        why = PA.snes_ai_unsupported(main, counter, formation_ok=PA.routable(mod, main + counter, mp.rows))
         tmpl = info["template"]
         battle = sa["battle"].get(tmpl, 1)
         same = [j for j in sorted(shims) if sa["battle"].get(j) == battle]
@@ -553,6 +640,7 @@ def snes_ai_extend(sa, limit=512, formations_to=768):
         sa.setdefault("party_members", {}).pop(p, None)
     sa["party_slots"].update(slots)
     sa["party_members"].update(members)
+    PA.formation_routes(mod, sa, sa["plugin"])
     export["snes_ai"] = {"on_plugin": on, "kept": {e: why for e, why in kept.items()}, "parties": len(forms),
                          "slots_redone": len(redo)}
     folder = _STATE["out_dir"]

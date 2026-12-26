@@ -5,31 +5,34 @@ using Object = UnityEngine.Object;
 
 namespace PrKit
 {
-    // Textures of the game's with other pixels, overwritten in place on the GPU (Graphics.CopyTexture): whatever draws
-    // them (sprites, animation frames, map meshes) keeps its place and only the pixels change. The game's own pixels are
-    // kept, and put back when they are wanted again. One of these holds one user's textures.
-    public sealed class TexturePaint
+    // The game's own textures with other pixels, in place on the GPU (Graphics.CopyTexture), so that everything cut from
+    // them (sprites, animation frames, map tiles) shows the new ones where it is. The game's pixels are kept and go back
+    // on. One of these for each thing that paints: battle backgrounds (BattleBackdropTextures), a map's tiles
+    // (RoomColors), a scene on screen (SceneColors), a scene's sprite sheets (SheetArt).
+    public sealed class PaintedTextures
     {
-        readonly Action<string> problem;
+        readonly string tag;
         // the game's texture -> its own pixels (a GPU copy) and what it shows now
         readonly Dictionary<IntPtr, (Texture2D Game, Texture2D Kept, string Shows)> kept =
             new Dictionary<IntPtr, (Texture2D, Texture2D, string)>();
         readonly HashSet<string> warned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        public TexturePaint(Action<string> problem) { this.problem = problem; }
+        // `tag`: what the log calls the user
+        public PaintedTextures(string tag) { this.tag = tag; }
 
         public int Count => kept.Count;
 
-        // The texture shows what `make` makes of its own pixels (null: nothing to show, it stays as it is). `shows` names
-        // that, so a texture that shows it already is left alone. False when it isn't shown.
-        public bool Put(Texture2D game, string shows, Func<Texture2D, Color32[]> make)
+        // What `game` shows from now on, by a name for it (asked for `pixels` only when it shows something else): they get
+        // the game's own pixels, bottom row first, to change or replace, and may answer null: it stays as it is. False when
+        // it isn't shown: no pixels, or a texture that can't be painted (compressed), which is said once.
+        public bool Paint(Texture2D game, string shows, Func<Func<Color32[]>, Color32[]> pixels)
         {
             bool had = kept.TryGetValue(game.Pointer, out var was);
             if (had && was.Shows == shows) return true;
             Texture2D made = null, copy = null;
             try
             {
-                var px = make(had ? was.Kept : game);
+                var px = pixels(() => Pixels(had ? was.Kept : game));
                 if (px == null) return false;
                 // the same format as the game's (CopyTexture copies raw texels) and one level, as the game's are
                 made = new Texture2D(game.width, game.height, game.format, false) { name = game.name };
@@ -57,27 +60,28 @@ namespace PrKit
             }
         }
 
-        // The texture's own pixels in a grade's colors. `marks`: see Repaint.
-        public bool Put(Texture2D game, string shows, ColorGrade grade, bool marks = false) => Put(game, shows, own =>
+        // the game's own pixels in a grade's colors. `marks`: see Repaint
+        public bool Paint(Texture2D game, string shows, ColorGrade colors, bool marks = false) => Paint(game, shows, own =>
         {
-            var px = Pixels(own);
-            Repaint(px, grade, marks);
+            var px = own();
+            Repaint(px, colors, marks);
             return px;
         });
 
         // said once for each `about`
         public void Warn(string about, string what)
         {
-            if (warned.Add(about)) problem(what);
+            if (warned.Add(about)) Kit.Warn($"[{tag}] {what}");
         }
 
-        // one texture as the game has it again
-        public void PutBack(IntPtr texture)
+        // one texture as the game has it again (false: it was)
+        public bool PutBack(IntPtr texture)
         {
-            if (!kept.TryGetValue(texture, out var k)) return;
+            if (!kept.TryGetValue(texture, out var k)) return false;
             if (k.Game != null && k.Kept != null) Graphics.CopyTexture(k.Kept, 0, 0, k.Game, 0, 0);
             if (k.Kept != null) Object.Destroy(k.Kept);
             kept.Remove(texture);
+            return true;
         }
 
         // the game's pixels back on every texture still loaded
@@ -85,11 +89,11 @@ namespace PrKit
         {
             foreach (var texture in new List<IntPtr>(kept.Keys))
                 try { PutBack(texture); }
-                catch (Exception e) { Hooks.WarnOnce("texturepaint.restore", e); }
+                catch (Exception e) { Hooks.WarnOnce("paintedtextures.restore", e); }
             kept.Clear();
         }
 
-        // Textures the game has unloaded since (their bundle let go): it loads its own pixels again.
+        // textures the game has unloaded since (their bundle let go): it loads its own pixels again
         public void Prune()
         {
             List<IntPtr> gone = null;
@@ -124,8 +128,8 @@ namespace PrKit
             }
         }
 
-        // Pixels in a grade's colors. A map's tiles hold marks too, colors whose parts are all none or full: the shader puts
-        // the animated color of that number there, so with `marks` they stay.
+        // `px` in a grade's colors, in place. A map's tiles hold marks too, colors whose parts are all none or full: the
+        // shader puts the animated color of that number there, so with `marks` they stay.
         public static void Repaint(Color32[] px, ColorGrade colors, bool marks = false)
         {
             Color32 from = default, to = default;

@@ -15,7 +15,9 @@ namespace PrKit.Events
     // registers a picture of the SNES map for it: 16 px a cell, its top-left at the map's cell (0, 0), repeated as the
     // SNES's tilemaps wrap. While the field shows that SNES map, the room's tile layers are hidden and the picture is
     // drawn on the room's bottom layer, under the characters; any other room puts the layers back.
-    //   RoomBackdrops.Add(510, Path.Combine(dataDir, "backdrops", "snes_510.png"));
+    //   RoomBackdrops.AddFolder(Path.Combine(dataDir, "backdrops"));        // snes_<map>.png, one for each such map
+    //   RoomBackdrops.Add(511, Path.Combine(dataDir, "backdrops", "snes_510.png"));   // a map that looks like another
+    // (tools/snes_room_backdrop.py draws them.)
     // An NPC of the SNES map that the port added (package "added": its PR look is only a stand-in) can get a picture
     // too, by its SNES NPC slot: a strip of square frames shown in turn, drawn where the NPC stands while it is shown,
     // its stand-in look hidden.
@@ -39,6 +41,14 @@ namespace PrKit.Events
         static bool actorHook;
         static int earlyMasks;
         static bool off;
+
+        // every picture a mod's folder has, by its SNES map's number in the name: snes_013.png, snes_510.png
+        public static void AddFolder(string dir)
+        {
+            if (!Directory.Exists(dir)) { Kit.Warn($"[snesev] backdrop: no folder {dir}"); return; }
+            foreach (string png in Directory.GetFiles(dir, "snes_*.png"))
+                if (int.TryParse(Path.GetFileNameWithoutExtension(png).Substring("snes_".Length), out int map)) Add(map, png);
+        }
 
         public static void Add(int snesMap, string png)
         {

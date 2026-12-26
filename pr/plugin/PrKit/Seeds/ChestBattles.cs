@@ -4,6 +4,7 @@ using HarmonyLib;
 using Last.Interpreter;
 using Last.Interpreter.Instructions;
 using Last.Entity.Field;
+using FieldState = Last.Management.SubSceneManagerMainGame.State;
 
 namespace PrKit.Seeds
 {
@@ -25,20 +26,23 @@ namespace PrKit.Seeds
 
         static int queued;
         static float queuedAt;
+        static bool messageSeen;     // the queued battle's own line has been up
 
         public static void Patch(Harmony h)
         {
-            var open = AccessTools.Method(typeof(global::Last.Map.EventAction), "OpenTreasureBox");
+            var open = AccessTools.Method(typeof(global::Last.Map.EventActionTreasure), "CreateTask");
             if (open != null) h.Patch(open, prefix: new HarmonyMethod(typeof(ChestBattles), nameof(OpenChest_Prefix)));
-            Kit.Info($"{Tag} monster-in-a-box chests: {(open != null ? "hooked" : "EventAction.OpenTreasureBox not found")}");
+            Kit.Info($"{Tag} monster-in-a-box chests: {(open != null ? "hooked" : "EventActionTreasure.CreateTask not found")}");
         }
 
-        // EventAction.OpenTreasureBox: the coroutine reads the chest's property later, so emptying it
-        // here gives the "Monster-in-a-box!" line and nothing else
-        public static void OpenChest_Prefix(FieldTresureBox entity)
+        // EventActionTreasure.CreateTask makes the coroutine that opens the chest: it reads the flag and the
+        // property once it runs, so emptying the chest here gives the "Monster-in-a-box!" line and nothing else.
+        // (Not EventAction.OpenTreasureBox: its body is inlined where a chest is opened, so nothing calls it.)
+        public static void OpenChest_Prefix(FieldTresureBox __0)
         {
             try
             {
+                var entity = __0;
                 var chests = Chests();
                 if ((OtherChest == null && (chests == null || chests.Count == 0)) || entity == null || entity.isOpen) return;
                 var p = entity.tresureBoxProperty;
@@ -62,6 +66,7 @@ namespace PrKit.Seeds
         {
             queued = party;
             queuedAt = UnityEngine.Time.realtimeSinceStartup;
+            messageSeen = false;
         }
 
         static float nextCheck;
@@ -73,13 +78,18 @@ namespace PrKit.Seeds
             var t = UnityEngine.Time.realtimeSinceStartup;
             if (t < nextCheck) return;
             nextCheck = t + 0.25f;
-            if (t - queuedAt > 60) { queued = 0; Kit.Info($"{Tag} queued battle dropped (the field stayed busy)"); return; }
             try
             {
+                // The chest's line is still open: a battle started under it never ends (seen 2026-12-26: the monster dead,
+                // the battle in its Play phase for good). So it starts once the line is closed, however long that takes
+                var field = global::PrKit.FieldMaps.MainGameState;
+                if (field == FieldState.Message) { messageSeen = true; queuedAt = t; return; }
+                if (t - queuedAt > 60) { queued = 0; Kit.Info($"{Tag} queued battle dropped (the field stayed busy)"); return; }
                 var b = global::Last.Battle.BattlePlugManager.Instance();
                 bool busy = global::PrKit.MapScripts.MainCoreAlive(Integrator.Instance);   // (a game without the check: false)
                 if ((b != null && b.IsBattle()) || busy || ExtraBusy?.Invoke() == true ||
-                    global::PrKit.FieldMaps.Current == null || t - queuedAt < 1.5f)
+                    global::PrKit.FieldMaps.Current == null || t - queuedAt < (messageSeen ? 0.3f : 1.5f) ||
+                    field is not (null or FieldState.Player or FieldState.Transport))
                     return;
                 int party = queued;
                 queued = 0;

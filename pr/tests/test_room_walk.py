@@ -36,6 +36,23 @@ class Walk(unittest.TestCase):
         self.assertEqual({(1, 0, 0), (1, 1, 0), (1, 2, 0)}, room.reach([(1, 0, 0)]))
         self.assertIn((1, 6, 0), room.reach([(1, 0, 0)], opened=[(3, 0)]))
 
+    def test_the_game_counts_cells_from_the_corner_of_the_part_it_shows(self):
+        shown = obj(1, W.MAP_RANGE, 2, 1)
+        shown.update(width=48, height=32, y=48)        # cells 2-4 across and 1-2 down
+        room = W.Room(tiles(["......"] * 4), entities(shown))
+        self.assertEqual((0, 0), room.in_game(2, 1))
+        self.assertEqual((2, 1), room.in_game(4, 2))
+        self.assertEqual((5, 2), room.in_game(5, 2))   # outside it: the map's own
+        self.assertEqual((4, 2), W.Room(tiles(["......"] * 4), entities()).in_game(4, 2))
+        beside = {"layers": [{"type": "objectgroup", "name": "MinimapObject", "objects": [shown]}]}
+        self.assertEqual((2, 1), W.Room(tiles(["......"] * 4), beside).in_game(4, 2))
+
+    def test_an_object_layer_named_like_a_tile_layer_is_read(self):
+        doc = entities(obj(1, W.GOTO_MAP, 2, 0))
+        for name, layer in (("GroundLayer", 1), ("UpperOject", 2), ("MinimapObject", None), (None, None)):
+            doc["layers"][0]["name"] = name
+            self.assertEqual([layer] if layer else [], [n for n, _, _ in W.Room({}, doc).objects], name)
+
     def test_half_a_cell_blocks_one_way_through_it(self):
         room = W.Room(tiles([".R."]), entities())      # its right half is a wall
         self.assertEqual({(1, 0, 0), (1, 1, 0)}, room.reach([(1, 0, 0)]))

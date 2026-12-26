@@ -84,10 +84,7 @@ namespace PrKit.Ff6
             // those waits ran the host's fallback death before the monster's own turn could answer it.
             public double ZeroClock;
             public int Formation = -1;
-            public int FollowupParty;
-            public int FollowupSource;
-            public int[] FollowupSlots;
-            public double FollowupAt;
+            public NextFormation Next;   // its script asked for another formation (SnesAiHostFormations.cs)
             public readonly HashSet<IntPtr> RetiredWaveUnits = new HashSet<IntPtr>();
             public bool PrEntrances;   // its PR battle routine decides who is on screen (SnesAiData.PrEntrances)
             public int[] CellSlots;   // the data's SNES slot of each party cell (null: by cell order)
@@ -227,7 +224,7 @@ namespace PrKit.Ff6
             {
                 var pd = u[slot]?.TryCast<BattlePlayerData>();
                 int id = pd?.ownedCharacterData?.characterStatusId ?? 0;
-                // PR character 1-16 = SNES actor 0-15 (15 Banon = $0E, 16 Leo = $0F: BNW's Lete River Ultros aims
+                // PR character 1-16 = SNES actor 0-15 (15 Banon = $0E, 16 Leo = $0F: a mod's Lete River Ultros aims
                 // Tentacle at Banon with F1 0E; unshifted, Banon read as Leo and the Tentacle hit the whole party)
                 return id >= 1 && id <= 16 ? id - 1 : (id > 0 ? id : -1);
             }

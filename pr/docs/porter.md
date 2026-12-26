@@ -150,8 +150,10 @@ the routine builds.
 
 - An unchanged dialogue keeps the PR's translation.
 - A changed dialogue that is still its vanilla scene (same speakers, or a word overlap of at least 0.3)
-  goes onto the PR lines `dialog_map` places on that number. It uses the same placement as BNW
-  (`bnw_dialog.Placement`, split out of `bnw_dialog.build` with BNW's output byte-identical).
+  goes onto the PR lines `dialog_map` places on that number, through `tools/dialog_place.py`
+  (`Placement`): the module that turns SNES captions into the PR's text and places them, for this step and
+  for a mod with its own script files. A mod's exceptions are arguments (`dialogues`, `turn_overrides`,
+  `centered_widths`), kept in the mod's own repository.
   Each line keeps the PR line's own timing tags (`compose`, the port-time twin of BNW's
   `DialogText.Compose`).
 - Everything else gets keys of its own, `<Mod>_D<number>_<turn>`, with speakers, choices as
@@ -164,7 +166,7 @@ scripts), T-Edition (`ted_dialog`), BC and WC turn it off.
 `snes_events.dialog_choices` uses the same reader, so event decoding counts a mod's choices (B6)
 right. Event-layout scaffolds use it.
 
-`tests/test_rom_dialog.py` covers both modules.
+`tests/test_rom_dialog.py` covers the reader, the conversion and the placement.
 
 ### Dialogue check (`tools/dialog_lint.py`, 2026-12-17)
 
@@ -216,6 +218,10 @@ three things:
    `snes_maps` pairs, lookalikes left out) get the redrawn cells in place (`snes_rooms.patch_map`). Doors,
    arrivals and chests are as in T-Edition, with chest flags 300-1023 (the PR's own use 0-272). The report
    is `mods/<Mod>/mod_maps.json`, and its ids are kept from port to port.
+4. **Levels.** A PR room can have up to three levels, each with its own walls and objects, and an object only answers
+   a party on its own level. `tools/room_levels.py MOD_FOLDER VANILLA_FOLDER` walks every room from its arrivals and lists the
+   objects a mod added on a level the party isn't on there (`--place` moves them). A port calls `room_levels.place`
+   as the last step of its merge, after every tool that adds objects. In the untouched FF VI it reports 6 of 3,217 objects.
 
 `tools/ted_maps.py`'s Builder is now a subclass. T-Edition's rules stay there: its rooms that replace
 vanilla rooms, the gallery, the Shrine, Falcon and Ultima fixes, other workstreams' doors, its location
@@ -316,6 +322,10 @@ Partial TXT: only edited lines.
   blew up the Bomb's own Conjurers, 2026-11-28). Status effects live in
   `battle_function_group_id` → `function_group` (function 9 = add status, value1 =
   condition id; function 3 = damage).
+- A mod that rewrote the special effect routines (record byte 9) names them in its profile's `effect_routines`,
+  and every ability row is built from what the record does under them (`tools/snes_spell_effects.py`; what no
+  function does goes to the plugin, hooks.md "FF6 spell effects"). Without it the vanilla meanings are taken
+  piece by piece from the templates.
 - Learning (`learning.csv`): type 1 = level-up (job = character), type 2 = esper
   spells (value1 = esper content id 61+n, value2 = rate), type 3 = Mog dances,
   type 4 = equipment-taught spells (value1 = equipment content id).
@@ -810,7 +820,7 @@ v2 (boss work, 2026-11-04): 320 compiled (271 regular + 49 bosses, 24 of them hy
   made of battle function 20 = (add monster id, grid cell) entries (up to 3 per
   ability, e.g. 704, 708), guarded by alive checks/variables in its scripts; every
   boss that genuinely summons in BNW is also tied to a PR battle-event routine.
-- `FA` animations are cosmetic: ignored. In a death block, `FB 0B 07` (give
+- `FA` animations are cosmetic: a compiled script leaves them out (the plugin AI plays them, below). In a death block, `FB 0B 07` (give
   myself Death) is dropped, and `FB 02` (end battle) = erase all if death is the
   only condition, else dropped (the fight ends once everyone is dead: Crane).
 - Still unsupported (script keeps the PR's): real summons, hiding/killing specific
@@ -1007,6 +1017,24 @@ unsupported); nothing is compiled any more (`sc_ai_bnw_NNN` are all shims). What
   attack ea = the PR's 371; the PR ends that fight: `pr_ends`). Vargas fights on at 0 HP until
   Pummel (`zero_hp_wait`: no one-minute limit). Chupon comes in with Ultros 360's F5 (it and
   Rizopas, `snes_ai_brought_in`).
+- **A boss's next form (F2)** in the plugin AI (`PrKit/Ff6/SnesAiHostFormations.cs`): the monster that asks for it is held
+  at 0 HP, its script's lines and animations play while everyone stands, then the old formation's monsters leave and the
+  new party's stand in, with the script's HP rule (F2's first byte) and entrance (its third). Which party comes in:
+  `snes_ai_followups` (rows by hand), and with `snes_ai_formation_routes = True` every formation the compiled bosses'
+  scripts name that a PR party stands for (same formation, same monsters: `port_ai.formation_routes`). A script that asks
+  for a formation without one keeps the PR's AI.
+- **Animations (FA)** in the plugin AI: each is the PR's own monster ability for it (`SnesAi.AnimationAbility`: the red
+  flash, the slides, the steps, the laugh, the shimmer, the pale flash); 06 (the party runs past the monster and is in its
+  back from then on) is staged by the host, 09 plays a sound (`cues` in the AI data, tied as the events' sounds are), 0D
+  is the last boss's death, the PR's own scene.
+- **Party commands in a monster's script** (F4): those with a monster's version of Square's as before; Health and Shock (1A,
+  1B) get a monster's copy of the party's ability. A mod whose command casts something else names it in `snes_ai_commands`
+  {command: PR ability}.
+- **Monsters only the mod's own parties field** (`BossPolicy.add_own_parties`): a vanilla monster no PR party has (unused, or
+  brought in by another fight) that the mod puts in its new formations counts as fighting there. Before, it had no fight,
+  so it kept the PR row's AI: a monster of another number's, or none.
+- A story fight that goes on with the PR's battle script also keeps the PR's cells (`port_monster_ext.in_their_cells`): the
+  script names a monster by its cell.
 - **Fights whose PR routine decides who is on screen** (Chadarnook, Air Force, Number 128,
   Inferno, the Stooges, Hidon, Chaser, the Piranhas, Ultros 301): their monsters run BNW's
   scripts in the plugin with their own F5/FB 0D left to the routine (`pr_entrances`, as the

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import event_bindings as B  # noqa: E402
@@ -270,6 +271,22 @@ class Bindings(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing approved PR arrival"):
             B.stage(mod, self.inventory, review, self.program)
         self.assertEqual((mod.assets, mod.tables), ({}, {}))
+
+    def test_actors_no_scene_uses(self):
+        """An added NPC with no script stays only for a scene that names it."""
+        npc = lambda eid, sid: {"properties": [{"name": "entity_id", "value": eid}, {"name": "script_id", "value": sid}]}
+        scene = {"Mnemonics": [{"mnemonic": "SetPuppets", "operands": {"iValues": [5901, 0], "sValues": [""]}}]}
+        self.assertEqual(B.idle_actors([npc(5900, 7), npc(5901, 0), npc(5902, 0)], [scene]), {5902})
+
+    def test_somebody_who_waits_for_two_bits(self):
+        """Hidden while either is clear: two tests, each going past its own hiding."""
+        t = mock.Mock(flag=lambda b: ("ScenarioFlag3", b - 0x600), untied=lambda b: False,
+                      puppet_ops=lambda ids, moves: [B.T.op("Call", i=ids)])
+        ops, hidden = B.visibility_ops(t, [(1, 2, 0x601, 5900), (1, 2, 0x602, 5900)])
+        self.assertEqual(hidden, [(5900, 0x601), (5900, 0x602)])
+        labels = [o["label"] for o in ops if o["label"]]
+        self.assertEqual(len(set(labels)), 2)
+        self.assertEqual([o["operands"]["iValues"][2] for o in ops if o["mnemonic"] == "Branch"], ["@" + x for x in labels])
 
     def test_ambiguous_arrival_point_id_is_visible(self):
         index = B.RoomAssets(self.game)

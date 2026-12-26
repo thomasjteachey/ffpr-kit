@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using HarmonyLib;
 using Last.Defaine;
 using Last.Entity.Field;
@@ -131,7 +132,10 @@ namespace PrKit.Events
             var r = SnesEventRunner.Run(addr, s.SnesMap);
             if (r.StartsWith("event ", StringComparison.Ordinal))
                 SnesEventRunner.Host.OpeningMap = s;
-            State = $"New Game on map {f.MapId}: start event {s.Event}: {r}{dropped}";
+            string config = "";
+            if (CombatRules.PortSetting("battle_speed") is { ValueKind: JsonValueKind.Number } speed)
+                config = "; " + NewGameConfig.Apply(speed.GetInt32(), -1, null, null);   // the port's own for a new game
+            State = $"New Game on map {f.MapId}: start event {s.Event}: {r}{dropped}{config}";
             Kit.Info("[snesev] start: " + State);
         }
     }

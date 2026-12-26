@@ -33,7 +33,7 @@ namespace PrKit
         static bool installed;
         static string gradeName;
         static ColorGrade grade;
-        static readonly TexturePaint paint = new TexturePaint(m => Kit.Warn($"[backdrop textures] {m}"));
+        static readonly PaintedTextures paint = new PaintedTextures("backdrop textures");
 
         public static bool Install(Harmony h)
         {
@@ -96,10 +96,10 @@ namespace PrKit
         }
 
         // the pack's PNG (null: the game's own pixels) in the grade's colors onto the game's texture
-        static bool Overwrite(Texture2D game, string file) => paint.Put(game, $"{file}|{gradeName}#{(grade == null ? 0 : RuntimeHelpers.GetHashCode(grade))}", own =>
+        static bool Overwrite(Texture2D game, string file) => paint.Paint(game, $"{file}|{gradeName}#{(grade == null ? 0 : RuntimeHelpers.GetHashCode(grade))}", own =>
         {
-            var px = file == null ? TexturePaint.Pixels(own) : Read(file, game);
-            if (px != null && grade != null) TexturePaint.Repaint(px, grade);
+            var px = file == null ? own() : Read(file, game);
+            if (px != null && grade != null) PaintedTextures.Repaint(px, grade);
             return px;
         });
 
@@ -116,9 +116,6 @@ namespace PrKit
             }
             finally { Object.Destroy(load); }
         }
-
-        // (a sheet's readers ask here)
-        internal static Color32[] Pixels(Texture2D t) => TexturePaint.Pixels(t);
 
         public static string Describe() => $"backdrop textures: {Status}; {Applied} overwritten";
     }
