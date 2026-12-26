@@ -200,6 +200,8 @@ namespace PrKit.Events
         public readonly Dictionary<int, Room> Maps = new Dictionary<int, Room>();
         public readonly HashSet<int> Owned = new HashSet<int>();                 // SNES maps whose triggers the VM runs
         public readonly Dictionary<int, Ops> PrOps = new Dictionary<int, Ops>(); // command address -> PR ops
+        // "ride_off": the transportation the party rides as an event warps it -> the PR ops that take it off first
+        public readonly Dictionary<int, Ops> RideOff = new Dictionary<int, Ops>();
         // command address -> a bit-case entry (bit_cases): a mod's own command whose whole effect is "by these
         // conditions, set or clear these bits" (the VM runs the entry's first holding case's sets, then goes on)
         public readonly Dictionary<int, int> BitCases = new Dictionary<int, int>();
@@ -522,6 +524,8 @@ namespace PrKit.Events
                     foreach (var c in cells.EnumerateArray())
                         p.ridingCells[(c[0].GetInt32(), c[1].GetInt32(), c[2].GetInt32())] = c[3].EnumerateArray().Select(v => v.GetInt32()).ToHashSet();
             }
+            if (e.TryGetProperty("ride_off", out var ro) && ro.ValueKind == JsonValueKind.Object)
+                foreach (var x in ro.EnumerateObject()) p.RideOff[int.Parse(x.Name)] = ReadOps(x.Value);
             if (e.TryGetProperty("bit_cases", out var bc))
                 foreach (var x in bc.EnumerateObject()) p.BitCases[int.Parse(x.Name)] = x.Value.GetInt32();
             if (e.TryGetProperty("pr_ops", out var po))

@@ -1177,10 +1177,12 @@ class HostCommandsTest(unittest.TestCase):
         self.assertEqual(EV.vehicle_ops(0xA1, bytes([1]), mn), None)
         if os.path.exists(EV.F5.vanilla_rom_path()):
             # world 0 is the PR's map 1 (offset 0): the ship, then the airship slot drawn as the ship (graphic 21)
+            # (the vehicle's other rows leave the map first: the SNES has one of each)
             got = EV.vehicle_ops(0xD2, bytes([0x00, 0x54, 0x4F, 0xB5]), mn)
-            self.assertEqual(got[0]["operands"]["iValues"][:5], [2, 1, 84, 79, 0])
+            self.assertEqual(got[-1]["operands"]["iValues"][:5], [2, 1, 84, 79, 0])
+            self.assertEqual({o["mnemonic"] for o in got[:-1]}, {"LoseVehicle"})
             got = EV.vehicle_ops(0xD2, bytes([0x02, 0x57, 0x69, 0xD5]), mn)
-            self.assertEqual(got[0]["operands"]["iValues"][:5], [17, 19, 87, 105, 0])
+            self.assertEqual(got[-1]["operands"]["iValues"][:5], [17, 19, 87, 105, 0])
             self.assertIsNone(EV.vehicle_ops(0xD2, bytes([0x40, 1, 1, 0xB5]), mn))   # not a world map
 
 
@@ -1192,7 +1194,9 @@ class HostCommandsTest(unittest.TestCase):
         mn = port_ff5.script_op
         self.assertEqual(EV.party_ops(bytes([0x0B]), mn)[0]["operands"]["sValues"][0], "パーティ加入：ファリス")
         self.assertEqual(EV.party_ops(bytes([0x80]), mn)[0]["operands"]["sValues"][0], "パーティ離脱：バッツ")
-        self.assertEqual(EV.party_ops(bytes([0x0C]), mn)[0]["operands"]["sValues"][0], "パーティ加入：クルル")
+        # Krile stands in Galuf's place: she takes it
+        self.assertEqual([o["operands"]["sValues"][0] for o in EV.party_ops(bytes([0x0C]), mn)],
+                         ["パーティ離脱：ガラフ", "パーティ加入：クルル"])
         self.assertIsNone(EV.party_ops(bytes([0x07]), mn))
         self.assertEqual(EV.dialect()["ops"]["D0"]["prim"], "sound_driver")
         self.assertEqual(EV.spc_ops(bytes([0x81, 0x80]), mn), {"ops": [], "bgm_fade": [0.0, 2.1298]})
