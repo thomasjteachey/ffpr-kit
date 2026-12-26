@@ -443,6 +443,8 @@ namespace PrKit.Events
                             if (a.Length > 2) State.SetBit(bit, a[2] != "0");
                             return $"bit {bit:X3} {(State.Bit(bit) ? 1 : 0)}";
                         }
+                    case "quantity":        // what a case list's state compare reads now (riding, gil, vehicle_x:5, fit:1 ...)
+                        return a.Length < 2 ? "error: snesev quantity <name>" : $"quantity {a[1]} {Host.Quantity(null, a[1])?.ToString() ?? "none"}";
                     case "answer":
                         if (Dialect == null) return "error: snesev load first";
                         Vm ??= new SnesEventVm(Dialect, Package, State, Host) { Rng = Host.Rng };

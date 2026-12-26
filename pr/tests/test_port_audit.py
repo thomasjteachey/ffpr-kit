@@ -1267,9 +1267,9 @@ class Arrivals(unittest.TestCase):
         self.assertEqual(s.text(), "Bartz, Lenna, Krile; knocked out: Bartz; Lenna walks for the party")
 
     def test_who_is_there_at_the_end_of_a_record(self):
-        who = ((0, True), (1, True), (2, True), (3, False))
-        got = party_ff5._party_of(["probe 1 05A0 02->44", "probe 1 05F0 43->83", "probe 1 056A 00->80"], who, (1,))
-        self.assertEqual(got, {"party": [1, 2, 4], "down": [1, 2]})
+        ram = dict.fromkeys(range(0x0500, 0x0640), 0)
+        ram.update({0x0550: 1, 0x05A0: 0x0C, 0x05F0: 0x43, 0x056A: 0x80, 0x060A: 0x80})      # Krile; Faris isn't there
+        self.assertEqual(party_ff5._party_of(ram), {"party": [1, 2, 5], "down": [2]})
 
 
 class StartCases(Tmp):

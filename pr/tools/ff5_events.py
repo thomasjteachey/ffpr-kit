@@ -81,7 +81,20 @@ CHARACTER_SPRITES = {0x4D: 1, 0x4E: 2, 0x4F: 3, 0x50: 4, 0x51: 5}
 # 21, is the PR's SetVehicle 17 on the same cell); C2 (hide) drops every row the vehicle can be
 VEHICLES = {1: 3, 2: 5, 3: 4, 4: 8, 5: 2, 6: 6}
 VEHICLE_GRAPHICS = {(6, 21): 17}
-VEHICLE_ROWS = {1: (3, 9), 2: (5,), 3: (4,), 4: (8, 13), 5: (2, 10, 14, 15, 18), 6: (6, 7, 11, 12, 17, 19, 20)}
+# the row on one world map (0-4), where the remaster's own scenes use another there: a chocobo of the merged world (9:
+# sc_e_0130 and sc_e_0492_1, the SNES's events 192 and 223 on the same cells; row 3 is the Boko of its scenes, who can't be
+# got off: its landing group is none), that world's airship (19: sc_e_0162_54), and the airship under its sea (13)
+VEHICLE_WORLDS = {(1, 2): 9, (6, 2): 19, (6, 4): 13}
+# and in the rooms that are flown through: the airship around the flying Ronka Ruins (sc_e_0072_1, sc_e_0485_4)
+VEHICLE_ROOMS = {(6, 221): 12}
+VEHICLE_ROWS = {1: (3, 9), 2: (5,), 3: (4,), 4: (8,), 5: (2, 10, 14, 15, 18), 6: (6, 7, 11, 12, 13, 17, 19, 20)}
+# the remaster's own SysCalls that put the party on a row, as its scenes use them after a SetVehicle on the party's cell
+# (sc_e_0005, sc_e_0202: Boko; sc_map_30450: a chocobo; sc_e_0025_2: the pirate ship), and the one that takes it off without
+# a sound, before a map change (sc_e_0026, sc_30190_to_world)
+BOARD = {3: "乗り物に乗る：チョコボ", 9: "乗り物に乗る：チョコボ(通常)", 5: "乗り物に乗る：黒チョコボ", 4: "乗り物に乗る：飛竜",
+         8: "乗り物に乗る：潜水艇", 13: "乗り物に乗る：潜水艇（第3世界）", 2: "乗り物に乗る：船", 6: "乗り物に乗る：飛空艇",
+         19: "乗り物に乗る：飛空艇（第3世界）", 12: "乗り物に乗る：飛空艇（空中要塞専用）"}
+ALIGHT = "乗り物から降りる【アニメ・BGMなし】"
 # the primitives the port gives PR ops (package pr_ops): the host's own ones aside, a shop opens the PR's product group
 PR_OP_PRIMS = ("unsupported", "shop", "sound_driver", "starting_jobs", "offer", "name_check")
 # the airship's rows that sail (transportation.csv type 2 beside the ship's own 2 and 10): the SNES's vehicle 6 afloat
@@ -475,7 +488,8 @@ def ram_compare(addr, kind, value, size):
         return [f"held_monster:{who}", "==", [value]]  # the SNES's monster: package() gives it the PR's id
     v, k = divmod(addr - VEHICLE_RAM, 4)
     if 0 <= v < 6 and k in (2, 3) and size == 1 and v + 1 in VEHICLES:
-        return [f"vehicle_{'xy'[k - 2]}:{VEHICLES[v + 1]}", op, [value]]
+        rows = dict.fromkeys([VEHICLES[v + 1], *VEHICLE_ROWS[v + 1]])      # (whichever of them the player has)
+        return [f"vehicle_{'xy'[k - 2]}:{','.join(map(str, rows))}", op, [value]]
     return None
 
 
@@ -1006,27 +1020,54 @@ def npc_looks():
 match_object = C.match_object
 
 
+def place_vehicle(v, graphic, m, x, y, mn, *args):
+    """The PR ops that stand vehicle v (its graphic, None unknown) on a cell of SNES map m, a world map or a room that is
+    flown through: any other row it can be off the maps first (the SNES has one of each: the airship the game turned into a
+    ship is another row), then SetVehicle [row, PR map, x, y, *args]. Returns (row, ops), or (None, None)."""
+    rows = alignment().get(m)
+    row = VEHICLE_ROOMS.get((v, m)) if m >= WORLDS else \
+        VEHICLE_GRAPHICS.get((v, graphic)) or VEHICLE_WORLDS.get((v, m)) or VEHICLES.get(v)
+    if not rows or not row:
+        return None, None
+    pid, _name, dx, dy, _aligned = rows[0]
+    return row, [mn("LoseVehicle", i=[t]) for t in VEHICLE_ROWS[v] if t != row] + \
+        [mn("SetVehicle", i=[row, pid, x + dx, y + dy, *args])]
+
+
 def vehicle_ops(op, b, mn):
-    """D2 (show vehicle: world map, x, y, vvvaaagg) -> SetVehicle [PR transportation, PR world map, x, y, 0]; C2 (hide
-    vehicle v) -> LoseVehicle per row v can be. mn(name, i): a PR script command. None for anything else."""
+    """D2 (show vehicle: world map, x, y, vvvaaagg) -> SetVehicle [PR transportation, PR world map, x, y, 0], the rows
+    vehicle v could also be off the maps; C2 (hide vehicle v) -> LoseVehicle per row v can be. mn(name, i): a PR script
+    command. None for anything else."""
     if op == 0xD2 and len(b) >= 4:
-        v, g = b[3] >> 5, b[3] & 0x1F
-        rows = alignment().get(b[0]) if b[0] < WORLDS else None
-        t = VEHICLE_GRAPHICS.get((v, g), VEHICLES.get(v))
-        if not rows or not t:
-            return None
-        pid, _name, dx, dy, _aligned = rows[0]
-        return [mn("SetVehicle", i=[t, pid, b[1] + dx, b[2] + dy, 0])]
+        return place_vehicle(b[3] >> 5, b[3] & 0x1F, b[0], b[1], b[2], mn, 0)[1]
     if op == 0xC2 and b and b[0] in VEHICLE_ROWS:
         return [mn("LoseVehicle", i=[t]) for t in VEHICLE_ROWS[b[0]]]
     return None
 
 
+def arrival_ops(op, b, mn):
+    """The vehicle a warp says the party arrives on (E0, E1, E3: the last operand's top 3 bits, 0 on foot) -> the PR ops
+    once it is there: the vehicle on the party's cell and the party on it, as the remaster's scenes do it (SetVehicle, then
+    BOARD). None on foot, and in a room that isn't flown through: the party walks there on the SNES too, whatever the
+    warp says (Fork Tower's 403, seen in the emulator)."""
+    v = b[4] >> 5 if op in WARP_OPS and len(b) == 5 else 0
+    row, ops = place_vehicle(v, None, (b[0] | b[1] << 8) & 0x3FF, b[2], b[3], mn, 0, 2) if v in VEHICLES else (None, None)
+    return ops and [*ops, mn("SysCall", s=[BOARD[row]], comment=f"SNES {op:02X}: arrives on vehicle {v}")]
+
+
+def ride_off(mn):
+    """{row: the PR ops before an event's warp while the party rides it} (the package's "ride_off"): off it, as the
+    remaster's own scenes before a map change, and the vehicle off the map: the SNES hides the one ridden ($0ADD's bit), and
+    it stands nowhere until a D2 or an arrival puts it somewhere."""
+    return {str(t): {"ops": [mn("SysCall", s=[ALIGHT]), mn("LoseVehicle", i=[t])]}
+            for t in sorted(t for rows in VEHICLE_ROWS.values() for t in rows)}
+
+
 # B7 (add/remove character: bit 7 removes, bits 0-2 the character; bit 3 is the character byte's own flag, kept as the
-# handler ORs it in) -> the PR's own named SysCalls, one per character (Last.Interpreter.Instructions.SystemCall.Current
-# JoinButz ... SecededKrile): Bartz, Lenna, Galuf, Faris, Krile
+# handler ORs it in): Bartz, Lenna, Galuf, Faris, Krile, by the names of the PR's own SysCalls
 PARTY_NAMES = ["バッツ", "レナ", "ガラフ", "ファリス", "クルル"]
 MEMBER = "KIT:member"         # PrKit/Ff5/PartyPlaces.cs
+ONE_RECORD = frozenset((2, 4))      # Galuf and Krile: B7 looks for the slot that holds either of them (C0/C164)
 
 
 def party_ops(b, mn):
@@ -1038,7 +1079,23 @@ def party_ops(b, mn):
     return [mn("SysCall", s=[f"{MEMBER} {'-' if b[0] & 0x80 else '+'}{(b[0] & 7) + 1}"], comment=f"SNES B7 {b[0]:02X}")]
 
 
+def party_call(text):
+    """party_ops's SysCall -> B7's operand, or None for any other call."""
+    way, who = text[len(MEMBER) + 1:][:1], text[len(MEMBER) + 2:]
+    return (0x80 if way == "-" else 0) | int(who) - 1 if text.startswith(MEMBER + " ") else None
+
+
+def party_after(party, b):
+    """The characters with the party (a set of the SNES's numbers) after B7 <b>: "Krile joins" puts her where Galuf was,
+    either name takes out whoever of the two is there."""
+    who = b & 7
+    same = ONE_RECORD if who in ONE_RECORD else frozenset((who,))
+    there = same & party
+    return frozenset(party - same) | (frozenset() if b & 0x80 else frozenset((who,)) if who == max(ONE_RECORD) or not there else there)
+
+
 GAME_OVER = "コンティニュー画面を表示"
+TELEPORT = 8                   # BF's program that flickers the party into view: it is drawn when that is over
 
 
 def game_over_ops(mn):
@@ -1068,6 +1125,8 @@ def command_ops(op, b, mn):
         return credits_ops(mn)
     if op == 0xBF and b and b[0] == 0:
         return game_over_ops(mn)
+    if op == 0xBF and b and b[0] == TELEPORT:
+        return [mn("ShowPlayer", comment="SNES BF 08")]
     if op == 0x7A:
         return [mn("SysCall", s=["名前入力：" + PARTY_NAMES[0]], comment="SNES 7A")]
     if op == 0xDD and len(b) == 3 and b[2] == 0xFF and (b[0] | b[1] << 8) % MEMBER_SIZE == HELD:
@@ -1442,6 +1501,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                            HOST_SIZE.get(dest)) or warp(dest, wx, wy)
             if w:
                 warps[str(pos)] = w
+                if got := arrival_ops(op, bytes(code[pos + 1:pos + n]), pr_op):
+                    ops[str(pos)] = {"ops": got}
         elif got := timer_ops(op, bytes(code[pos + 1:pos + n]), events, pr_op, as_the_game):
             ops[str(pos)] = {"ops": got}
         elif pr_ops is not None and dl["ops"].get(f"{op:02X}", {}).get("prim") in PR_OP_PRIMS:
@@ -1478,6 +1539,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         # by that id (the port audit's records)
         extra["loads_as"] = {str(m): k for m, k in sorted(rom.loads_as().items())}
     extra["step_riding"] = step_riding(rom)
+    extra["ride_off"] = ride_off(pr_op)
     added_spots = rom.added_triggers()[0]
     if added_spots:
         # the triggers the mod's own code adds to a map's (in "maps" with the rest): SNES map, cell, the entry used

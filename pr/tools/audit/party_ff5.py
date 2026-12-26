@@ -347,48 +347,58 @@ def tower_scenes(seed):
 
 # --- the SNES side ---------------------------------------------------------------------------------------------------
 
-_ROMS = {}
+_BASES = {}
 CALL, LOAD_MAP, WAIT = 0xCD, 0xE0, 0x71
 LONGEST = 10800                 # frames: a scene's time to its end (the recorder's own 90 s are short for a few)
+ROOM = 1024                     # bytes for a start's commands
+VERSION = 3                     # a kept record's layout
 
 
-def _rom(folder, vanilla, image):
+def _base(folder, vanilla, image, lead):
+    """The recorder's ROM with a start's commands behind the New Game's; the title is played once a process."""
     from . import snes_ff5 as snes
     from .model import Port
 
-    class Rom(snes.Rom):
-        """The recorder's ROM with a start state's commands behind the New Game's, and a wait behind the event: what its
-        last commands change (most party commands are) is written before the marker says it ended."""
-        lead = b""
+    class Base(snes.Base):
+        """With a wait behind the event: what its last commands change (most party commands are) is written before the
+        marker says it ended."""
 
         def scratch(self, event, m, x, y):
-            self.intro, plain = self.intro + self.lead, self.intro
-            self.free = self._free(len(self.intro) + 64)
-            try:
-                rom = super().scratch(event, m, x, y)
-            finally:
-                self.intro = plain
-            end = self.free + len(plain) + len(self.lead) + 12       # (the map's load, the marker's set, a wait, the call)
+            rom = super().scratch(event, m, x, y)
+            end = self.free + len(self.intro) + 12       # (the map's load, the marker's set, a wait, the call)
             assert rom[end - 3] == CALL and rom[end] == 0xA5
             rom[end + 1:end + 5] = rom[end:end + 4]
             rom[end] = WAIT
             return rom
 
-    with open(image, "rb") as f:
-        return Rom(Port(folder, vanilla), f.read())
+    if folder not in _BASES:
+        with open(image, "rb") as f:
+            rom = snes.Rom(Port(folder, vanilla), f.read())
+        plain = _BASES[folder] = snes.Base(bytes(rom.rom), rom.ptr, rom.intro, rom._free(len(rom.intro) + ROOM), rom.marker)
+        snes.boot(plain)
+    plain = _BASES[folder]
+    out = Base(plain.rom, plain.ptr, plain.intro + lead, plain.free, plain.marker)
+    out.boot = plain.boot
+    return out
 
 
 def _worker(args):
     from . import snes_ff5 as snes
     folder, vanilla, image, event, m, x, y, lead, path = args
-    if folder not in _ROMS:
-        _ROMS[folder] = _rom(folder, vanilla, image)
-    rom = _ROMS[folder]
-    rom.lead = lead
-    rec = snes.record(rom, event, m, x, y, budget=LONGEST, log={a + k for a in RECORDS for k in (0, WOUNDS)})
+    rec = snes.record(_base(folder, vanilla, image, lead), event, m, x, y, budget=LONGEST)
+    ram = rec.pop("ram", None)
+    if ram:
+        rec.update(_party_of(snes.window(ram["end"])))
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(rec, f)
     return path
+
+
+def _party_of(ram):
+    """{"party" (in the records' order), "down" (who of them is knocked out)} of the four records in the SNES's RAM."""
+    here = [a for a in RECORDS if not ram[a] & ABSENT]
+    return {"party": [STATUS_OF[ram[a] & WHO] for a in here],
+            "down": [STATUS_OF[ram[a] & WHO] for a in here if ram[a + WOUNDS] & KNOCKED_OUT]}
 
 
 def _lead(ev, start, before):
@@ -405,15 +415,15 @@ def _lead(ev, start, before):
 
 
 def records(seed, image, todo, cache, workers=None, say=print):
-    """{key: SNES record} of [(key, event, (SNES map, x, y), Start, [(event before, its place)])], each with "party" (who
-    is there at the end, in order), "down" (who of them is knocked out) beside the recorder's own lines. Kept in `cache`
-    by the events' bytes and the start, as compare.snes_records keeps the plain ones."""
+    """{key: SNES record} of [(key, event, (SNES map, x, y), Start, [(event before, its place)])], each with "party" and
+    "down" at the end (_party_of) beside the recorder's own lines. Kept in `cache` by the events' bytes and the start, as
+    compare.snes_records keeps the plain ones."""
     from . import snes_ff5 as snes
     os.makedirs(cache, exist_ok=True)
     ev, jobs, paths = Events(seed), [], {}
     for key, e, (m, x, y), start, before in todo:
         lead = _lead(ev, start, before)
-        raw = json.dumps([2, snes.event_key(seed, e, m), lead.hex(), [snes.event_key(seed, b, at[0]) for b, at in before]])
+        raw = json.dumps([VERSION, snes.event_key(seed, e, m), lead.hex(), [snes.event_key(seed, b, at[0]) for b, at in before]])
         paths[key] = os.path.join(cache, "start-" + hashlib.sha256(raw.encode()).hexdigest()[:20] + ".json")
         if not os.path.exists(paths[key]) and paths[key] not in [j[-1] for j in jobs]:
             jobs.append((seed.dir, seed.van, image, e, m, x, y, lead, paths[key]))
@@ -423,36 +433,7 @@ def records(seed, image, todo, cache, workers=None, say=print):
         with ProcessPoolExecutor(max_workers=workers) as ex:
             list(ex.map(_worker, jobs))
     out = {}
-    for key, e, (m, _x, _y), start, before in todo:
+    for key, e, (m, _x, _y), _start, _before in todo:
         with open(paths[key], encoding="utf-8") as f:
-            rec = json.load(f)
-        who = base_records(seed)
-        at, ops = 0, start.snes()
-        while at < len(ops):
-            if ops[at] == JOIN:
-                who = command(who, ops[at + 1])
-            at += 2 if ops[at] == JOIN else 3
-        for b, _at in before:
-            for op in commands(ev, b):
-                who = command(who, op)
-        out[key] = dict(rec, map=m, event=e, **_party_of(rec["trace"], who, start.down))
+            out[key] = dict(json.load(f), map=m, event=e)
     return out
-
-
-def _party_of(trace, who, down):
-    """{"party", "down"} at the end of a record: the start's, and what its probe lines changed."""
-    who = [(ABSENT if not here else 0) | c for c, here in who]
-    hurt = [KNOCKED_OUT if STATUS_OF.get(c & WHO) in down else 0 for c in who]
-    for line in trace:
-        p = line.split()
-        if p[0] != "probe":
-            continue
-        at, now = int(p[2], 16), int(p[3].split("->")[1], 16)
-        for i, a in enumerate(RECORDS):
-            if at == a:
-                who[i] = now
-            elif at == a + WOUNDS:
-                hurt[i] = now
-    here = [i for i in range(4) if not who[i] & ABSENT]
-    return {"party": [STATUS_OF[who[i] & WHO] for i in here],
-            "down": [STATUS_OF[who[i] & WHO] for i in here if hurt[i] & KNOCKED_OUT]}
