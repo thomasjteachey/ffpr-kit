@@ -56,12 +56,10 @@ class Rules:
     versions   (category, first index) of free flags, one for each SNES map that shares a PR room: set while the party
                is there by one of these doors. The world maps clear them, for a party that left another way (a Warp)
     script_id  the first script.csv id for doors with a script; prefix: their scripts' names begin with it
-    opened     {(SNES map, (x, y))}: entrances in a wall the mod opens
     """
 
-    def __init__(self, enters=None, versions=None, script_id=0, prefix="sc_door", opened=()):
+    def __init__(self, enters=None, versions=None, script_id=0, prefix="sc_door"):
         self.enters, self.versions, self.script_id, self.prefix = enters or {}, versions, script_id, prefix
-        self.opened = set(opened)
 
 
 class MovedDoors:
@@ -335,7 +333,7 @@ class MovedDoors:
         d = r["doors"][str(s.index)]
         if self._wide(s):
             return
-        if d.get("wall") and (s.map, s.spot) not in self.rules.opened:
+        if d.get("wall"):
             self.left.append((s.map, s.spot, "a wall on the SNES"))
             return
         self._new(s, r, todo, tuple(d["spot"]))

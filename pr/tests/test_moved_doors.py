@@ -1,5 +1,5 @@
 """moved_doors.py: what a door of the game's becomes when a mod sends it elsewhere, and door_check.py, which reads that
-back from the files. The mod here is made up: seven doors moved, each of another kind. Needs the PR extract (pr/vanilla) and
+back from the files. The mod here is made up: eight doors moved, each of another kind. Needs the PR extract (pr/vanilla) and
 the vanilla ROM.
 
     .venv/Scripts/python -m unittest tests.test_moved_doors -v
@@ -26,6 +26,7 @@ MOVED = {
     (81, (4, 17)): (316, 73, 58),                  # a room the PR hasn't got ...
     (316, (73, 59)): INN,                          # ... whose one door goes on to the inn
     (24, (25, 14)): (81, 5, 54),                   # an event on the door's tile leads elsewhere after the ruin
+    (363, (10, 13)): INN,                          # a door in a wall, in the layer the room gets once the wall opens
 }
 
 
@@ -145,6 +146,15 @@ class Doors(unittest.TestCase):
 
     def test_both_worlds_copies_of_a_room_get_the_door(self):
         self.assertEqual({"Map_20051_2", "Map_20371_2"}, set(self.leads(61, (2, 37))))
+
+    def test_a_hidden_door_changes_in_its_own_layer(self):
+        """The room gets no second door on that cell: the game's would win once its layer is in."""
+        s = self.source(363, (10, 13))
+        (room,) = self.c.doors.rooms_with(s)
+        ((file, _), _), = self.check.doors_of(s, room)
+        self.assertEqual(("Map_30710", "ev_e_0878_1.json"), (room["pr"], file))
+        self.assertEqual(["Map_20011_5"], [to for to, _ in self.leads(363, (10, 13)).values()])
+        self.assertFalse([p for p in self.c.added["Map_30710"] if p.get("name") == "GotoMap"])
 
     def test_the_event_on_a_doors_tile_still_decides(self):
         self.assertEqual({"Map_20010"}, {to for to, _ in self.leads(24, (25, 14), ruin=1).values()})
