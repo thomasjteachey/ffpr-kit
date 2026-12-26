@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using BepInEx.Configuration;
+using BattlePlugManager = Last.Battle.BattlePlugManager;
 using Time = UnityEngine.Time;
 
 namespace PrKit.Seeds
@@ -11,6 +12,8 @@ namespace PrKit.Seeds
     // (SubSceneManagerMainGame.State, as a game over does), and MainGame.GotoTitle() if the title isn't up 3 s later.
     // Never in a menu (where saves are made), a shop, the name entry or a load; the run timer carries on over the title
     // (RunTimer: a run counts on the title it left for).
+    // The game leaves by the title only from a game over, so it doesn't clear up after a scene or a battle cut short: the
+    // script would hold the interpreter and the next New Game's opening would never run. Leave() ends both.
     public sealed class SoftReset
     {
         public string Tag = "[run]";
@@ -27,6 +30,7 @@ namespace PrKit.Seeds
 
         float heldSince = -1, asked = -1, sent = -1, nextTry;
         bool fired, blocking;
+        float leaveBy = -1;        // at the title: the game left is still being unloaded until then at most
         string stateAtHold = "";
 
         // where a reset may start: not in a menu (saves), a shop, the name entry, a load or on the way out
@@ -64,6 +68,7 @@ namespace PrKit.Seeds
         {
             if (!On()) return;
             float now = Time.realtimeSinceStartup;
+            if (leaveBy >= 0 && (UnityEngine.Object.FindObjectOfType<MainGame>() == null || now >= leaveBy && onTitle)) Leave();
             if (asked >= 0) { Drive(now, onTitle); return; }
             bool combo = Combo(out bool partial) || TestHold;
             // while L+R and Start or Select are down the game doesn't see them (Start would open the menu)
@@ -87,6 +92,22 @@ namespace PrKit.Seeds
             Kit.Info($"{Tag} soft reset: back to the title (from {state}; run {RunClock.Format(Seconds())})");
         }
 
+        // what the game left behind of the run cut short: its script, and the battle flag
+        void Leave()
+        {
+            leaveBy = -1;
+            try
+            {
+                var script = MapScripts.EndAll();
+                var battle = BattlePlugManager.Instance();
+                bool fight = battle?.IsBattle() == true;
+                if (fight) battle.isBattle = false;   // (its Clear() needs the battle's scene, gone by now; the next battle sets it all up)
+                if (script != null || fight)
+                    Kit.Info($"{Tag} soft reset: left behind and ended: {string.Join(", ", new[] { script == null ? null : "script " + script, fight ? "a battle" : null }.Where(x => x != null))}");
+            }
+            catch (Exception e) { Hooks.WarnOnce("soft-reset-leave", e); }
+        }
+
         void Drive(float now, bool onTitle)
         {
             if (onTitle || UnityEngine.Object.FindObjectOfType<Last.UI.KeyInput.TitleWindowController>() != null)
@@ -94,7 +115,7 @@ namespace PrKit.Seeds
                 Kit.Info($"{Tag} soft reset: at the title ({now - asked:0.0} s)");
                 Last = "title";
                 Resets++;
-                asked = -1;
+                asked = -1; leaveBy = now + 5;
                 try { AtTitle(); } catch (Exception e) { Hooks.WarnOnce("soft-reset-title", e); }
                 if (blocking) { blocking = false; if (!ScreenOpen()) PadInput.Blocking = false; }
                 return;
