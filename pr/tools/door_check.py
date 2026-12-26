@@ -40,7 +40,7 @@ class DoorCheck:
         self.world = RC.world(folder, report["rooms"], scripts=report["scripts"], doors=True)
         self.names = {int(r["id"]): r["map_name"] for r in P.Table("map")} | {c.map_id: c.name for c in cloner.rooms}
         self.wrong, self.checked, self.halves, self.passed, self.scenes = [], set(), set(), set(), set()
-        self._layers, self._sources = {}, collections.defaultdict(list)
+        self._layers, self._sources, self._flags, self._uses = {}, collections.defaultdict(list), None, {}
         self._doors()
 
     # --- the story ------------------------------------------------------------------------------------------------
@@ -54,12 +54,14 @@ class DoorCheck:
 
     def story(self, ruin, later=False):
         """{flag: value} of every flag a door may ask for, in no version of a room."""
-        flags = {(c, i) for g in D.versions() for held, _ in g["now"] for c, i, _ in held}
-        flags |= {(c, i) for m in D.index() for s in self.moved._by_map()[m] for held, _ in self.events(s) for c, i, _ in held}
-        flags |= {tuple(f[:2]) for fs in self.moved.rules.enters.values() for f in fs}
-        flags |= {f[:2] for rs in D.index().values() for r in rs for d in r["doors"].values() if d.get("scene")
-                  for x in d["script"] for f in self.uses(x[2], "Branch") if f[0].startswith("Scenario")}
-        return {f: int(later) for f in flags} | {RUIN: int(ruin)} | {b: 0 for b in self.moved.bits.values()}
+        if self._flags is None:
+            flags = {(c, i) for g in D.versions() for held, _ in g["now"] for c, i, _ in held}
+            flags |= {(c, i) for m in D.index() for s in self.moved._by_map()[m] for held, _ in self.events(s) for c, i, _ in held}
+            flags |= {tuple(f[:2]) for fs in self.moved.rules.enters.values() for f in fs}
+            flags |= {f[:2] for rs in D.index().values() for r in rs for d in r["doors"].values() if d.get("scene")
+                      for x in d["script"] for f in self.uses(x[2], "Branch") if f[0].startswith("Scenario")}
+            self._flags = flags
+        return {f: int(later) for f in self._flags} | {RUIN: int(ruin)} | {b: 0 for b in self.moved.bits.values()}
 
     def stories(self, sources, scene=None):
         """Every story that may matter to a door: {flag: value}. sources: the SNES entrances it stands for; scene: the
@@ -79,8 +81,10 @@ class DoorCheck:
 
     def uses(self, script, mnemonic):
         """[(first name, first number, second)] of a game script's instructions of a kind; [] without a script."""
-        ops = [o["operands"] for o in self.moved.load(script)["Mnemonics"] if o["mnemonic"] == mnemonic] if script else []
-        return [(o["sValues"][0], *o["iValues"][:2]) for o in ops]
+        if (script, mnemonic) not in self._uses:
+            ops = [o["operands"] for o in self.moved.load(script)["Mnemonics"] if o["mnemonic"] == mnemonic] if script else []
+            self._uses[script, mnemonic] = [(o["sValues"][0], *o["iValues"][:2]) for o in ops]
+        return self._uses[script, mnemonic]
 
     @staticmethod
     def events(s):

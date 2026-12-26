@@ -125,6 +125,9 @@ def port_characters(van, bnw, tables, messages=None):
     # A mod: every character starts at its start level (-stl, default 3: C0/9FC6, the immediate of
     # its level init) with no variation (it zeroes the level factors); the PR's start them at 1-3
     wc_level = bnw.data[0x9FC6] if "WC_FLAGS" in os.environ and 1 <= bnw.data[0x9FC6] <= 99 else None
+    # profile.start_level: the one level everybody starts at, for a mod that gives each his own when he joins (the
+    # engine's calls raise a level and never lower it)
+    wc_level = getattr(PROFILE, "start_level", None) or wc_level
     exp_at = {int(r["lv"]): int(r["total_exp"]) for r in P.Table("exp_table") if r["group_id"] == "1"}
     for cv, cb in zip(S.characters(van)[:16], S.characters(bnw)[:16]):
         row = cs[M.character(cb.id)]

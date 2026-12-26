@@ -67,7 +67,9 @@ class Rules:
 class MovedDoors:
     def __init__(self, cloner, rules=None):
         self.c, self.rules = cloner, rules or Rules()
-        self.group = {m: g for g in D.versions() for m in g["maps"]}
+        # (a number the mod gave a copy is that room now, and no version of the place that had it)
+        places = [dict(g, maps=[m for m in g["maps"] if m not in cloner.copies]) for g in D.versions()]
+        self.group = {m: g for g in places for m in g["maps"]}
         cat, first = self.rules.versions or (None, 0)
         self.bits = {m: (cat, first + k) for k, m in enumerate(sorted(self.group))} if cat else {}
         self.left = []             # [(map, spot, why)]: moved doors the PR has no place for
@@ -444,15 +446,27 @@ class MovedDoors:
         and does them where it changed the map without one."""
         key = room, json.dumps(cases), scene
         if key not in self.scripts:
-            n = len(self.scripts)
-            name, sid = f"{self.rules.prefix}_{n:03d}", self.rules.script_id + n
-            if not self.rules.script_id:
-                self.c.problems.append(f"{room}: a door needs a script and the mod gave no ids for them")
-            self.scripts[key] = sid, name
+            sid, name = self._new_script(room, key)
             self.used |= {f[:2] for _, st in cases for f in st.flags if f[2] and f[:2] in self.bits.values()}
             self.files.setdefault(room, {})[name] = sid, door_script(name, cases, scene, self.load)
-            self.c.door_rows.append({"id": str(sid), "script_name": name})
         return self.scripts[key][0]
+
+    def _new_script(self, room, key):
+        """The next of the ids and names the mod gave for scripts, with its script.csv row."""
+        n = len(self.scripts)
+        sid, name = self.rules.script_id + n, f"{self.rules.prefix}_{n:03d}"
+        if not self.rules.script_id:
+            self.c.problems.append(f"{room}: a script is needed and the mod gave no ids for them")
+        self.scripts[key] = sid, name
+        self.c.door_rows.append({"id": str(sid), "script_name": name})
+        return sid, name
+
+    def own_script(self, room, make):
+        """A script of a room's own that is no door's (room_people): make(its name) -> {script name: document}, that one
+        and those it goes on with, which are only known by name. -> its id."""
+        sid, name = self._new_script(room, (room, "own", len(self.scripts)))
+        self.files.setdefault(room, {}).update({n: (sid if n == name else None, sc) for n, sc in make(name).items()})
+        return sid
 
     def write_scripts(self, out):
         """The scripts' files, listed in their rooms. -> relative paths."""
@@ -466,8 +480,10 @@ class MovedDoors:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "w", encoding="utf-8") as f:
                     json.dump(sc, f, ensure_ascii=False)
-                self.paths[sid] = f"{group}/{base}/{room}/{name}.json"
-                written.add(self.paths[sid])
+                rel = f"{group}/{base}/{room}/{name}.json"
+                if sid is not None:
+                    self.paths[sid] = rel
+                written.add(rel)
             PS.list_in_map(out, group, folder, room, sorted(scripts))
             R.add_keys(out, group, "room_clones", [(f"{room}/{n}", f"{base}/{room}/{n}") for n in sorted(scripts)] +
                        [("package", f"{base}/package")])

@@ -138,5 +138,81 @@ class Clones(unittest.TestCase):
         self.assertEqual({NEW: {"source": SOURCE, "pr": [(644, "Map_20070")]}}, self.c.own_rooms())
 
 
+@unittest.skipUnless(HAVE, "needs pr/vanilla and the vanilla ROM")
+class WholeDungeon(unittest.TestCase):
+    """A dungeon that takes the place of the game: a room under its own number, and one whose number another room took."""
+
+    def plan(self, copies, mod=None, **kw):
+        import ff6snes as S
+        import room_clones as RC
+        van = S.rom_bytes(P.VANILLA_ROM)
+        return RC.Cloner(van, mod or van, copies, log=lambda *a: None, **kw)
+
+    def test_a_room_remade_under_its_own_number(self):
+        c = self.plan({SOURCE: SOURCE})
+        self.assertEqual({(SOURCE, SOURCE, "Map_20070")}, {(r.snes, r.source, r.pr) for r in c.rooms} & {(SOURCE, SOURCE, "Map_20070")})
+        self.assertEqual(([], {}), (c.problems, c.freed))
+        with tempfile.TemporaryDirectory() as out:
+            files = c.write(out, {})
+        self.assertFalse([f for f in files if "/Map_20070/entity_default" in f])       # the game's room stays as it is
+
+    def test_a_number_that_was_taken_is_still_copied_from(self):
+        """BC's caves put a copy of one room on map 83 and a copy of map 83 on another number: that one is the game's 83."""
+        import room_doors as D
+        c = self.plan({403: 83, 83: SOURCE}, mod=self.table({403: 83, 83: SOURCE}))
+        self.assertEqual({403: 83, 83: SOURCE}, c.copies)
+        self.assertLessEqual({r.pr for r in c.of[403]}, {r["pr"] for r in D.index()[83]})
+        self.assertLessEqual({r.pr for r in c.of[83]}, {r["pr"] for r in D.index()[SOURCE]})
+        self.assertTrue(c.of[403] and c.of[83])
+        # and nothing of the story of the place that had the number holds in its new room
+        self.assertNotIn(83, c.doors.group)
+
+    def test_one_pr_room_for_two_parts_of_a_map(self):
+        """Doors 8 and 9 of map 299 are the same PR room, each at a place of its own: two copies, each with its door."""
+        import room_doors as D
+        spots = {i: c for i, c in ((e["index"], e["tiles"][0]) for e in D.shorts(self.rom(), 299)) if i in (8, 9)}
+        c = self.plan({299: 299}, groups={299: [[spots[8]], [spots[9]]]})
+        self.assertEqual([], c.problems)
+        for r in c.rooms:
+            self.assertLessEqual({str(i) for i in r.exits}, set(r.entry["doors"]))
+
+    def test_map_ids_pass_over_the_games(self):
+        ids = {int(r["id"]) for r in P.Table("map")}
+        first = max(i for i in ids if i - 1 not in ids) - 1          # the last free id before the game's system maps
+        c = self.plan({SOURCE: SOURCE, 299: 299}, first_map=first)
+        made = [r.map_id for r in c.rooms]
+        self.assertEqual((first, len(made)), (made[0], len(set(made))))
+        self.assertFalse(set(made) & ids)
+
+    def test_a_storys_door_is_on_the_floor_one_walks_on(self):
+        """Tzen's collapsing house (map 305) is left through a door only its story layer has, on a floor that story's
+        layer changes lead to: in a copy, which has neither, the door is on the floor the other doors land on."""
+        import room_doors as D
+        c = self.plan({403: 305}, mod=self.table({403: 305}))
+        room = next(r for r in c.of[403] if r.pr == "Map_20330")
+        entry = next(r for r in D.index()[305] if r["pr"] == room.pr)
+        story = next(i for i in room.exits if "story" in entry["doors"][str(i)])
+        others = [i for i in room.exits if i != story]
+        self.assertEqual(([], True), (c.problems, bool(others)))
+        floor = c._room(room.pr).reach(c.landing_cells(room.entry, others))
+        n, x, y = room.entry["doors"][str(story)]["spot"]
+        self.assertTrue(set(c.landing_cells(room.entry, [story])) <= floor, "where one lands coming in")
+        self.assertTrue({(n, x + a, y + b) for a, b in ((0, 1), (0, -1), (1, 0), (-1, 0))} & floor, "beside the door")
+
+    @staticmethod
+    def rom():
+        import ff6snes as S
+        return S.rom_bytes(P.VANILLA_ROM)
+
+    def table(self, copies):
+        """An image whose maps have the entrances of the maps they are copies of."""
+        import snes_maps as SM
+        mod, real = bytearray(self.rom()), SM.exits
+        patch = mock.patch.object(SM, "exits", lambda rom, m, *a: real(self.rom(), copies.get(m, m) if rom is mod else m, *a))
+        patch.start()
+        self.addCleanup(patch.stop)
+        return mod
+
+
 if __name__ == "__main__":
     unittest.main()
