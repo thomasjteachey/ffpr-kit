@@ -9,7 +9,7 @@ using External = Last.Interpreter.Instructions.External;
 namespace PrKit
 {
     // A script's OrganizePartySlot [slot, member x4] names characters by id and takes them for granted. In a mod's game one
-    // of them may never have joined: the slot stays empty, and the fight the script starts next never comes up. Then
+    // of them may not be with the player: the slot stays empty, and the fight the script starts next never comes up. Then
     // somebody the player has takes the place: the first of the game's own stand-ins for that character, else the first
     // character not in the slot already. Until the next lineup, that fight's scripts mean the stand-in by the absent one's
     // id too: a game's own folder asks for it (Current) or has a loaded script's operands say so (Retarget).
@@ -39,7 +39,8 @@ namespace PrKit
                 PutBack();
                 current.Clear();
                 var values = __0?.op?.iValues;
-                var list = UserDataManager.Instance()?.OwnedCharacterList;
+                // (those with the player: a character can have a record and no place, as one who joins a full party)
+                var list = UserDataManager.Instance()?.GetOwnedCharactersClone(false);
                 if (values == null || list == null) return;
                 var owned = new List<int>();
                 foreach (var c in list) if (c != null) owned.Add(c.Id);
@@ -50,7 +51,7 @@ namespace PrKit
                 __state = (values, Copy(values));
                 foreach (var (at, id) in changes)
                 {
-                    Kit.Info($"[kit] party slot: character {members[at]} never joined, {id} stands in");
+                    Kit.Info($"[kit] party slot: character {members[at]} is not with the player, {id} stands in");
                     current[members[at]] = id;
                     values[FirstMember + at] = id;
                 }
