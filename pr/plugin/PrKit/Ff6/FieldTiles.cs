@@ -23,7 +23,7 @@ namespace PrKit.Ff6
     // walkability table {pr map id: [[x, y, attr], ...]}: the cells its tile changes may open or block, with their
     // load-time collision (a mod's own cells file, written by its event tools).
     //
-    // What the PR does (decompiled tools/decomp/ted_tiles): each field layer is a MapLayerMesh; its
+    // What the PR does (decompiled): each field layer is a MapLayerMesh; its
     // MapTileGroupLayerData.MapTileUvDatas holds one MapTileUVData per cell (tileId: an index into the map group's
     // TexUVTable); MapLayerMesh.ReflectUvDatas rewrites the UVs of the visible cells whose MapTileUVData is animated,
     // every frame when the layer has chip animations (IsExistChipAnim). So a cell changes look by getting a one-frame
