@@ -28,6 +28,7 @@ namespace PrKit
                 Kit.Info($"[kit save] saving allowed at {here}");
                 return 0;
             }, isActive);
+            FieldCellEntry.Observe(h, _ => here = null);           // where the kit knows each step; else at the next question
             Harness.Register("kitsave", _ => $"kitsave: allowed at {here?.ToString() ?? "-"}, player at {At()}, " +
                 $"CanSave {FieldMapProvisionInformation.Instance?.CanSave()}, IsSavePoint {FieldMapProvisionInformation.Instance?.IsSavePoint()}",
                 "kitsave: where KIT:save_here allows saving, and whether the game lets one save now");
