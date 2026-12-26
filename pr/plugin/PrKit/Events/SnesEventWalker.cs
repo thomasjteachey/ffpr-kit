@@ -334,12 +334,7 @@ namespace PrKit.Events
         static bool Shows(FieldEntity e) => e.gameObject == null || e.gameObject.activeInHierarchy;
 
         // the tilemap cell an object of the field stands on
-        static (int X, int Y) CellOf(Last.Map.FieldController fc, FieldEntity e)
-        {
-            var (ox, oy) = SnesEventRunner.Origin(fc);
-            var c = fc.ConvertWorldPositionToCellPosition(e.transform.position);
-            return (Mathf.FloorToInt(c.x + 0.5f) + ox, Mathf.FloorToInt(c.y + 0.5f) + oy);
-        }
+        static (int X, int Y) CellOf(Last.Map.FieldController fc, FieldEntity e) => SnesEventRunner.CellOf(fc, e.transform.position);
 
         // the party put on the next free cell beside the one it is to step onto. -> false: no side is left
         static readonly (string Key, int X, int Y)[] sides = { ("up", 0, 1), ("down", 0, -1), ("left", 1, 0), ("right", -1, 0) };

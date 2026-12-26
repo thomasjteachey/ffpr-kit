@@ -900,24 +900,20 @@ namespace PrKit
                 if (warpSettled < 0) warpSettled = now;
                 if (now - warpSettled < 0.1f) return null;
             }
-            var ep = Object.FindObjectOfType<MainGame>()?.eventProcedure;
-            if (ep == null || map < 0) return "error: no event procedure or map";
-            var ld = new LoadData();
-            ld.NextMapData(map, point, (ViewType)0);
-            ep.EventGotoMap(ld, skipFade, false);
+            if (WarpNow(map, point, skipFade) is { } failed) return "error: " + failed;
             float waited = now - warpAsked;
             return $"warping to map {map} point {point}{(skipFade ? " (no fade)" : "")}" +
                    (note != "" ? note : waited > 0.4f ? $" (after {waited:0.0} s for the field to settle)" : "");
         }
 
         // the warp itself, at once (the walker waits for the field itself): null, or why not
-        internal static string WarpNow(int map, int point)
+        internal static string WarpNow(int map, int point, bool skipFade = true)
         {
             var ep = Object.FindObjectOfType<MainGame>()?.eventProcedure;
             if (ep == null || map < 0) return "no event procedure or map";
             var ld = new LoadData();
             ld.NextMapData(map, point, (ViewType)0);
-            ep.EventGotoMap(ld, true, false);
+            ep.EventGotoMap(ld, skipFade, false);
             return null;
         }
 

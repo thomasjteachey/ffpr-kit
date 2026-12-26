@@ -15,6 +15,13 @@ namespace PrKit
         public static readonly string[] Packages =
             { Events.SnesEventHost.PackageFile, Ai.SnesAiPort.PackageFile, Engine.SnesEnginePort.PackageFile, CombatRules.PackageFile };
 
+        // the Magicite folders that hold this file, by name
+        public static string[] FoldersWith(string file)
+        {
+            var dir = MagiciteDir.ImportDir;
+            return Directory.Exists(dir) ? Directory.GetDirectories(dir).Where(f => File.Exists(Path.Combine(f, file))).OrderBy(f => f).ToArray() : Array.Empty<string>();
+        }
+
         static bool? present;
         public static string Found { get; private set; }
 
