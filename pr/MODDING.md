@@ -255,9 +255,9 @@ through one table instead of each tool working out its own offsets:
 
 ```python
 import snes_maps
-snes_maps.to_pr(126, 55, 5)          # ('Map_20451_2', 55, 8): SNES map 126 (55, 5) on the PR
+snes_maps.to_pr(126, 55, 5)          # ('Map_30851_2', 55, 8): SNES map 126 (55, 5) on the PR
 snes_maps.pr_maps(126)               # every PR map (room) of SNES map 126, with dx, dy, how and walk
-snes_maps.snes_maps("Map_20451_2")   # the other way
+snes_maps.snes_maps("Map_30851_2")   # the other way
 snes_maps.map_data(rom, m)           # a map's properties, NPCs, event tiles, exits, chests
 snes_maps.layout(rom, m), snes_maps.tile_props(rom, m), snes_maps.tileset(rom, ts)
 ```

@@ -12,20 +12,20 @@ properties at ED/8F00: layout = bytes 13-16 & 0x3FF, size = byte 23; LZSS layout
 pointers at D9/CD90) against every PR map of a compatible size, at every offset that keeps them
 overlapping: the score is the mutual information between the SNES tile in each cell and the PR's
 tile stack there (Bottom/Ground/Upper layers), in bits. The same map at the right offset explains
-nearly all of the SNES layout (`share` ~0.9: Doma Castle 126 -> Map_20451_2 at (0, +3)); any other
+nearly all of the SNES layout (`share` ~0.9: Cyan's dream of Doma 126 -> Map_30851_2 at (0, +3)); any other
 pairing explains little. SNES maps that share one layout (World of Balance / Ruin versions of a
 town) match several PR maps equally: all are kept, best first.
 
     python tools/snes_maps.py build              (writes data/snes_pr_maps.json from the US ROM)
     python tools/snes_maps.py show 126           (a SNES map's PR maps)
-    python tools/snes_maps.py pr Map_20451_2     (a PR map's SNES maps)
+    python tools/snes_maps.py pr Map_30851_2     (a PR map's SNES maps)
 
 In code (no numpy needed):
 
     import snes_maps
-    snes_maps.pr_maps(126)        # [Match(pr='Map_20451_2', pr_id=..., dx=0, dy=3, share=0.91, ...), ...]
-    snes_maps.to_pr(126, 55, 9)   # ('Map_20451_2', 55, 12): the best PR map
-    snes_maps.snes_maps('Map_20451_2')
+    snes_maps.pr_maps(126)        # [Match(pr='Map_30851_2', pr_id=..., dx=0, dy=3, share=0.91, ...), ...]
+    snes_maps.to_pr(126, 55, 9)   # ('Map_30851_2', 55, 12): the best PR map
+    snes_maps.snes_maps('Map_30851_2')
 
 The same decoder reads a mod's own maps (`layout(rom, m)`, `properties(rom, m)`) when the mod keeps
 the US tables (a Japanese-ROM mod after tools/jp_layout.py, or with its own table offsets).
@@ -460,8 +460,10 @@ def grow_doors(rom, pairs, doors=None, rounds=6, log=None, unblock=()):
     map's exit tiles (DOORS_MIN and DOORS_EXACT of them, or DOORS_SHARE on or beside them). Returns
     [{snes, pr, dx, dy, how, walk, cells, doors_on_exits}]. Taken from a mod's entrance index (its Rooms).
     `unblock`: {(SNES map, PR map)} pairs that seed the search but may be found again by doors (lookalike
-    rows: a door-found room replaces them)."""
+    rows: a door-found room replaces them). Doors alone never give a map its twin's rooms (port_chests.twins_room):
+    the copies' doors are the same."""
     import collections
+    from port_chests import twins_room
     doors = doors or PrDoors()
     of = collections.defaultdict(dict)
     for m, prs in pairs.items():
@@ -498,7 +500,7 @@ def grow_doors(rom, pairs, doors=None, rounds=6, log=None, unblock=()):
     def add(m, name, dx, dy, how, around=False):
         if m < 3 or m >= MAPS or name.startswith("Map_1") or name not in doors.dirs:
             return
-        if not free(m, name):
+        if not free(m, name) or twins_room(m, name):
             return
         best = None
         for ox, oy in ([(dx + a, dy + b) for a in (-1, 0, 1) for b in (-1, 0, 1)] if around else [(dx, dy)]):
@@ -714,7 +716,10 @@ def pr_map_dirs():
 
 def chest_seeds(rom_path=None):
     """(SNES map, PR map, dx, dy) from the chests port_chests pairs by contents (vanilla against
-    vanilla): each PR map with 2+ chests at one offset, or a map's only chest."""
+    vanilla): each PR map with 2+ chests at one offset, or a map's only chest. A place the SNES keeps twice with
+    the same chests (Doma Castle and Cyan's dream of it) keeps to its own rooms (port_chests.twins_room): the
+    contents can't tell the copies apart, and the doors followed from a wrong one gave the dream (maps 125/126)
+    the whole World of Ruin castle until 2026-12-26."""
     import collections
     import ff6snes as S
     import port_chests as C
@@ -723,7 +728,7 @@ def chest_seeds(rom_path=None):
     votes = collections.defaultdict(collections.Counter)
     for key, e in C.match(chests).items():
         c = chests.get(key)
-        if c:
+        if c and not C.twins_room(c["map"], os.path.basename(os.path.dirname(e["file"]))):
             votes[c["map"]][(os.path.basename(os.path.dirname(e["file"])),
                               round(e["x"] / 16) - c["x"], round(e["y"] / 16) - 1 - c["y"])] += 1
     out = []
