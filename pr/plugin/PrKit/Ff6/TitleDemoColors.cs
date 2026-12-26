@@ -41,6 +41,16 @@ namespace PrKit.Ff6
             if (demo != null) Apply(demo);
         }
 
+        // tests: the demo at once, by the call the title makes after 15 seconds left alone (a test run's title never
+        // counts as idle, so it never starts there on its own)
+        public static string Play()
+        {
+            var demo = Object.FindObjectOfType<Advertisement>();
+            if (demo == null) return "error: no title on screen";
+            demo._Update_b__48_0();
+            return $"title demo started; {Status}";
+        }
+
         public static void Started(Advertisement __instance)
         {
             if (change == null) return;
