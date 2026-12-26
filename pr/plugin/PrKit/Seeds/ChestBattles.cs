@@ -4,6 +4,7 @@ using HarmonyLib;
 using Last.Interpreter;
 using Last.Interpreter.Instructions;
 using Last.Entity.Field;
+using FieldState = Last.Management.SubSceneManagerMainGame.State;
 
 namespace PrKit.Seeds
 {
@@ -25,6 +26,7 @@ namespace PrKit.Seeds
 
         static int queued;
         static float queuedAt;
+        static bool messageSeen;     // the queued battle's own line has been up
 
         public static void Patch(Harmony h)
         {
@@ -64,6 +66,7 @@ namespace PrKit.Seeds
         {
             queued = party;
             queuedAt = UnityEngine.Time.realtimeSinceStartup;
+            messageSeen = false;
         }
 
         static float nextCheck;
@@ -75,13 +78,18 @@ namespace PrKit.Seeds
             var t = UnityEngine.Time.realtimeSinceStartup;
             if (t < nextCheck) return;
             nextCheck = t + 0.25f;
-            if (t - queuedAt > 60) { queued = 0; Kit.Info($"{Tag} queued battle dropped (the field stayed busy)"); return; }
             try
             {
+                // The chest's line is still open: a battle started under it never ends (seen 2026-12-26: the monster dead,
+                // the battle in its Play phase for good). So it starts once the line is closed, however long that takes
+                var field = global::PrKit.FieldMaps.MainGameState;
+                if (field == FieldState.Message) { messageSeen = true; queuedAt = t; return; }
+                if (t - queuedAt > 60) { queued = 0; Kit.Info($"{Tag} queued battle dropped (the field stayed busy)"); return; }
                 var b = global::Last.Battle.BattlePlugManager.Instance();
                 bool busy = global::PrKit.MapScripts.MainCoreAlive(Integrator.Instance);   // (a game without the check: false)
                 if ((b != null && b.IsBattle()) || busy || ExtraBusy?.Invoke() == true ||
-                    global::PrKit.FieldMaps.Current == null || t - queuedAt < 1.5f)
+                    global::PrKit.FieldMaps.Current == null || t - queuedAt < (messageSeen ? 0.3f : 1.5f) ||
+                    field is not (null or FieldState.Player or FieldState.Transport))
                     return;
                 int party = queued;
                 queued = 0;
