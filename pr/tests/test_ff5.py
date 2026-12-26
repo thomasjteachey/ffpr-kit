@@ -131,6 +131,25 @@ class MonsterCopies(unittest.TestCase):
         self.assertFalse({477, 488, 489} & set(ids.values()))
 
 
+class MonsterPictures(unittest.TestCase):
+    def test_a_boss_drawn_as_another_monster(self):
+        from types import SimpleNamespace as NS
+        import ff5_idmap
+        import port_ff5
+        rows = {1: {"monster_asset_id": "222"}, 2: {"monster_asset_id": "254"}, 3: {"monster_asset_id": "9"}}
+        base, new = MonsterNames.Table(rows), MonsterNames.Table({i: dict(r) for i, r in rows.items()})
+        port, skipped = port_ff5.Port.__new__(port_ff5.Port), []
+        port.mm, port.gd = NS(table=lambda _t: new), NS(table=lambda _t: base)
+        port.report, port.skip = {}, skipped.append
+        port.idm = ff5_idmap.IdMap({"items": {}, "spells": {}, "content": {}, "monsters": {"0": 1, "1": 2, "2": 3},
+                                    "pictures": {"3127014951": 0, "4157819e26": 1, "051b000000": 2}})
+        van = [NS(id=i, gfx=g) for i, g in ((0, b"\x31\x27\1\x49\x51"), (1, b"\x41\x57\x81\x9e\x26"), (2, b"\x05\x1b\0\0\0"))]
+        mod = [van[0], NS(id=1, gfx=b"\x31\x27\1\x68\x51"), NS(id=2, gfx=b"\x77\x77\0\0\0")]
+        port.port_pictures(van, mod, lambda m: m.id + 1)
+        self.assertEqual([new[i]["monster_asset_id"] for i in (1, 2, 3)], ["222", "222", "9"])
+        self.assertEqual((port.report["monster pictures"], len(skipped)), ({"2": 1}, 1))
+
+
 class KnownBits(unittest.TestCase):
     """A monster's flags as the PR's groups, by members the game's own facts give."""
 

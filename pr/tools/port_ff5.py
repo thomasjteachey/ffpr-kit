@@ -56,6 +56,8 @@ IMMUNE_BITS = {b: {(str(c), "1", "0") for c in cs} for b, cs in enumerate(
     ((9,), (38,), (10,), (19,), (13,), (14,), (11,), (5,),
      (21,), (21,), (6, 99, 100, 112), (20,), (12,), (8, 101), (7,), (37,),
      (22,), (), (27,), (), (28, 104, 105), (), (26, 106), (26, 106)))}
+# statuses it starts with, of the SNES's third byte: Regen, Haste, Shell, Protect, Reflect (Slow, Stop: no monster has)
+START_BITS = {b: {(str(c), "1", "0")} for b, c in ((0, 22), (3, 23), (5, 24), (6, 25), (7, 68))}
 KIND_BITS = {b: {(str(k),)} if k else set() for b, k in enumerate((6, 0, 2, 3, 5, 0, 4, 1))}   # creature_type (0x20: heavy)
 # what a monster is, in the PR's columns: a row alike in all of them is the PR's copy of it, for a later stage of its
 # fight (not evasion: Necrophobe's later forms never dodge)
@@ -377,7 +379,9 @@ class Port(SnesPort):
              "resistance_attribute", "attribute_group", ELEMENT_BITS),
             ("immune", lambda m: m.props["status_immune1"] | m.props["status_immune2"] << 8 | m.props["status_immune3"] << 16,
              "resistance_condition", "condition_group", IMMUNE_BITS),
+            ("starts with", lambda m: m.props["status3"], "initial_condition", "condition_group", START_BITS),
             ("kind", lambda m: m.props["creature_type"], "species", "species_group", KIND_BITS)])
+        self.port_pictures(van, mod, pid)
         t = self.mm.table("monster")
         # steals and drops: rare steal, common steal, common drop, rare drop -> steal 2, steal 1, drop 1, drop 2
         slots = (("steal_content_id2", None), ("steal_content_id1", None),
@@ -401,6 +405,21 @@ class Port(SnesPort):
         copies = self.carry_to_copies("monster", {pid(v) for v in van}, MONSTER_SAME, but=("script_id",))
         self.report["tables"]["monster copies"] = {str(c): o for c, o in copies.items()}
         self.log(f"monster: {len(t.changed)} rows")
+
+    def port_pictures(self, van, mod, pid):
+        """A monster the mod draws with another one's picture (Career Day's portal boss) takes that one's PR picture.
+        Its own SNES colors have no place in the PR."""
+        t, base = self.mm.table("monster"), self.gd.table("monster")
+        done = self.report.setdefault("monster pictures", {})
+        for v, m in zip(van, mod):
+            if m.gfx[:2] == v.gfx[:2] or pid(v) not in t.rows:
+                continue
+            like = self.idm.drawn_as(m.gfx)
+            if like is None:
+                self.skip(f"monster {v.id}: a picture no vanilla monster has")
+                continue
+            t.set(pid(v), "monster_asset_id", base[like]["monster_asset_id"])
+            done[str(pid(v))] = like
 
     def own_name_keys(self, t, rows):
         """[(vanilla monster, the mod's, its PR name's text key)]. PR monsters share a name line (the four Gilgameshes,

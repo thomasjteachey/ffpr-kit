@@ -46,6 +46,7 @@ MONSTER_ITEMS = (0x105000, 4)   # 384 x 4
 MONSTER_CONTROL = (0x105600, 4)  # 384 x 4: control / charmed attacks
 MONSTER_SPECIAL = (0x109900, 2)  # 384 x 2
 MONSTER_AI_PTRS = 0x109C00      # 384 x 2 (+$D00000)
+MONSTER_GFX = (0x14B180, 5)     # 384 x 5: the picture (2 bytes), its colors (2), its shape
 POW10 = (1, 10, 100, 1000, 10000, 100000, 1000000)
 
 # The learned-abilities bitfield (the menu's ability list, and the index a mod uses to give an ability) numbers the
@@ -150,6 +151,7 @@ class Monster:
     control: tuple = ()           # 4 control/charmed attacks
     special: tuple = ()           # special attack properties (2 bytes)
     ai_offset: int = 0            # file offset of the AI script
+    gfx: bytes = b""              # its picture (2 bytes), colors (2) and shape (1)
 
 
 @dataclass
@@ -266,11 +268,12 @@ class Game:
         items = self.records(MONSTER_ITEMS[0], MONSTER_ITEMS[1], 384)
         ctrl = self.records(MONSTER_CONTROL[0], MONSTER_CONTROL[1], 384)
         spec = self.records(MONSTER_SPECIAL[0], MONSTER_SPECIAL[1], 384)
+        gfx = self.records(MONSTER_GFX[0], MONSTER_GFX[1], 384)
         out = []
         for i, rec in enumerate(self.records("monster_prop", 32)):
             p = _fields(MONSTER_STATS, rec)
             out.append(Monster(i, names[i] if i < len(names) else "", p, tuple(items[i]), tuple(ctrl[i]),
-                               tuple(spec[i]), 0x100000 + self.word(MONSTER_AI_PTRS + 2 * i)))
+                               tuple(spec[i]), 0x100000 + self.word(MONSTER_AI_PTRS + 2 * i), bytes(gfx[i])))
         return out
 
     def formations(self):

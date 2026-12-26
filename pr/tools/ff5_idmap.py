@@ -35,7 +35,7 @@ CONTENT_TYPE = IM.CONTENT_TYPE
 SONGS = range(87, 95)                   # the bard's songs
 SONG_ANCHOR = ("Requiem", "Requiem")    # the one song with the same name in both games (RPGe's, the PR's)
 SONG_SCORE = 6.0                        # placed by order inside the block (port_ff5.SPELL_TRUST takes it)
-KEYS = ("items", "spells", "monsters", "jobs", "shops")
+KEYS = ("items", "spells", "monsters", "jobs", "shops", "pictures")
 
 
 class IdMap(IM.IdMap):
@@ -46,6 +46,11 @@ class IdMap(IM.IdMap):
 
     def job(self, snes_id):
         return self.jobs.get(snes_id)
+
+    def drawn_as(self, gfx):
+        """The PR monster with the picture of an SNES monster_gfx record, in its colors if one has them; or None."""
+        same = {k: v for k, v in self.doc["pictures"].items() if k.startswith(gfx[:2].hex())}
+        return self.monster(same.get(gfx.hex(), min(same.values()))) if same else None
 
 
 def load(path=PATH):
@@ -164,6 +169,11 @@ def build(rom_path=None, gd=None, verbose=True):
     # 309, a second Melusine no battle has, isn't in the PR: its nearest row is one of the PR's copies of Necrophobe,
     # which goes with Necrophobe (snes_port.carry_to_copies)
     out["monsters"].pop("309", None)
+    # each picture (its monster_gfx record) -> the first monster drawn with it
+    out["pictures"] = {}
+    for m in mons:
+        if str(m.id) in out["monsters"]:
+            out["pictures"].setdefault(m.gfx.hex(), m.id)
 
     # jobs: by name
     J = list(gd.table("job"))
