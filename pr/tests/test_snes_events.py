@@ -100,7 +100,7 @@ class EventPorting(unittest.TestCase):
         program = self.program({0x10: "B2 30 00 00 FE", 0x30: "4D 00 FF FE"})
 
         class Scene(T.Translator):
-            def battle_party(self, pack):
+            def battle_party(self, pack, which=0):
                 return pack, 100
 
         def translator():
@@ -177,7 +177,7 @@ class EventPorting(unittest.TestCase):
                                 0x70: "B2 50 00 00 B2 90 00 00 D0 42 FE", 0x90: "FE"})
 
         class Scene(T.Translator):
-            def battle_party(self, pack):
+            def battle_party(self, pack, which=0):
                 return pack, 100
 
             def flag(self, bit):
@@ -207,6 +207,40 @@ class EventPorting(unittest.TestCase):
             self.assertEqual(T.check(script), [])
             self.assertEqual([op["operands"]["iValues"][0]
                               for op in script["Mnemonics"] if op["mnemonic"] == "SetFlag"], flags)
+
+    def test_ways_that_meet_again_share_their_scripts(self):
+        """Six tests in a row, each with a battle on either way (an ending with a scene per character): twelve scripts,
+        not one per way through (126), under the names they had before."""
+        import event_translate as T
+
+        tests = 6
+        rows = {}
+        for k in range(tests):
+            at = 0x10 + 0x20 * k
+            go = f"C0 27 01 {at + 0x20:02X} 00 00 FE"
+            rows[at] = f"C0 {k + 1:02X} 00 {at + 0x10:02X} 00 00 4D 00 FF {go}"
+            rows[at + 0x10] = f"4D 01 FF {go}"
+        program = self.program({**rows, 0x10 + 0x20 * tests: "FE"})
+
+        class Scene(T.Translator):
+            def battle_party(self, pack, which=0):
+                return pack, 100 + pack
+
+            def flag(self, bit):
+                return "ScenarioFlag1", bit
+
+        t = Scene(program.rom, "sc", snes_map=20, prog=program, pr_map="Map_Example")
+        main = t.translate(0x10)
+        made = {name: sc for name, sc, _ in t.after}
+        self.assertEqual(len(t.after), len(made))
+        self.assertEqual(len(made), 2 * tests)
+        self.assertEqual(t.nth() - 1, 2 ** (tests + 1) - 2)
+        self.assertLessEqual({"sc_b1", "sc_b1_b1"}, set(made))
+        for sc in (main, *made.values()):
+            self.assertEqual(T.check(sc), [])
+            for o in sc["Mnemonics"]:
+                if o["mnemonic"] == "Encount":
+                    self.assertIn(o["operands"]["sValues"][0], made)
 
     def scene(self, raw, at=0x10, data=(), **flags):
         """The Main ops of a made-up event as [(mnemonic, iValues, sValues)], jump targets as the labels they are, with
@@ -482,6 +516,31 @@ class EventPorting(unittest.TestCase):
         self.assertEqual(got[:4], [("SetVolume", .7, .2), ("StopBGM", 0, 0), ("SetVolume", 0, 1), ("Exit", 0, 0)])
         self.assertEqual([name for _, name in t.stub_at.values()], ["song_ctrl"])      # the song's tempo
 
+    def ops(self, raw, *names):
+        import event_translate as T
+        t = self.scene(raw)[1]
+        t.blocks, t.sub_blocks = [], {}
+        script = T.Translator.translate(t, 0x10)["Mnemonics"]
+        return [o["operands"] for o in script if o["mnemonic"] in names], [o["mnemonic"] for o in script if o["mnemonic"] in names]
+
+    def test_a_songs_noise_plays_as_the_rooms(self):
+        # song 39 is wind: the music stops, the noise plays in the room's slot; the next song ends it, the scene's end doesn't
+        got, names = self.ops("F0 39 F0 05 FE", "StopBGM", "PlayEnvSe", "StopEnvSe", "PlayBGM", "Exit")
+        self.assertEqual(names[:5], ["StopBGM", "PlayEnvSe", "StopEnvSe", "PlayBGM", "Exit"])
+        self.assertEqual((got[1]["iValues"][:3], got[2]["iValues"][:1]), ([949, 1, 0], [0]))
+        self.assertEqual(self.ops("F6 10 39 78 FE", "StopBGM", "PlayEnvSe", "StopEnvSe", "Exit")[1][:3], ["StopBGM", "PlayEnvSe", "Exit"])
+
+    def test_where_and_how_loud_the_effects_play(self):
+        # F6 83 / 82: a clap of thunder far on the left, then the middle at full volume; F5 has a place of its own
+        got, names = self.ops("F6 83 00 1E F6 82 00 64 F4 06 F6 82 00 FF F6 83 00 80 F4 06 F5 06 C0 00 FE", "PlaySE", "SysCall")
+        self.assertEqual(names[:5], ["SysCall", "PlaySE", "SysCall", "PlaySE", "PlaySE"])
+        self.assertEqual([o["rValues"][2] for o, n in zip(got, names) if n == "PlaySE"], [-.77, 0, .5])
+        self.assertEqual([o["sValues"][0] for o, n in zip(got, names) if n == "SysCall"][:2],
+                         ["KIT:sound_volume 100 0.0", "KIT:sound_volume 255 0.0"])
+        # left low, they are put back where the scene leaves off; at full volume already, nothing is written
+        self.assertEqual([o["sValues"][0] for o in self.ops("F6 82 10 A0 FE", "SysCall")[0]][-1], "KIT:sound_volume 255 0")
+        self.assertEqual(self.ops("F6 82 00 FF FE", "SysCall")[1], [])
+
     def test_battle_switches_and_what_has_no_form(self):
         # a switch nothing tests is off in the PR anyway; one it keeps as a battle script's rule is left, with the reason
         import event_translate as T
@@ -744,6 +803,13 @@ class Translation(unittest.TestCase):
                 tgt = m["operands"]["iValues"][k]
                 if isinstance(tgt, int) and (k > 0 or tgt > 0 or m["mnemonic"] in ("Jump", "Call")):
                     self.assertEqual(ms[base + n]["operands"]["iValues"][k], base + tgt, f"[{n}] {m['mnemonic']}")
+
+    def test_a_room_with_two_rows_is_the_first_s(self):
+        """The Floating Continent has two rows in the game's map table (431, and 631 with other monsters and music for its
+        last scene), and the game's scenes lead to 431."""
+        ids, names = self.T.map_ids()
+        self.assertEqual(ids["Map_30600"], 431)
+        self.assertEqual({names[431], names[631]}, {"Map_30600"})
 
 
 if __name__ == "__main__":

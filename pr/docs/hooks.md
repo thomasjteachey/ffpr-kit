@@ -271,9 +271,26 @@ Other paths are owned elsewhere or are not a result value:
 
 - **Derived results.** `AbsorptionFunction.CreateAttackCalc` gives the attacker a share of the composed target value. `BattleFunction13` splits party absorption, and `BattleFunctionMagicDuplation` and `BattleBasicFunction` copy results. They follow the composed value.
 - **Inputs.** `ConfirmedMagic`, resistance tables, `CalcExecuteCorrection` getters such as accessories, Hawk Eye, and dice, `ExchangeValueForEquipment`, and the int base values from `BaseValueFixedHP*Function.Calc` change the native value before the base phase. The callers that set them keep them. BNW's Spirit and magic scoping prefixes are inputs of this kind.
-- **Other owners.** `GetStealStatus` belongs to `SnesSteal`. `GetAddConditionStatus` and `GetRecoveryCondition` belong to `StatusChanges`. Periodic damage and healing belong to `StatusTickHooks`.
+- **Other owners.** `GetStealStatus` belongs to `SnesSteal`. `GetAddConditionStatus` and `GetRecoveryCondition` belong to `StatusChanges`; `SpellEffects` picks among the statuses of its own abilities there. Periodic damage and healing belong to `StatusTickHooks`.
 - **Accuracy.** BNW turns a blinded thrower's GP Rain hit into a miss in a `BattleFunction23.HitCalc` postfix, after the observers. That rule decides whether the throw lands, not its value.
 - **Not a number.** `GetFixedStatus(hitType)` returns value 0 with a hit type. The enemy summon functions `BattleFunction20` and `BattleFunction70` share a stub `HitCalc`.
+
+### FF6 spell effects
+
+A spell's SNES record names a routine of the battle code by its special effect byte. A mod that rewrote those routines describes them as data in its porter profile (`effect_routines`, over the list of vanilla's in `tools/snes_spell_effects.py`). The porter then builds each ability row from what the record does under those routines, and `plugin_rules` writes a rule for each ability that does something no function of the game's does. `SpellEffectRule.Parse` reads that list from the mod's plugin data, and `SpellEffects.Apply(harmony, rules, on, tag)` applies it. `SpellEffectRules.cs` documents the format and needs no game.
+
+| Rule | Where it is applied |
+| --- | --- |
+| hits on random targets, only targets with a status, each target one time in n | A `BattleTargets` policy, once per act. Each of the act's functions gets the same units. Reflect's targets are kept, and an act that Runic took is left alone. |
+| several hits | `BattleBasicFunction.HitCalc` and its overrides. The game's loop calculates each entry of the act's targets and adds up the entries of one unit, so the targets are repeated for that loop only. `GetCalcInfo` keeps the act's own number of targets for damage that is split. |
+| amounts from steps, a level, or MP, or a set amount of MP; factors for the caster's HP, humans, a part | `BattleCalcs`: an override and a multiplier, with a clamp at the game's `MAX_HIT_VALUE`. `SpellEffects.SetsAmount(ability)` tells a mod's own damage steps to leave such an ability alone. |
+| one status of several, statuses one time in n | `CalcControllerProvider.GetAddConditionStatus`. The result decides both what is shown and what is applied. |
+| a theft one time in n | `BattleFunction52FF6.StealItem`. `SpellEffects.StealFailed` tells a mod's own steal rule. |
+| strikes once | An ability the game repeats by its ID (`SpecialSwordActFunction`: Tempest and Flurry, each hit an act of its own) is taken out of that list. |
+
+With the harness on, every act of such an ability writes `[spell effect]` lines: the targets picked, the amount with the game's own beside it, and each function's result with its statuses. `spelleffects` repeats the last ones.
+
+`audit/ff6.py` has the offline check, `spell_effects(profile)`: it reads every ability row of a finished port back into the same words and compares them with the ROM's record.
 
 ### FF6 map transition requests
 

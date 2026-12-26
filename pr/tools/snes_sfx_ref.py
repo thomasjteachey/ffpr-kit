@@ -32,8 +32,8 @@ def sound_rom(rom, cue):
     return rom
 
 
-def record(rom, cue, frames=180):
-    """Return the sample rate and interleaved 16-bit stereo PCM of one cue."""
+def record(rom, cue, frames=180, endless=False):
+    """Return the sample rate and interleaved 16-bit stereo PCM of one cue; endless: one that never stops by itself."""
     with TemporaryDirectory(prefix="ff6-sfx-") as tmp:
         path = Path(tmp) / "cue.sfc"
         path.write_bytes(sound_rom(rom, cue))
@@ -47,6 +47,8 @@ def record(rom, cue, frames=180):
     start = first_sound(pcm)
     if start is None:
         raise ValueError(f"SNES effect ${cue:02X} rendered silence")
+    if endless:
+        return rate, pcm[start * 4:]
     samples = array("h", pcm)
     stop = next(i // 2 for i in range(len(samples) - 1, -1, -1) if abs(samples[i]) > 8)
     tail = rate // 20

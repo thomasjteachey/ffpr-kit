@@ -730,6 +730,11 @@ def script(rom, off, limit=4000, ctx=None, mode="field"):
 
 
 # --- entry points ------------------------------------------------------------------------------------
+# NPCs on a mount (Magitek soldiers, the chocobo merchant): for them bit 7 of the x byte is "show the rider", and their
+# talk events are events. A mod that changed one sets this True when its events module is imported.
+MOUNTED_TALK = False
+
+
 def entry_points(rom, *, kind=None):
     """[(event address, kind, map, detail)] for all map tables or one of entrance, tile, npc."""
     t, d = rom.tables, rom.data
@@ -756,7 +761,8 @@ def entry_points(rom, *, kind=None):
             # graphics: every one in the US and JP ROMs is a decoration or an actor column, 244 of them with
             # bytes below the code's end, which were decoded as events; the ROM-hack mod's code reaches 0x40000, where
             # they all look like events). Found 2026-11-21; the mod's repurposed dialogues gain 2962.
-            out.append((ev, "npc" if ev < t.code_end and not r[4] & 0x80 else "npc_object", m, det))
+            decoration = r[4] & 0x80 and not (MOUNTED_TALK and r[7] & 0xC0)
+            out.append((ev, "npc" if ev < t.code_end and not decoration else "npc_object", m, det))
     return out
 
 
@@ -962,7 +968,7 @@ def _walk_key(prog):
     try:
         d = rom.dialect
         h = hashlib.sha1(bytes(rom.data))
-        h.update(repr((len(rom.data), rom.size, sorted(vars(rom.tables).items()),
+        h.update(repr((MOUNTED_TALK, len(rom.data), rom.size, sorted(vars(rom.tables).items()),
                        sorted((k, o.name, o.size, tuple(o.args), o.flow, o.cls) for k, o in d.ops.items()),
                        sorted(d.map_sensitive),
                        sorted(map(repr, rom.dialog_choices.items())) if rom.dialog_choices else rom.dialog_choices)).encode())
