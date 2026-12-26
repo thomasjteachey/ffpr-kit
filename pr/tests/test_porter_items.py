@@ -8,6 +8,7 @@ the PR's tables in vanilla/, a mod / a mod test ROMs).
 import glob
 import os
 import sys
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -360,6 +361,38 @@ class VeldtFlags(unittest.TestCase):
         self.assertEqual(required, [1, 4])
         self.assertEqual(V.cap_formations(rages, [], 4, rages, required)[0], [0, 1, 2, 4])
         self.assertEqual(V.with_every_rage(rages, [], rages, [], teaches.get, limit=5), [])
+
+
+class ItemTables(unittest.TestCase):
+    """The effects FF6 keys on ids in its code (port_item_tables)."""
+
+    @staticmethod
+    def item(name, kind, row, **raw):
+        data = [0] * 30
+        for key, value in raw.items():
+            data[int(key[1:])] = value
+        return types.SimpleNamespace(name=name, raw=data), kind, row
+
+    def test_a_mod_moves_an_effect(self):
+        import port_item_tables as T
+        # one item of the original game for each effect it looks for
+        game = [self.item(f"g{i}", "weapon" if e[0] == "special" else "armor", 100 + i,
+                          **({"b27": e[1] << 4} if e[0] == "special" else {f"b{e[1]}": 1 << e[2]}))
+                for i, e in enumerate(dict.fromkeys(t[6] for t in T.TABLES))]
+        mod = [self.item("staff", "weapon", 60, b27=12 << 4), self.item("katana", "weapon", 53, b27=15 << 4, b9=1),
+               self.item("ring", "armor", 7, b9=1), self.item("horn", "armor", 8, b12=1 << 7)]
+        content = {(k, r): 1000 + r for _, k, r in game + mod}
+        out = {(t["member"], t.get("key")): t for t in
+               T.tables(game, mod, {"multi_jump": ("bit", 12, 7), "hp_drain_cap": None}, content)}
+        names = lambda member, key=None: [i["name"] for i in out[member, key]["mod"]]
+        self.assertEqual(["staff"], names("NormalAttackHeal"))
+        self.assertEqual(1060, out["NormalAttackHeal", None]["mod"][0]["content_id"])
+        self.assertEqual(["ring"], names("PhysicalCorrectionAccessoryIds", 2))    # accessories only: not the katana
+        self.assertEqual(["horn"], names("ArmorIdHornOfDragon"))                  # the mod's own bit
+        self.assertEqual([], names("bloodSwordId"))
+        self.assertTrue(all(t["game"] for t in out.values()))
+        with self.assertRaises(ValueError):
+            T.tables(game, mod, {"no such effect": None}, content)
 
 
 class ItemIdentity(unittest.TestCase):

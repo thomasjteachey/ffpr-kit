@@ -212,6 +212,8 @@ FF6 keys some equipment and item effects on IDs in code. `ItemTables.Remap(harmo
 | `PassiveContentProvider.ContentIdAlarmPiercing` (324) and `ContentIdGaleHairpin` (325) | `GetPreeMptiveWeight` collects the targets' equipped content IDs. Unless told to skip it, 324 returns 0 for back and pincer attacks (states 2 and 4). Then 325 with `preeMptiveFlags[1] == 1` gives `Max(base - 13, 0)` for state 0 and `Min(base + 13, 100)` for state 1. | Every argument is by value, so one prefix runs the same steps with either constant's replacement items. An unclaimed constant keeps its own ID. |
 | `UniqueUpdateParameterProvider.ItemIdSuperBall` (item 19) | `UseItemSuperBall` decides whether `HitCalc` runs `HitCalcSuperBall`. The battle overload of `UpdateParameter` checks the item inline and lowers the target's temporary parameter 2 by the damage. It reads the item for nothing else. | A `Priority.First` postfix answers `UseItemSuperBall`. Around `UpdateParameter`, a prefix sets the provider's item to null for a native Super Ball that is no longer one, or lends a replacement item the Super Ball's `Item` master. A finalizer restores both. |
 
+A mod needs every one of these tables, not only those of the effects it moved: a new item in an old slot gets the old effect. `tools/port_item_tables.py` lists them all with the SNES item bit or weapon effect each stands for, and `tables(game, mod, rules)` writes the mod's list from its item data. `ItemTableData.Read` and `Claim` load it in the plugin.
+
 Do not patch a method that takes a struct such as `KeyValuePair<EquipSlotType, OwnedItemData>` by value. Il2CppInterop's native-to-managed trampoline throws a `NullReferenceException` on every call, including the game's own calls.
 
 The highest-priority claim on a table owns it, and equal priorities keep registration order. Other claims report `Yielded`. Every write is checked against the native contents read before the first write, so a new owner never has to match an earlier owner's values. `Release` hands the table to the next claim or restores the native contents, and a released constant's hook abstains. `State` returns one claim's state and `Report` lists every claim. Source-built copies share one engine through an AppDomain command delegate that passes only BCL and Harmony types. A reader hook that fails to install reports `Failed` and leaves the game's own check in place.
@@ -223,6 +225,8 @@ The highest-priority claim on a table owns it, and equal priorities keep registr
 `HitLimit.Set(max)` (FF6) uses it for the most one hit or heal can do. The `MAX_HIT_VALUE` constant in the data is only read by one status-spell function (`BattleFunctionMagicDuplation`): 9999 stands in the calculators for physical hits, spells and percent damage, Throw, the Dice weapons, the Super Ball and fixed heals, and in the number shown for a heal. It changes all of them or none, and sets `BattleCalcRules.MaxValue`, which `BattleCalcs` and `SnesHpAmountCap` keep to. The mod passes its own limit (T-Edition: 32000, from its `MAX_HIT_VALUE`). A number of five digits also needs more digit slots in the damage prefab (T-Edition's `TedDamageDigits`).
 
 `MagitekStrike.Set(ability)` (FF6) names the attack a fighter in Magitek armor makes when the game picks for it (auto-battle, confusion, berserk, a Mimic of a plain attack). The game uses ability 218, Fire Beam, by its number; T-Edition has another attack there.
+
+`DrainWeapons.Apply(harmony, rules)` (FF6) names the weapons whose hits take MP (the game: content 116, the Soul Sabre, by its number) and lifts the limits on a drain: the game never lets the Blood Sword (content 112) do more than the HP its wielder is missing, nor the Soul Sabre more than the target's MP. The drain itself is data (wear function 13).
 
 `InterceptorCounter.Set(first, second)` (FF6) names the two attacks Interceptor counters with after a block (the game: abilities 226 and 227, by their numbers).
 
@@ -257,6 +261,8 @@ The highest-priority claim on a table owns it, and equal priorities keep registr
 | `HolyWater` | `GetHolyWaterValue` | special | 0 |
 | `UniqueProvider` | `Serial.FF6.Calc.UniqueUpdateParameterProvider.HitCalc`, scoped by `BattleFunction23.HitCalc` | special | 0 |
 
+The harness command `hits on` logs each result with what the game worked it out from: the attacker's level, attack, strength and magic, the weapon, the rows, the target's two defenses, and the game's value beside the final one. A test that finds a hit some percent off reads the reason there.
+
 `UniqueUpdateParameterProvider.HitCalc` dispatches an ability's `process_prog` key, such as `GIL_THROW`, `FixedDamage`, or `LEVEL5`, to `HitCalc*` helpers. Some helpers keep a calculator site's result: GP Rain's damage is the result of `GetFixedBaseValueMagicStatus`. Others build the `CalcResult` themselves, sometimes after asking a site for a throwaway result: FLARE_STAR's helper gets a 0 Miss from `GetUniqueStatus` and builds its hit separately. The provider's `HitCalc` takes its result dictionaries by `ref`, and Il2CppInterop cannot patch it: Harmony's replacement throws `InvalidProgramException`. The kit hooks its only caller, `BattleFunction23.HitCalc()`, instead. It snapshots the function's result dictionary before the call. Afterwards it composes each entry that is new or changed, unless the entry is a result a nested site composed for that target, or a copy with the same value and hit type. For these results `Provider` is null, and `Act`, `Target`, and `UniqueKey` name the act, the unit hit, and the key.
 
 One postfix per site at `Priority.First` runs the policy phases in this order:
@@ -286,6 +292,8 @@ Migrated callers:
 | BNW | Mindblow | override | `Magic` |
 | BNW | damage log, Kirin revive heal | observer | all, `Recovery` |
 | WC | `-saw` Atma Weapon | multiplier | `Fight` |
+
+`SnesRelicPenaltiesMod.OfferingWorn` and `GenjiWorn` say who gets those two penalties when a mod gives the relics' record bits to other items; without them the game's own accessory lists decide.
 
 Two BNW rules kept the sites their old postfixes used, and in-game probes show that those sites do not carry the damage. A player's Throw of a Shuriken reaches `GetFightStatus`, so the spread-stars halving on `Throw` never applies. GP Rain's `GetUniqueStatus` result is a 0 Miss, and its damage comes from `GetFixedBaseValueMagicStatus`, so BNW's `GIL_THROW` formula never applies. Both were the same before the migration.
 
