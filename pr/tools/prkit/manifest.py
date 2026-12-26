@@ -8,13 +8,13 @@
 gets one with --stamp. The file is <plugin folder>/release_manifest.json (BepInEx/plugins/<Mod>/), or
 <Mod>-manifest.json at the zip's top for a mod with no plugin:
 
-    {"manifest": 1, "mod": "BraveNewWorld", "id": "bnw", "game": "ff6", "version": "0.26.137",
+    {"manifest": 1, "mod": "ExampleMod", "id": "example", "game": "ff6", "version": "1.2.3",
      "kit": "<ffpr-kit commit>", "source": "<the mod repository's commit>",
      "misses": {"kept": 50, "twins": 214, "unknown": 15, "lookups": 14},        (the port's, tools/port_misses.py)
-     "complete": ["FINAL FANTASY VI_Data/StreamingAssets/Magicite/BraveNewWorld"],
+     "complete": ["FINAL FANTASY VI_Data/StreamingAssets/Magicite/ExampleMod"],
      "files": {"<path in the game folder>": "<sha256>", ...}}
 
-Why: an installer that only overwrites leaves the files an older release had and the new one dropped (BNW's ~330
+Why: an installer that only overwrites leaves the files an older release had and the new one dropped (one mod's ~330
 renamed AI and chest files, 2026-12-19), and a shipped zip drifts from anything a port makes with nobody noticing
 (0.26.132: 387 files no port made). With the manifest an installer removes what the last one listed and this one
 doesn't, and everything in a `complete` folder the zip doesn't hold; and a bug report can say exactly which build

@@ -2,7 +2,7 @@
 
 The PR draws the final battle's three statue tiers as one picture, MN_FF6_147_C00 (240x456, RGB24): the
 SNES's tier backgrounds ($33, $34, $35) stacked, redrawn, with vanilla's statue parts painted in (the PR's
-part monsters are 1x1 empty images). A mod's final battle hack (bnw 3.0/asm/final_battle.asm, art by Khaos
+part monsters are 1x1 empty images). A mod's final battle hack (one mod's asm/final_battle.asm, art by Khaos
 and Ryo_Hazuki) cut those parts out of the tier backgrounds and draws its own parts as monster sprites
 (Limbo, Lust, Gluttony / Wrath, Greed, Heresy, Violence / Fraud, Treachery). The overlay here is only what
 a mod changed: its background pixels that differ from vanilla's (in the PR's colors, through a per-tier map
@@ -358,7 +358,7 @@ def to_background(layer, grade):
 if __name__ == "__main__":
     import port_sprites
     import profiles
-    prof = profiles.PROFILES["bnw"]
+    prof = profiles.PROFILES[sys.argv[1]]      # final_tiers.py <profile name>
     tex = port_sprites.pr_textures("mn_ff6_147")["MN_FF6_147_C00"]
     ov, notes = overlay(P.VANILLA_ROM, prof.rom, tex[2], pieces=getattr(prof, "final_tier_pieces", None))
     from PIL import Image

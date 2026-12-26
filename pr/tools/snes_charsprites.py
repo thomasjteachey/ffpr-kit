@@ -493,7 +493,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
     b.add_argument("--game", default=None)
-    b.add_argument("--rc", default=None, help="Beyond Chaos' data/sprites folder (its re-indexed RC*.bin sheets)")
+    b.add_argument("--rc", default=None, help="a randomizer's data/sprites folder (its re-indexed RC*.bin sheets)")
     s = sub.add_parser("sheet")
     s.add_argument("bin")
     s.add_argument("out")

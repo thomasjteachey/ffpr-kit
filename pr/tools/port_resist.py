@@ -28,7 +28,7 @@ AUTO_STATUS = {0: [17], 1: [20], 2: [25], 3: [21], 5: [22], 6: [23], 7: [92]}
 # stays with that item). 1 (Near Fatal) and 7 (Sleep): no vanilla item has them, counted.
 AUTO_STATUS2 = {0: [14], 2: [19], 3: [6], 4: [18], 5: [12], 6: [16]}
 # Enemy initial statuses (learned): bits of bytes 27..30. 17 (Regen): only vanilla's Girl has it and her PR row
-# doesn't, so it wasn't learned and a rebuilt group dropped it: BNW's 22 regenerating monsters (Flan, Atma, Ultima,
+# doesn't, so it wasn't learned and a rebuilt group dropped it: a mod's 22 regenerating monsters (Flan, Atma, Ultima,
 # Kefka...) lost it (audit 2026-12-18). The PR's Regen (20) is untimed, like Haste's 21 / 95.
 ENEMY_INITIAL = {0: [89], 2: [88], 4: [33], 12: [91], 14: [90], 15: [7], 16: [96], 17: [20], 19: [95],
                  20: [26], 21: [94], 22: [93], 23: [92], 25: [113]}
@@ -137,11 +137,11 @@ def apply_links(rom, tables, log, links=None, van=None):
 
 
 class ResistPorter:
-    def __init__(self, van, bnw, tables, log, stop_block=False):
+    def __init__(self, van, mod, tables, log, stop_block=False):
         """stop_block: the mod reads equipment byte 8 bit 4 as a Stop block, not vanilla's auto-Stop
         (e.g. its C1/8C2C never sets it, its mask is #$FE; White Cape and Ribbon "Block
         ... Stop"): such armor's resistance group gets Stop (profile.equip_stop_block)."""
-        self.van, self.bnw, self.tables, self.log = van, bnw, tables, log
+        self.van, self.mod, self.tables, self.log = van, mod, tables, log
         self.stop_block = stop_block
         self.ag = G.GroupTable("attribute_group", "attribute_id", ["type_id"],
                                tables.setdefault("attribute_group", P.Table("attribute_group")))
@@ -159,8 +159,8 @@ class ResistPorter:
 
     def enemies(self):
         n = {"elements": 0, "immunity": 0, "initial": 0}
-        for ev, eb in zip(S.enemies(self.van), S.enemies(self.bnw)):
-            if S.blank_enemy(self.bnw, ev.id) and not S.blank_enemy(self.van, ev.id):
+        for ev, eb in zip(S.enemies(self.van), S.enemies(self.mod)):
+            if S.blank_enemy(self.mod, ev.id) and not S.blank_enemy(self.van, ev.id):
                 continue                  # a slot a mod emptied keeps the PR's monster
             v, b, rid = ev.raw, eb.raw, ev.id + 1
             if v[23:26] != b[23:26]:
@@ -205,7 +205,7 @@ class ResistPorter:
     def equipment(self):
         n = {"elements": 0, "protect": 0, "auto": 0, "weapon_element": 0}
         weapon_worn = 0
-        for iv, ib in zip(S.items(self.van), S.items(self.bnw)):
+        for iv, ib in zip(S.items(self.van), S.items(self.mod)):
             m = M.item(ib.id)
             if not m or m[0] == "item" or iv.type != ib.type:
                 continue
