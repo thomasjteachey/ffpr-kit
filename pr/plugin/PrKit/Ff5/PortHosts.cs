@@ -13,6 +13,8 @@ namespace PrKit
             try { Ff5.OriginalAtb.Start(Harmony); }
             catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
         }
+
+        partial void RegisterGameRewards() => PortRewards.Install = Ff5.BattleRewards.Apply;
     }
 
     public static partial class LearnAbility

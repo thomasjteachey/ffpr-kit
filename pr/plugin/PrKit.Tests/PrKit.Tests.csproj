@@ -27,8 +27,11 @@
     <Compile Include="..\PrKit\Ai\*.cs" />
     <Compile Include="..\PrKit\Engine\*.cs" />
     <Compile Include="..\PrKit\Ff6\*.cs" />
-    <!-- FF V's game-free ATB rules (the rest of PrKit/Ff5 needs FF V's game types) -->
+    <!-- the seed screens' flag strings (the rest of PrKit/Seeds needs the game) -->
+    <Compile Include="..\PrKit\Seeds\Flags.cs" />
+    <!-- FF V's game-free rules (the rest of PrKit/Ff5 needs FF V's game types) -->
     <Compile Include="..\PrKit\Ff5\OriginalAtbRules.cs" />
+    <Compile Include="..\PrKit\Ff5\ReequipRules.cs" />
     <!-- run here: BepInEx's config/logging and Harmony's types (plain .NET; no patching happens), and
          Il2CppInterop's, which loading the kit's Hooks class needs (its methods' Il2CppObjectBase constraints) -->
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Core.dll" Private="true" />

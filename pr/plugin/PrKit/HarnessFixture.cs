@@ -16,12 +16,16 @@ namespace PrKit
     //   fixture level ID|party LV            experience added (OwnedCharacterClient.AddExp) until that level: the game's
     //                                        own level-ups, so HP, MP and stats grow as they would in play
     //   fixture give CONTENT COUNT [...]     items into the inventory (OwnedItemClient.AddOwnedItem, content ids)
+    //   fixture gil N                        the party's gil is N (a price it can or can't pay)
+    //   fixture name ID NAME                 a character's name, as the naming window would set it
+    //   fixture spells                       the spells the party has learned, as the game keeps them (read only)
     //   fixture optimize ID|party            the game's own Optimize (SetStrongestEquip) from the inventory
     //   fixture job ID JOB                   a job released and taken (ReleaseJob + SwitchJob; FF V)
     //   fixture jobs                         the released jobs (the game's list: crystals, events; read only)
     //   fixture learn ID ABILITY [...]       abilities learned (OwnedCharacterClient.LearningAbility)
     //   fixture abilities ID|party           the learned abilities as the game keeps them (read only)
     //   fixture flags CAT:I=V [...]          story flags / variables (DataStorage: ScenarioFlag1-4, TreasureFlag1-4, ...)
+    //   fixture mount NAME                   onto a vehicle (the event call GetOn<NAME>, without its animation if it has one)
     //   fixture dismount                     off a chocobo or ship (the event call with no animation)
     //   fixture heal                         the party's HP and MP full
     // Test runs only (a test run never saves); nothing calls it in a player's game.
@@ -35,8 +39,8 @@ namespace PrKit
             registered = true;
             Harness.Register("pace", Pace, "pace [KEY1 KEY2 [frames [seconds]]]: walk back and forth (up/down, 24 frames each way) " +
                 "until the place's own random encounter starts or the time is up (90 s)");
-            Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | optimize ID|party | " +
-                "job ID JOB | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles]: put the game at a story point through its own calls " +
+            Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | gil N | name ID NAME | optimize ID|party | " +
+                "job ID JOB | spells | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles | mount NAME | dismount]: put the game at a story point through its own calls " +
                 "(party, levels by experience, items, Optimize, jobs, flags); items: how many of each content the party holds, " +
                 "and its gil (read only); vehicles: the save's vehicles as the game stores them (read only); no argument: the party");
         }
@@ -44,7 +48,7 @@ namespace PrKit
         static List<Last.Data.User.OwnedCharacterData> Owned() =>
             UserDataManager.Instance()?.OwnedCharacterList?.ToArray().Where(c => c != null).ToList() ?? new List<Last.Data.User.OwnedCharacterData>();
 
-        static List<Last.Data.User.OwnedCharacterData> Party()
+        internal static List<Last.Data.User.OwnedCharacterData> Party()
         {
             var udm = UserDataManager.Instance();
             var party = udm?.GetOwnedCharactersClone(false);
@@ -81,11 +85,11 @@ namespace PrKit
                         if (kv.Value != null) ids.Add(kv.Value.ContentId);
                 var eq = string.Join(",", ids);
                 return $"{c.characterStatusId} {c.Name} Lv{p?.ConfirmedLevel()} job {c.JobId} HP {p?.CurrentHP}/{p?.ConfirmedMaxHp()} " +
-                       $"MP {p?.CurrentMP}/{p?.ConfirmedMaxMp()} equip [{eq}]";
+                       $"MP {p?.CurrentMP}/{p?.ConfirmedMaxMp()} equip [{eq}] exp {c.CurrentExp}";
             }));
         }
 
-        static void Join(int status)
+        internal static void Join(int status)
         {
 #if FF6_BUILD
             Last.Interpreter.Instructions.SystemCall.Current.JoinCharacter(status, -1, Last.Defaine.User.CorpsId.Front, true, false, false);
@@ -94,7 +98,7 @@ namespace PrKit
 #endif
         }
 
-        static void Leave(int status)
+        internal static void Leave(int status)
         {
 #if FF6_BUILD
             Last.Interpreter.Instructions.SystemCall.Current.SecedeCharacter(status, false);
@@ -160,6 +164,14 @@ namespace PrKit
             return null;
         }
 
+        static string VehicleCall(string verb, params string[] names)
+        {
+            var m = names.Select(n => HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.SystemCall.Current), n)).FirstOrDefault(x => x != null);
+            if (m == null) return $"error: this game has no {names[0]}";
+            try { return $"fixture {verb}: {m.Name} {m.Invoke(null, new object[] { null })}"; }
+            catch (Exception e) { return $"error: {verb}: {(e.InnerException ?? e).Message}"; }
+        }
+
         static string Run(string[] a)
         {
             if (UserDataManager.Instance() == null) return "error: no game data (start or load a game first)";
@@ -200,6 +212,14 @@ namespace PrKit
                     }
                     return "fixture items: " + string.Join(" ", counts);
                 }
+                case "gil":
+                {
+                    if (a.Length != 2 || !int.TryParse(a[1], out int want) || want < 0) return "error: fixture gil N";
+                    var udm = UserDataManager.Instance();
+                    var client = new Last.Management.OwnedItemClient();
+                    if (want > udm.OwendGil) client.AddGil(want - udm.OwendGil); else client.RemoveGil(udm.OwendGil - want);
+                    return $"fixture gil: {udm.OwendGil}";
+                }
                 case "give":
                 {
                     if (a.Length < 3 || a.Length % 2 == 0) return "error: fixture give CONTENT COUNT [CONTENT COUNT ...]";
@@ -213,6 +233,13 @@ namespace PrKit
                         given.Add($"{content}x{count}");
                     }
                     return "fixture give: " + string.Join(" ", given);
+                }
+                case "name":
+                {
+                    var who = a.Length == 3 ? Pick(a[1]) : null;
+                    if (who == null || who.Count == 0) return "error: fixture name ID NAME";
+                    foreach (var c in who) c.Name = a[2];
+                    return Describe();
                 }
                 case "optimize":
                 {
@@ -242,6 +269,14 @@ namespace PrKit
                     foreach (var j in UserDataManager.Instance().ReleasedJobs) if (j != null) ids.Add(j.Id);
                     ids.Sort();
                     return $"fixture jobs: released [{string.Join(",", ids)}]";
+                }
+                case "spells":
+                {
+                    var list = UserDataManager.Instance().OwnedMagicList;
+                    var ids = new List<int>();
+                    if (list != null) foreach (var id in list) ids.Add(id);
+                    ids.Sort();
+                    return $"fixture spells: [{string.Join(",", ids)}]";
                 }
                 case "learn":
                 {
@@ -285,10 +320,12 @@ namespace PrKit
                 {
                     // off a chocobo or ship as an event's "get off the vehicle (no animation or music)" does; looked up by
                     // name: not every game has it
-                    var m = HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.SystemCall.Current), "GetOffTransportationBackground");
-                    if (m == null) return "error: this game has no GetOffTransportationBackground";
-                    try { return $"fixture dismount: {m.Invoke(null, new object[] { null })}"; }
-                    catch (Exception e) { return $"error: dismount: {(e.InnerException ?? e).Message}"; }
+                    return VehicleCall("dismount", "GetOffTransportationBackground");
+                }
+                case "mount":
+                {
+                    // onto a vehicle as an event's "get on" does, by the name in the game's own call (GetOn<name>)
+                    return a.Length == 2 ? VehicleCall("mount", $"GetOn{a[1]}Background", $"GetOn{a[1]}") : "error: fixture mount NAME (AirShip, Chocobo, Ship ...)";
                 }
                 case "vehicles":
                 {
@@ -309,7 +346,7 @@ namespace PrKit
                     return Describe();
                 }
             }
-            return "error: fixture [join|leave|level|give|optimize|job|learn|flags|heal]";
+            return "error: fixture [join|leave|level|give|gil|name|optimize|job|spells|learn|flags|heal]";
         }
     }
 }

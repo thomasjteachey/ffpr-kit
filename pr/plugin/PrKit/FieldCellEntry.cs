@@ -23,7 +23,8 @@ namespace PrKit
         public static bool Observe(Harmony harmony, Observer observer)
         {
             if (observer == null) throw new ArgumentNullException(nameof(observer));
-            if (!Game.Is(PrGame.FF6)) return false;
+            // (no list of games: a game whose FieldController lacks one of the three methods fails the hook group
+            // below, and the caller gets false, as it did for a game left off the list)
             var domain = AppDomain.CurrentDomain;
             lock (domain)
             {
