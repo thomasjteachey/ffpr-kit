@@ -34,12 +34,72 @@ why).
 | `native` | event-VM ports | a scene, reward or trigger of the remaster's that still runs beside the mod's events |
 | `rooms` | event-VM ports | an SNES map the player can get to that no PR room stands for; a warp with no arrival, or one on another cell; a PR door that leads elsewhere than its SNES exit |
 | `rewards` | event-VM ports | a reward slot nothing gives, or that two things give |
-| `compare` (`snes`) | FF V event-VM ports | every event a player can start, run on the SNES and on the port's VM: flags, map, fights, gil and rewards that differ |
+| `compare` (`snes`) | FF V event-VM ports | every event a player can start, run on the SNES and on the port's VM: flags, map, fights, gil and rewards that differ, and what the event leaves behind it (`left-*`: party, vehicles, timer, who is hidden, a dark picture) |
+| `lasting` (part of `compare`) | the same | such a state that only a later event takes back, and a way for the player to get out with it still on that the SNES doesn't have |
 
 `columns` and `native` report candidates: a porter or a mod may leave something on purpose. `compare` reports facts
 about the SNES game (it found that FF V's `gil_add` gives ten times its operand).
 
 `lint` also reports a script's fight (`Encount`) whose party has no row in `monster_party.csv`.
+
+## What an event leaves behind it
+
+An event can set every flag right and still leave the player wrong: a party member who should have gone, a vehicle that
+stands where it was, a party nobody sees. Until 2026-12-26 `compare` scored flags, the last map, fights, gil and rewards
+only and named the rest beside a flag difference, so such an event passed. Now both sides' states at the event's end are
+read and set side by side (`audit/left.py`), each kind its own rule:
+
+| Rule | What | On the SNES (FF V's RAM, `snes_ff5.state`) | Counts as |
+|---|---|---|---|
+| `left-party` | who is in the party | the four slots at `$0500` (Krile sits in Galuf's) | high |
+| `left-riding` | the vehicle the party rides | `$0ADC` | high; low in a room, where the party walks whatever it says |
+| `left-vehicles` | where the other vehicles stand | `$0ADD`, 4 bytes each | high |
+| `left-timer` | the timer: its event, whether it shows, the frames left | `$0AFB` | high; the frames may differ by the event's own length |
+| `left-hidden` | the party isn't drawn | `$0BBD` | high |
+| `left-people` | which people of the map are drawn | each object's flags, `$1485` on | medium; info when only a switch did it |
+| `left-dark` | the picture is black once its fade is over | `$0B43`, `$0B45` | high; info when the trigger under the party goes on and fades in |
+| `left-tint` | a colour stays over the picture | `$0B44`, `$0B46` | medium; info while the port draws no tints (the dialect's `limit`) |
+
+The port's side isn't the game: the offline VM writes down each act of the event that lasts (`vmrun`'s `acts`), and
+`left.play` works out what they leave, from the state the SNES run started with. What a PR command does to a state is
+`snes_ff5.Facts`, from the porter's own tables (`ff5_events`), so a vehicle or a party call the porter adds is
+known there too. What the engine does by itself (a warp lights the picture and draws the people by their switches)
+is written once at the top of `left.py`.
+
+What it can't tell, so nothing is said about it:
+
+- **The circle mask** over the picture (`$1690` on) is recorded and not compared: the port draws circles its own way.
+- **Tints** are read on the SNES; the port draws none, so each is said and doesn't count.
+- **A run that didn't finish** on the SNES (a menu, a choice, a long scene) has no end state: `unrecorded`.
+- **Where a run starts.** The recorder always starts on foot, with Bartz, Lenna, Galuf and Faris and a New Game's
+  vehicles and flags. An event that takes the party's vehicle away, or one that goes by who is there, is only seen from there.
+- **Whether the remaster's commands do what the table says** (that a boarding call boards, that a black fade stays over a
+  map change) is the game's to show: the walker or a test batch.
+
+### States that last (`lasting`)
+
+Most of the Worlds Collide port's bugs were a state one scene set and a later scene undid, carried out of the stretch
+between the two (`tools/wc_state_audit.py` is that mod's own list). `audit/lasting.py` is the rule for any event-VM port. For each event
+whose run in the port leaves part of the party behind, a vehicle on no map, a timer, or the party or the picture
+unseen, it walks from the map the event ends on, through the exits and through every event that doesn't take the state
+back, and looks for a way to a world map: walking out, the Warp spell on a map where it works, an item whose use
+runs an event (Career Day's WarpShard, the package's `item_events`, with the maps that refuse it).
+
+- `way-out` (high): the player can get out in the port and not on the SNES. The remaster has its own say on where Warp works
+  (`map.csv`'s `moving_availability`; the SNES has a bit in the map's properties), so this is where the two can part.
+- `as-snes` (info): the SNES has a way out as well. The mod's own doing; read it when a player reports such a state.
+
+A party or a vehicle that no event near gives back isn't a stretch, but the story moving on, and isn't listed. The walk ignores the
+flags an event needs and the walls in a room, so "no way out" is sure and a way out is a place to look at.
+
+`tests/test_audit_left.py` holds the check to its job: a made-up port that leaves everything right passes, and each undo or party
+change taken out of it makes the audit command end with 1.
+
+### The records
+
+A record (`compare.record_path`) now also keeps the RAM the states are read from (`snes_ff5.WINDOWS`), raw, so a later reading of
+it needs no new recording. `snes_ff5.VERSION` is in the file's name (`<key>.v2.json`): a checkout with an older recorder goes
+on using its own files in the shared folder. Raise it when `WINDOWS` changes.
 
 ## Wiring a mod
 
@@ -251,6 +311,7 @@ NPC keeps the show switch of its own script (`npc_switch`). The package lists bo
 - Beyond Chaos's `tests/test_bc_events.py` runs its scripts in Worlds Collide's `tests/test_wc.py` script machine, so
   it only runs in the workshop; its audit leaves it out.
 - `compare` is FF V only. An FF IV or FF VI event-VM port needs its own recorder (`snes_ff5.py` is the pattern: a
-  scratch start that runs one event, and the RAM it changed).
+  scratch start that runs one event, the RAM it changed, `state()` and `Facts` for what it leaves). `left.py` and
+  `lasting.py` are any game's.
 - Only the walker plays the game, and only FF V event-VM candidates (`native`, `snes`): `columns` lists
   candidates, and a choice is answered one way.
