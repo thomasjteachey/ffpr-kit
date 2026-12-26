@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Il2CppInterop.Runtime;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -94,14 +93,23 @@ namespace PrKit
         static float Spread(Color c) => Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b));
         static bool IsGray(Color c) => Spread(c) < Tinted;
 
-        static bool IsGray(ParticleSystem.MinMaxGradient g)
+        static bool IsGray(ParticleSystem.MinMaxGradient g) => g.m_Mode switch
         {
-            bool gray = true;
-            Each(g, c => { gray &= IsGray(c); return c; });
-            return gray;
+            ParticleSystemGradientMode.Color => IsGray(g.m_ColorMax),
+            ParticleSystemGradientMode.TwoColors => IsGray(g.m_ColorMax) && IsGray(g.m_ColorMin),
+            ParticleSystemGradientMode.TwoGradients => IsGray(g.m_GradientMax) && IsGray(g.m_GradientMin),
+            _ => IsGray(g.m_GradientMax)
+        };
+
+        static bool IsGray(Gradient g)
+        {
+            const int Steps = 32;
+            for (int i = 0; g != null && i <= Steps; i++) if (!IsGray(g.Evaluate(i / (float)Steps))) return false;
+            return true;
         }
 
-        // every color of a particle color setting changed: one color, two, or gradients over a life
+        // every color of a particle color setting changed: one color, two, or gradients over a life. `g` is the caller's
+        // (the engine answers with a copy), and its gradients are the answer's.
         static ParticleSystem.MinMaxGradient Each(ParticleSystem.MinMaxGradient g, Func<Color, Color> change)
         {
             var to = new ParticleSystem.MinMaxGradient(change(g.m_ColorMax));
@@ -112,14 +120,53 @@ namespace PrKit
             return to;
         }
 
+        // A gradient's colors, changed where the engine keeps them; times, opacities and mode stay. Its keys can't be asked
+        // for (colorKeys, alphaKeys, SetKeys): the games use none, so their code lacks the keys' types, and the engine ends
+        // the game when it makes an array of one. The engine's object starts with eight keys of four floats each: the color
+        // of color key i, then the opacity of opacity key i.
         static Gradient Each(Gradient g, Func<Color, Color> change)
         {
-            var from = g.colorKeys;
-            var keys = new Il2CppStructArray<GradientColorKey>(from.Length);
-            for (int i = 0; i < from.Length; i++) keys[i] = new GradientColorKey { color = change(from[i].color), time = from[i].time };
-            var to = new Gradient { mode = g.mode };
-            to.SetKeys(keys, g.alphaKeys);
-            return to;
+            var keys = new float[4 * 8];
+            Marshal.Copy(g.m_Ptr, keys, 0, keys.Length);
+            var first = g.Evaluate(0);
+            if (!(Math.Abs(first.r - keys[0]) + Math.Abs(first.g - keys[1]) + Math.Abs(first.b - keys[2]) < 0.01f))     // (NaN too)
+            {
+                Hooks.WarnOnce("effectlooks.gradient", new InvalidOperationException("the engine keeps a gradient's colors elsewhere: they stay the game's"));
+                return g;
+            }
+            for (int i = 0; i < keys.Length; i += 4)
+            {
+                var c = change(new Color(keys[i], keys[i + 1], keys[i + 2], 1));
+                (keys[i], keys[i + 1], keys[i + 2]) = (c.r, c.g, c.b);
+            }
+            Marshal.Copy(keys, 0, g.m_Ptr, keys.Length);
+            return g;
+        }
+
+        [SelfTest("kit.effects.gradient", Doc = "a particle's color gradient changed in place, and as the engine then plays it")]
+        static IEnumerable<TestStep> GradientChanged(TestContext t)
+        {
+            bool Is(Color c, float r, float g, float b, float a) =>
+                Math.Abs(c.r - r) + Math.Abs(c.g - g) + Math.Abs(c.b - b) + Math.Abs(c.a - a) < 0.02f;
+            int key = 0;
+            var two = Each(new Gradient(), _ => key++ == 0 ? Color.red : Color.blue);      // a new one: two white keys
+            t.Check(Is(two.Evaluate(0), 1, 0, 0, 1) && Is(two.Evaluate(1), 0, 0, 1, 1) && Is(two.Evaluate(0.5f), 0.5f, 0, 0.5f, 1),
+                $"white to red and blue: {two.Evaluate(0)}, {two.Evaluate(0.5f)}, {two.Evaluate(1)}");
+            t.Check(!IsGray(two) && IsGray(new Gradient()), "which of the two is gray");
+            var made = new GameObject("gradient test");
+            try
+            {
+                var main = made.AddComponent<ParticleSystem>().main;
+                main.startColor = new ParticleSystem.MinMaxGradient(Color.white) { m_Mode = ParticleSystemGradientMode.Gradient, m_GradientMax = two };
+                var back = main.startColor;
+                t.Check(back.m_Mode == ParticleSystemGradientMode.Gradient && Is(back.m_GradientMax.Evaluate(1), 0, 0, 1, 1), $"in a particle system: {back.m_Mode}");
+                Each(back, _ => Color.green);
+                t.Check(Is(main.startColor.m_GradientMax.Evaluate(1), 0, 0, 1, 1), "the engine's answer is a copy");
+                main.startColor = back;
+                t.Check(Is(main.startColor.m_GradientMax.Evaluate(1), 0, 1, 0, 1), "changed and given back");
+            }
+            finally { Object.Destroy(made); }
+            yield break;
         }
 
         static bool Colored(Texture2D t)
