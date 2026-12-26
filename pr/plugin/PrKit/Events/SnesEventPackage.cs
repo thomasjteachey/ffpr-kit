@@ -186,7 +186,8 @@ namespace PrKit.Events
         public sealed class Pack
         {
             public int Formation, Party = -1, RareParty = -1, Odds;
-            public int Choose(Random rng) => Odds > 0 && RareParty > 0 && rng.Next(256) < Odds ? RareParty : Party;
+            public static bool? Second;     // a test's choice (harness `fights second`): always or never the rarer one; null: the draw
+            public int Choose(Random rng) => Odds > 0 && RareParty > 0 && (Second ?? rng.Next(256) < Odds) ? RareParty : Party;
         }
 
         public string Name = "", Game = "";

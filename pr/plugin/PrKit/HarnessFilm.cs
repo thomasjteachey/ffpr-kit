@@ -13,6 +13,9 @@ namespace PrKit
     // in the game's own frames, from the battle log line that starts it. With `turbo on` a frame is always 1/60 s of game
     // time, however long a picture takes, so two runs' films show the same moments.
     //   film 40 3 C:\shots\cast.png 240 when uses ability \[31\]
+    // `each` instead of `when`: one picture `every` frames after each line that matches (a battle's forms); `film end`
+    // writes the sheet with what it has.
+    //   film 12 40 C:\shots\forms.png 480 each fight \d+ form
     public static partial class Harness
     {
         const int FilmAcross = 10;
@@ -20,15 +23,23 @@ namespace PrKit
         static int filmLeft, filmEvery, filmNext, filmWidth;
         static string filmPath, filmState = "no film";
         static Regex filmCue;
+        static bool filmEach;
         static bool filming;      // Shot hands its picture over instead of writing it
 
         static string Film(string[] a)
         {
             if (a.Length == 0) return filmState;
-            int cue = Array.IndexOf(a, "when");
+            if (a.Length == 1 && a[0] == "end")
+            {
+                if (filmLeft == 0) return filmState;
+                if (filmed.Count > 0) FilmSheet();
+                else { FilmEnd(); filmState = "no picture filmed"; }
+                return filmState;
+            }
+            int cue = Array.FindIndex(a, x => x == "when" || x == "each");
             var head = cue < 0 ? a : a.Take(cue).ToArray();
             if (head.Length < 3 || !int.TryParse(head[0], out int count) || !int.TryParse(head[1], out int every) || cue == a.Length - 1)
-                return "error: film <count> <every> <sheet.png> [width] [when <regex>]";
+                return "error: film <count> <every> <sheet.png> [width] [when|each <regex>] | film end";
             filmWidth = 320;
             if (head.Length > 3 && !int.TryParse(head[3], out filmWidth)) return "error: film: the width is a number";
             FilmEnd();
@@ -36,28 +47,35 @@ namespace PrKit
             filmEvery = Math.Max(1, every);
             filmPath = head[2];
             filmCue = cue < 0 ? null : new Regex(string.Join(" ", a.Skip(cue + 1)));
-            filmNext = Time.frameCount;
+            filmEach = cue >= 0 && a[cue] == "each";
+            filmNext = filmEach ? int.MaxValue : Time.frameCount;
             return filmState = $"filming {filmLeft} pictures" + (filmCue == null ? "" : $" from \"{filmCue}\"");
         }
 
         static void FilmCue(string line)
         {
             if (filmLeft == 0 || filmCue == null || !filmCue.IsMatch(line)) return;
+            if (filmEach) { filmNext = Time.frameCount + filmEvery; return; }
             filmCue = null;
             filmNext = Time.frameCount;
         }
 
         static void FilmTick()
         {
-            if (filmLeft == 0 || filmCue != null || Time.frameCount < filmNext) return;
-            filmNext = Time.frameCount + filmEvery;
+            if (filmLeft == 0 || filmCue != null && !filmEach || Time.frameCount < filmNext) return;
+            filmNext = filmEach ? int.MaxValue : Time.frameCount + filmEvery;
             int had = filmed.Count;
             filming = true;
             string r;
             try { r = Shot(new[] { filmPath, filmWidth.ToString() }); }
             finally { filming = false; }
             if (filmed.Count == had) { FilmEnd(); filmState = "error: film: " + r; return; }
-            if (--filmLeft > 0) return;
+            if (--filmLeft == 0) FilmSheet();
+        }
+
+        // the pictures so far on one sheet
+        static void FilmSheet()
+        {
             try
             {
                 int w = filmed[0].width, h = filmed[0].height, n = filmed.Count, across = Math.Min(FilmAcross, n), down = (n + across - 1) / across;
@@ -81,7 +99,8 @@ namespace PrKit
 
         static void FilmFrame(RenderTexture picture)
         {
-            var copy = new RenderTexture(picture.width, picture.height, 0);
+            // (a battle's end unloads what no scene uses, and the pictures wait past it)
+            var copy = new RenderTexture(picture.width, picture.height, 0) { hideFlags = HideFlags.HideAndDontSave };
             Graphics.Blit(picture, copy);
             filmed.Add(copy);
         }
@@ -92,6 +111,7 @@ namespace PrKit
             filmed.Clear();
             filmLeft = 0;
             filmCue = null;
+            filmEach = false;
         }
     }
 }

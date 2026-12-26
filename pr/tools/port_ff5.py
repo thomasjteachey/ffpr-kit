@@ -74,7 +74,7 @@ def creatures(bits):
 
 
 def unpadded(name):
-    """A name without the zeros that can fill up its field's end (Career Day's own monsters: "Force" and five of them)."""
+    """A name without the zeros that can fill up its field's end (a mod's own monsters: "Force" and five of them)."""
     return re.sub(r"(\\x00)+$", "", name or "")
 
 

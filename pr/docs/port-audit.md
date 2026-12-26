@@ -166,6 +166,37 @@ Before the walker, `native` cuts its own list: a trigger or NPC the mod left exa
 `unfired-vanilla`, info, unless it sets a flag one of the mod's own case lists goes by. The port carries the mod,
 not the original game: there the remaster plays its own version of the place, as in a map the mod didn't change.
 
+## The fight runner
+
+The walker ends every battle itself: it asks what an event leaves, not whether its fight can be won. A form that never
+follows, a part that stays invisible, a battle script that holds the end, a reward that comes twice all pass it.
+`tools/audit/fights.py` plays the same cases from the same triggers and leaves the battle alone.
+
+    python -B tools/cd_fights.py [--only SEED ...] [--fight KEY ...] [--whole N] [--every] [--machine laptop+cd]
+    python -B tools/cd_fights.py --flee [--fight KEY ...]              the party runs, wherever it may
+    python -B tools/cd_fights.py --lose --fight KEY ...                it falls: one launch per fight, then a New Game
+    python -B tools/cd_fights.py --only SEED --read RUN.log ...        judge a run's log again
+
+- **What it plays**: each event a trigger, an item or the New Game starts that fights (events that do the same count
+  once, `--every` plays them all), a battle group's rarer formation as a case of its own, every monster-in-a-box, and
+  the rarer formation of a box (put straight into a battle). The first `--whole` seeds in full; a later seed only the
+  line-ups no earlier one had, since its porter and its battle scripts are the same.
+- **How**: the mod's script gives the party (Career Day: four of level 99, a Ragnarok each). They fight by auto battle
+  under `keepalive fit`, the frame clock at `turbo 4`. The monsters keep their own HP and nothing ends the battle but
+  the game. An event the game doesn't come back from (the last fight, its ending) is the last of its launch, played to
+  the end of the battle.
+- **A fight that hangs** holds up the launch behind it, so the cases after it are played again in a new one
+  (`fights.held_up`, at most `TURNS` batches). The walker's limit per case is `SECONDS`; its wait in the batch must
+  stay longer, or a walk still under way refuses the next cases.
+- **What it writes down**: the harness's `fights` (`PrKit/HarnessFights.cs`) puts a `[fight] {json}` line in the log
+  per battle: the line-ups in order, how long a living monster went undrawn or stood off the picture, the battle
+  scripts and phases, the end, what the victory window counts up, the game's seconds. `film ... each fight \d+ form`
+  takes one picture per line-up, on one sheet per fight. `fights step` then walks the party a cell.
+- **What is a fault** (`fights.judge`): another party or other monsters than the port's; a living monster undrawn or
+  off the picture for 3 s; an end other than a win; the event's end against the SNES's record of it
+  (`walker.against_snes`); a reward that came more than once; a party that can't walk afterwards.
+- **Results**: `build/audit/fights/results.json`, `fights.md` (the table), `shots/<seed>/<case>.png`.
+
 ## The remaster's own events in a room the mod owns
 
 The event router runs the mod's event for a PR object the package ties to an SNES trigger, and the remaster's own
@@ -252,5 +283,5 @@ NPC keeps the show switch of its own script (`npc_switch`). The package lists bo
   it only runs in the workshop; its audit leaves it out.
 - `compare` is FF V only. An FF IV or FF VI event-VM port needs its own recorder (`snes_ff5.py` is the pattern: a
   scratch start that runs one event, and the RAM it changed).
-- Only the walker plays the game, and only FF V event-VM candidates (`native`, `snes`): `columns` lists
+- Only the walker and the fight runner play the game, and only FF V event-VM candidates (`native`, `snes`): `columns` lists
   candidates, and a choice is answered one way.

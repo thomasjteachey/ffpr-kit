@@ -313,6 +313,9 @@ namespace PrKit
             IdleCheck();
             MeasureClock();
             KeepAliveTick();
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD
+            HarnessFights.Update();
+#endif
             FilmTick();
             int f = Time.frameCount;
             if (pending != null)
@@ -543,6 +546,7 @@ namespace PrKit
             HarnessSounds.Register();
 #if FF4_BUILD || FF5_BUILD || FF6_BUILD
             HarnessFixture.Register();
+            HarnessFights.Register();
             WeaponProcProbe.Register();
 #endif
             Add("autobattle", a => a.Length > 0 && a[0] == "off" ? AutoBattleOff() : AutoBattle(), "autobattle [off]: this battle in Active mode on " +
@@ -584,8 +588,9 @@ namespace PrKit
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
             Add("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras " +
                 "('layers': each off-screen layer too) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
-            Add("film", Film, "film <count> <every> <sheet.png> [width] [when <regex>]: count pictures, one each `every` frames, on one sheet " +
-                "(10 across): from now, or from the battle log line that matches. No arguments: how far it is (\"filmed\" once written)");
+            Add("film", Film, "film <count> <every> <sheet.png> [width] [when|each <regex>] | film end: count pictures, one each `every` frames, on one sheet " +
+                "(10 across): from now, or from the battle log line that matches (when), or one after each line that matches (each); end: the sheet with what it has. No arguments: how far it is (\"filmed\" once written)");
+            Add("fadeinfo", _ => FadeInfo(), "fadeinfo: the screen fade a script waits for (its picture, colour, alpha, canvas)");
             Add("shotinfo", _ => ShotInfo(), "shotinfo: the screen, every camera (target, viewport), image showing a texture and root canvas (mode, camera): what shot draws");
             Add("quit", _ => { TestRun.Quit("harness: quit"); return "quitting"; }, "quit: end the run");
         }
@@ -1668,6 +1673,21 @@ namespace PrKit
             return png;
         }
 
+        // the screen fade (FadeOut, FadeIn and Flash of a script end once the renderer's alpha is the picture's, or 0)
+        static string FadeInfo()
+        {
+            var f = Il2CppSystem.Fade.FadeManager.Instance;
+            if (f == null) return "fade: none";
+            var i = f.fadeImage;
+            var r = f.canvasRenderer;
+            var root = i?.canvas?.rootCanvas;
+            string Of(Color c) => $"{c.r:0.##},{c.g:0.##},{c.b:0.##},{c.a:0.######}";
+            return $"fade: on {f.isActiveAndEnabled} picture {(i == null ? "none" : $"on {i.isActiveAndEnabled} colour {Of(i.color)}")} " +
+                   $"renderer {(r == null ? "none" : $"{Of(r.GetColor())} alpha {r.GetAlpha():0.######}{(i != null && i.canvasRenderer != null && i.canvasRenderer.Pointer != r.Pointer ? " NOT the picture's" : "")}")} " +
+                   $"target {Of(f.targetColor)} out {f.IsStateFadeOut()} in {f.IsStateFadeIn()} finished {f.IsFadeFinish()}/{f.ColorFadeIsFinished()} " +
+                   $"canvas {(root == null ? "none" : $"{root.name} {root.renderMode} on {root.isActiveAndEnabled}")}, time scale {Time.timeScale}, frame {Time.unscaledDeltaTime:0.####} s";
+        }
+
         static string ShotInfo()
         {
             var sb = new StringBuilder($"screen {Screen.width}x{Screen.height}");
@@ -1969,6 +1989,9 @@ namespace PrKit
 #endif
         {
             if (!Active) return;
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD
+            HarnessFights.Acted();
+#endif
             try
             {
                 var battle = BattlePlugManager.Instance();

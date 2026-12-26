@@ -509,6 +509,17 @@ launch ~30 s to the title, then a fixed 25 s, New Game, the warp: ~90 s before a
 - `sounds` names the song that plays now and the songs, ambient sounds and sound effects the game started since the
   last `sounds` ("sounds: bgm 42 plays; started: se 133, se 157"; the first call only puts the hooks in). Each start is
   a log line too.
+- `fights on [auto]` (FF IV/V/VI, `HarnessFights.cs`) writes every battle down as a `[fight] {json}` log line: line-ups
+  in order, how long a living monster stood undrawn or off the picture, phases, battle scripts, the end, exp, gil and
+  drops. `auto` keeps the party on auto battle through forms and scripts and presses the victory window on; nothing
+  ends a battle or touches a monster. `fights` alone: the battle under way. `fights case NAME` tags what follows,
+  `fights second on|off` picks a battle group's rarer formation or never does (SNES event VM), `fights flee on|off`
+  has the party run, `fights step` walks it one cell. The fight runner uses them (docs/port-audit.md).
+- `film N EVERY sheet.png W each REGEX` takes one picture EVERY frames after each battle log line that matches (a
+  battle's forms: `fight \d+ form`); `film end` writes the sheet with what it has.
+- `fadeinfo`: the screen fade a script waits for. `FadeOut` and `Flash` end once the renderer's alpha is the picture's,
+  `FadeIn` once it is 0; two fades at once (the field's own on the way back from a battle, `FieldMaps.Resuming`) leave
+  the first one waiting for good.
 - `state` adds "waits: core 0 main at 64: ExecPuppet | core 0 puppet at 68: Move [2,3,-1]" once the main script has
   held one instruction 5 s; `cores` lists every core; `endscript` (Integrator.ExitAll; refused in a battle) ends a
   hung scene so the request fails and the game goes on (before: the next `tofield` gave the game up, ~4 min each).
