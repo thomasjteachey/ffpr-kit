@@ -19,7 +19,8 @@ namespace PrKit.Events
     public sealed class SnesEventPrHost : ISnesEventHost, ISnesEventMirror, ISnesEventQuantities
     {
         public SnesEventPackage.PrRoom Room;                 // the PR room the event runs in (its actors), when known
-        readonly PrScriptBuilder script = new PrScriptBuilder("snes_event_vm");
+        const string ScriptName = "snes_event_vm";
+        readonly PrScriptBuilder script = new PrScriptBuilder(ScriptName);
         readonly Dictionary<int, SnesEventPackage.Ops> afterWarp = new Dictionary<int, SnesEventPackage.Ops>();
         readonly Dictionary<int, List<PrScriptBuilder.Op>> idle = new Dictionary<int, List<PrScriptBuilder.Op>>();
         bool playing;
@@ -61,7 +62,7 @@ namespace PrKit.Events
             ICallbacks cb = null;
             try { cb = new Last.Battle.EventCallBacks().Cast<ICallbacks>(); }
             catch (Exception) { }
-            integ.SetScriptName($"snes_event_vm_{Scripts}");
+            integ.SetScriptName($"{ScriptName}_{Scripts}");
             integ.Execute(json, cb, true);
             playing = true;
             playedFrame = Time.frameCount;
@@ -77,6 +78,11 @@ namespace PrKit.Events
             battleError = null;
             nameKept = null;
         }
+
+        // the script it plays, ended with the game it belongs to: the interpreter outlives the title screen, and the rest of
+        // the script would run in the next game (a fade, a window, a system call that finds no field)
+        public string EndScript() =>
+            playing && MapScripts.Current?.StartsWith(ScriptName + "_", StringComparison.Ordinal) == true ? InterpreterCores.EndAll() : null;
 
         // --- primitives ---------------------------------------------------------------------------------------
 
