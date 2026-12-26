@@ -52,7 +52,7 @@ namespace PrKit.Seeds
                 case "page": return Page(rest);
                 case "race": return Race(a.Skip(1).ToArray());
                 case "practice": Timer.SetPractice(); return "seedrun: practice " + Timer.Clock.Practice;
-                case "reset": Reset.TestHold = true; return "seedrun: reset held; before: " + (Reset.Last == "" ? "none" : Reset.Last);
+                case "reset": Reset.TestHold = true; resets = Reset.Resets; return $"seedrun: reset held; {resets} before";
                 case "finish": Timer.Finish(rest); return "seedrun: " + Status();
                 case "summary": return "seedrun summary: " + Timer.SummaryText().Replace("\r", "").Replace("\n", " | ") + $"; for a message: {Timer.SummaryText(1900).Length} characters";
                 case "daily": return Races == null ? "seedrun: no race seeds" : "seedrun daily: " + Text(Races.Rows(true, false)) + "; options: " + Races.Flags();
@@ -60,9 +60,11 @@ namespace PrKit.Seeds
             }
         }
 
+        int resets;    // before the one held now
+
         string Status()
         {
-            if (Reset.TestHold && Reset.Last == "title") Reset.TestHold = false;
+            if (Reset.TestHold && Reset.Resets > resets) Reset.TestHold = false;
             var c = Timer.Clock;
             var race = Timer.CornerRace();
             return $"{Timer.Report()}; end {(c.Finished ? Timer.NameOfEnd(c.End) : "-")}, runs {c.Runs}, battles {c.Battles}, practice {c.Practice}, final {RunClock.Format(c.Final)}; " +
