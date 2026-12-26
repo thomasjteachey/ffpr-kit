@@ -97,6 +97,56 @@ class MonsterNames(unittest.TestCase):
         self.assertEqual(self.names(["Liquid Flame", "", "Odin"]), ["Liquid Flame", "Liquid Flame", "Odin"])
 
 
+class MonsterCopies(unittest.TestCase):
+    """The PR's own copies of a monster, for the later stages of its fight, carry what the mod changed on it."""
+
+    def carry(self, base, mod, mapped, but=()):
+        from types import SimpleNamespace as NS
+        import snes_port
+        old = MonsterNames.Table({i: dict(r) for i, r in base.items()})
+        new = MonsterNames.Table({i: {**r, **mod.get(i, {})} for i, r in base.items()})
+        port = snes_port.SnesPort.__new__(snes_port.SnesPort)
+        port.mm, port.gd = NS(table=lambda _t: new), NS(table=lambda _t: old)
+        return port.carry_to_copies("monster", mapped, ("hp", "exp"), but), new
+
+    def test_a_later_form_gets_the_bosses_new_life(self):
+        base = {1: {"id": "1", "hp": "100", "exp": "0", "evasion": "10", "script": "1"},
+                2: {"id": "2", "hp": "100", "exp": "0", "evasion": "0", "script": "2"},
+                3: {"id": "3", "hp": "90", "exp": "0", "evasion": "0", "script": "2"}}
+        copies, new = self.carry(base, {1: {"hp": "500", "exp": "7", "evasion": "20", "script": "9"}}, {1}, ("script",))
+        self.assertEqual(copies, {2: 1})
+        self.assertEqual(new[2], {"id": "2", "hp": "500", "exp": "7", "evasion": "0", "script": "2"})
+        self.assertEqual(new[3], base[3])
+
+    def test_a_monster_of_the_mod_is_no_copy(self):
+        base = {i: {"id": str(i), "hp": "100", "exp": "0"} for i in (1, 2)}
+        copies, new = self.carry(base, {1: {"hp": "500"}}, {1, 2})
+        self.assertEqual((copies, new[2]["hp"]), ({}, "100"))
+
+    def test_necrophobes_forms_are_copies(self):
+        """An unused SNES monster took the id of one of them once."""
+        with open(os.path.join(HERE, "..", "data", "ff5_idmap.json"), encoding="utf-8") as f:
+            ids = json.load(f)["monsters"]
+        self.assertEqual(ids["345"], 369)
+        self.assertFalse({477, 488, 489} & set(ids.values()))
+
+
+class KnownBits(unittest.TestCase):
+    """A monster's flags as the PR's groups, by members the game's own facts give."""
+
+    def test_a_mask_changed_by_the_mod(self):
+        import port_ff5
+        import snes_pr_map as SM
+        t = MonsterNames.Table({1: {"id": "1", "group_id": "1", "attribute_id": "3", "type_id": "1", "mes_id": "MSG_SYSTEM_038"}})
+        t.columns, t.add = list(t[1]), lambda r: t.__setitem__(max(t) + 1, {k: str(v) for k, v in r.items()})
+        g = SM.GroupTable(t).know(port_ff5.ELEMENT_BITS, [(0b100, 1), (0, 0)])
+        self.assertEqual(g.agree, 1.0)
+        self.assertEqual(g.change(0b100, 0, 1), 0)
+        made = g.change(0b100, 0b1 << 16, 1)       # weak to lightning -> absorbs fire
+        self.assertEqual(g.groups[made], {("1", "4", "None")})
+        self.assertEqual(g.change(0b100, 0b1 << 16, 1), made)
+
+
 @unittest.skipUnless(HAVE_DISASM, "needs build/ff5-disasm")
 class RipListTest(unittest.TestCase):
     def setUp(self):

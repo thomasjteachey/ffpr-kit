@@ -42,6 +42,27 @@ BITS = "KIT:snesev_bits"  # the kit's SysCall that sets event VM bits (PrKit/Eve
 GET = "KIT:get"           # the kit's SysCall that gives a chain's first content the party lacks (PrKit/GiveFirst.cs)
 PICKED = "PRKIT_LEARN_PICKED"   # the message key KIT:learn and KIT:get write the given content's name to
 
+# A monster's bytes of flags, a bit at a time, as the PR's groups have them (vanilla's 364 monsters agree; a bit that
+# is empty here has no member of its own there).
+# elements (attribute_group: attribute, type 1 weak, 3 no effect, 4 absorbed, the word the PR shows): the SNES's order
+ELEMENTS = {b: (str(a), f"MSG_SYSTEM_{m:03d}") for b, (a, m) in enumerate(
+    ((1, 40), (2, 39), (3, 38), (6, 37), (7, 36), (4, 35), (8, 34), (5, 33)))}
+ELEMENT_BITS = {**{b: {(a, "1", word)} for b, (a, word) in ELEMENTS.items()},
+                **{b + 8: {(a, "3", "None")} for b, (a, _w) in ELEMENTS.items()},
+                **{b + 16: {(a, "4", "None")} for b, (a, _w) in ELEMENTS.items()}}
+# statuses a monster is safe from (condition_group), the SNES's three bytes: Darkness, Zombie, Poison, Float, Mini, Toad,
+# Petrify, KO; Blink twice, Silence, Berserk, Confuse, Paralyze, Sleep, Old; Regen, -, Slow, -, Stop, -, Reflect twice
+IMMUNE_BITS = {b: {(str(c), "1", "0") for c in cs} for b, cs in enumerate(
+    ((9,), (38,), (10,), (19,), (13,), (14,), (11,), (5,),
+     (21,), (21,), (6, 99, 100, 112), (20,), (12,), (8, 101), (7,), (37,),
+     (22,), (), (27,), (), (28, 104, 105), (), (26, 106), (26, 106)))}
+KIND_BITS = {b: {(str(k),)} if k else set() for b, k in enumerate((6, 0, 2, 3, 5, 0, 4, 1))}   # creature_type (0x20: heavy)
+# what a monster is, in the PR's columns: a row alike in all of them is the PR's copy of it, for a later stage of its
+# fight (not evasion: Necrophobe's later forms never dodge)
+MONSTER_SAME = ("lv", "hp", "mp", "exp", "gill", "attack_count", "attack", "defense", "ability_defense", "agility", "magic",
+                "resistance_attribute", "resistance_condition", "species",
+                "drop_content_id1", "drop_content_id2", "steal_content_id1", "steal_content_id2")
+
 with open(os.path.join(PR_ROOT, "data", "ff5_names.json"), encoding="utf-8") as _f:
     NAMES = json.load(_f)     # RPGe words in the PR's terms (legible weapon names)
 
@@ -344,12 +365,19 @@ class Port(SnesPort):
         specs = [("level", P("level"), "lv", "identity"), ("hp", P("hp"), "hp", "identity"),
                  ("mp", P("mp"), "mp", "identity"), ("exp", P("exp"), "exp", "identity"),
                  ("gil", P("gil"), "gill", "identity"), ("attack", P("attack"), "attack", "identity"),
+                 ("attack multiplier", P("attack_mult"), "attack_count", "identity"),
                  ("speed", P("speed"), "agility", "identity"), ("defense", P("defense"), "defense", "identity"),
                  ("evade", P("evade"), "evasion_rate", "identity"), ("magic", P("magic"), "magic", "identity"),
                  ("mdef", P("mdefense"), "ability_defense", "identity"),
                  ("mevade", P("mevade"), "magic_evasion_rate", "identity")]
         pid = lambda m: self.idm.monster(m.id)  # noqa: E731
         self.port_rows("monster", "monster", van, mod, pid, specs)
+        self.port_masks("monster", "monster", van, mod, pid, [
+            ("elements", lambda m: m.props["element_weak"] | m.props["element_immune"] << 8 | m.props["element_absorb"] << 16,
+             "resistance_attribute", "attribute_group", ELEMENT_BITS),
+            ("immune", lambda m: m.props["status_immune1"] | m.props["status_immune2"] << 8 | m.props["status_immune3"] << 16,
+             "resistance_condition", "condition_group", IMMUNE_BITS),
+            ("kind", lambda m: m.props["creature_type"], "species", "species_group", KIND_BITS)])
         t = self.mm.table("monster")
         # steals and drops: rare steal, common steal, common drop, rare drop -> steal 2, steal 1, drop 1, drop 2
         slots = (("steal_content_id2", None), ("steal_content_id1", None),
@@ -370,6 +398,8 @@ class Port(SnesPort):
                     t.set(p, val, 1 if c else 0)
         self.report["text"]["monster names"] = self._names(
             self.own_name_keys(t, [(v, m, pid(v)) for v, m in zip(van, mod) if pid(v) in t.rows]), "monster")
+        copies = self.carry_to_copies("monster", {pid(v) for v in van}, MONSTER_SAME, but=("script_id",))
+        self.report["tables"]["monster copies"] = {str(c): o for c, o in copies.items()}
         self.log(f"monster: {len(t.changed)} rows")
 
     def own_name_keys(self, t, rows):

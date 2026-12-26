@@ -2384,7 +2384,6 @@
   "306": 330,
   "307": 331,
   "308": 332,
-  "309": 477,
   "31": 32,
   "310": 334,
   "311": 335,
@@ -2993,7 +2992,6 @@
   "monsters:306": 14.5,
   "monsters:307": 14.5,
   "monsters:308": 17.17,
-  "monsters:309": 6.17,
   "monsters:31": 16.62,
   "monsters:310": 17.5,
   "monsters:311": 17.5,
@@ -3806,7 +3804,6 @@
   "spells 221 Surge Beam -> ability 474 Wave Cannon (5.0)",
   "spells 241 Howl -> ability 272 Shadowflare (3.0)",
   "spells 242 Circle -> ability 759 Encircle (3.0)",
-  "spells 248 Jump -> ability 13 Jump (3.0)",
-  "monsters 309 Merugene -> monster 477 Necrophobe (6.2)"
+  "spells 248 Jump -> ability 13 Jump (3.0)"
  ]
 }

@@ -161,6 +161,9 @@ def build(rom_path=None, gd=None, verbose=True):
                                     (lambda s: s.props["mdefense"], "ability_defense", 1)],
                           snes_name=lambda s: s.name, pr_name=mname, name_weight=3, min_score=5.0),
          "monster", "monsters", threshold=8.0, label=mname)
+    # 309, a second Melusine no battle has, isn't in the PR: its nearest row is one of the PR's copies of Necrophobe,
+    # which goes with Necrophobe (snes_port.carry_to_copies)
+    out["monsters"].pop("309", None)
 
     # jobs: by name
     J = list(gd.table("job"))

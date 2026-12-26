@@ -435,14 +435,16 @@ class SnesPort:
         a group (attribute_group, condition_group: rows of group_id + a member). Each bit's members are
         learned from vanilla's (mask, group id) pairs; a changed mask takes the row's own PR group with the
         removed bits' members out and the added bits' in, an existing group when one holds exactly those,
-        else a new one (SM.GroupTable.change). A bit no vanilla pair explains is skipped. extra: (template
-        record, mod record, new PR row) as port_rows'. Returns rows touched."""
+        else a new one (SM.GroupTable.change). A bit no vanilla pair explains is skipped. A spec's fifth item, if any,
+        is the members per bit where the game's own facts say them ({bit: {member}}), instead of learning. extra:
+        (template record, mod record, new PR row) as port_rows'. Returns rows touched."""
         t, base = self.mm.table(table), self.gd.table(table)
         touched = set()
         work = [(v, m, pr_id(v)) for v, m in zip(van_recs, mod_recs)] + list(extra)
-        for fname, get, col, gtable in specs:
-            grp = SM.GroupTable(self.mm.table(gtable)).learn(
-                [(get(v), int(base[pr_id(v)][col])) for v in van_recs if pr_id(v) in base.rows])
+        for fname, get, col, gtable, *bits in specs:
+            pairs = [(get(v), int(base[pr_id(v)][col])) for v in van_recs if pr_id(v) in base.rows]
+            grp = SM.GroupTable(self.mm.table(gtable))
+            grp = grp.know(bits[0], pairs) if bits else grp.learn(pairs)
             self.report["fits"][f"{table}.{col}<-{fname} bits"] = f"{len(grp.bits)} bits ({grp.agree:.0%} of vanilla)"
             for v, m, p in work:
                 if p is None or p not in t.rows or get(m) == get(v):
@@ -454,6 +456,28 @@ class SnesPort:
                     t.set(p, col, g)
                     touched.add(p)
         return touched
+
+    def carry_to_copies(self, table, mapped, same, but=()):
+        """The PR's own copies of a row carry the mod's changes to it. A copy: a row no SNES record maps to (mapped:
+        those one does) that reads like a mapped one in vanilla in every `same` column; the remaster keeps such rows
+        for a monster's later stages. Each column the mod changed on the original, and where the copy read like it,
+        is changed on the copy too (never one of `but`). Of several originals, the one most like the copy. Returns
+        {copy: original}."""
+        t, base = self.mm.table(table), self.gd.table(table)
+        mapped, out = sorted(p for p in mapped if p in base.rows), {}
+        kin = {}
+        for p in mapped:
+            kin.setdefault(tuple(base[p][c] for c in same), []).append(p)
+        for c in sorted(set(base.rows) - set(mapped)):
+            of = kin.get(tuple(base[c][k] for k in same))
+            if not of:
+                continue
+            o = min(of, key=lambda p: (sum(base[p][k] != base[c][k] for k in base[c]), p))
+            for k, v in t[o].items():
+                if k != "id" and k not in but and v != base[o][k] and base[o][k] == base[c][k]:
+                    t.set(c, k, v)
+                    out[c] = o
+        return out
 
     def resell(self, kind, touched):
         """A row whose buy price changed gets the sell price vanilla's buy/sell pairs give."""

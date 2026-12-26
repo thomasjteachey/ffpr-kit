@@ -248,6 +248,14 @@ class GroupTable:
         self.agree = ok / len(pairs) if pairs else 0.0
         return self
 
+    def know(self, bits, pairs=()):
+        """Each bit's members as given, where vanilla's pairs leave them open (bits only ever set together)."""
+        self.bits = {b: set(m) for b, m in bits.items()}
+        self.zero = 0 if any(not m and g == 0 for m, g in pairs) else None
+        ok = sum(self.group_for(m, add=False) == g for m, g in pairs)
+        self.agree = ok / len(pairs) if pairs else 0.0
+        return self
+
     def members(self, mask):
         out = set()
         for b in range(mask.bit_length()):
