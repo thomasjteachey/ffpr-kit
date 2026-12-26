@@ -60,8 +60,8 @@ import pr_script as S  # noqa: E402
 import snes_events as E  # noqa: E402
 
 DATA = os.path.join(P.ROOT, "data")
-MAPS_FILE = os.path.join(DATA, "snes_event_maps.json")
-OVERRIDES_FILE = os.path.join(DATA, "snes_event_overrides.json")
+MAPS_FILE = P.data_file("snes_event_maps.json")
+OVERRIDES_FILE = P.data_file("snes_event_overrides.json")
 DIALOG_MAP = os.path.join(P.ROOT, "build", "dialog", "dialog_map.json")
 EQ = "＝"
 JOIN = "メンバー加入："        # メンバー加入：
@@ -128,12 +128,8 @@ def vanilla_shop_groups():
         import idmap
         import port
         van = E.load("us")
-        saved = dict(idmap.ITEM_OVERRIDES)        # vanilla's items for vanilla's stock (a build may have a mod's in)
-        idmap.ITEM_OVERRIDES.clear()
-        try:
+        with idmap.vanilla_items():               # vanilla's stock (a build may have a mod's items in)
             port.port_shops(van, van, {})
-        finally:
-            idmap.ITEM_OVERRIDES.update(saved)
         _vanilla_shop_groups = {}
         for shop, group in port.port_shops.pairs:
             _vanilla_shop_groups.setdefault(shop, []).append(group)
