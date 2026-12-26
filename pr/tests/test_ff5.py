@@ -192,6 +192,28 @@ class PortTest(unittest.TestCase):
         self.assertEqual(content["mes_id_description"], "MSG_SCMD_INF_07")
         self.assertTrue(self.gd.messages("system")[content["mes_id_description"]])
 
+    def test_the_mods_own_spell_prices(self):
+        """A mod with a price table for magic shops: spells vanilla never sells get a price, unchanged stock loses the
+        PR's own discount, and a mod without one keeps vanilla's."""
+        import ff5_mod_code as MC
+        import port_ff5
+        van, table = self.p.van.data, 0xE80000       # (past the vanilla ROM's end)
+        mod = bytearray(van.ljust(0x290000, b"\0"))
+        for i, word in ((0x12, 0x0C01), (0x90, 0x0A03)):      # 120 and 10000 gil
+            mod[(table & 0x3FFFFF) + 2 * i:(table & 0x3FFFFF) + 2 * i + 2] = word.to_bytes(2, "little")
+        port = port_ff5.Port(bytes(mod), "Ff5Prices", van, gd=self.gd, out=self.tmp)
+        ability, was = port.mm.table("ability"), MC.spell_prices
+        cure, blue = port.ability_of_spell(0x12), port.ability_of_spell(0x90)
+        before = ability[cure]["buy"]
+        port.port_spell_prices()
+        self.assertEqual(ability[cure]["buy"], before)
+        try:
+            MC.spell_prices = lambda mod, van: table
+            port.port_spell_prices()
+        finally:
+            MC.spell_prices = was
+        self.assertEqual((int(ability[cure]["buy"]), int(ability[blue]["buy"])), (120, 10000))
+
     def test_values_land_on_their_rows(self):
         import ff5_idmap as M5
         m = M5.load()
@@ -716,6 +738,13 @@ class ModCodeTest(unittest.TestCase):
         mod, van = self.roms([(MC.INN_TEXT, text), (MC.INN_GIL, gil)])
         self.assertEqual(MC.inn_offers(mod, van), [{"arg": 0xF0, "price": 50000, "ask": 0xE193B6, "paid": 0xE19470, "free": True}])
 
+    def test_a_magic_shops_own_prices(self):
+        import ff5_mod_code as MC
+        code = self.code("AF02287E C9C0C0 F00E A90000 BF0000F8 8D0A28 5CC6F2C2 A90000 BF0002F8 8D0A28 5CC6F2C2")
+        mod, van = self.roms([(MC.SHOP_PRICE, code)])
+        self.assertEqual((MC.spell_prices(mod, van), MC._shop_price_tables(MC._rom(mod))), (0xF80000, (0xF80000, 0xF80200)))
+        self.assertIsNone(MC.spell_prices(van, van))
+
     def test_command_shapes(self):
         import ff5_mod_code as MC
         import snes_disasm as D
@@ -939,6 +968,50 @@ class OwnClearsTest(unittest.TestCase):
         # a trigger that waits for the party's next step doesn't run under a party a warp put on it
         self.assertTrue(all(EV.quiet_on_arrival([[392, 1], [b, 0]]) for b in d["step_clears"]))
         self.assertFalse(EV.quiet_on_arrival([[392, 1], [0x1F1, 0]]))
+
+
+class TrackTest(unittest.TestCase):
+    """What the Track menu knows of a port's reward slots (tools/ff5_track.py), on a small package of our own."""
+
+    def package(self, events, **more):
+        """(package, dialect): events by number, their commands in hex; more: the package's other fields"""
+        import base64
+        import ff5_events as EV
+        code, at = b"", [0] * (max(events) + 1)
+        for e, h in sorted(events.items()):
+            at[e] = len(code)
+            code += bytes.fromhex(h)
+        return ({"code": base64.b64encode(code).decode(), "events": at, "entries": {}, "pr_ops": {}, **more},
+                EV.dialect({0xDE: "reward"}))
+
+    def marks(self, events, copies=(), spoken_for=(), **more):
+        import ff5_track as TR
+        pkg, dl = self.package(events, **more)
+        facts = TR.Facts(pkg, dl, copies)
+        return TR.marks(pkg, dl, facts, spoken_for), facts
+
+    def test_a_bit_only_its_event_writes(self):
+        # 1: reward 5, set 0x10, clear NPC bit 0x204 (set at the start), set 0x11; 2: sets 0x11 too
+        got, _ = self.marks({1: "DE05A210CB0400A211FF", 2: "A211FF"}, init_bits={"first": 0x200, "hex": "10"})
+        self.assertEqual(got, {5: [[0x10, 1], [0x204, 0]]})
+
+    def test_bits_that_say_nothing(self):
+        # written back by another event, set from the start, a key item's own, a case command's
+        got, _ = self.marks({1: "DE05A210A211A212A213FF", 2: "A310FF"}, spoken_for=[0x12],
+                            init_bits={"first": 0x10, "hex": "02"}, entries={"9": {"cases": [], "sets": [[[0x13, 1]]]}})
+        self.assertEqual(got, {5: []})
+
+    def test_a_slot_two_events_give(self):
+        got, _ = self.marks({1: "DE05A210FF", 2: "DE05A211FF"})
+        self.assertEqual(got, {5: [[0x10, 1], [0x11, 1]]})
+        got, _ = self.marks({1: "DE05A210FF", 2: "DE05FF"})     # taken in event 2, bit 0x10 would say it isn't
+        self.assertEqual(got, {5: []})
+
+    def test_another_checks_reward_handed_out(self):
+        events = {1: "DE05A210FF", 2: "A220DE05FF"}
+        got, facts = self.marks(events, copies=[2])
+        self.assertEqual((got, facts.copies), ({5: [[0x10, 1]]}, [7]))      # where event 2's reward command is
+        self.assertEqual(self.marks(events)[1].copies, [])
 
 
 class UnusedGearTest(unittest.TestCase):

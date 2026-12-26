@@ -118,6 +118,8 @@ namespace PrKit.Events
         public readonly Queue<int> Answers = new Queue<int>();
         // the texts of the NPC whose case list started this run (SnesEventPackage.Entry.NpcList; SnesEventArg.NpcList)
         public int[] NpcList = Array.Empty<int>();
+        // a mod's own reward command ran, for this slot of its reward table, at this address (a randomizer's checks: PortTrack)
+        public Action<int, int> Rewarded;
         readonly Stack<Frame> stack = new Stack<Frame>();
         readonly HashSet<int> toggledOff = new HashSet<int>();   // objects a "toggle" action hid in this run
         public Action<int> Began;             // an event begins, by its number: a trigger's, or one another event calls
@@ -657,6 +659,7 @@ namespace PrKit.Events
                 case "unsupported":
                     if ((Host as ISnesEventMirror)?.Mirror(this, ins) == true) Trace.Add("pr", $"{ins.Name} at {ins.Addr:X6}");
                     else Trace.Add("unsupported", $"{ins.Code:X2} {ins.Name} at {ins.Addr:X6}");
+                    if (ins.Name == "reward") Rewarded?.Invoke(ins.Arg("slot"), ins.Addr);
                     Next(ins);
                     return;
                 case "yield":
