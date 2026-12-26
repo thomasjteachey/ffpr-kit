@@ -57,7 +57,7 @@ class NoDeck(unittest.TestCase):
                 f.write("#!/bin/sh\necho REACHED\nexit 255\n")
             os.chmod(os.path.join(self.home, t), 0o755)
         for flag in ("--deck", "--full"):
-            r = subprocess.run([bash, os.path.join(PR, "tools", "deploy.sh"), "--bnw", flag], capture_output=True, text=True, env=env, timeout=60)
+            r = subprocess.run([bash, os.path.join(PR, "tools", "deploy.sh"), flag], capture_output=True, text=True, env=env, timeout=60)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn(NOTE, r.stdout)
             self.assertNotIn("REACHED", r.stdout + r.stderr)
