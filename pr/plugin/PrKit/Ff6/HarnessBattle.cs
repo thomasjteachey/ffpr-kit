@@ -345,6 +345,10 @@ namespace PrKit.Ff6
                 if (items?.OnSelected == null || item == null || items.selectedBattlePlayerData == null ||
                     !items.IsSelectableItem(items.selectedBattlePlayerData.BattleUnitDataInfo.Parameter, item))
                     return $"error: item {content} cannot be selected";
+                // as the menu's own confirm: the target selection takes its item from this list
+                var chosen = new Il2CppSystem.Collections.Generic.List<Last.Data.User.OwnedItemData>();
+                chosen.Add(item);
+                items.SelectedItemDataList = chosen;
                 items.OnSelected.Invoke(item);
                 return $"battleitem: selected content {content}";
             }
