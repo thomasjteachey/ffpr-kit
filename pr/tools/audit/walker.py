@@ -233,6 +233,9 @@ START = ["titlesettle",
          "until host: hosting 90 check snesev host every 2",
          "newgame",
          r"until \[snesev\] start: New Game on map \d+ 120 check logfile",
+         # the window that has the player name the hero, on a build that has one (a build without passes both)
+         "until (naming: entered|unknown command) 120 check naming Butz every 2",
+         "until (naming: closed|unknown command) 40 check naming every 2 repeat press action",
          "until done: 150 check snesev status every 2 repeat press action",
          r"until scene field; map \d+;(?!.*title window) 90 every 2 repeat press action",
          "sleep 3", "skipmsg on", "keepalive on", "snesev walk base"]

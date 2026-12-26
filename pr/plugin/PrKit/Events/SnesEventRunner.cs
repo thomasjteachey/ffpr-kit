@@ -143,6 +143,7 @@ namespace PrKit.Events
             FieldTimers.Starters["snesev"] = TimerEvent;
             ItemEvents.Enable(h, loaded);      // items whose field use runs an event (package "item_events")
             NativeStoryFlags.Enable(h);        // the remaster's scenario flags for scenes the VM plays (package "native_flags")
+            NamingWindow.Enable(h);            // the field takes no input behind the window that names a character
             MissingActors.Enable(h, loaded);   // a translated scene's extra the room hasn't loaded is left out
 #if FF5_BUILD || FF6_BUILD
             FieldShops.Enable(h, loaded);

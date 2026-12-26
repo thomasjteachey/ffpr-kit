@@ -7,9 +7,11 @@ namespace PrKit
     // What FF V's build adds to the kit's port hosts (FeatureHost.StartPortHosts).
     public sealed partial class FeatureHost
     {
-        // FF V's SNES ATB for an installed port that names it in its combat.json (one plugin hooks it per process)
+        // The menu's Jobs and Abilities by the released jobs, and FF V's SNES ATB for an installed port that names it in
+        // its combat.json (one plugin hooks it per process)
         partial void StartGameHosts()
         {
+            Ff5.JobMenu.Enable(Harmony);
             try { Ff5.OriginalAtb.Start(Harmony); }
             catch (Exception e) { Kit.Error($"[atb] host: {e}"); }
             Ff5.BattleForms.Enable(Harmony);

@@ -20,11 +20,12 @@ namespace PrKit
     //   fixture name ID NAME                 a character's name, as the naming window would set it
     //   fixture spells                       the spells the party has learned, as the game keeps them (read only)
     //   fixture optimize ID|party            the game's own Optimize (SetStrongestEquip) from the inventory
-    //   fixture job ID JOB                   a job released and taken (ReleaseJob + SwitchJob; FF V)
+    //   fixture job ID JOB [ABP]             a job released and taken (ReleaseJob + SwitchJob; FF V), with that much ABP
     //   fixture jobs                         the released jobs (the game's list: crystals, events; read only)
     //   fixture learn ID ABILITY [...]       abilities learned (OwnedCharacterClient.LearningAbility)
     //   fixture abilities ID|party           the learned abilities as the game keeps them (read only)
     //   fixture flags CAT:I=V [...]          story flags / variables (DataStorage: ScenarioFlag1-4, TreasureFlag1-4, ...)
+    //   fixture vehicle ID X Y               a vehicle on a cell of this map (the scripts' SetVehicle), for `mount` to board
     //   fixture mount NAME                   onto a vehicle (the event call GetOn<NAME>, without its animation if it has one)
     //   fixture dismount                     off a chocobo or ship (the event call with no animation)
     //   fixture heal                         the party's HP and MP full
@@ -251,7 +252,9 @@ namespace PrKit
                 }
                 case "job":
                 {
-                    if (a.Length != 3 || !int.TryParse(a[2], out int job)) return "error: fixture job ID JOB";
+                    int abp = 0;
+                    if (a.Length < 3 || a.Length > 4 || !int.TryParse(a[2], out int job) || (a.Length > 3 && !int.TryParse(a[3], out abp)))
+                        return "error: fixture job ID JOB [ABP]";
                     var who = Pick(a[1]);
                     if (who == null || who.Count == 0) return $"error: no owned character {a[1]}";
                     // released as a crystal releases it (the game's list of released jobs), then taken
@@ -261,7 +264,12 @@ namespace PrKit
                     bool known = false;
                     foreach (var j in released) if (j != null && j.Id == job) known = true;
                     if (!known) released.Add(master);
-                    foreach (var c in who) { chars.ReleaseJob(c.Id, job); chars.SwitchJob(c.Id, job); }
+                    foreach (var c in who)
+                    {
+                        chars.ReleaseJob(c.Id, job);
+                        chars.SwitchJob(c.Id, job);
+                        foreach (var own in c.OwnedJobDataList) if (abp > 0 && own != null && own.Id == job) own.CurrentProficiency = abp;   // its level follows
+                    }
                     return Describe();
                 }
                 case "jobs":
@@ -327,6 +335,18 @@ namespace PrKit
                 {
                     // onto a vehicle as an event's "get on" does, by the name in the game's own call (GetOn<name>)
                     return a.Length == 2 ? VehicleCall("mount", $"GetOn{a[1]}Background", $"GetOn{a[1]}") : "error: fixture mount NAME (AirShip, Chocobo, Ship ...)";
+                }
+                case "vehicle":
+                {
+                    // a vehicle put on a cell of this map (the scripts' own SetVehicle), so `mount` finds it there
+                    var at = new int[3];
+                    if (a.Length != 4 || !int.TryParse(a[1], out at[0]) || !int.TryParse(a[2], out at[1]) || !int.TryParse(a[3], out at[2]))
+                        return "error: fixture vehicle ID X Y (transportation.csv)";
+                    if (MapScripts.Busy) return "error: a script runs";
+                    var put = new Events.PrScriptBuilder("fixture_vehicle");
+                    put.Add("SetVehicle", new object[] { at[0], MapScripts.MapId, at[1], at[2], 0 });
+                    Last.Interpreter.Integrator.Instance.Execute(put.ToJson(), new Last.Battle.EventCallBacks().Cast<Last.Interpreter.ICallbacks>(), true);
+                    return $"fixture vehicle: {at[0]} at {at[1]},{at[2]} of map {MapScripts.MapId}";
                 }
                 case "vehicles":
                 {
