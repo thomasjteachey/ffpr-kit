@@ -5,7 +5,8 @@ import contextlib
 
 def records(rom_path, vanilla=False):
     """{PR table: {PR row id: the SNES record}} of a ROM: spells, monsters (with their steal and drop bytes), items,
-    weapons and armor. vanilla=True: by the vanilla game's own slots (no mod's id overrides)."""
+    weapons and armor. vanilla=True: by the vanilla game's own slots (no mod's id overrides). With a mod's item identity
+    a monster's item bytes name the vanilla slots of the same items, so that they compare with vanilla's."""
     import ff6snes as S
     import idmap as M
     rom = S.Rom(rom_path)
@@ -14,10 +15,12 @@ def records(rom_path, vanilla=False):
         k = M.spell(i)
         if k is not None and i != 255:
             out["ability"].setdefault(int(k), bytes(d))
+    van_slot = {} if vanilla or not M.ITEM_OVERRIDES else {M.default_item(i): i for i in range(255)}
+    item_byte = lambda b: van_slot.get(M.item(b), b) if b != 0xFF else b  # noqa: E731
     for e in S.enemies(rom):
         k = M.monster(e.id)
         if k is not None and not S.blank_enemy(rom, e.id):
-            out["monster"].setdefault(int(k), bytes(e.raw) + bytes(e.items))
+            out["monster"].setdefault(int(k), bytes(e.raw) + bytes(map(item_byte, e.items)))
     for it in S.items(rom):
         m = (M.default_item if vanilla else M.item)(it.id)
         if m and m[0] in out:
@@ -46,20 +49,6 @@ def templates():
 
 # --- a fixed mod's port, for its audit profile ---
 
-def kit_data(pr):
-    """The porter reads its data from the mod repository's pr/data (prdata.ROOT, with the kit as its kit/ submodule):
-    the kit's pr/data files the repository doesn't have go there first, as the train's re-port does (untracked)."""
-    import os
-    import shutil
-    kd, hd = os.path.join(pr, "..", "kit", "pr", "data"), os.path.join(pr, "data")
-    for r, _dirs, names in os.walk(kd):
-        for n in names:
-            dst = os.path.join(hd, os.path.relpath(os.path.join(r, n), kd))
-            if not os.path.exists(dst):
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.copy2(os.path.join(r, n), dst)
-
-
 def make_port(profile, dest, pr):
     """Port a mod (a porter profile object) into dest/port, and write beside it what the column audit reads
     (records.json: the vanilla and the mod's records by PR row, each ported spell's template)."""
@@ -68,7 +57,6 @@ def make_port(profile, dest, pr):
     import port
     import prdata as P
     out = os.path.join(dest, "port")
-    kit_data(pr)
     cls = profile.__class__
     profile.__class__ = type(cls.__name__, (cls,), {"out": property(lambda self: out)})
     os.chdir(pr)
@@ -83,24 +71,10 @@ def make_port(profile, dest, pr):
                    "templates": tmpl}, f)
 
 
-def reuse_port(folder, dest):
-    """A port made elsewhere (a mod whose port only runs in the workshop), for the audits: dest/where.txt names it.
-    No records are written, so the column audit has nothing to read: which PR row a mod's record stands for is the
-    porter's state while it runs (a mod's own item numbering), and guessing it gives findings about the wrong rows."""
-    import os
-    if not os.path.exists(os.path.join(folder, "port_report.txt")):
-        raise SystemExit(f"no port in {folder} (no port_report.txt)")
-    with open(os.path.join(dest, "where.txt"), "w", encoding="utf-8") as f:
-        f.write(os.path.abspath(folder))
-
-
 def open_port(folder, vanilla):
-    """The audits' port object of a folder made by make_port or reuse_port."""
-    import os
+    """The audits' port object of a folder made by make_port."""
     from .model import Port
-    where = os.path.join(folder, "where.txt")
-    files = open(where, encoding="utf-8").read().strip() if os.path.exists(where) else None
-    return Port(folder, vanilla, files=files)
+    return Port(folder, vanilla)
 
 
 def rows(port):
@@ -108,10 +82,7 @@ def rows(port):
     import json
     import os
     from .columns import Rows
-    path = os.path.join(port.dir, "records.json")
-    if not os.path.exists(path):
-        return []                   # a port made elsewhere (reuse_port)
-    with open(path, encoding="utf-8") as f:
+    with open(os.path.join(port.dir, "records.json"), encoding="utf-8") as f:
         doc = json.load(f)
     read = lambda recs: {int(k): bytes.fromhex(v) for k, v in recs.items()}  # noqa: E731
     return [Rows(t, read(doc["vanilla"].get(t, {})), read(doc["mod"].get(t, {})), doc["templates"].get(t))
