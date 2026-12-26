@@ -590,7 +590,9 @@ namespace PrKit.Seeds
                         Indent = 1,
                         Disabled = !title,
                         Help = !title ? "Return to the title screen to switch or delete seeds."
-                             : del ? $"Deletes seed {Lib.Describe(s)}, made {s.Created}, from this game. Not if a save still uses it."
+                             : del ? $"Deletes seed {Lib.Describe(s)}, made {s.Created}, from this game" +
+                                     (Lib.SavesPerSeed ? $", with its {Saves(Lib.SaveCount(s))}." : ". Not if a save still uses it.")
+                             : Lib.SavesPerSeed ? $"{SeedDetails(s)}\n{Saves(Lib.SaveCount(s))}, in a list of its own."
                              : SeedDetails(s),
                         Step = (d, _) => { deleteId = deleteId == s.Id ? null : s.Id; deleteSure = false; },
                         Activate = () =>
@@ -599,7 +601,7 @@ namespace PrKit.Seeds
                             if (deleteId == s.Id)
                             {
                                 deleteId = null; deleteSure = false;
-                                var derr = Lib.Delete(s);
+                                var derr = Lib.Delete(s);   // with its saves, when each seed has its own list
                                 Say(derr == null ? $"Seed {Lib.Describe(s)} deleted." : "Not deleted: " + derr, 8);
                                 return;
                             }
@@ -657,6 +659,7 @@ namespace PrKit.Seeds
             return $"preset: {(presetName == "" ? "Custom" : presetName)}; {string.Join(" ", ExtraArgs().Select(x => $"{x.Name}={x.Value}"))}; " +
                    $"{values.Count} flags: {values.Serialize()}; saved: {string.Join(", ", Sets.Items.Select(x => x.Name))}";
         }
+        static string Saves(int n) => n == 1 ? "1 save" : $"{n} saves";
 
         void Generate()
         {

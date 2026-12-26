@@ -20,6 +20,7 @@ import os
 import idmap as M
 import port_encounters as E
 import prdata as P
+import seed_rules
 
 GROUP, KEY = "misc", "serial_misc_assets"
 ASSET = "Assets/GameAssets/Serial/Data/Misc/serial_misc_assets"
@@ -55,11 +56,23 @@ def veldt_formations(rom, all_formations=False):
     return [f for f in range(512) if (all_formations or not (rom.data[FLAGS + 4 * f + 3] & 0x02)) and monsters(rom, f)]
 
 
+def write(doc, out_dir):
+    """The port's copy of the game's misc assets (serial_misc_assets) and its Magicite key."""
+    dest = os.path.join(out_dir, GROUP, *ASSET.split("/")) + ".json"
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
+    keys = os.path.join(out_dir, GROUP, "keys")
+    os.makedirs(keys, exist_ok=True)
+    with open(os.path.join(keys, "mod_misc.json"), "w", encoding="utf-8") as fh:
+        json.dump({"keys": [KEY], "values": [ASSET]}, fh, indent=2)
+
+
 def port(van, mod, tables, encounters, out_dir, log, all_formations=False, rage_first=False, required_formations=()):
     """Write the mod's Veldt table; returns {"monster_party": parties made here}. all_formations: the profile's
     veldt_all_formations (the mod's Veldt ignores the formation flag); rage_first: veldt_rage_first (past the PR's
     400 entries, formations with a monster below 256, which teach a Rage, are kept first after required_formations)."""
-    if "WC_FLAGS" in os.environ:
+    if seed_rules.now().own_veldt:
         return {}
     vf, mf = veldt_formations(van), veldt_formations(mod, all_formations)
     if missing := set(required_formations) - set(mf):
@@ -122,14 +135,7 @@ def port(van, mod, tables, encounters, out_dir, log, all_formations=False, rage_
             table.append(entry)
         groups.append({"group_id": block + 1, "party_table": table})
     doc["beast_field_encount_table"] = groups
-    dest = os.path.join(out_dir, GROUP, *ASSET.split("/")) + ".json"
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    with open(dest, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
-    keys = os.path.join(out_dir, GROUP, "keys")
-    os.makedirs(keys, exist_ok=True)
-    with open(os.path.join(keys, "mod_misc.json"), "w", encoding="utf-8") as fh:
-        json.dump({"keys": [KEY], "values": [ASSET]}, fh, indent=2)
+    write(doc, out_dir)
     log(f"veldt: {len(mf)} formations in {len(groups)} groups (vanilla {len(vf)}); {kept} as vanilla, "
         f"{len(mf) - kept} the mod's, {len(made)} parties made for them")
     return {"monster_party": made}

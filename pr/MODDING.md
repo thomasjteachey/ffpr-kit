@@ -132,7 +132,7 @@ other files a port names itself. Set it in the profile to what the mod's release
 still works for tools that write those files outside a port.
 
 Opt-in text a profile can ask for: `monster_names = True` (`tools/port_names.py`: the mod's monster
-names onto the PR's keys, a key of its own for a monster whose PR key another monster shares; with
+names onto the PR's keys, a key of its own for a monster whose PR key another monster keeps or that has none; with
 `rename_all` every monster's, else only those the mod renamed); a `rage_descriptions()` method
 (`{SNES monster: (first attack, second attack)}`: each Rage's description, `port_dances.describe_rages`;
 other Rages get their two attacks' names); `dance_descriptions = True` (each dance lists its steps).
@@ -370,10 +370,45 @@ it out), and `python tools/mod_maps.py MOD.sfc [--json report.json] [--build OUT
   Ids stay put from port to port (the last `mod_maps.json`).
 - A mod's own rooms and rules go in a subclass: `tools/ted_maps.py`'s Builder is T-Edition's (its location
   names, its rooms that replace vanilla rooms, Falcon and Ultima fixes, its events).
-- Not yet: a recolour (a palette-only change) can't be shown with the PR's own art. A new room's random battles
-  and song wait for the encounter and music steps to name a monster set and BGM (`map_extra`). A whole new room on
-  a vanilla slot is drawn over the PR map's area, and that map's own doors and arrivals stay where the PR had
-  them.
+- A redrawn cell takes a tile of the map's own atlases first, then of its group's others, which join the map's
+  tilesets. A cell no rule has a tile for takes the nearest one of its wall or floor.
+- Not yet: a new room's random battles and song wait for the encounter and music steps to name a monster set and BGM
+  (`map_extra`). A whole new room on a vanilla slot is drawn over the PR map's area, and that map's own doors and
+  arrivals stay where the PR had them.
+
+### A mod's rooms in other colors (FF6: `tools/snes_room_colors.py`, `tools/ff6_palettes.py`; `PrKit/RoomColors.cs`)
+
+An SNES map names one of the ROM's palettes, so a mod makes a snowfield of a green field, or a blue palace of a brown
+castle, without drawing a tile. The remaster's tiles are painted, one atlas for all rooms of a group.
+- **In the map step**: `Builder.room_colors` finds every room whose tiles were painted for other colors, and writes
+  `room_colors.json` beside the maps: a table of colors per place (one look, one group of tiles; `tools/color_grade.py`)
+  and the PR maps that use it. The table is fitted from the remaster's own painting of the room to the colors the mod's
+  SNES picture shows in the same cells (`fitted`), because the remaster paints some rooms in other colors than the
+  SNES had: vanilla's palette against the mod's would grade those wrong. It keeps the remaster's light and shade, leaves
+  a color that didn't change alone, and is dropped when it doesn't bring the room clearly nearer. A look the remaster
+  has painted itself in that group needs none (`own_look`). `room_pairs` {map: pairs} sets a room's colors by hand.
+  `python tools/snes_room_colors.py MOD.sfc` lists the vanilla maps a mod recolored.
+- The SNES picture of a room honors the priority bit: a BG2 tile with it (a column's shaft, a curtain, the dark beyond a
+  door) lies over a BG1 tile without it.
+- A converted room is drawn as far as the screen reaches from a cell the party can stand on (`SCREEN`), so high walls and
+  cliffs don't end in black, and the void's own tile reaches as far as the remaster's.
+- Which tile a cell gets (`snes_rooms.Model.stack`): a tile seen only in another atlas is drawn by the group's atlas that
+  holds the same picture (`twin`: the castles repeat most of theirs); furniture on BG2 comes from other cells with that
+  BG2 tile (`_over`); a ledge's see-through edge gets the wall behind it (`backed`). A copy of a room is void where the
+  remaster draws those cells in another of the vanilla map's rooms: `Builder.gaps` redraws the ones among changed cells.
+- One atlas name can be another image in each map group that has it (67 of the game's: the first tiles agree, the lamps,
+  furniture and moving tiles after them don't, so tile 253 is a chair in one castle and a sword in the next). The learned
+  tables name such a tile after its group (`snes_rooms.variants`, `_learned`), and a room takes it only in that group or
+  as a `twin`.
+- What no rule knows, a mod sets by hand: `Builder.adjust_patch` (a copied room's cells) and `adjust_convert`.
+- **In the plugin** (FF IV, V, VI): `RoomColors.Install(harmony, file)` once and `RoomColors.Tick()` every frame. The
+  atlases are repainted in place on the GPU (`PrKit/PaintedTextures.cs`) while the party is in such a room, and put back
+  in the next. No picture ships. An add-on with room art of its own leaves a room to the mod while
+  `ArtClaims.By(ArtClaims.OfRoom(map))` names one.
+- By tile sheet instead (`sheets` in the same file; `tools/ff6_palettes.py` writes it): every map that draws with a sheet
+  takes its change, with the sheet's animated colors, the pictures behind and before the map and the water's color. For a
+  mod or a seed that changes the palettes themselves; `Install` again with each seed's file, null for the game's colors.
+- Harness: `roomcolors` (the room's or the sheet's state, how many textures are repainted).
 
 ### A mod's new BG3 layers (FF6: `tools/snes_bg3_overlay.py`, PrKit `Events/RoomOverlays`)
 
@@ -485,7 +520,7 @@ port gets it):
   inns.
 - The case word (1A0-1AF, later on 2026-12-09, was T-Edition's dialect): a call to the ROM's facing
   routine (found by its bytes, `facing_routines`) and tests of 1B0-1B3 → `BranchByPlayerDirection`;
-  the party loads (DE-E4) → `BranchByCharacter` / `BranchByLeader`; word set/add/sub/compare on the
+  the party loads (DE-E4) and the roster bits (2E0 + c recruited, 2F0 + c available) → `BranchByCharacter` / `BranchByLeader`; word set/add/sub/compare on the
   shared counters (`WORD_VARIABLES`) → `Calc` / `Branch` on their ScenarioVariable; BE switches after
   either. 1B5 (cleared by the map load; scenes guard a once-a-visit run with it) reads as clear, like
   the other walk-in bits (`STATIC_ENGINE_BITS`, a review note: the PR entity may run again in the
@@ -505,6 +540,24 @@ port gets it):
   the plugin calls `FieldTimers.Update()` each frame and `FieldTimers.OnGUI()` (the countdown).
   T-Edition uses it since 2026-12-09 (TedTimers.cs removed): its translator writes the `KIT:` calls, and
   TedPlugin still sends `TED:timer_start/_reset/_left` from older builds to the same timers.
+- Conditions (2026-12-24): C0-C7 jump when any of their terms holds, C8-CF when all of them do (`snes_events.matches_any`;
+  the engine's C0/B2C8 and C0/B32D). The kit had them the other way round, and guards of two or more terms with it.
+- Who is in the parties (2026-12-24): a run of 3F, and 3C → `SysCall "KIT:party <PR character>:<party> ..."` /
+  `"KIT:party_order ..."` (`party_command`). `PrKit/Ff6/FieldParty.cs` answers them: `FieldParty.EnableEventCommands(harmony,
+  active)`. The active party never empties, also across a warp: the old members stay until the first new one arrives.
+  Harness: `kitparty [<character>:<party> ...]`. `PrKit/Ff6/EventCommands.cs` turns on every `KIT:` command of FF VI's
+  translated events in one call.
+- An actor the room hasn't loaded (2026-12-24, FF IV, V, VI): `PrKit/Events/MissingActors.cs`, `MissingActors.Enable(harmony,
+  active)`. The PR's script waits for good on a puppet whose entity isn't there; it is left out instead.
+- Story bits no walked event sets (or none clears) have one value for the whole game (`Program.constant_bit`), so a test of
+  one is decided when the scene is translated.
+- Poses, speeds, diagonals, jumps, sounds that loop, volumes, statuses and HP per character, the mosaic, battle bits
+  nothing tests: translated (2026-12-24). A command the PR has no form for keeps its stub with the reason
+  (`NO_PR_FORM`, and `left(ins, why)` at the place that decides).
+- FF VI's "songs" that are a place's noise (wind, windy shore, waterfall, explosions, the burning house) play as the PR's
+  environment sounds, as its own scenes do (`snes_event_overrides.json` `song_env`). F6 82 lowers the effects through
+  `KIT:sound_volume` (`PrKit/Events/SceneSounds.cs`; the scripts' own SetVolume takes the player's music setting for them),
+  and F5's and F6 83's place is PlaySE's pan.
 - A mod's dialogue: `index_dialog_hook(<port_checks>/<Mod>_dialogue.json)` gives its own dialogues'
   keys and choice keys, and the PR's keys for a dialogue the index doesn't list (the porter wrote the
   mod's text onto the PR's own lines).
@@ -974,7 +1027,9 @@ writer.monster_rows)` (monster.csv / monster_asset.csv). `apply_table(rgba, {rgb
 **3. Serve, live** (`PrKit/ArtSwap.cs`): `ArtSwap.Install(harmony)` once, `ArtSwap.Load(folder)` whenever the
 art changes (a seed applied, a costume put on; null: none). `art.json`: `sprites` {address: {png, rect
 (top-down px), pivot, ppu, border, preload}} (in ResourceManager's completeAssetDic when the game checks the
-address, or at Load for ones it already holds; the game's own put back when no longer served), `atlases`
+address or goes through its group's keys, as a battle does for a character's frames, or at Load for ones it already
+holds; the game's own put back when no longer served; a rect of a bigger PNG gets a texture of its own, since the
+battle's renderer draws a sprite's whole texture), `atlases`
 {atlas name: {frame: ...}} (a field SpriteAtlas: GetSprite/GetSprites/spriteCount answer from it; characters
 already on the map change when it reloads) and `keys` {group: {key: address}} the game lacks (added to
 AssetBundlePathMatch, as Magicite adds its own). Its CheckCompleteAsset postfix runs after Magicite's.
@@ -989,6 +1044,18 @@ harness `bo snes screen` counts them. Field characters re-set frames from their 
 the old look until the map reloads. One per thing
 switched on its own: T-Edition's costumes (`"costume:<Name>"`), battle-only looks set at a battle's start
 and cleared at its end. Both return a line for the log.
+**New field groups** (`PrKit/ArtNewGroups.cs`, art.json `new_groups` {group: {like, atlas, grade}} plus a mapobject row):
+an NPC look the game never shipped, a copy of `like`'s atlas under a new name. The mod's frames go in `atlases`; frames
+it doesn't give are `like`'s own, repainted by `grade` (a ColorGrade table) if there is one, so one of the game's figures
+in a mod's colors ships no picture. For FF VI, `tools/ff6_npc_looks.py` decides by comparing sheets which of the
+remaster's groups an SNES sprite and palette is: that group, that group repainted, or the mod's own drawing.
+**Whose art shows** (`PrKit/ArtClaims.cs`): a mod's own art for what the mod changed, an add-on's (another look for the
+game's art, e.g. SNES sprites) for everything else, whichever plugin loaded first. A mod whose art is its own calls
+`ArtClaims.Own()` before its first `ArtSwap.Load`; what its layers serve is then claimed, layer by layer, and every
+other plugin's ArtSwap leaves it out until the claim goes back (a costume taken off): `Tick` watches for that, so an
+add-on calls it every frame. A character is claimed whole (all of a battle or portrait group, all of a field atlas),
+so two artists' frames never mix on one; any other address (a monster's picture, an icon) alone. The rule needs a kit
+with it in both plugins; an older copy neither claims nor stands aside.
 Static monster art loaded once at startup can instead go through `PrKit/MonsterImages.cs` (Magicite files,
 "Monster images" above). Keep the folder with the mod's data (`BepInEx/<Mod>/...`), never under plugins.
 
@@ -1065,6 +1132,41 @@ No ROM: `snes_art/maps.bin` (SnesArt.Tests writes it beside the sprites; gzip of
 graphics block once: ~1 MB) gives the same maps, checked against the same fingerprint. Not done: tile and palette
 animation, the SNES's event tile edits (doors, entrance changes), BG3, the world maps (Mode 7).
 
+### A mod's battle backgrounds: the game's in other colors (`PrKit/BackdropLooks.cs`, `tools/port_backdrops.py`)
+
+- **In the plugin** (FF IV, V, VI): `BackdropLooks.Install(harmony, file)` once. A mod's `battle_background_asset` row
+  names one of the game's assets; `file` gives that row a table of colors (`PrKit/ColorGrade.cs`, made by
+  `tools/color_grade.py` from the old and the new palette), and the game's own picture is repainted by it when a battle
+  loads the row (`BattleBackdropTextures`, on the GPU texture, put back for the next). No picture ships. An add-on that
+  draws its own picture there passes it through `BackdropLooks.Repainted`, so the mod's colors hold over it too.
+- **In the porter** (FF VI): a profile that registers its ROM's tables (`battle_backgrounds=port_backdrops.Tables(...)`,
+  `battle_backgrounds_file=...`) gets those rows, the file, sets of their own for the maps whose background the mod
+  changed (map.csv's with `place_sets_in_maps`, for a plugin without the encounter hook), the event parties fought
+  there, and the world grounds' backgrounds (foot_information). An entry with one of the game's drawings and colors
+  is the game's row; a drawing no vanilla entry has is named in the log (`PrKit/BattleBackdrop.cs` can show one).
+- Harness: `battlebackdrop` (the row the last battle loaded, what was repainted).
+
+### A battle effect's look, a battle entry, a Rage's weapon (`PrKit/EffectLooks.cs`, `PrKit/Ff6`)
+
+- **Effect looks** (FF IV, V, VI: `EffectLooks.Install(harmony, looks, pngFolder)`): a battle_effect_asset row drawn
+  another way. The mod's data names the effect's particle layers and gives each a colour, a size, a PNG or `hide`, and
+  can add layers of another effect. Timing, place and sound stay the game's, and rows that share the prefab keep
+  their look. Harness: `effectlooks` lists the layers of the last effect built.
+  A layer's `ramp` (`tools/color_grade.py`) gives its picture a palette's colors by how light each pixel is.
+- **Spells and attacks in a mod's colors** (FF VI: `tools/port_attack_looks.py`, `attack_looks` in a profile): each of the
+  mod's attacks takes the effect of the original attack it is animated as, in ramps of its own palettes where they
+  differ; `likes` and `layers` in the profile settle what the tables can't. To see one: `tools/snes_attack_film.py`
+  films any attack of a ROM beside the original's.
+- **Weapons** (FF VI: `PrKit/WeaponLooks.cs`, `tools/port_weapon_looks.py`, `weapon_looks` in a profile): each weapon
+  row takes the battle sprite that is its SNES drawing, in the mod's colors, with the pixels the mod changed, and the
+  hit it had there. The file holds color tables and the mod's own pixels only. Harness: `weaponlooks`.
+- **SNES battle animations** (FF VI: `tools/ff6_battle_anim.py`): `BattleAnims(rom).sprites(animation, palette)` cuts an
+  animation's sprites out of a ROM (for those PNGs), `.entries(slots)` reads the table of battle-start motions.
+- **Battle entries** (FF VI: `BattleEntryMotions.Apply(harmony, whose, active)`): a character comes into battle with
+  another's motion; `whose(character status id)` says with which.
+- **Rage with the weapon in hand** (FF VI: `RageOwnWeapon.Apply(harmony, active)`): the game gives a raging fighter the
+  raged monster's weapon and motion; with this they keep the look, sound, motion and hit of the one they hold.
+
 ### SNES music player: a mod's SNES songs in place of the game's tracks (`PrKit/Snes`, `tools/snes_songs.py`)
 
 **Any mod, no code of its own** (`tools/snes_music.py`, 2026-12-09): finds the mod's driver tables from the sound
@@ -1072,6 +1174,14 @@ code's own readers (every copy of the loader), keeps vanilla's songs on the game
 with `bgm.json` (area songs, battle songs, 1000 + n ids) and `song_bgm.json` for the event translator; a blind
 `port.py --rom` runs it into `<port>/music`, and `PrKit/Snes/SnesModMedia.cs` loads it (docs/porter.md "Songs and
 art"). Beyond Chaos and T-Edition read their drivers through it.
+
+**A mod's own sound effects** (`tools/recorded_sounds.py`, `PrKit/Snes/RecordedSounds.cs`, FF IV, V, VI): the mod's
+`data/snes_sounds.json` lists the cues its hack changed (`replace`: PR sound id -> cue) and the ones no PR sound is tied to
+(`cues`, and `loops` for the endless ones, `silent`). `write(rom, folder)` records them from the hack's ROM with the
+windowless SNES core (an endless one is cut to whole rounds), `add_rows` gives the new ids their `se_asset` rows, and the
+event translator and the AI porter tie the cues to them. The plugin calls `RecordedSounds.Load(harmony, folder)`: the ids
+then play from the recordings in battle, from event scripts and as looping environment sounds, with the game's volumes,
+pan, stops and pauses.
 
 Songs in FF6's SNES sound format (its "AKAO" sequences, as mfvitools/johnnydmad compile MML) play in game
 on the kit's player: an S-DSP and FF6's sound driver re-implemented in C# (no SPC700, no Square code or
@@ -1333,7 +1443,9 @@ The ring, the CSV and the zip's file plan are tested offline (`PrKit.Tests`: `Le
 - Screenshots, still headless: `kit.py run <game> --harness --graphics` (BNW: `probe_headless.ps1
   -Graphics`) keeps a graphics device with no window; `shot <file.png> [width [height]] [layers]`
   draws the frame from the game's cameras (a windowless run draws nothing by itself) and writes a
-  PNG, `layers` each off-screen layer too (field, UI); `shotinfo` lists the cameras and canvases.
+  PNG, `layers` each off-screen layer too (field, UI); `shotinfo` lists the cameras and canvases. Something quick (a
+  casting motion, a battle entry): `film <count> <every> <sheet.png> [width] [when <regex>]` puts a picture each few
+  frames on one sheet, starting at the battle log line that matches; `film` alone says when it's written.
   A mod adds its own: `Harness.Register("jobs", args => "...", "jobs: each character's job")`; a
   handler that returns null is called again each frame until it answers (waiting for a battle, a map).
 - Story-state fixtures (FF6, 2026-11-28: `tools/story_layers.py`, `PrKit/Ff6/HarnessStory.cs`): a scene past

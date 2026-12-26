@@ -38,8 +38,8 @@ def points_only(obj):
 
 
 def _place(room):
-    """Map_30061_6 -> ("map_30061", "Map_30061")."""
-    folder = room.rsplit("_", 1)[0]
+    """Map_30061_6 -> ("map_30061", "Map_30061"), as is Map_30061 itself (a place of one room has no number)."""
+    folder = "_".join(room.split("_")[:2])
     return folder.lower(), folder
 
 
@@ -92,7 +92,7 @@ def new_map(mm, gd, room, keep=points_only, walkable=None, row=None, name=None, 
     pkg = _read(mm, gd, group, pkg_path)
     src = next(m for m in pkg["map"] if m["name"] == room)
     if name is None:
-        name = f"{folder}_{1 + max(int(m['name'].rsplit('_', 1)[1]) for m in pkg['map'])}"
+        name = f"{folder}_{1 + max(int((m['name'].split('_') + ['0'])[2]) for m in pkg['map'])}"
     docs = {}
     for f in FILES:
         if f in src:

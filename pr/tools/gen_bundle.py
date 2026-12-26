@@ -25,7 +25,7 @@ sys.path.insert(0, HERE)
 try:
     import kitpath  # noqa: E402,F401
 except ImportError:   # the kit repository alone has none (its tools are already on the path)
-    pass
+    kitpath = None
 
 # not needed to run scripts that use the standard library (and the packages carried)
 LIB_SKIP = {"site-packages", "test", "tests", "tkinter", "idlelib", "turtledemo", "ensurepip", "lib2to3",
@@ -76,11 +76,24 @@ def python_runtime(dst, packages=()):
 
 def tool_dirs():
     """{module: folder} for every tool script: this folder's and, when the modding kit is this repository's
-    kit/ submodule, the kit's (kitpath.TOOLS); this folder's win."""
+    kit/ submodule, the kit's (kitpath.TOOLS); this folder's win. A package's modules have its name in front
+    ("audit", "audit.events"), but prkit's, which goes whole (copy_tools)."""
     out = {}
     for d in [x for x in (getattr(kitpath, "TOOLS", None), HERE) if x]:
         out.update({f[:-3]: d for f in os.listdir(d) if f.endswith(".py")})
+        for init in glob.glob(os.path.join(d, "*", "__init__.py")):
+            pk = os.path.basename(os.path.dirname(init))
+            if pk != "prkit":
+                out[pk] = d
+                out.update({f"{pk}.{f[:-3]}": d for f in os.listdir(os.path.dirname(init))
+                            if f.endswith(".py") and f != "__init__.py"})
     return out
+
+
+def tool_file(folder, mod):
+    """A tool module's file in its folder (tool_dirs)."""
+    path = os.path.join(folder, *mod.split("."))
+    return path + ".py" if os.path.isfile(path + ".py") else os.path.join(path, "__init__.py")
 
 
 def generator_tools(entry, skip=()):
@@ -93,18 +106,21 @@ def generator_tools(entry, skip=()):
         if mod in seen:
             continue
         seen.add(mod)
-        with open(os.path.join(local[mod], mod + ".py"), encoding="utf-8") as fh:
+        with open(tool_file(local[mod], mod), encoding="utf-8") as fh:
             tree = ast.parse(fh.read())
         for n in ast.walk(tree):
             if isinstance(n, ast.Import):
                 names = [a.name for a in n.names]
-            elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
-                names = [n.module]
+            elif isinstance(n, ast.ImportFrom) and (n.module or n.level):
+                base = ".".join(x for x in (mod.split(".")[0] if n.level else "", n.module) if x)
+                names = [base] + [f"{base}.{a.name}" for a in n.names]
             elif isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"\w+\.py", n.value):
                 names = [n.value[:-3]]
             else:
                 continue
-            todo += [m.split(".")[0] for m in names if m.split(".")[0] in local and m.split(".")[0] not in skip]
+            # a package's module brings the package's own first
+            todo += [m for name in names for m in (name.split(".")[0], ".".join(name.split(".")[:2]))
+                     if m in local and m.split(".")[0] not in skip]
     return sorted(seen)
 
 
@@ -113,7 +129,10 @@ def copy_tools(dst, entry, skip=()):
     needed = generator_tools(entry, skip)
     where = tool_dirs()
     for mod in needed:
-        shutil.copy2(os.path.join(where[mod], mod + ".py"), dst)
+        src = tool_file(where[mod], mod)
+        to = os.path.join(dst, os.path.relpath(src, where[mod]))
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        shutil.copy2(src, to)
     # the kit's own package (tools/prkit: games, paths) when a tool imports it
     for mod in needed:
         pk = os.path.join(where[mod], "prkit")

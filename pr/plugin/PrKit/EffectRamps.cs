@@ -120,28 +120,35 @@ namespace PrKit
             return to;
         }
 
-        // A gradient's colors, changed where the engine keeps them; times, opacities and mode stay. Its keys can't be asked
-        // for (colorKeys, alphaKeys, SetKeys): the games use none, so their code lacks the keys' types, and the engine ends
-        // the game when it makes an array of one. The engine's object starts with eight keys of four floats each: the color
-        // of color key i, then the opacity of opacity key i.
-        static Gradient Each(Gradient g, Func<Color, Color> change)
+        // A gradient's colors, changed where the engine keeps them. Never Gradient.colorKeys, alphaKeys or SetKeys: the
+        // game was built without the types of their keys, and the engine crashes making an array of them. The engine's
+        // own gradient (2019.4.20, the same file in all six games) starts with eight colors, whose alphas belong to the
+        // alpha keys; how many of the colors are keys is a byte at 0xA0. The first key is compared with what the engine
+        // answers for the gradient's start: if they differ, the gradient stays as it is.
+        static unsafe Gradient Each(Gradient g, Func<Color, Color> change)
         {
-            var keys = new float[4 * 8];
-            Marshal.Copy(g.m_Ptr, keys, 0, keys.Length);
-            var first = g.Evaluate(0);
-            if (!(Math.Abs(first.r - keys[0]) + Math.Abs(first.g - keys[1]) + Math.Abs(first.b - keys[2]) < 0.01f))     // (NaN too)
+            const int MostKeys = 8, KeyCount = 0xA0;
+            var colors = (Color*)g.m_Ptr;
+            if (colors == null) return g;
+            int count = ((byte*)colors)[KeyCount];
+            var start = g.Evaluate(0);
+            if (count < 1 || count > MostKeys || !Same(start, colors[0]))
             {
-                Hooks.WarnOnce("effectlooks.gradient", new InvalidOperationException("the engine keeps a gradient's colors elsewhere: they stay the game's"));
+                if (!warned) Kit.Warn($"[effect looks] a gradient's keys aren't where they should be ({count} keys, starts {start}): left alone");
+                warned = true;
                 return g;
             }
-            for (int i = 0; i < keys.Length; i += 4)
+            for (int i = 0; i < count; i++)
             {
-                var c = change(new Color(keys[i], keys[i + 1], keys[i + 2], 1));
-                (keys[i], keys[i + 1], keys[i + 2]) = (c.r, c.g, c.b);
+                var to = change(colors[i]);
+                to.a = colors[i].a;
+                colors[i] = to;
             }
-            Marshal.Copy(keys, 0, g.m_Ptr, keys.Length);
             return g;
         }
+
+        static bool warned;
+        static bool Same(Color a, Color b) => Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) < 0.02f;
 
         [SelfTest("kit.effects.gradient", Doc = "a particle's color gradient changed in place, and as the engine then plays it")]
         static IEnumerable<TestStep> GradientChanged(TestContext t)
@@ -174,7 +181,7 @@ namespace PrKit
             if (colored.TryGetValue(t.Pointer, out bool known)) return known;
             double sum = 0;
             int n = 0;
-            foreach (var p in BattleBackdropTextures.Pixels(t))
+            foreach (var p in PaintedTextures.Pixels(t))
             {
                 if (p.a < 26) continue;
                 sum += Math.Max(p.r, Math.Max(p.g, p.b)) - Math.Min(p.r, Math.Min(p.g, p.b));
@@ -186,7 +193,7 @@ namespace PrKit
 
         static Texture2D Repainted(Texture2D t, Change ramp)
         {
-            var px = BattleBackdropTextures.Pixels(t);
+            var px = PaintedTextures.Pixels(t);
             var moved = new Dictionary<int, Color32>();
             for (int i = 0; i < px.Length; i++)
             {

@@ -227,6 +227,51 @@ namespace PrKit.Ff6
             return reveals;
         }
 
+        // Whether the counter section can ask for another formation (F2).
+        internal static bool CounterChangesFormation(byte[] script)
+        {
+            for (int pos = SnesAiMonster.FromScript(script).CounterStart; pos >= 0 && pos < script.Length;)
+            {
+                int op = script[pos];
+                if (op == 0xF2) return true;
+                pos += op >= 0xF0 ? CmdSize[op - 0xF0] : 1;
+            }
+            return false;
+        }
+
+        // FA's own movements and flashes -> the PR's monster ability that plays the same (Square's monster AI casts them):
+        // the effect alone, no damage. 0: none. 05/06 (the party runs), 09 (a sound) and 0D (the last boss's death, the
+        // PR's own scene) are the host's or the PR's.
+        internal static int AnimationAbility(int code) => code switch
+        {
+            0x00 => 1180,   // turns red and back
+            0x01 => 1184,   // slides 8 px away from the party
+            0x02 => 1183,   // ... and toward it
+            0x03 => 1139,   // a step back
+            0x04 => 1138,   // a step forward
+            0x07 => 1541,   // far back
+            0x0A => 1109,   // the laughing face
+            0x0B => 1325,   // yellow, shimmering
+            0x0C => 1324,   // a pale yellow flash
+            _ => 0,
+        };
+        internal const int AnimationPartyRunsPast = 0x06, AnimationSound = 0x09;
+
+        // The free cell nearest `wanted` in the PR's 3 x 3 grid (1-3 the front column, top to bottom; 4-6; 7-9); 0: none.
+        // A step across is a little shorter than a step up or down (2.5 against 3 SNES tiles).
+        internal static int NearestCell(int wanted, Func<int, bool> free)
+        {
+            int best = 0;
+            double nearest = double.MaxValue;
+            for (int cell = 1; cell <= 9; cell++)
+            {
+                double across = 2.5 * ((cell - 1) / 3 - (wanted - 1) / 3), down = 3.0 * ((cell - 1) % 3 - (wanted - 1) % 3);
+                double distance = across * across + down * down;
+                if (distance < nearest && free(cell)) { best = cell; nearest = distance; }
+            }
+            return best;
+        }
+
         // CheckAITarget: the mask for target code `code` as monster `self` sees it, 0 if nobody valid.
         // filterPresent: actions filter by who can be targeted now (CheckTargetsPresent); conditions don't.
         public static int Target(ISnesAiBattle b, int self, int code, bool filterPresent, SnesAiRules rules = null)
@@ -365,7 +410,7 @@ namespace PrKit.Ff6
                             }
                         case 0xF1:
                             // An earlier F5 has not reached the battle host yet. A direct slot target
-                            // can still name that member (BNW's Wrexsoul reveals Shemp, then targets him).
+                            // can still name that member (a mod's Wrexsoul reveals Shemp, then targets him).
                             r.Fc = b1 >= 0x30 && b1 < 0x36 && (r.Revealed & (1 << (b1 - 0x30))) != 0
                                 ? MaskOf(4 + b1 - 0x30)
                                 : Target(r.B, r.Self, b1, false, r.M.Rules);
@@ -452,7 +497,7 @@ namespace PrKit.Ff6
             int t = attack >= 0xEE ? 0x41 : table[attack];
             if (t < 0 || (t & 0x84) != 0) return 0;
             // C2/5883: targeting byte exactly $02 (Escape, Wallchange) is the caster itself, not one of its side
-            // (BNW's Larry fled the Stooges fight as Moe or Curly; a Lv.8 Mage sent a Lv.7 Mage away)
+            // (a mod's Larry fled the Stooges fight as Moe or Curly; a Lv.8 Mage sent a Lv.7 Mage away)
             if (t == 0 || t == 0x02) return MaskOf(self);
             int z = 0;
             for (int s = 0; s < 4; s++) if (b.CharActor(s) >= 0) z |= MaskOf(s);
@@ -475,7 +520,7 @@ namespace PrKit.Ff6
             unit = UnitOf(mask);
             // C2/1D4F-1D52: "self" was meant to leave no forced target, but STZ $FC runs twice with an 8-bit A,
             // so only $FC (the characters' byte) is cleared and a monster's own bit in $FD stays: its "if itself
-            // has / lacks status" checks work (BNW Hidon's Clyde stops recasting Safeguard once Safe), and an
+            // has / lacks status" checks work (a mod's Clyde, Hidon's, stops recasting Safeguard once Safe), and an
             // attack after an "if itself" check with no F1 goes at itself (Flame Eater's Fire off its own Reflect)
             if (code == 0x36) r.Fc &= ~0xFF;
             return true;

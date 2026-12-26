@@ -189,6 +189,51 @@ def save(script, out_root, name=None):
     return dest
 
 
+def _objects(doc):
+    for part in doc.get("layers", ()):
+        yield from part.get("objects") or ()
+        yield from _objects(part)
+
+
+def recast(scene, name, layer, people, room_layers=(), first_id=5900):
+    """(a copy `name` of a scene's script, the entity layer it loads): the scene as it is, played by other people.
+
+    `people`: {entity id: the asset that stands in its place}. `layer`: the entity document those entities are in, the
+    layer the scene loads (SetEntities) or the room's default one. Of the scene's own layer the copy has everything; people
+    of the default layer, which stays, get stand-ins of their own (`first_id` on) and the copy moves those instead.
+    `room_layers`: the layers the room has (a scene may name one it doesn't: that load does nothing)."""
+    script, doc = copy.deepcopy(scene), copy.deepcopy(layer)
+    script["Name"] = name
+    loads = [m for m in script["Mnemonics"] if m["mnemonic"] == "SetEntities"]
+    if len(loads) != 1:
+        raise ValueError(f"{scene['Name']}: {len(loads)} layers loaded")
+    own = loads[0]["operands"]["sValues"][0] in room_layers
+    props = {id(o): {q["name"]: q for q in o.get("properties", ())} for o in _objects(doc)}
+    entity = lambda o: props[id(o)].get("entity_id", {}).get("value")
+    there = sorted(entity(o) for o in _objects(doc) if entity(o) in people and "asset_id" in props[id(o)])
+    if there != sorted(people):
+        raise ValueError(f"{scene['Name']}: entities {sorted(people)} wanted, the layer has {there}")
+    renamed = {} if own else {e: first_id + n for n, e in enumerate(sorted(people))}
+
+    def keep(part):
+        for g in part.get("layers", ()):
+            if g.get("objects"):
+                g["objects"] = [o for o in g["objects"] if entity(o) in people]
+            keep(g)
+    if not own:
+        keep(doc)
+    for o in _objects(doc):
+        if entity(o) in people:
+            props[id(o)]["asset_id"]["value"] = people[entity(o)]
+            props[id(o)]["entity_id"]["value"] = renamed.get(entity(o), entity(o))
+    for m in script["Mnemonics"]:
+        iv = m["operands"]["iValues"]
+        if m["mnemonic"] == "SetPuppet" and iv[1] in renamed:
+            iv[1] = renamed[iv[1]]
+    loads[0]["operands"]["sValues"][0] = name.replace("sc_", "ev_", 1)
+    return script, doc
+
+
 def register_room_assets(entry, *, scripts=(), entities=()):
     """Register room-local scripts and trigger layers in a package map entry."""
     for kind, names in (("script", scripts), ("entity", entities)):

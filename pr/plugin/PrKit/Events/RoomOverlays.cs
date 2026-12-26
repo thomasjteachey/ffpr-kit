@@ -12,19 +12,19 @@ namespace PrKit.Events
 {
     // A picture drawn over a PR room's tiles: a layer the mod's SNES room has and the PR has nowhere to show. The PR
     // has no BG3: vanilla's BG3 water and mist were painted into each map group's own tiles, so a BG3 layer a mod adds
-    // (Brave New World floods the Cave to the Ancient Castle's ladder room) has no art in the room's atlas. The port
+    // (one floods the Cave to the Ancient Castle's ladder room) has no art in the room's atlas. The port
     // takes the SNES's own picture of it (tools/snes_bg3_overlay.py: room_overlays.json and room_overlays/*.png in the
     // port's Magicite folder), and any kit plugin with an installed port draws it here: the room's tiles stay, the
     // picture goes over them at 16 px a cell, its cell (0, 0) on the PR cell (x, y). Over: "sprites" when the SNES
-    // draws the layer over its sprites too (BG3's priority bit: BNW's pool, so a character in it is under the water),
+    // draws the layer over its sprites too (BG3's priority bit: a flooded room's pool, so a character in it is under the water),
     // drawn over the characters and every layer; "tiles" when the sprites go over it, drawn over the ground layer only
     // (the BG1 tiles the SNES draws in front of BG3 are clear in the picture). Its alpha is the SNES's blend (half: 128).
-    // A layer the SNES animates (BNW's pool ripples) has frames and a timeline: one cycle of [frame, SNES frames held],
+    // A layer the SNES animates (a pool that ripples) has frames and a timeline: one cycle of [frame, SNES frames held],
     // played at the SNES's 60.1 frames a second.
     //   {"overlays": [{"pr_map": 511, "png": "room_overlays/snes_402.png", "x": 13, "y": 44, "blend": "half", "over": "sprites",
     //                  "frames": ["room_overlays/snes_402.png", "room_overlays/snes_402_1.png"], "timeline": [[0, 8], [1, 8]]}]}
     // FeatureHost calls Start at load (and on a port reload) and Update every frame; a plugin without a FeatureHost
-    // (Brave New World's) makes the two calls itself. Each plugin compiles its own copy of the kit: the first copy
+    // (one with no port package) makes the two calls itself. Each plugin compiles its own copy of the kit: the first copy
     // that finds overlays draws them (AppDomain data), the others stand aside. Harness: `overlay` (state), `overlay off|on`.
     public static class RoomOverlays
     {
@@ -134,7 +134,7 @@ namespace PrKit.Events
                             State = $"drawn by {by}'s kit";
                             return;
                         }
-                        // an older kit copy claimed them first (Extra Options starts its overlays at load, BNW on its
+                        // an older kit copy claimed them first (an add-on starts its overlays at load, a mod on its
                         // first frame): it can't animate them or follow the scroll in time, so this copy takes over
                         Kit.Info($"[overlay] taking over from {by}'s older kit (overlays v{theirs}): {StopOthers()} other copies off");
                     }
@@ -317,7 +317,7 @@ namespace PrKit.Events
             float toward = cam != null ? Mathf.Sign(cam.transform.position.z - ground.transform.position.z) : -1f;
             var local = ground.GetComponent<MeshFilter>()?.sharedMesh?.bounds;
             float tilesZ = local == null ? toward * 0.01f : toward < 0 ? local.Value.min.z - 0.5f : local.Value.max.z + 0.5f;
-            // a layer the SNES draws over the sprites too (BG3 with its priority bit: BNW's pool, FF VI's mist) goes
+            // a layer the SNES draws over the sprites too (BG3 with its priority bit: a pool, FF VI's mist) goes
             // just past the camera's near plane, drawn after everything else that camera draws, characters included
             float spritesZ = tilesZ;
             if (cam != null)

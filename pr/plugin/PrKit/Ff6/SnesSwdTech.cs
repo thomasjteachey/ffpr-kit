@@ -67,7 +67,7 @@ namespace PrKit.Ff6
                     else if (c.ConditionType == SnesAtbRules.SlowType) slow = true;
                 }
             var g = Gauge();
-            int known = g == SnesSwdTechRules.Gauge.Bnw ? KnownOf(u) : SnesSwdTechRules.Techniques;
+            int known = g == SnesSwdTechRules.Gauge.ByTechsKnown ? KnownOf(u) : SnesSwdTechRules.Techniques;
             return SnesSwdTechRules.ChargeSeconds(n, g, known, Wait(), p.ConfirmedAgility(), haste, slow, quickfill);
         }
 
@@ -102,8 +102,8 @@ namespace PrKit.Ff6
                 // the chant counts down on the battle clock, which a mod's Quickfill runs x2 (SnesQuickfill) while no one's
                 // turn is up: the gauge's real frames are given x that factor, so only the wait part goes double
                 int q = QuickfillAfter(u);
-                if (q > 1) secs += SnesSwdTechRules.RealSeconds(n, Gauge(), Gauge() == SnesSwdTechRules.Gauge.Bnw ? KnownOf(u) : SnesSwdTechRules.Techniques) * (q - 1);
-                if (Gauge() == SnesSwdTechRules.Gauge.Bnw && StillHeld()) secs -= SnesSwdTechRules.BnwWaitStill / SnesSwdTechRules.Fps * q;
+                if (q > 1) secs += SnesSwdTechRules.RealSeconds(n, Gauge(), Gauge() == SnesSwdTechRules.Gauge.ByTechsKnown ? KnownOf(u) : SnesSwdTechRules.Techniques) * (q - 1);
+                if (Gauge() == SnesSwdTechRules.Gauge.ByTechsKnown && StillHeld()) secs -= SnesSwdTechRules.KnownWaitStill / SnesSwdTechRules.Fps * q;
                 float speed = BattleUtility.GetBattleSpeedByConfigValue(UserDataManager.Instance()?.Config?.BattleSpeed ?? 2);
                 float was = chant;
                 chant = (float)(secs * speed);               // the chant counts down at the battle speed

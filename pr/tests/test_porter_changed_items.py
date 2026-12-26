@@ -188,7 +188,7 @@ class SpecialBytes(unittest.TestCase):
         self.switch(True, True)
 
     def switch(self, on, ai):
-        self.P.SNES_BYTES, self.P.SNES_AI = on, ai
+        self.P.ROM_BITS, self.P.SNES_AI = frozenset({"specials"} if on else ()), ai
         self.P._PLANS.clear()
 
     def test_statuses_vanilla_monsters_never_set(self):
