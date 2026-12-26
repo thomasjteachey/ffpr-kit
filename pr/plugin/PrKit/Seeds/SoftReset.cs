@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using BepInEx.Configuration;
+using BattlePlugManager = Last.Battle.BattlePlugManager;
 using Time = UnityEngine.Time;
 
 namespace PrKit.Seeds
@@ -98,7 +99,7 @@ namespace PrKit.Seeds
             try
             {
                 var script = MapScripts.EndAll();
-                var battle = Last.Battle.BattlePlugManager.Instance();
+                var battle = BattlePlugManager.Instance();
                 bool fight = battle?.IsBattle() == true;
                 if (fight) battle.Clear();
                 if (script != null || fight)
