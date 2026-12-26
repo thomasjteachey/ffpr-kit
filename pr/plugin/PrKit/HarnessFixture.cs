@@ -382,7 +382,7 @@ namespace PrKit
                 {
                     var who = a.Length > 1 ? Pick(a[1]) : null;
                     if (who == null || who.Count == 0) return "error: fixture cure ID|party [CONDITION ...]";
-                    var remove = HarmonyLib.AccessTools.Method(Hooks.TypeByName("External.Character"), "RemoveCondition");
+                    var remove = HarmonyLib.AccessTools.Method(Hooks.TypeByName("Last.Interpreter.Instructions.External+Character"), "RemoveCondition");
                     if (remove == null) return $"error: {Game.Current} has no RemoveCondition";
                     var asked = a.Skip(2).Where(x => int.TryParse(x, out _)).Select(int.Parse).ToList();
                     return "fixture cure: " + string.Join("; ", who.Select(c =>
