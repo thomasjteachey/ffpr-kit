@@ -50,6 +50,42 @@ namespace PrKit
             line.Clear();
         }
 
+        // `uirect REGEX`: the UI objects whose path (or text) matches, shown or hidden: which of them is switched off, where
+        // each lies (of a 1920x1080 screen, from the top left) and its text, for a text a mod adds that doesn't show or
+        // doesn't fit. One line each, 60 at most.
+        internal static string Rects(string[] a)
+        {
+            if (a.Length == 0) return "error: uirect REGEX";
+            var only = new Regex(string.Join(" ", a));
+            var rows = new List<string>();
+            var corners = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(4);
+            foreach (var rect in Resources.FindObjectsOfTypeAll<RectTransform>())
+            {
+                if (rect == null || !rect.gameObject.scene.IsValid()) continue;
+                Canvas canvas = null;       // (GetComponentInParent passes over what is switched off)
+                for (Transform t = rect; t != null && canvas == null; t = t.parent) canvas = t.GetComponent<Canvas>();
+                if (canvas == null || !canvas.gameObject.activeInHierarchy) continue;
+                var text = rect.GetComponent<Text>();
+                string path = "", off = "";
+                for (Transform t = rect; t != null && t != canvas.transform; t = t.parent)
+                {
+                    path = "/" + t.name + path;
+                    if (!t.gameObject.activeSelf) off = t.name;
+                }
+                if (!only.IsMatch(path + (text == null ? "" : " '" + text.text + "'"))) continue;
+                var root = canvas.rootCanvas;
+                var camera = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
+                rect.GetWorldCorners(corners);
+                var low = RectTransformUtility.WorldToScreenPoint(camera, corners[0]);
+                var high = RectTransformUtility.WorldToScreenPoint(camera, corners[2]);
+                float kx = 1920f / Math.Max(1, Screen.width), ky = 1080f / Math.Max(1, Screen.height);
+                rows.Add($"{path}: x {low.x * kx:0}..{high.x * kx:0} y {1080 - high.y * ky:0}..{1080 - low.y * ky:0}" +
+                         (off.Length > 0 ? $", off ({off})" : ", on") +
+                         (text == null ? "" : $", font {text.fontSize}{(text.resizeTextForBestFit ? " fit" : "")}, '{Regex.Replace(text.text ?? "", "\\s+", " ")}'"));
+            }
+            return $"uirect: {rows.Count} objects\n" + string.Join("\n", rows.OrderBy(r => r, StringComparer.Ordinal).Take(60).Select(r => "  " + r));
+        }
+
         // where its middle is, in the screen's 0..1; false: not to be seen
         static bool Place(RectTransform rect, out Vector2 at)
         {

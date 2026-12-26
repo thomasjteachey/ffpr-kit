@@ -483,6 +483,7 @@ namespace PrKit
             }, "hold <key>[+<key>] <frames>: start a timed key hold and allow other commands while the key is down");
             Add("state", _ => State(), "state: scene, map, battle, script");
             Add("naming", NamingWindow.Drive, "naming [NAME]: the window that names a character: whether it is open, or NAME entered in it (then `press action`)");
+            Add("uirect", HarnessUiText.Rects, "uirect <regex>: the UI objects whose path or text matches, hidden ones too: on or off, place and size, text");
             Add("uitext", HarnessUiText.Read, "uitext [regex]: the text on screen, a line of the screen each, top to bottom (> where a menu cursor points)");
 #if FF6_BUILD
             Add("eventstate", Ff6.HarnessStory.ReadEventState,

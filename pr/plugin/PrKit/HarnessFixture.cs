@@ -29,6 +29,8 @@ namespace PrKit
     //   fixture mount NAME                   onto a vehicle (the event call GetOn<NAME>, without its animation if it has one)
     //   fixture dismount                     off a chocobo or ship (the event call with no animation)
     //   fixture heal                         the party's HP and MP full
+    //   fixture cure ID|party [CONDITION..]  their lasting conditions off (all, or these ConditionTypes: 607 Magitek armor), as the
+    //                                        scripts' RemoveCondition does
     //   fixture saves LIST                   the mod's current save list gets that list's saves (ModSaves; a sandbox only)
     // Test runs only (a test run never saves); nothing calls it in a player's game.
     public static class HarnessFixture
@@ -42,7 +44,7 @@ namespace PrKit
             Harness.Register("pace", Pace, "pace [KEY1 KEY2 [frames [seconds]]]: walk back and forth (up/down, 24 frames each way) " +
                 "until the place's own random encounter starts or the time is up (90 s)");
             Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | gil N | name ID NAME | optimize ID|party | " +
-                "job ID JOB | spells | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles | mount NAME | dismount | saves LIST]: put the game at a story point through its own calls " +
+                "job ID JOB | spells | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | cure ID|party [CONDITION..] | items CONTENT.. | vehicles | mount NAME | dismount | saves LIST]: put the game at a story point through its own calls " +
                 "(party, levels by experience, items, Optimize, jobs, flags); items: how many of each content the party holds, " +
                 "and its gil (read only; gil N sets it); vehicles: the save's vehicles as the game stores them (read only); no argument: the party");
         }
@@ -71,6 +73,14 @@ namespace PrKit
             var list = new List<int>();
             var l = c?.LearningAbilitys;
             if (l != null) for (int i = 0; i < l.Count; i++) list.Add(l[i]);
+            return list;
+        }
+
+        static List<int> Conditions(Last.Data.User.OwnedCharacterData c)
+        {
+            var list = new List<int>();
+            var l = c?.Parameter?.CurrentConditionList;
+            if (l != null) foreach (var x in l) if (x != null) list.Add(x.ConditionType);
             return list;
         }
 
@@ -368,8 +378,23 @@ namespace PrKit
                     }
                     return Describe();
                 }
+                case "cure":
+                {
+                    var who = a.Length > 1 ? Pick(a[1]) : null;
+                    if (who == null || who.Count == 0) return "error: fixture cure ID|party [CONDITION ...]";
+                    var remove = HarmonyLib.AccessTools.Method(Hooks.TypeByName("External.Character"), "RemoveCondition");
+                    if (remove == null) return $"error: {Game.Current} has no RemoveCondition";
+                    var asked = a.Skip(2).Where(x => int.TryParse(x, out _)).Select(int.Parse).ToList();
+                    return "fixture cure: " + string.Join("; ", who.Select(c =>
+                    {
+                        var before = Conditions(c);
+                        foreach (int t in before.Where(t => asked.Count == 0 || asked.Contains(t)))
+                            remove.Invoke(null, new object[] { c.characterStatusId, t, null });
+                        return $"{c.characterStatusId} [{string.Join(",", before)}] -> [{string.Join(",", Conditions(c))}]";
+                    }));
+                }
             }
-            return "error: fixture [join|leave|level|give|gil|name|optimize|job|spells|learn|flags|heal]";
+            return "error: fixture [join|leave|level|give|gil|name|optimize|job|spells|learn|flags|heal|cure]";
         }
     }
 }

@@ -7,6 +7,8 @@ missing only when neither has it.
   object    an object of a room file the port wrote: a script id with no row in script.csv, a line key with no text
   gear      a character who starts with something a slot doesn't take (a relic as a hat): the game leaves the
             character without that slot, and its own lookups throw in the first fight
+  battles   a room with monsters where no step brings a battle nearer
+  learns    a character who learns an ability by level and has no command that lists it: it can't be used
   dialog    an event-VM port: a line the mod's reachable events or its people show that the package gives no text, or
             gives a PR line that has none
   wording   a text the port ships that is the base translation's wording (snes_wording.py's index of it), which no
@@ -140,6 +142,8 @@ def run(port):
                     out.append(finding(AUDIT, "object", f"{short(path)}:e{eid}:line", "medium",
                                        f"{rel(path)} object {eid} ({o.get('name', '')}): the line {key} has no text"))
     out += gear(port)
+    out += learns(port)
+    out += battles(port)
     if port.pkg:
         out += commands(port)
         out += dialog(port, texts)
@@ -172,6 +176,42 @@ def gear(port):
                 out.append(finding(AUDIT, "gear", f"{cid}:{k}", "high",
                                    f"character_status {cid} starts with content {item} in slot {k}, which doesn't take it"))
     return out
+
+
+def learns(port):
+    """A character who learns an ability by level has a command that lists it (FF VI adds the Magic command only when an
+    esper is put on, so a mod's natural caster needs it in the starting list). Only what the port's own rows teach: a
+    port that hands a command to someone else leaves its old owner's lessons."""
+    learning, contents, abilities = port.table("learning"), port.table("content"), port.table("ability")
+    theirs = port.table("learning", game=True)
+    chars, cmds = port.table("character_status"), port.table("command")
+    if not chars or "command_id1" not in next(iter(chars.values())):
+        return []
+    group = {i: r.get("ability_group_id", "0") for i, r in cmds.items()}
+    listed = set(group.values()) - {"0", None}
+    out = []
+    for cid, r in chars.items():
+        has = {group.get(int(r[f"command_id{k}"] or 0)) for k in range(1, 7) if f"command_id{k}" in r}
+        lacks = {}
+        for i, row in learning.items():
+            if row["type_id"] != "1" or row["job_id"] != r["job_id"] or theirs.get(i) == row:
+                continue
+            c = contents.get(int(row["content_id"]))
+            a = c and c["type_id"] == "4" and abilities.get(int(c["type_value"]))
+            if a and a.get("ability_group_id") in listed - has:
+                lacks.setdefault(a["ability_group_id"], []).append(int(c["type_value"]))
+        for g, ids in sorted(lacks.items()):
+            out.append(finding(AUDIT, "learns", f"{cid}:{g}", "high",
+                               f"character_status {cid} learns abilities {ids[:6]} by level and has no command that lists them"))
+    return out
+
+
+def battles(port):
+    """A room with monsters whose steps don't count down (map.csv subtract_steps 0) never has a battle."""
+    return [finding(AUDIT, "battles", str(i), "high",
+                    f"map {i} ({r['map_name']}) has monster set {r['monster_set_id']} and no battle ever comes (subtract_steps 0)")
+            for i, r in sorted(port.table("map").items())
+            if int(r.get("monster_set_id") or 0) > 0 and int(r.get("subtract_steps") or 1) <= 0]
 
 
 def commands(port):
