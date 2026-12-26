@@ -211,7 +211,7 @@ The highest-priority claim on a table owns it, and equal priorities keep registr
 
 `SnesHpAmountCap.Apply(harmony, on, log)` keeps an attack or heal worth a unit's HP (functions 32-34: Pearl Wind, Exploder, Life) at 9999 at most, as on the SNES. The native functions have no cap, so a monster with more HP than that could take or give all of it at once. It hooks `BaseValueFixedHPFunction.Calc`, before the `BattleCalcs` sites.
 
-`SnesUndeadAbsorb.Apply(harmony, on, log)` keeps a heal a heal on a target that is undead and also absorbs the heal's element: the SNES flips it twice, the native calculator once.
+`SnesUndeadAbsorb.Apply(harmony, on, log)` lets a monster's heal on an undead monster that absorbs the heal's element heal it. The SNES flips heal and damage twice there. The game's `IsReverseRecovery` skips the undead flip between monsters, so only the absorb flip is left and the heal hurts. Heals cast by the party already get both.
 
 ### FF6 battle calculator policies
 
