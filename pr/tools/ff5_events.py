@@ -90,10 +90,11 @@ VEHICLE_ROOMS = {(6, 221): 12}
 VEHICLE_ROWS = {1: (3, 9), 2: (5,), 3: (4,), 4: (8,), 5: (2, 10, 14, 15, 18), 6: (6, 7, 11, 12, 13, 17, 19, 20)}
 # the remaster's own SysCalls that put the party on a row, as its scenes use them after a SetVehicle on the party's cell
 # (sc_e_0005, sc_e_0202: Boko; sc_map_30450: a chocobo; sc_e_0025_2: the pirate ship), and the one that takes it off without
-# a sound, before a map change (sc_e_0026, sc_30190_to_world)
+# a sound, before a map change (sc_e_0026, sc_30190_to_world). Each boarding call has its row in its code and does nothing
+# for another: "飛空艇（第3世界）" is row 7's (GetOnAirShipThird), 19's is GetOnAirShipAmphibious's
 BOARD = {3: "乗り物に乗る：チョコボ", 9: "乗り物に乗る：チョコボ(通常)", 5: "乗り物に乗る：黒チョコボ", 4: "乗り物に乗る：飛竜",
          8: "乗り物に乗る：潜水艇", 13: "乗り物に乗る：潜水艇（第3世界）", 2: "乗り物に乗る：船", 6: "乗り物に乗る：飛空艇",
-         19: "乗り物に乗る：飛空艇（第3世界）", 12: "乗り物に乗る：飛空艇（空中要塞専用）"}
+         19: "乗り物に乗る：飛空艇（船、潜水艇）", 12: "乗り物に乗る：飛空艇（空中要塞専用）"}
 ALIGHT = "乗り物から降りる【アニメ・BGMなし】"
 # the primitives the port gives PR ops (package pr_ops): the host's own ones aside, a shop opens the PR's product group
 PR_OP_PRIMS = ("unsupported", "shop", "sound_driver", "starting_jobs", "offer", "name_check")
