@@ -77,10 +77,13 @@ namespace PrKit.Seeds
         readonly Dictionary<int, bool> unitDead = new Dictionary<int, bool>();   // this battle's party, by unit index
         LiveSplitClient ls;
         public string TestRacesDir;       // a test's folder of run files (else test runs find and save none)
+        public bool TestShow;             // a test's own settings: it never changes the player's
+        public string TestSplits;
         public int TestPort;              // a test's stand-in LiveSplit server (test runs connect to nothing else)
         public readonly Dictionary<string, double> StateSeconds = new Dictionary<string, double>();   // seconds per game state (tests)
 
-        public bool Show => showEntry?.Value ?? false;
+        public bool Show => Testing() && TestShow || (showEntry?.Value ?? false);
+        string Splits => (Testing() ? TestSplits : null) ?? splitsEntry?.Value ?? DefaultSplits;
         public RunClock Clock => clock;
         public bool IsCurrent => Seed()?.Id is string id && id == clockSeed;
         public string LiveSplitStatus => ls == null ? "Off" : ls.Status;
@@ -97,7 +100,7 @@ namespace PrKit.Seeds
         }
 
         bool Want(string kind) =>
-            (splitsEntry?.Value ?? DefaultSplits).Split(',').Any(s => s.Trim().Equals(kind, StringComparison.OrdinalIgnoreCase));
+            Splits.Split(',').Any(s => s.Trim().Equals(kind, StringComparison.OrdinalIgnoreCase));
 
         // the kinds that split now
         public HashSet<string> SplitKinds() => new HashSet<string>(Kinds.Where(k => Want(k.Split)).Select(k => k.Id));
@@ -544,7 +547,7 @@ namespace PrKit.Seeds
         public bool LiveSplitOn => liveSplitEntry?.Value ?? false;
         public int Port => portEntry?.Value ?? 16834;
 
-        public string SplitsLabel => (splitsEntry?.Value ?? DefaultSplits).Replace(",", " + ").Replace(EndChoice, EndChoiceLabel);
+        public string SplitsLabel => Splits.Replace(",", " + ").Replace(EndChoice, EndChoiceLabel);
 
         public void StepSplits(int dir)
         {

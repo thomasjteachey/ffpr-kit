@@ -95,7 +95,7 @@ static class RunChecks
         start.Finish();
         Eq(0, RunFile.From(start, "m", "1", "s", "", "").Items.Count, "what the seed starts with isn't a split");
         // names
-        Eq("career-day_a-b-c_1-02-03.run.json", RunFile.FileName("career-day", " a/b\\c ", 3723.9), "a file name");
+        Eq("some-mod_a-b-c_1-02-03.run.json", RunFile.FileName("some-mod", " a/b\\c ", 3723.9), "a file name");
         Eq("Dana", RunFile.LabelFor(@"C:\x\Dana.run.json"), "a label");
         Eq("bbold", RunFile.LabelFor("<b>bold\u202e.run.json"), "a label can't format or turn the text");
         Eq("run", RunFile.LabelFor(".run.json"), "a file with no name");
