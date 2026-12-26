@@ -322,6 +322,9 @@ namespace PrKit.Events
             Host.Reset();
             Host.Missing.Clear();
             Host.TestBattles = TestRun.Running;
+#if FF4_BUILD || FF5_BUILD
+            if (SnesEventWalker.OwnFights) Host.TestBattles = false;     // the request fights with the monsters' own HP
+#endif
             Host.Log = l => Kit.Info("[snesev] " + l);
 #if FF6_BUILD
             Host.PartyCharacters = () => Last.Management.UserDataManager.Instance()?.GetPartyMemberData()?.ToArray()

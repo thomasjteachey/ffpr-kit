@@ -913,18 +913,18 @@ class FrontEnd:
         return {"exits": out, "lands": {str(e): to for e, to in sorted(lands.items()) if to}} if cases else {"exits": out}
 
     @staticmethod
-    def packs(groups, parties, rare_odds=0):
-        """{battle: {formation, party}}: groups {battle: SNES formation}, PR party = formation + 1 where it exists.
+    def packs(groups, parties, rare_odds=0, party_of=lambda f: f + 1):
+        """{battle: {formation, party}}: groups {battle: SNES formation}, PR party = party_of(formation) where it exists.
         A group can be (formation, second formation): where the second is another, the row has it as "rare", fought
         rare_odds times in 256."""
         out = {}
         for b, group in groups.items():
             f, second = group if isinstance(group, tuple) else (group, group)
-            if parties is not None and f + 1 not in parties:
+            if parties is not None and party_of(f) not in parties:
                 continue
-            out[str(b)] = row = {"formation": f, "party": f + 1}
-            if second != f and (parties is None or second + 1 in parties):
-                row["rare"] = {"formation": second, "party": second + 1, "odds": rare_odds}
+            out[str(b)] = row = {"formation": f, "party": party_of(f)}
+            if second != f and (parties is None or party_of(second) in parties):
+                row["rare"] = {"formation": second, "party": party_of(second), "odds": rare_odds}
         return out
 
     def document(self, name, code, events, entries, dialog, items, packs, maps, owned, ops, warps, ways,
