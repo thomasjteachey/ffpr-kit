@@ -121,9 +121,7 @@ namespace PrKit
             portRead = true;
             try
             {
-                var dir = MagiciteDir.ImportDir;
-                if (!Directory.Exists(dir)) return;
-                var found = Directory.GetDirectories(dir).Where(x => File.Exists(Path.Combine(x, PackageFile))).OrderBy(x => x).ToArray();
+                var found = PortData.FoldersWith(PackageFile);
                 if (found.Length != 1)
                 {
                     if (found.Length > 1) Kit.Warn("[combat] several ports' " + PackageFile + ", none read: " + string.Join(", ", found.Select(Path.GetFileName)));

@@ -11,7 +11,7 @@ namespace PrKit.Ff6
     // casting Pearl Wind on itself moved all 50002 at once, where the SNES moves 9999.
     public static class SnesHpAmountCap
     {
-        public const int Max = BattleCalcRules.MaxValue;
+        public static int Max => BattleCalcRules.MaxValue;   // 9999, or the mod's own limit (HitLimit)
         public static int Applied;
         public static string Last = "";
         static Func<bool> enabled;

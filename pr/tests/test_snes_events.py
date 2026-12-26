@@ -481,11 +481,13 @@ class EventPorting(unittest.TestCase):
         self.assertEqual(answers("C1 B4 01 B2 01 1A 00 00 80 E8 FE"), ((2,), (5, 7)))
         import event_bindings as B
 
-        def placed(raw):
-            o = B.tile_object(self.program({0x10: raw}), 0x10, 5, 6, 25, 36, 9, 100, "x")
+        def placed(raw, doors=()):
+            o = B.tile_object(self.program({0x10: raw}), 0x10, 5, 6, 25, 36, 9, 100, "x", doors=doors)
             p = {q["name"]: q["value"] for q in o["properties"]}
             return p["object_type"], o["x"] // 16, o["y"] // 16 - 1, p.get("collision")
         self.assertEqual(placed("C1 B4 01 B2 01 1A 00 00 80 E8 FE"), (5, 25, 37, True))
+        # the wall that is also a way out: the scene opens it, and nothing of its own may block the way then
+        self.assertEqual(placed("C1 B4 01 B2 01 1A 00 00 80 E8 FE", {(5, 7)}), (5, 25, 37, False))
         self.assertEqual(placed("C0 B4 01 1A 00 00 80 E8 80 E9 FE"), (5, 25, 36, False))
         self.assertEqual(placed("80 E8 FE"), (2, 25, 36, None))
         self.assertEqual(answers("C0 B4 01 1A 00 00 80 E8 80 E9 FE"), ((0, 1, 2, 3), (5, 6)))      # any direction

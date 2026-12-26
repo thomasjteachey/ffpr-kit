@@ -28,7 +28,6 @@ EQUALS = ("＝", "=", "==")
 DIFFERS = ("≠", "!=", "<>")
 
 # what an effect is, for the audits: the commands that change what the player has or where the story is
-GIVES = {"GetItem", "TreasureBox"}
 PROGRESS = {"GetItem", "RemoveItem", "SetVehicle", "LoseVehicle", "Encount", "EncountBoss", "SetFlag", "ResetFlag",
             "ChangeMap", "UseItem", "AddCondition", "RemoveGil", "OrganizePartySlot", "ChangePartySlot", "GoToTitle"}
 # ... that change what the player has, who is in the party or what they must fight: never right twice

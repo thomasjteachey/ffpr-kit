@@ -197,13 +197,6 @@ namespace PrKit.Ff6
         // the party able to finish them: KO'd members back up, the statuses that stop a member acting or aiming removed,
         // HP full. Monsters that confuse or KO the whole party (Confusion on all, the members then beat each other) left
         // the test fight running with nobody able to land the last hit.
-        static readonly ConditionType[] Disabling =
-        {
-            ConditionType.UnableFight, ConditionType.Mineralization, ConditionType.SlowlyMineralization, ConditionType.Confusion,
-            ConditionType.Bersak, ConditionType.Sleep, ConditionType.Paralysis, ConditionType.Stop, ConditionType.Kappa,
-            ConditionType.Frog, ConditionType.Pig, ConditionType.Zombie, ConditionType.Blind, ConditionType.Doom, ConditionType.Manipulate,
-        };
-
         const int GiveUpAfter = 15;
         static IntPtr finishBattle;
         static int finishCalls;
@@ -231,14 +224,7 @@ namespace PrKit.Ff6
             if (party != null)
                 foreach (var u in party)
                 {
-                    var p = u?.BattleUnitDataInfo?.Parameter;
-                    if (p == null) continue;
-                    var has = new HashSet<ConditionType>();
-                    if (p.CurrentConditionList != null) foreach (var c in p.CurrentConditionList) if (c != null) has.Add((ConditionType)c.ConditionType);
-                    bool changed = false;
-                    foreach (var t in Disabling) if (has.Contains(t)) { cc.InterruptRemoveCondition(u, t); changed = true; }
-                    if (p.CurrentHP < p.ConfirmedMaxHp()) { p.CurrentHP = p.ConfirmedMaxHp(); changed = true; }
-                    if (changed) fit++;
+                    if (Harness.MakeFit(cc, u)) fit++;
                 }
             // the party had its chance (an auto party may only Defend, or the monsters keep confusing it): after
             // GiveUpAfter calls in one battle with enemies still up, they die the game's way (the endfight path)
@@ -312,7 +298,7 @@ namespace PrKit.Ff6
             bool all = on.Count > 1;
             string before = State(by, on);
             bool can = on.Any(m => client.IsUseAbility(ability, by.Id, m.Id, all));
-            bool cast = can && client.UseAbility(by.Id, ability, new Il2CppStructArray<int>(on.Select(m => m.Id).ToArray()));
+            bool cast = can && client.UseAbilityByValue(by.Id, ability, new Il2CppStructArray<int>(on.Select(m => m.Id).ToArray()), all);
             return $"menucast: {by.Name} casts ability {ability} on {string.Join(", ", on.Select(m => m.Name))}: usable {can}, cast {cast}; " +
                    $"before {before}; after {State(by, on)}";
 

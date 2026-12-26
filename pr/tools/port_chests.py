@@ -20,8 +20,9 @@ script (script_id 0, like every plain chest).
 A box fights the mod's formation as the mod has it (seed_party): a mod renumbers formations (its
 351 is vanilla's 465), so a formation's number alone names vanilla's fight there. An item chest
 the mod made a box gets a box script of its own (new_box: the PR's box script, its own entry in
-the map's script list). A chest the mod moved (the same event bit, its old spot empty in the
-mod) is its old spot's PR chest (moved_chests).
+the map's script list). Where the SNES keeps a place twice with the same chests and the PR does too, the
+PR's area says which copy is whose (settle_twins: Doma Castle and Cyan's dream of it). A chest the
+mod moved (the same event bit, its old spot empty in the mod) is its old spot's PR chest (moved_chests).
 """
 import glob
 import json
@@ -125,6 +126,15 @@ DUPLICATES = {70, 71, 97, 98, 99, 100, 101, 102, 103, 203, 284, 285}
 # five chests of Thamasa's unused pre-Leo map (343) onto the town's two maps (340 WoB, 344 WoR,
 # the same spots); the PR keeps them in its one Thamasa (Map_20270), matched to 343's
 MOVED_MAPS = {340: 343, 344: 343}
+# Doma Castle, the one place the SNES keeps twice with the same chests (one event bit, one spot, the same vanilla
+# contents) that the PR keeps apart too: which copy is whose, by the PR's area. By the doors, SNES 123 is the castle in
+# both worlds (the world maps enter 285, whose doors lead there) with its side room on 124, and 125/126 are Cyan's dream
+# (no way in or out but its events); the PR's castles are Map_20101 (World of Balance) and Map_20451 (World of Ruin),
+# its dream is Map_30851. Layout can't tell the copies apart: until 2026-12-26 the World of Ruin's castle had the
+# dream's chests and the dream had the castle's (a mod that changes only map 123's: vanilla's items in the World of Ruin)
+TWIN_AREAS = {123: "18", 124: "18", 126: "19"}   # area.csv: 18 Doma Castle, 19 Dreamscape - Doma Castle
+# a twin map's chest with no way to it: map 123 also holds the side room, but its door leads to 124's
+TWIN_UNREACHED = {(123, 33, 34)}
 _area_ids = None
 
 
@@ -636,7 +646,35 @@ def match_flags(vanilla, tol=8, changed=None):
         out[bit] = [e for e in instances[fl]
                     if owner.get((fl, e["file"])) == bit
                     or ((fl, e["file"]) not in owner and first.get(fl) == bit and where_ok(bit, e["file"]))]
-    return out
+    return settle_twins(out, vanilla, ents)
+
+
+def settle_twins(flags, vanilla, ents):
+    """match_flags' answer, with every copy of a twin map's chest (TWIN_AREAS) given to the SNES chest of its own place:
+    all the PR's copies of its flag in that area, whichever twin the layout gave them to, or none."""
+    groups, copies = defaultdict(list), defaultdict(list)
+    for k, c in vanilla.items():
+        if c["map"] in TWIN_AREAS:
+            groups[(c["bit"], c["x"], c["y"])].append(k)     # one chest: its event bit and spot
+    for e in ents:
+        if e["flag"] is not None and not e["battle"]:
+            copies[e["flag"]].append(e)
+    for keys in groups.values():
+        held = sorted({e["flag"] for k in keys for e in flags.get(k, [])})
+        for k in keys if held else ():
+            flags[k] = [] if k in TWIN_UNREACHED else [e for fl in held for e in copies[fl]
+                                                       if pr_area(e["file"]) == TWIN_AREAS[k[0]]]
+    return flags
+
+
+LEFTOVER = {}   # the porting profile's leftover_chests (port.py sets it for each port)
+
+
+def leftovers(bc, sources):
+    """A mod's chests with those it forgot on a map the SNES keeps twice (profile.leftover_chests: {chest: the chest whose
+    contents it takes}, both (map, x, y)) holding what the mod put in the copy it did change."""
+    return {k: dict(c, **{f: bc[sources[k]][f] for f in ("type", "contents", "formation") if f in bc[sources[k]]})
+            if k in sources else c for k, c in bc.items()}
 
 
 # Treasure flags no PR chest uses and no script reads (the PR's scripts read TreasureFlag2 up to 11 =
@@ -911,6 +949,10 @@ def port(van, mod, out_dir, log, tables=None, deleted_gifts=None):
     flags = match_flags(snes_chests(S.Rom(P.VANILLA_ROM)) if M.ITEM_OVERRIDES else vc, changed=changed_bits)
     split = split_flags(flags, vc, bc)
     moved = moved_chests(vc, bc, flags)
+    if LEFTOVER:
+        bc = leftovers(bc, LEFTOVER)
+        log(f"chests: {len(LEFTOVER)} the mod forgot take its other copy's contents ("
+            + ", ".join(f"{k} as {v}" for k, v in sorted(LEFTOVER.items())) + ")")
     porter_ = []
 
     def porter():

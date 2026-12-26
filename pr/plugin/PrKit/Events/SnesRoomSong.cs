@@ -126,7 +126,7 @@ namespace PrKit.Events
                 if (wanted == 0) audio.Stop(BgmChannel.Primary, 0f);
                 else if (tries == 0) Kit.Info($"[snesev] room song: PR bgm {wanted} (played {plays})");
                 // the field's own way to start a song: it loads the track, and says when it plays
-                bool done = wanted == 0 || (Object.FindObjectOfType<FieldMap>()?.fieldController?.PlayBgm(wanted, false) ?? false);
+                bool done = wanted == 0 || (FieldMaps.Controller?.PlayBgm(wanted, false) ?? false);
                 if (done || ++tries > Tries) wanted = -1;
             }
             catch (Exception e) { wanted = -1; Hooks.WarnOnce("snesev-room-song", e); }

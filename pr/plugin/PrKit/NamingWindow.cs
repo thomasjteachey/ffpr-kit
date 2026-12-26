@@ -30,13 +30,28 @@ namespace PrKit
 
         public static bool Observe_Prefix(InputDevice __instance) => !Hooks.IsA<InputDevice>(__instance) || !IsOpen;
 
+        static Popup Field()
+        {
+            Popup popup = null;
+            foreach (var p in UnityEngine.Object.FindObjectsOfType<Popup>())
+                if (p != null && p.gameObject.activeInHierarchy) popup = p;
+            return popup;
+        }
+
+        // a test that has no name to give takes the one the window offers (`press action` then confirms it)
+        internal static bool TakeOffered()
+        {
+            var popup = IsOpen ? Field() : null;
+            if (popup?.OnEndEdit == null) return false;
+            popup.OnEndEdit.Invoke(popup.DefaultText);
+            return true;
+        }
+
         // The harness's `naming`: the window takes its name from the keyboard's own Enter, which no harness key sends.
         internal static string Drive(string[] a)
         {
             if (!IsOpen) return "naming: closed";
-            Popup popup = null;
-            foreach (var p in UnityEngine.Object.FindObjectsOfType<Popup>())
-                if (p != null && p.gameObject.activeInHierarchy) popup = p;
+            var popup = Field();
             if (popup == null) return "naming: open, no name field";
             if (a.Length == 0) return $"naming: open, '{popup.DefaultText}'";
             string name = string.Join(" ", a);

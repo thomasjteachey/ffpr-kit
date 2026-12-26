@@ -571,7 +571,8 @@ namespace PrKit
                 "battle's own script (sc_b_...) runs, or an error if none does (the game would call that battle won at once)");
             Add("encount", Encount, "encount <party>: a random-encounter style battle");
             Add("log", _ => TakeLog(), "log: battle actions since the last log");
-            Add("keepalive", KeepAlive, "keepalive [on|off]: every living party member's HP and MP held at full in every battle " +
+            Add("keepalive", KeepAlive, "keepalive [on|fit|off]: every living party member's HP and MP held at full in every battle; fit: the " +
+                "fallen stand up again too, and what stops a member acting is cured, so a fight takes as long as the monsters' own HP does " +
                 "(any game; a sweep's fight ends by its finish step, not by a wipe); no args: the setting");
 #if !FF6_BUILD
             // FF VI's endfight is the AI host's (Ff6/HarnessBattle); elsewhere the game's own KO condition
@@ -900,24 +901,20 @@ namespace PrKit
                 if (warpSettled < 0) warpSettled = now;
                 if (now - warpSettled < 0.1f) return null;
             }
-            var ep = Object.FindObjectOfType<MainGame>()?.eventProcedure;
-            if (ep == null || map < 0) return "error: no event procedure or map";
-            var ld = new LoadData();
-            ld.NextMapData(map, point, (ViewType)0);
-            ep.EventGotoMap(ld, skipFade, false);
+            if (WarpNow(map, point, skipFade) is { } failed) return "error: " + failed;
             float waited = now - warpAsked;
             return $"warping to map {map} point {point}{(skipFade ? " (no fade)" : "")}" +
                    (note != "" ? note : waited > 0.4f ? $" (after {waited:0.0} s for the field to settle)" : "");
         }
 
         // the warp itself, at once (the walker waits for the field itself): null, or why not
-        internal static string WarpNow(int map, int point)
+        internal static string WarpNow(int map, int point, bool skipFade = true)
         {
             var ep = Object.FindObjectOfType<MainGame>()?.eventProcedure;
             if (ep == null || map < 0) return "no event procedure or map";
             var ld = new LoadData();
             ld.NextMapData(map, point, (ViewType)0);
-            ep.EventGotoMap(ld, true, false);
+            ep.EventGotoMap(ld, skipFade, false);
             return null;
         }
 
@@ -1718,12 +1715,39 @@ namespace PrKit
 
         // keepalive: a test's party doesn't wipe (a strong monster party against a test save's party: a sweep's Lose
         // flakes); checked every 15 frames, living members only (a KO stays a KO)
-        static bool keepAlive;
+        static bool keepAlive, keepFit;
+
+        // the statuses that stop a member acting or aiming, KO among them
+        static readonly Last.Defaine.ConditionType[] Disabling =
+        {
+            Last.Defaine.ConditionType.UnableFight, Last.Defaine.ConditionType.Mineralization, Last.Defaine.ConditionType.SlowlyMineralization,
+            Last.Defaine.ConditionType.Confusion, Last.Defaine.ConditionType.Bersak, Last.Defaine.ConditionType.Sleep,
+            Last.Defaine.ConditionType.Paralysis, Last.Defaine.ConditionType.Stop, Last.Defaine.ConditionType.Kappa,
+            Last.Defaine.ConditionType.Frog, Last.Defaine.ConditionType.Pig, Last.Defaine.ConditionType.Zombie,
+            Last.Defaine.ConditionType.Blind, Last.Defaine.ConditionType.Doom, Last.Defaine.ConditionType.Manipulate,
+        };
+
+        // a party member stood back up, those statuses cured and the HP full; whether anything changed
+        internal static bool MakeFit(BattleConditionController cc, BattlePlayerData u)
+        {
+            var p = u?.BattleUnitDataInfo?.Parameter;
+            if (p == null) return false;
+            var has = new HashSet<Last.Defaine.ConditionType>();
+            if (p.CurrentConditionList != null) foreach (var c in p.CurrentConditionList) if (c != null) has.Add((Last.Defaine.ConditionType)c.ConditionType);
+            bool changed = false;
+            foreach (var t in Disabling) if (has.Contains(t)) { cc.InterruptRemoveCondition(u, t); changed = true; }
+            if (p.CurrentHP < p.ConfirmedMaxHp()) { p.CurrentHP = p.ConfirmedMaxHp(); changed = true; }
+            return changed;
+        }
 
         static string KeepAlive(string[] a)
         {
-            if (a.Length > 0) keepAlive = a[0].Equals("on", StringComparison.OrdinalIgnoreCase);
-            return $"keepalive {(keepAlive ? "on" : "off")}";
+            if (a.Length > 0)
+            {
+                keepFit = a[0].Equals("fit", StringComparison.OrdinalIgnoreCase);
+                keepAlive = keepFit || a[0].Equals("on", StringComparison.OrdinalIgnoreCase);
+            }
+            return $"keepalive {(keepFit ? "fit" : keepAlive ? "on" : "off")}";
         }
 
         static void KeepAliveTick()
@@ -1731,9 +1755,12 @@ namespace PrKit
             if (!keepAlive || Time.frameCount % 15 != 0 || !InBattle) return;
             try
             {
+                // (a fallen fighter raised while the battle still sets its units up leaves it in phase InBattle for good)
+                var cc = keepFit && $"{Object.FindObjectOfType<BattleController>()?.stateMachine?.Current}" == "Play" ? BattlePlugManager.Instance().BattleConditionController : null;
                 foreach (var u in BattlePlugManager.Instance().GetPlayerUnits() ?? new BattlePlayerData[0])
                 {
                     var p = u?.BattleUnitDataInfo?.Parameter;
+                    if (cc != null) MakeFit(cc, u);
                     if (p == null || p.CurrentHP <= 0) continue;
                     p.CurrentHP = p.ConfirmedMaxHp();
                     p.CurrentMP = p.ConfirmedMaxMp();
@@ -1774,6 +1801,11 @@ namespace PrKit
             var ktw = Object.FindObjectOfType<Last.UI.KeyInput.TitleWindowController>();
             if (ktw != null) sb.Append($"; title window ({TitleState(ktw)})");
             else if (Object.FindObjectOfType<Last.UI.Touch.TitleWindowController>() != null) sb.Append("; title window");
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD
+            // the field's game over (a script's, not a lost battle's): its "continue" window
+            try { if (Last.Management.FieldGameOverPopupClient.Instance()?.IsOpen() == true) sb.Append("; game over window"); }
+            catch (Exception) { }
+#endif
             // (the title screen's battle manager throws from GetPlayerUnits: state must still answer there,
             // or a client waiting for "scene title" never sees it, 2026-11-20)
             try

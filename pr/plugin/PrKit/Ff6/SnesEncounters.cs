@@ -90,10 +90,9 @@ namespace PrKit.Ff6
             // Its one caller, FootMonitoring.ImmediatelyBeforeMoveingAction(entity), runs it once a step.
             var m = AccessTools.Method(typeof(FootMonitoring), "ImmediatelyBeforeMoveingAction");
             if (m == null) throw new MissingMethodException("FootMonitoring.ImmediatelyBeforeMoveingAction");
-            encountMonitor = AccessTools.Property(typeof(FootMonitoring), "encountMonitor");
             mapAccessor = AccessTools.Property(typeof(FootMonitoring), "mapAccessor");
-            if (encountMonitor == null || mapAccessor == null)
-                throw new MissingMemberException($"FootMonitoring.encountMonitor {encountMonitor != null}, mapAccessor {mapAccessor != null}");
+            if (RandomEncounterFrequency.EncountMonitor == null || mapAccessor == null)
+                throw new MissingMemberException($"FootMonitoring.encountMonitor {RandomEncounterFrequency.EncountMonitor != null}, mapAccessor {mapAccessor != null}");
             h.Patch(m, prefix: new HarmonyMethod(typeof(SnesEncounters), nameof(Step_Prefix)),
                        postfix: new HarmonyMethod(typeof(SnesEncounters), nameof(Step_Postfix)));
             // the party: the PR draws 1-1000 against its sets' cumulative weights (80/80/80/16 = 256),
@@ -133,10 +132,7 @@ namespace PrKit.Ff6
                      $"other maps {r.MeanSteps(r.MapRates[0]):0.#}{(r.RollRange < 256 || r.RollAdd > 0 ? $"; roll {r.RollAdd}-{r.RollAdd + r.RollRange - 1}" : "")})");
         }
 
-        static System.Reflection.PropertyInfo encountMonitor, mapAccessor;
-
-        static EncounterLot LotOf(FootMonitoring foot) =>
-            (encountMonitor?.GetValue(foot) as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)?.TryCast<EncounterLot>();
+        static System.Reflection.PropertyInfo mapAccessor;
 
         // the field (FieldController: the step caller's map accessor), kept while the step caller and
         // the map stay the same. A step used to look it up with FindObjectOfType<FieldMap>(), a search
@@ -193,7 +189,7 @@ namespace PrKit.Ff6
             long t0 = Mod.PerfStart();
             try
             {
-                var lot = LotOf(__instance);
+                var lot = RandomEncounterFrequency.LotOf(__instance);
                 if (lot == null || !lot.Enable || lot.IsReady()) return;   // no encounters here / one pending
                 int mapId = UserDataManager.Instance()?.CurrentMapId ?? 0;
                 var fc = FieldOf(__instance, mapId);
