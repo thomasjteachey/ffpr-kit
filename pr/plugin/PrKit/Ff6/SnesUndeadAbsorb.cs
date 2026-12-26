@@ -1,13 +1,18 @@
 using System;
 using HarmonyLib;
-using Last.Systems;
+using Last.Battle;
+using Last.Battle.Function;
+using Last.Data;
+using Last.Data.Master;
+using Last.Data.User;
 
 namespace PrKit.Ff6
 {
     // A heal on a target that is undead and absorbs the heal's element heals. The SNES flips heal and damage once for
-    // the undead (C2/0BAF) and once more for the absorbed element (C2/0BDF); the PR's recovery calculator flips for the
-    // undead alone (DamageLog.CheckUndead). BNW's White-D is undead and absorbs Holy: its own Holy Wind heals it on
-    // the SNES (seen in the emulator, 2026-12-24: 20000 HP to 29999) and hurt it in the port.
+    // the undead (C2/0BAF) and once more for the absorbed element (C2/0BDF). The PR flips for the undead alone, after a
+    // function's own Calc: FunctionBase.MainCalc -> DamageAggregater.CheckUndead -> BattleUtility.IsReverseRecovery (its
+    // one caller). BNW's White-D is undead and absorbs Holy: its own Holy Wind heals it on the SNES (seen in the
+    // emulator, 2026-12-24: 20000 HP to 29999) and hurt it in the port.
     public static class SnesUndeadAbsorb
     {
         const int Absorb = 4;   // ResistanceAttributeType
@@ -15,31 +20,38 @@ namespace PrKit.Ff6
         public static string Last = "";
         static Func<bool> enabled;
         static Action<string> log;
+        [ThreadStatic] static Ability current;   // the ability MainCalc is working out
 
         public static bool Apply(Harmony h, Func<bool> on, Action<string> info = null)
         {
             enabled = on;
             log = info;
-            return BattleCalcs.RegisterOverride(h, "undead absorbs the heal", Reflip);
+            bool main = Hooks.Patch(h, typeof(FunctionBase), "MainCalc", typeof(SnesUndeadAbsorb), prefix: nameof(Main_Prefix),
+                finalizer: nameof(Main_Finalizer),
+                args: new[] { typeof(CharacterParameterBase), typeof(CharacterParameterBase), typeof(Ability), typeof(OwnedItemData) });
+            return Hooks.Patch(h, typeof(BattleUtility), "IsReverseRecovery", typeof(SnesUndeadAbsorb), postfix: nameof(Reverse_Postfix),
+                args: new[] { typeof(CharacterParameterBase), typeof(CharacterParameterBase) }) && main;
         }
 
-        static CalcOverride? Reflip(BattleCalc calc)
+        public static void Main_Prefix(Ability __2) => current = __2;
+
+        public static void Main_Finalizer() => current = null;
+
+        public static void Reverse_Postfix(CharacterParameterBase __1, ref bool __result)
         {
-            if (enabled?.Invoke() != true || calc.Kind != CalcSite.RecoveryKind) return null;
-            if (calc.NativeHitType != HitType.Hit && calc.NativeHitType != HitType.Critical) return null;   // not flipped
+            if (!__result || current == null || __1 == null) return;
             try
             {
-                var target = calc.Provider?.target;
-                int element = calc.Provider?.ability?.AttributeId ?? 0;
-                if (target == null || element <= 0 || !target.IsUndead()) return null;
-                var resistance = target.ConfirmedResistanceAttributeList();
-                if (resistance == null || !resistance.TryGetValue(element, out int type) || type != Absorb) return null;
-                int value = Math.Abs(calc.Value);
-                Last = $"ability {calc.Provider.ability.Id}: the target is undead and absorbs element {element}: heals {value} (the PR: damage)";
+                if (enabled?.Invoke() != true) return;
+                int element = current.AttributeId;
+                if (element <= 0) return;
+                var resistance = __1.ConfirmedResistanceAttributeList();
+                if (resistance == null || !resistance.TryGetValue(element, out int type) || type != Absorb) return;
+                __result = false;
+                Last = $"ability {current.Id}: the target is undead and absorbs element {element}: still a heal";
                 if (Applied++ < 3) log?.Invoke(Last);
-                return new CalcOverride(value, HitType.Recovery);
             }
-            catch (Exception e) { Hooks.WarnOnce("SnesUndeadAbsorb", e); return null; }
+            catch (Exception e) { Hooks.WarnOnce("SnesUndeadAbsorb", e); }
         }
     }
 }
