@@ -180,9 +180,14 @@ namespace PrKit.Events
         public static (int X, int Y)? PlayerCell()
         {
             var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
-            if (fc?.player == null) return null;
+            return fc?.player == null ? null : CellOf(fc, fc.player.transform);
+        }
+
+        // the tilemap cell something on the field stands on
+        public static (int X, int Y) CellOf(Last.Map.FieldController fc, UnityEngine.Transform at)
+        {
             var (ox, oy) = Origin(fc);
-            var c = fc.ConvertWorldPositionToCellPosition(fc.player.transform.position);
+            var c = fc.ConvertWorldPositionToCellPosition(at.position);
             return (UnityEngine.Mathf.FloorToInt(c.x + 0.5f) + ox, UnityEngine.Mathf.FloorToInt(c.y + 0.5f) + oy);
         }
 

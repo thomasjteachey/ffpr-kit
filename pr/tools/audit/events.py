@@ -28,8 +28,11 @@ def _kit():
 def answered(seed, room):
     """[(kind, x, y, entry)] of one PR room row of the package: every SNES trigger and NPC the router answers there,
     through a PR object tied to it ("triggers") that can be on the field in this port, or by the party's cell ("steps":
-    a step trigger no object stands for)."""
-    return [(t[0], t[1], t[2], t[3]) for t in room.get("triggers", []) if True in seed.met(room["name"], t[6])] + \
+    a step trigger no object stands for). An object without an entity id (0) answers only as a door or a stand-in, which
+    the router knows by their cell."""
+    C = _kit().C
+    return [(t[0], t[1], t[2], t[3]) for t in room.get("triggers", [])
+            if True in seed.met(room["name"], t[6]) and (t[6] != 0 or t[7:] in ([C.PASS], [C.STAND_IN]))] + \
            [("tile", s[0], s[1], s[2]) for s in room.get("steps", [])]
 
 
