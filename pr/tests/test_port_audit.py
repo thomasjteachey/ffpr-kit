@@ -1022,6 +1022,13 @@ class LoadsAs(unittest.TestCase):
         g = walker.game_shape(["routed e6", "here 386 owned"])
         self.assertEqual(walker.against_snes(Seed(), g, {"trace": ["map 7 1 1"], "map": 7}, 386, set()), [])
 
+    def test_a_case_behind_a_screen_is_unplayed(self):
+        # a shop left open by the case before: the next ones never reach the field, which says nothing about them
+        self.assertTrue(walker.unplayed(["stuck on entering: no field map, no core runs", "absent"]))
+        self.assertTrue(walker.unplayed(["error the game is held in a battle"]))
+        self.assertFalse(walker.unplayed(["absent", "here 5 owned"]))
+        self.assertFalse(walker.unplayed(["stuck on entering: the VM's event, running at 00CEE9", "routed e8"]))
+
     def test_a_fight_event_is_held_to_its_own_rewards(self):
         """What the two games' fights drop and teach isn't the event's; a fight ended by force hides only what is missing."""
         class Seed:
@@ -1051,6 +1058,30 @@ class LoadsAs(unittest.TestCase):
         g = walker.game_shape(["routed npc", "gil -10000"])
         self.assertEqual(walker.against_snes(Seed(), g, rec, 281, set(), (), {"gil": 10000}), [])
         self.assertEqual(len(walker.against_snes(Seed(), g, rec, 281, set())), 1)
+
+    def test_what_a_shop_sold_is_no_reward(self):
+        class Seed:
+            pkg, dl = {"items": {"98": 27, "242": 176}}, {}
+        g = walker.game_shape(["routed npc"])
+        rec = {"trace": ["gil -147", "item 98 1"], "map": 152}
+        self.assertEqual(walker.against_snes(Seed(), g, rec, 152, set(), (), {"trades": True}), [])
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 152, set())), 2)
+        given = [("item", 242)]                                         # what the event itself gives still counts
+        self.assertEqual(len(walker.against_snes(Seed(), g, rec, 152, set(), given, {"trades": True})), 1)
+
+    def test_a_case_that_never_comes_up_is_not_played(self):
+        class Seed:
+            pkg = {"entries": {"9": {"cases": [[[[507, 0]], 266], [[[127, 1], [507, 0]], 291], [[[127, 1]], 3]]}}}
+
+        class Effects:
+            def __init__(self, n):
+                self.rewards, self.battles, self.warps, self.bits = [], [], [1] * n, []
+
+        class Ev:
+            effects = staticmethod(Effects)                             # (the higher event does more)
+        self.assertEqual(walker.target_event(Seed(), Ev(), 9), [266])
+        Seed.pkg["entries"]["9"]["cases"][0][0].append([12, 1])         # now the first case can be passed over
+        self.assertEqual(walker.target_event(Seed(), Ev(), 9), [291])
 
     def test_gear_that_comes_with_a_member_is_no_reward(self):
         class Seed:

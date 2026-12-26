@@ -232,9 +232,7 @@ def differences(seed, e, rec, vm, slots):
             if f is not None and b is not None and f not in mine:
                 out.append(("fights", "high", f"event battle {b}: the SNES fights formation {f}, the port "
                                               + (" or ".join(map(str, mine)) or "nothing")))
-    # an inn or a shop takes what the player chose to spend: the recorder's button presses, not the event
-    trade = any((ev.ops.get(c.op) or {}).get("prim") in ("inn", "shop") for x in ev.calls(e) for c in ev.cmds(x))
-    if not s["fights"] and not v["fights"] and not chancy and not trade and s.get("gil", 0) != v.get("gil", 0):
+    if not s["fights"] and not v["fights"] and not chancy and not ev.trades(e) and s.get("gil", 0) != v.get("gil", 0):
         out.append(("gil", "high", f"the SNES party's gil changes by {s.get('gil', 0)}, the port's by {v.get('gil', 0)}"))
     # the reward commands the port's run reached (their places in its record)
     reached = {int(t.split()[-1], 16) for t in vm["trace"] if t.startswith("unsupported") and " at " in t}

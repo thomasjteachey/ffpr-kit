@@ -120,8 +120,11 @@ def shown(seed, m, entry, cell=None):
 
 def target_event(seed, ev, entry):
     """[the event of a trigger's case list worth playing]: the one that does the most (rewards, fights, warps, flags).
-    A case list's first case is often only a line (a sealed weapon before its tablet): the finding is about the other."""
-    rows = [e for _c, e in (seed.pkg["entries"].get(str(entry)) or {}).get("cases", []) if e]
+    A case list's first case is often only a line (a sealed weapon before its tablet): the finding is about the other.
+    Not one a case before it always takes (that one asks for nothing this one doesn't): the list never gets there."""
+    cases = (seed.pkg["entries"].get(str(entry)) or {}).get("cases", [])
+    rows = [e for k, (conds, e) in enumerate(cases)
+            if e and not any(all(c in (conds or []) for c in before or []) for before, _e in cases[:k])]
 
     def weight(e):
         fx = ev.effects(e)
@@ -235,7 +238,7 @@ START = ["titlesettle",
          r"until \[snesev\] start: New Game on map \d+ 120 check logfile",
          "until done: 150 check snesev status every 2 repeat press action",
          r"until scene field; map \d+;(?!.*title window) 90 every 2 repeat press action",
-         "sleep 3", "skipmsg on", "keepalive on", "snesev walk base"]
+         "sleep 3", "skipmsg on", "keepalive on", "kitshops off", "snesev walk base"]
 FAIL = r"walk error|error: snesev|error: walk"
 
 
@@ -390,7 +393,7 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     (rewards_of): with a fight, the two records also hold what each game's fight dropped and taught, so there the
     event's rewards are looked for in the game's record instead of the two compared whole. case: what the walker
     was asked (its flags and gil the SNES run may not have had, the trigger's cell; swaps: the event changes the party;
-    chance: it goes by a draw, a monster in a chest or none)."""
+    chance: it goes by a draw, a monster in a chest or none; trades: it opens an inn or a shop)."""
     case = case or {}
     s = compare.shape(rec["trace"], False)
     if s["stuck"]:
@@ -407,7 +410,7 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     bag = {int(v) for v in items.values()}
     have = {c for c, n in g["items"].items() if n > 0 and (c in bag or not bag)}
     fought = s["fights"] or g["fights"]         # (what a fight drops and teaches isn't the event's)
-    if fought:
+    if fought or case.get("trades"):            # (nor what was bought in a shop)
         want = {int(items[str(v)]) for k, v in rewards if k == "item" and str(v) in items}
         have &= want
     if case.get("swaps"):           # (members who leave or join take their gear out of the count and bring it back)
@@ -425,7 +428,7 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
         if a != b:
             out.append(f"the SNES gives {a} {kind}(s), the game {b}")
     paid = case.get("gil") and g["gil"] < s.get("gil", 0) < 0
-    if not s["fights"] and not g["fights"] and s.get("gil", 0) != g["gil"] and not paid:
+    if not s["fights"] and not g["fights"] and s.get("gil", 0) != g["gil"] and not paid and not case.get("trades"):
         out.append(f"the SNES party's gil changes by {s.get('gil', 0)}, the game's by {g['gil']}")
     # the SNES names a map by the id it loads under (the package's loads_as)
     ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
@@ -464,6 +467,12 @@ def against_snes(seed, g, rec, home, reads, rewards=(), case=None):
     return out
 
 
+def unplayed(lines):
+    """Whether the game never got to the case, held by what the case before left (a battle the walker couldn't end, a
+    screen over the field): no record, the case is the next walk's."""
+    return any(x.startswith(("error the game is held", "stuck on entering: no field map")) for x in lines)
+
+
 def judge(seed, case, lines, records, reads):
     """("harmless" | "confirmed", why) for one case's record."""
     g = game_shape(lines)
@@ -489,7 +498,7 @@ def judge(seed, case, lines, records, reads):
             continue
         home = case["snes_map"]
         ev = Events(seed)
-        case = dict(case, swaps=bool(ev.effects(e).party), chance=ev.by_chance(e))
+        case = dict(case, swaps=bool(ev.effects(e).party), chance=ev.by_chance(e), trades=ev.trades(e))
         diffs = against_snes(seed, g, rec, home, reads, rewards_of(seed, e), case)
         if diffs is None:
             continue
@@ -793,8 +802,7 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         for log in logs:
             seen.update(read_log(log))
         reads = read_bits(port)
-        # (a case the game never played, held in a battle the walker couldn't end, has no record: the next walk's)
-        seen = {k: v for k, v in seen.items() if not (v and v[0].startswith("error the game is held"))}
+        seen = {k: v for k, v in seen.items() if not unplayed(v)}
         done = [(c, seen[c["id"]], *judge(port, c, seen[c["id"]], records, reads)) for c in todo if c["id"] in seen]
         again = [d for d in done if d[0]["content"] == ""]
         for key, rows in sorted(settle_rechecks(evidence, again).items()):
