@@ -4,7 +4,6 @@ using HarmonyLib;
 using Last.Data.Master;
 using Last.Defaine;
 using Last.Defaine.Audio;
-using Last.Defaine.Master;
 using Last.Management;
 using PrKit.Events;
 
@@ -71,8 +70,7 @@ namespace PrKit.Ff5
         // (the callback beeps on false, as for anything else that can't be used)
         static bool Use(string kind, int id, int group, Il2CppSystem.Action<bool> done)
         {
-            if (group <= 0 || !Held()) return true;
-            if (MasterManager.Instance?.GetData<FunctionGroup>(group)?.Function1Id != (int)FunctionType.ScriptExecution) return true;
+            if (!Held() || !ItemEvents.RunsScene(group)) return true;
             Refuse($"{kind} {id}");
             done?.Invoke(false);
             return false;

@@ -920,6 +920,21 @@ class FrontEnd:
                 out[str(m)] = mine
         return {"exits": out, "lands": {str(e): to for e, to in sorted(lands.items()) if to}} if cases else {"exits": out}
 
+    def world_arrivals(self, maps, added):
+        """{SNES world map: [[x, y, PR map id, point]]}: the arrival points of the PR's own world map (its first room; the
+        others are scenes' pictures of it), at the SNES cells they stand on, for the host's Teleport
+        (Events/WorldReturn.cs). maps: the package's; added: its added_points."""
+        out = {}
+        for m, room in maps.items():
+            r = next(iter(room.get("rooms", [])), {}) if self.g.is_world(int(m)) else {}
+            if r.get("id") is None or not r.get("name"):
+                continue
+            own = [(p["point"], p["x"], p["y"]) for p in added.get(str(r["id"]), []) if p["snes_map"] == int(m)]
+            rows = {(x - r["dx"], y - r["dy"], r["id"], pid) for pid, x, y in [*self.points(r["name"]), *own] if pid}
+            if rows:
+                out[m] = [list(row) for row in sorted(rows)]
+        return out
+
     @staticmethod
     def packs(groups, parties, rare_odds=0, party_of=lambda f: f + 1):
         """{battle: {formation, party}}: groups {battle: SNES formation}, PR party = party_of(formation) where it exists.

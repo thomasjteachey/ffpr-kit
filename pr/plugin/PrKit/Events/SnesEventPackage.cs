@@ -209,6 +209,22 @@ namespace PrKit.Events
         public readonly HashSet<int> ParentWarps = new HashSet<int>();
         public readonly Dictionary<int, (int PrMap, int Point, int SnesMap)> Parents = new Dictionary<int, (int, int, int)>();
 
+        // world map (SNES) -> its arrival points: the SNES cell each stands on, its PR map and point (WorldReturn)
+        public readonly Dictionary<int, List<(int X, int Y, int PrMap, int Point)>> WorldArrivals = new Dictionary<int, List<(int, int, int, int)>>();
+
+        // cells: how far from the spot it left an arrival point can be (further off, water or mountains can lie between)
+        const int ArrivalReach = 8;
+
+        // the arrival point for a party back at a world map's cell: the nearest to the tile below it (a door's own way
+        // out), null with none in reach
+        public (int PrMap, int Point)? WorldArrival(int snesMap, int x, int y)
+        {
+            if (!WorldArrivals.TryGetValue(snesMap, out var all) || all.Count == 0) return null;
+            int Off((int X, int Y, int PrMap, int Point) p) => Math.Abs(p.X - x) + Math.Abs(p.Y - (y + 1));
+            var at = all.OrderBy(Off).First();
+            return Off(at) <= ArrivalReach ? (at.PrMap, at.Point) : null;
+        }
+
         public bool TryWarp(int addr, int snesMap, out (int PrMap, int Point, int SnesMap) w)
         {
             if (ParentWarps.Contains(addr)) return Parents.TryGetValue(snesMap, out w);
@@ -417,6 +433,10 @@ namespace PrKit.Events
                         ways.Add(v.ValueKind == JsonValueKind.Number ? (int.MinValue / 2, int.MinValue / 2, v.GetInt32(), -1)
                             : (v[0].GetInt32(), v[1].GetInt32(), v[2].GetInt32(), v.GetArrayLength() > 3 ? v[3].GetInt32() : -1));
                 }
+            if (e.TryGetProperty("world_arrivals", out var wa))
+                foreach (var x in wa.EnumerateObject())
+                    p.WorldArrivals[int.Parse(x.Name)] = x.Value.EnumerateArray()
+                        .Select(v => (v[0].GetInt32(), v[1].GetInt32(), v[2].GetInt32(), v[3].GetInt32())).ToList();
             if (e.TryGetProperty("lands", out var la))
                 foreach (var x in la.EnumerateObject())
                     p.Lands[int.Parse(x.Name)] = x.Value.EnumerateArray().Select(v => v.GetInt32()).ToArray();

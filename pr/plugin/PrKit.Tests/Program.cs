@@ -45,6 +45,7 @@ static class Program
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
+        Test("where Teleport returns to on a world map, and its place in the save", WorldReturnSpot);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
         Test("event VM: an offer, a table by who is fit, amounts, words, a trigger's own writes", EventVmCommands);
         Test("event package: what the party must ride for a step trigger", EventPackageRiding);
@@ -472,6 +473,23 @@ static class Program
         Eq("72,76", To(73, null, 0, 72, 76), "the cell unknown");
         Eq("156", To(5, (0, 0), 0, 156, 210), "a package with maps only");
         Eq("", To(1, null, 0, 72), "no way known");
+    }
+
+    static void WorldReturnSpot()
+    {
+        using var pd = System.Text.Json.JsonDocument.Parse(
+            @"{""code"":"""",""entries"":{},""maps"":{},""world_arrivals"":{""0"":[[100,51,1,7],[104,50,1,8]],""1"":[[9,9,12,3]]}}");
+        var p = PrKit.Events.SnesEventPackage.Parse(pd.RootElement);
+        Eq((1, 7), p.WorldArrival(0, 100, 50), "the point below the door");
+        Eq((1, 8), p.WorldArrival(0, 104, 50), "the nearest point");
+        Eq(null, p.WorldArrival(1, 100, 50), "none in reach");
+        Eq(null, p.WorldArrival(2, 9, 9), "a world without points");
+
+        var a = new PrKit.Events.SnesEventState { Left = (1, 9, 8) };
+        var b = new PrKit.Events.SnesEventState();
+        if (!b.Deserialize(a.Serialize()) || b.Left != (1, 9, 8)) throw new Exception("the world spot was not kept in a save");
+        a.Left = null;
+        if (!b.Deserialize(a.Serialize()) || b.Left != null) throw new Exception("a save without a world spot kept the old one");
     }
 
     static void EventVmOwnClears()

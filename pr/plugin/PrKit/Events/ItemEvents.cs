@@ -87,6 +87,10 @@ namespace PrKit.Events
             return g != null ? mm.GetData<Last.Data.Master.Script>(g.Function1Value1) : null;
         }
 
+        // a menu use that leaves the menu for a scene on the field: the Tent, an item event, Teleport
+        internal static bool RunsScene(int functionGroup) => functionGroup > 0 &&
+            Last.Data.Master.MasterManager.Instance?.GetData<Last.Data.Master.FunctionGroup>(functionGroup)?.Function1Id == (int)Last.Defaine.Master.FunctionType.ScriptExecution;
+
         // the function group an item runs from the menu, or 0
         internal static int MenuFunctionOf(int content)
         {
