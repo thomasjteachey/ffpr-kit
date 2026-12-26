@@ -29,6 +29,14 @@ VANILLA_ROM = os.environ.get("FF6_VANILLA_ROM") or next(
      if os.path.exists(p)), os.path.join(ROOT, "..", "rom", "vanilla", ROM_NAME))
 
 
+def data_file(name):
+    """A data table tools read from pr/data: the host's own copy where it keeps one, else the one the kit ships
+    beside these tools (a mod repository that pins the kit as its submodule holds only its own data)."""
+    own = os.path.join(ROOT, "data", name)
+    kit = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", name))
+    return kit if not os.path.exists(own) and os.path.exists(kit) else own
+
+
 FILE_TAG = None   # a port's profile.file_tag (tools/port.py sets it for the port it runs)
 
 

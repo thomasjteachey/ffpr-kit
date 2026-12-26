@@ -252,10 +252,10 @@ def port(van, mod, tables, encounters, messages, out_dir, log, profile=None):
             row["boss"] = "0" if e in rand else "1"     # a placeholder: a boss when only events fight it
         mo.rows[pid] = row
         ch = set()
-        # undead (byte 18 bit 7): species bit 0 + the Undead flag (port_enemies' rule)
+        # undead (byte 18 bit 7): species bit 0 + the Undead flag; human (bit 4): species bit 1 (port_enemies' rules)
         undead = bool(raw[18] & 0x80)
-        sp = int(row["species"])
-        PT.setv(row, "species", sp | 1 if undead else sp & ~1, ch)
+        sp = int(row["species"]) & ~(1 | PT.HUMAN_SPECIES)
+        PT.setv(row, "species", sp | undead | (PT.HUMAN_SPECIES if raw[18] & 0x10 else 0), ch)
         gid = PT.flag_group_with(flag_groups, int(row["monster_flag_group_id"]), PT.UNDEAD_FLAG, undead, changed["monster_flag_group"])
         PT.setv(row, "monster_flag_group_id", gid, ch)
         # steals, drops
