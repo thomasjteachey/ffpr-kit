@@ -118,9 +118,9 @@ namespace PrKit.Events
         public readonly Queue<int> Answers = new Queue<int>();
         // the texts of the NPC whose case list started this run (SnesEventPackage.Entry.NpcList; SnesEventArg.NpcList)
         public int[] NpcList = Array.Empty<int>();
-        public Action<int> Began;             // an event begins, by its number: a trigger's, or one another event calls
         readonly Stack<Frame> stack = new Stack<Frame>();
         readonly HashSet<int> toggledOff = new HashSet<int>();   // objects a "toggle" action hid in this run
+        public Action<int> Began;             // an event begins, by its number: a trigger's, or one another event calls
         bool dark;                                               // a "fade_toggle" faded the screen out
         SnesEventWait wait;
         SnesEventInstr waitFor;

@@ -342,9 +342,9 @@ namespace PrKit.Events
             Host.Room = room;
             if (room == null && (SnesEventRouter.Current() ?? Package.ByPrMap(MapScripts.MapId)) is { } hit && hit.SnesMap == snesMap) Host.Room = hit.Pr;
             Vm = new SnesEventVm(Dialect, Package, State, Host) { SnesMap = snesMap, Rng = Host.Rng };
-            Vm.Began = Began;
             foreach (var a in answers) Vm.Answers.Enqueue(a);
             Vm.Trace.Echo = l => Kit.Info("[snesev] " + l);
+            Vm.Began = Began;
             Vm.Start(addr);
             if (Host.PositionMarks) Vm.Trace.Add("pos", "start " + Positions());
             finishing = true;
