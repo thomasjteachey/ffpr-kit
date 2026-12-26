@@ -887,7 +887,7 @@ namespace PrKit.Ff6
             if (actCounter && attacker != null && attacker.Pointer == actUser) flags |= 0x80;
             var p = me?.BattleUnitDataInfo?.Parameter;
             if (p != null && mpBefore.TryGetValue(me.UniqueId, out int mp) && p.CurrentMP < mp) flags |= 0x02;
-            // melee (a mod's AttkBackup, BNW c3 C3F577): physical and respecting the row. A Fight or Capture with
+            // melee (a mod's AttkBackup, c3 C3F577): physical and respecting the row. A Fight or Capture with
             // only long-range weapons (weapon.csv back_flag: no back-row halving) doesn't respect it: a ranged
             // hit never sets off a melee-only counter (FC 05 xx 01)
             if ((cmd == 0x00 || cmd == 0x06 || attack == 0xEE) && !LongRangeOnly(attacker)) flags |= 0x01;
