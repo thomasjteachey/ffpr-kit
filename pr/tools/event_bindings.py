@@ -696,13 +696,25 @@ def visibility_ops(t, items, always=(), untied_shown=True):
         if bit in always or (untied_shown and t.untied(bit)):
             continue
         cat, idx = t.flag(bit)
-        skip = "shown_%d" % eid
+        skip = "shown_%d_%03X" % (eid, bit)      # (an NPC may wait for two bits)
         ops += [T.op("Branch", i=[idx, 1, "@" + skip], s=[cat, T.EQ, "imm"],
                      comment="SNES map %d NPC %d: shown while bit %03X is set" % (snes_map, n, bit))]
         ops += t.puppet_ops([eid], [[T.op("Hide", kind=2)]])
         ops += [T.lab(skip)]
         hidden.append((eid, bit))
     return ops, hidden
+
+
+def idle_actors(objects, scripts):
+    """The entity ids of added NPC objects nobody needs: they have no script of their own, and none of the room's played
+    `scripts` names them (the scene they were added for stayed the PR's, with the PR's people)."""
+    named = {v for sc in scripts for m in sc["Mnemonics"] for v in m["operands"]["iValues"] if isinstance(v, int)}
+    out = set()
+    for o in objects:
+        props = {q["name"]: q["value"] for q in o["properties"]}
+        if not props.get("script_id") and props["entity_id"] not in named:
+            out.add(props["entity_id"])
+    return out
 
 
 class Routes:

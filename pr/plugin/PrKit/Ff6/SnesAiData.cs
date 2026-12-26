@@ -49,6 +49,8 @@ namespace PrKit.Ff6
         // SNES monsters whose formation change (F2) the fight's PR battle routine stages after their death (a mod's
         // Intangir: the PR brings in Intangir Z itself): at F2 the host lets the monster die the game's way
         public HashSet<int> FormationDeaths = new HashSet<int>();
+        // SNES sound cue -> PR sound effect, for the sounds a script plays (FA 09)
+        public Dictionary<int, int> Cues = new Dictionary<int, int>();
         // Current SNES formation -> requested SNES formation -> imported PR party layout.
         public Dictionary<int, Dictionary<int, int>> FormationChanges = new Dictionary<int, Dictionary<int, int>>();
         public HashSet<int> FormationFinalOnly = new HashSet<int>();
@@ -113,6 +115,7 @@ namespace PrKit.Ff6
             Ints(sai, "throws", d.Throws);
             Ints(sai, "commands", d.Commands);
             Ints(sai, "copies", d.Copies);
+            Ints(sai, "cues", d.Cues);
             if (sai.TryGetProperty("party_slots", out var ps))
                 foreach (var p in ps.EnumerateObject()) d.PartySlots[int.Parse(p.Name)] = p.Value.EnumerateArray().Select(x => x.GetInt32()).ToArray();
             if (sai.TryGetProperty("plugin", out var pl))

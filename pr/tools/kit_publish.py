@@ -127,7 +127,7 @@ def main():
     entries.append((os.path.join(R.PR, "data", "snes_chest_areas.json"), "pr/data/snes_chest_areas.json"))
     entries.append((os.path.join(R.PROJECT, "mods", "worlds-collide", "LICENSE.txt"), "pr/data/LICENSE-WorldsCollide.txt"))
     # SNES map -> PR map table with offsets (tools/snes_maps.py; ids and offsets only, no game data)
-    for f in ("snes_pr_maps.json", "snes_pr_maps_overrides.json"):
+    for f in ("snes_pr_maps.json", "snes_pr_maps_overrides.json", "snes_unused_maps.json"):
         entries.append((os.path.join(R.PR, "data", f), "pr/data/" + f))
     # SNES event -> PR map table for the event decoder/translator (tools/snes_events.py, event_translate.py;
     # learned from vanilla, no game data). a mod's own snes_event_*ted*.json go in its repo.

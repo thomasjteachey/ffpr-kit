@@ -196,7 +196,7 @@ def describe_rages(texts, tables, messages):
         return f"{round(100 * share)}%"
 
     changed, own, made = set(), 0, 0
-    for r in P.Table("ability"):
+    for r in tables.get("ability") or P.Table("ability"):
         if r["type_id"] != str(RAGE_ABILITY_TYPE):
             continue
         aid, mid = int(r["id"]), int(r["data_a"])

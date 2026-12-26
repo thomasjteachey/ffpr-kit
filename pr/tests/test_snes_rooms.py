@@ -94,9 +94,9 @@ class TilePlan(unittest.TestCase):
         self.props[2] = (0xF7, 0)                                    # tile 2: a wall
         self.cells = [[(self.WALL if t == 2 else self.FLOOR, 1 if t == 2 else 0) for t in row] for row in self.bg1]
 
-    def plan(self, x, y, tiles, writes=None):
+    def plan(self, x, y, tiles, writes=None, **kw):
         return self.R.tile_plan(self.cells, (0, 0), self.bg1, self.bg2, self.props, x, y, len(tiles), 1, bytes(tiles),
-                                writes=writes)
+                                writes=writes, **kw)
 
     def test_open_a_wall(self):
         p = self.plan(1, 1, [1])
@@ -111,10 +111,111 @@ class TilePlan(unittest.TestCase):
         p = self.plan(1, 1, [2], writes={(0, 1, 1): True})           # another event opens it: put back as loaded
         self.assertEqual(p["cells"], [(1, 1, (1, 1), 1)])
 
+    def test_a_part_the_remaster_left_out(self):
+        """A mod's room has a floor (tile 1, seen under other scenery there: BG2 5) where vanilla's empty tile is a floor nobody
+        gets to: the remaster drew nothing and made it a wall. It opens, with the floor's look rather than a hole."""
+        drawn = [[3, 1, 1, 1], *self.bg1[1:]], self.bg2
+        self.cells[0][0] = ((0, 0, 0, 0), 1)
+        self.bg1[0][0], self.bg2 = 3, [[5, 0, 0, 0], *self.bg2[1:]]
+        model = type("Model", (), {"collision": lambda *a: 0, "stack": lambda *a: (None, None)})
+        p = self.plan(0, 0, [1], drawn=drawn, model=model)
+        (px, py, src, attr), = p["cells"]
+        self.assertEqual((p["tag"], (px, py), self.cells[src[1]][src[0]][0], attr), ("passability", (0, 0), self.FLOOR, 0))
+        self.assertEqual(dict(p["why"]), {"bg1": 1})
+        # without what the remaster drew, there is nothing to tell the look by and nothing to open
+        self.assertEqual([(c[2], c[3]) for c in self.plan(0, 0, [1])["cells"]], [(None, None)])
+
+    def test_what_is_drawn_already(self):
+        """An entrance event's tiles that vanilla's map has, and the mod's doesn't: the remaster shows them."""
+        drawn = [row[:] for row in self.bg1], self.bg2
+        self.bg1[1][1] = 1
+        self.assertEqual(dict(self.plan(1, 1, [2], drawn=drawn)["why"]), {"unchanged": 1})
+        self.cells[1][1] = (self.FLOOR, 0)                            # (drawn as the mod's map loads)
+        self.assertEqual(self.plan(1, 1, [2])["tag"], "passability")
+
+    def test_a_closed_door_on_an_exit_is_floor(self):
+        """A door drawn where the map has an exit: a wall tile on the SNES like the wall before it, floor in the remaster."""
+        self.props[3] = (0xF7, 0)                                    # tile 3: a closed door
+        drawn = [row[:] for row in self.bg1], self.bg2
+        self.assertEqual([c[3] for c in self.plan(1, 1, [3], drawn=drawn)["cells"]], [None])
+        p = self.plan(1, 1, [3], drawn=drawn, exits={(1, 1)})
+        self.assertEqual((p["tag"], [c[3] for c in p["cells"]]), ("passability", [0]))
+
+    def test_the_fill_of_unseen_parts_is_no_look(self):
+        """The remaster fills what nobody sees with one black tile; the SNES map may have a room there."""
+        black = (("a", 9), 0, 0, 0)
+        for tile in (1, 1, 1, 4):                                    # (what borders the floor is seen)
+            self.cells.append([(black, 1)] * 4)
+            self.bg1.append([tile, 1, 1, 1])
+            self.bg2.append([0] * 4)
+        drawn = [row[:] for row in self.bg1], self.bg2
+        (_, _, src, _), = self.plan(1, 1, [4], drawn=drawn)["cells"]
+        self.assertIsNone(src)
+
     def test_layers(self):
         self.assertEqual(self.plan(1, 1 | 2 << 6, [1])["tag"], "bg3")
         self.assertEqual(self.R.stack_gids([{"name": "a", "firstgid": 10}], self.WALL), (0, 12, 0, 0))
         self.assertIsNone(self.R.stack_gids([{"name": "b", "firstgid": 1}], self.WALL))
+
+    def test_a_floor_in_a_room_made_for_a_scene(self):
+        """The remaster gives a room nobody walks in no collision at all: a patch that opens a floor there brings the layer."""
+        tm = {"tilesets": [], "width": 3, "height": 2, "layers": []}
+        coll = {"id": 6, "name": "CollisionGroup", "type": "group", "layers": []}
+        self.R._put_patch(tm, coll, {(0, 0): ((0, 0, 0, 0), 1)})
+        self.assertEqual(coll["layers"], [])                          # (another look only: nothing to open)
+        self.R._put_patch(tm, coll, {(1, 1): ((0, 0, 0, 0), 0)}, level="UpperObject")
+        layer, = coll["layers"]
+        self.assertEqual((layer["name"], layer["data"]), ("UpperCollision", [1, 1, 1, 1, 0, 1]))
+        self.R._put_patch(tm, coll, {(2, 1): ((0, 0, 0, 0), 0)})
+        self.assertEqual([lay["data"] for lay in coll["layers"]], [[1, 1, 1, 1, 0, 0]])
+
+
+class AtlasVariants(unittest.TestCase):
+    """One atlas name can be another image in each map group: a tile learned there never stands for this group's."""
+
+    def setUp(self):
+        import snes_rooms as R
+        self.R, self.was = R, R._variants
+        R._variants = {"castle": {"map_2": frozenset({253})}}
+
+    def tearDown(self):
+        self.R._variants = self.was
+
+    def test_names(self):
+        R = self.R
+        self.assertEqual(R._learned(("castle", 253), "map_2"), ("castle@map_2", 253))
+        for ref, group in ((("castle", 253), "map_1"), (("castle", 7), "map_2"), (("cave", 253), "map_2"), (0, "map_2")):
+            self.assertEqual(R._learned(ref, group), ref)
+        self.assertEqual(R._mine(("castle@map_2", 253), "map_2"), ("castle", 253))
+        self.assertIsNone(R._mine(("castle@map_2", 253), "map_1"), "a sword there, a chair here")
+        self.assertIsNone(R._mine(("castle", 253), "map_2"))
+        self.assertEqual(R._mine(("castle", 7), "map_2"), ("castle", 7))
+
+    def test_a_room_takes_its_own_groups_drawing(self):
+        def model(group):
+            m = self.R.Model.__new__(self.R.Model)
+            m.group, m.textures, m._mines = group, {"castle"}, {}
+            return m
+        chair, sword = (0, ("castle", 253), 0, 0), (0, ("castle@map_2", 253), 0, 0)
+        self.assertTrue(model("map_1").ok(chair) and model("map_2").ok(sword))
+        self.assertFalse(model("map_1").ok(sword) or model("map_2").ok(chair))
+        self.assertEqual(model("map_2").twin(sword[1]), ("castle", 253), "named as the group's rooms name it")
+
+    def test_same_drawing(self):
+        import numpy as np
+        tile = np.zeros((256, 4), np.uint8)
+        tile[:, 3], tile[::2, :3] = 255, 200
+        dim, other, hole = tile.copy(), tile.copy(), tile.copy()
+        dim[:, :3] = tile[:, :3] // 2 + 20
+        other[:, :3] = 0
+        other[:128, :3] = 200
+        hole[:64, 3] = 0
+        same = self.R._same_drawing
+        self.assertTrue(same(tile, tile) and same(tile, dim) and same(None, None))
+        self.assertFalse(same(tile, other) or same(tile, hole) or same(tile, None))
+        tip = tile.copy()
+        tip[20:, 3] = 0
+        self.assertTrue(same(tip, None) and same(None, tip), "a rail's last pixels")
 
 
 if __name__ == "__main__":
