@@ -27,6 +27,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ff5_battle_forms as BF  # noqa: E402
 import ff5_idmap as M5  # noqa: E402
 import ff5snes as F5  # noqa: E402
 import pr_chests as PC  # noqa: E402
@@ -367,19 +368,71 @@ class Port(SnesPort):
         self.log(f"monster: {len(t.changed)} rows")
 
     def port_formations(self):
-        """SNES battle i -> PR monster_party i + 1 (447 of 510 vanilla battles hold the same monsters;
-        the rest differ by monsters the id map doesn't pair)."""
+        """SNES battles -> their PR monster_party rows (the id map's party). A PR row holds the monsters a battle starts
+        with, as every vanilla one does; the members a SNES battle hides come in as hidden_forms says."""
         van, mod = self.van.formations(), self.mod.formations()
         t = self.mm.table("monster_party")
-        pid_of = lambda f: f.id + 1 if f.id + 1 in t.rows else None  # noqa: E731
+        party = self.idm.party
+        pid_of = lambda f: party(f.id) if party(f.id) in t.rows else None  # noqa: E731
+        self.hidden_forms(van, mod)
         # flee ($80 = can't run), AP, music: each through the conversion vanilla's pairs show
         self.port_rows("monster_party props", "monster_party", van, mod, pid_of,
                        [("can't run", lambda f: int(bool(f.props["flee"] & 0x80)), "not_escape", None),
                         ("ap", lambda f: f.props["ap"], "get_ap", "identity"),
                         ("music", lambda f: f.props["music"], "battle_bgm_asset_id", None)])
-        n = self.port_parties([(f"formation {v.id}", v.id + 1, [x for x in m.monsters if x is not None])
-                               for v, m in zip(van, mod) if v.monsters != m.monsters])
+        n = self.port_parties([(f"formation {v.id}", party(v.id), m.shown) for v, m in zip(van, mod) if v.shown != m.shown])
         self.log(f"monster_party: {n} formations")
+
+    BATTLE_SCRIPT_DIR = "Assets/GameAssets/Serial/Res/Battle/BattleScript"
+
+    def hidden_forms(self, van, mod):
+        """The mod's battles whose hidden members come in when a monster falls (ff5_battle_forms). One that hides what a
+        vanilla battle with a PR battle script hides (the last fight's Neo Exdeath) takes that party's row, script and
+        all. Another gets a party for each form and a script that brings them in one after another."""
+        t, monsters = self.mm.table("monster_party"), self.mm.table("monster")
+        staged = {tuple(v.hidden): v for v in van if v.hidden and int(t[self.idm.party(v.id)]["script_name"])}
+        done = self.report.setdefault("battle_forms", {})
+        for v, m in zip(van, mod):
+            pid = self.idm.party(v.id)
+            if not m.hidden or (v.shown, v.hidden) == (m.shown, m.hidden) or pid not in t.rows:
+                continue
+            forms = BF.chain(self.mod, m)
+            if len(forms) < 2:
+                continue            # they come in by a turn's script or not at all: the PR's own AI does without
+            ids = [[self.idm.monster(x) for x in f] for f in forms]
+            if any(None in f for f in ids):
+                self.skip(f"formation {m.id}: a later form has no PR row")
+                continue
+            like = staged.get(tuple(m.hidden))
+            if like is not None:
+                for col, value in t[self.idm.party(like.id)].items():
+                    if col != "id":
+                        t.set(pid, col, value)
+                holding, done[str(m.id)] = ids[:1], {"party": pid, "as": self.idm.party(like.id)}
+            elif any(len(f) != 1 for f in ids):
+                self.skip(f"formation {m.id}: a form of several monsters")
+                continue
+            else:
+                holding, done[str(m.id)] = ids[:-1], {"party": pid, "then": self.form_parties(pid, ids)}
+            for x in {x for f in holding for x in f}:
+                monsters.set(x, "monster_flag_group_id", BF.HOLDS_ON)
+
+    def form_parties(self, pid, forms):
+        """One PR party a form (one monster each, in the slot the HP check looks at) and the battle script that swaps
+        them. Returns the later forms' parties."""
+        t = self.mm.table("monster_party")
+        at = next(k for k in range(1, 10) if int(t[pid][f"monster{k}"]))
+        for part in ("", "_x_position", "_y_position", "_group"):
+            here, there = f"monster{at}{part}", f"monster{BF.FORM_SLOT}{part}"
+            a, b = t[pid][here], t[pid][there]
+            t.set(pid, here, b)
+            t.set(pid, there, a)
+        t.set(pid, f"monster{BF.FORM_SLOT}", forms[0][0])
+        later = [t.add({f"monster{BF.FORM_SLOT}": f[0]}, copy_of=pid) for f in forms[1:]]
+        doc = BF.script(f"sc_b_{self.name.lower()}_forms_{pid}", later, script_op)
+        self.mm.asset("battle_script", f"{self.BATTLE_SCRIPT_DIR}/{doc['Name']}.json", doc)
+        t.set(pid, "script_name", self.mm.table("script").add({"script_name": doc["Name"]}))
+        return later
 
     def port_shops(self):
         changed = []
@@ -658,7 +711,7 @@ class Port(SnesPort):
         chests, so they're matched by layout (kit pr_chests.align: each SNES map's offset against each PR map
         folder, voted by chests with the same contents; a box lands only on a box: the PR's scripted chests).
         A box's reward is its entity's content as for any chest; its battles are its script's Encount (the mod's
-        battles as port_formations ports them: battle i -> party i + 1)."""
+        battles as port_formations ports them: the id map's party)."""
         van = {c.index: c for c in self.van.chests()}
         mod = {c.index: c for c in self.mod.chests(self.chest_codes)}
         ents = PC.scan(self.gd.root)
@@ -718,7 +771,7 @@ class Port(SnesPort):
             want = {"content_id": 1, "content_num": k[1]} if k[0] == "gil" else {"content_id": k[1], "content_num": 1}
             if k == ("content", 0):
                 want["message_key"] = ""
-            parties = None if mpair is None else [mpair[0] + 1, 0 if mpair[1] == mpair[0] else mpair[1] + 1]
+            parties = None if mpair is None else [self.idm.party(mpair[0]), 0 if mpair[1] == mpair[0] else self.idm.party(mpair[1])]
             for e in found[i]:
                 if e["key"] != k:
                     edits.setdefault(e["file"], {})[e["obj"]] = dict(want)
@@ -1421,7 +1474,7 @@ class Port(SnesPort):
                          battle_groups=EV.battle_groups(mod), pr_ops=pr_ops, hosts=hosts,
                          dialog={**{str(i): r for i, r in self.dialog_rows().items()},
                                  **{str(i): {"text": t} for i, t in self.inn_lines.items()}},
-                         monsters=self.idm.monsters, **audio)
+                         monsters=self.idm.monsters, party_of=self.idm.party, **audio)
         if not pkg["owned"]:
             self.report["events"] = {"owned_maps": 0}
             self.log("events: the mod changes no event (nothing for the VM)")

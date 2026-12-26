@@ -155,6 +155,9 @@ namespace PrKit.Events
             // aside, then (the player named them in between) compared with Text; the same: Bits are written. The name
             // kept aside comes back.
             public (int Character, string Text)? Name;
+            // "ends": the last of these ops start a script of the remaster's own that takes over (its credits): the event ends
+            // with them, and nothing of the SNES's after them runs
+            public bool Ends;
             public int AfterWarp = -1; // run the PR instructions after this warp if the VM executes both commands
             public int[] StartingJobs = Array.Empty<int>();
             // fade the playing BGM, or the sounds, to this volume (0-1; sounds at 0 stop) over these seconds ("bgm_fade",
@@ -563,6 +566,7 @@ namespace PrKit.Events
                     Paid = offer.GetProperty("paid").GetInt32(), Poor = offer.GetProperty("poor").GetInt32(),
                     Free = offer.TryGetProperty("free", out var free) && free.ValueKind == JsonValueKind.True,
                 };
+            ops.Ends = v.TryGetProperty("ends", out var ends) && ends.ValueKind == JsonValueKind.True;
             if (v.TryGetProperty("name", out var name)) ops.Name = (name[0].GetInt32(), name[1].GetString() ?? "");
             return ops;
         }
