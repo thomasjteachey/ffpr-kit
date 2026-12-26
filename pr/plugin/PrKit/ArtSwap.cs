@@ -30,7 +30,10 @@ namespace PrKit
     // - sprites: the game asks ResourceManager for an address ("Assets/GameAssets/Serial/Res/Chara/
     //   Battle/BC_FF6_P001/Idle_00"); CheckCompleteAsset's postfix (as Magicite's) puts ours in
     //   completeAssetDic. Entries the game already holds are replaced on Load (the originals kept and
-    //   put back when a later Load no longer serves them).
+    //   put back when a later Load no longer serves them). A battle reads a character's frames by group, straight from
+    //   completeAssetDic, so ours go in again whenever the game asks for a group's keys (GroupKeysPost). A frame cut
+    //   from a bigger PNG gets a texture of its own here (OwnTexture), as the game's have: the battle's renderer draws
+    //   a sprite's whole texture (EntityMeshRenderer.SetupAtlasTexture looks at the rect of the game's atlases only).
     // - atlases: a field character's frames are one SpriteAtlas ("MO_FF6_P001"); GetSprite, GetSprites
     //   answer with our available frames. Live atlases also update sprites cached by field animations.
     // - keys: {group: {key: address}} the game doesn't have (a monster image of its own: a master row
@@ -103,6 +106,7 @@ namespace PrKit
             harmony = h;
             liveAtlas = trackLiveAtlas;
             Hooks.Patch(h, typeof(ResourceManager), "CheckCompleteAsset", typeof(ArtSwap), postfix: nameof(CheckCompletePost));
+            Hooks.Patch(h, typeof(Il2CppSystem.Asset.AssetBundlePathMatch), "GetAssetKeys", typeof(ArtSwap), postfix: nameof(GroupKeysPost));
             Hooks.Patch(h, typeof(SpriteAtlas), "GetSprite", typeof(ArtSwap), prefix: nameof(GetSpritePre),
                 postfix: liveAtlas == null ? null : nameof(GetSpritePost), args: new[] { typeof(string) });
             Hooks.Patch(h, typeof(SpriteAtlas), "GetSprites", typeof(ArtSwap), postfix: nameof(GetSpritesPost),
@@ -237,6 +241,14 @@ namespace PrKit
                 }
                 sprites = mergedSprites;
                 atlases = mergedAtlases;
+                groupAddresses.Clear();
+                foreach (var addr in sprites.Keys)
+                {
+                    var g = Path.GetFileName(Path.GetDirectoryName(addr));   // .../BC_FF6_P001/Idle_00: the group's name
+                    if (string.IsNullOrEmpty(g)) continue;
+                    if (!groupAddresses.TryGetValue(g, out var list)) groupAddresses[g] = list = new List<string>();
+                    list.Add(addr);
+                }
                 // textures no served entry uses any more go only when the base changes (a seed applied: no scene
                 // showing them); a named layer switched mid-scene (a costume) keeps them, since what's on screen may
                 // still draw the old sprite, and they're reused if that layer comes back.
@@ -244,7 +256,7 @@ namespace PrKit
                 if (layer.Name == "")
                 {
                     var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var e in AllEntries()) used.Add(Path.Combine(e.Folder ?? "", e.Png));
+                    foreach (var e in AllEntries()) { var file = Path.Combine(e.Folder ?? "", e.Png); used.Add(file); used.Add(CutKey(file, e.Rect)); }
                     foreach (var key in new List<string>(textures.Keys))
                         if (!used.Contains(key))
                         {
@@ -288,15 +300,7 @@ namespace PrKit
                             if (made != null) { dic[kv.Key] = made; replaced++; }
                             continue;
                         }
-                        if (!dic.ContainsKey(kv.Key)) continue;
-                        var spr = Make(kv.Key, kv.Value);
-                        if (spr == null) continue;
-                        var cur = dic[kv.Key];
-                        if (cur != null && cur.Pointer == spr.Pointer) continue;              // already this one
-                        bool curOurs = cur != null && (ours.Contains(cur.Pointer) || made.Contains(cur.Pointer));
-                        if (!originals.ContainsKey(kv.Key) && !curOurs) { originals[kv.Key] = cur; NoteGame(cur, kv.Key); }
-                        dic[kv.Key] = spr;
-                        replaced++;
+                        if (PutLoaded(dic, kv.Key, kv.Value)) replaced++;
                     }
                 }
                 var names = string.Join(", ", layers.ConvertAll(l => l.Name == "" ? "base" : l.Name));
@@ -308,6 +312,40 @@ namespace PrKit
             RefreshUiImages();
             Kit.Info($"{Tag} {Last}");
             return Last;
+        }
+
+        // an address the game holds: ours in its place (false: it was already, or it can't be made)
+        static bool PutLoaded(Il2CppSystem.Collections.Generic.Dictionary<string, Il2CppSystem.Object> dic, string address, Entry e)
+        {
+            var spr = Make(address, e);
+            if (spr == null) return false;
+            var cur = dic[address];
+            if (cur != null && cur.Pointer == spr.Pointer) return false;
+            bool curOurs = cur != null && (ours.Contains(cur.Pointer) || made.Contains(cur.Pointer));
+            if (!originals.ContainsKey(address) && !curOurs) { originals[address] = cur; NoteGame(cur, address); }
+            dic[address] = spr;
+            return true;
+        }
+
+        static readonly Dictionary<string, List<string>> groupAddresses = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        // The game goes through a group's keys: to load it, to see if it's loaded, and to read a character's battle frames
+        // (InstantiateManager.LoadPlayerMotions), which never asks CheckCompleteAsset.
+        static void GroupKeysPost(string groupName)
+        {
+            if (groupName == null || groupAddresses.Count == 0) return;
+            try
+            {
+                lock (gate)
+                {
+                    if (!groupAddresses.TryGetValue(groupName, out var list)) return;
+                    var dic = ResourceManager.Instance?.completeAssetDic;
+                    if (dic == null) return;
+                    foreach (var addr in list)
+                        if (dic.ContainsKey(addr) && sprites.TryGetValue(addr, out var e) && PutLoaded(dic, addr, e)) Served++;
+                }
+            }
+            catch (Exception ex) { Hooks.WarnOnce("art group keys", ex); }
         }
 
         // UI prefabs can keep a Sprite reference from before a seed is applied. The
@@ -759,6 +797,22 @@ namespace PrKit
             return en;
         }
 
+        static string CutKey(string file, Rect r) => $"{file}#{r.x},{r.y},{r.width},{r.height}";
+
+        // a sheet's part as a texture of its own (a sprite the game asks for by address)
+        static Texture2D OwnTexture(Texture2D sheet, string key, Rect r)
+        {
+            if (textures.TryGetValue(key, out var tex) && tex != null) return tex;
+            int w = (int)r.width, h = (int)r.height;
+            tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+                { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = sheet.name, hideFlags = HideFlags.HideAndDontSave };
+            tex.SetPixels(sheet.GetPixels((int)r.x, (int)r.y, w, h));
+            tex.Apply(false, false);
+            textures[key] = tex;
+            ownTextures.Add(tex.Pointer);
+            return tex;
+        }
+
         // the entry's Sprite (its PNG loaded once); null if the file can't be read
         static Sprite Make(string name, Entry e)
         {
@@ -778,6 +832,11 @@ namespace PrKit
                 }
                 // top-down rect in the file -> Unity's bottom-up
                 var r = new Rect(e.Rect.x, tex.height - e.Rect.y - e.Rect.height, e.Rect.width, e.Rect.height);
+                if ((r.width < tex.width || r.height < tex.height) && name.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
+                {
+                    tex = OwnTexture(tex, CutKey(file, e.Rect), r);
+                    r = new Rect(0, 0, tex.width, tex.height);
+                }
                 var spr = Sprite.Create(tex, r, e.Pivot, e.Ppu, 0, SpriteMeshType.FullRect, e.Border);
                 spr.name = Path.GetFileName(name);
                 spr.hideFlags = HideFlags.HideAndDontSave;

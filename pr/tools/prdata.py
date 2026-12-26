@@ -109,3 +109,20 @@ def messages(name="system", lang="en"):
 def strip_tags(text):
     import re
     return re.sub(r"<[^>]*>", "", text or "").strip()
+
+
+def gil_group(products, groups, amount):
+    """(group, new product row's id or None): the product group that stands for an amount of gil (one row, content 0, its
+    coefficient the gil), what SetGilTag and RemoveGil take; one is added to both tables' rows ({id: row}) when there
+    is none, past every product and product_group id."""
+    members = {}
+    for r in products.values():
+        members.setdefault(int(r["group_id"]), []).append(r)
+    for g, rows in sorted(members.items()):
+        if len(rows) == 1 and int(rows[0]["content_id"]) == 0 and int(rows[0]["coefficient"]) == amount:
+            return g, None
+    g, pid = 1 + max([*members, *groups]), 1 + max(products)
+    products[pid] = dict(products[min(products)], id=str(pid), content_id="0", group_id=str(g), coefficient=str(amount),
+                         purchase_limit="0")
+    groups[g] = dict(groups[min(groups)], id=str(g))
+    return g, pid

@@ -584,17 +584,22 @@ def resolved_conditions(t, conditions, named=None):
     return [(*flag_ref(t, c["flag"], named), c["value"]) for c in conditions]
 
 
-def patched(base, patches, named=None, arrivals=None):
+def patched(base, patches, named=None, arrivals=None, battle_rules=()):
     """A Translator subclass with a manifest's per-instruction patches ({SNES address: patch}) and shared arrivals
     ({(SNES map, x, y): (PR room, PointIn id)}). A patch: "before" / "after" (op specs around the instruction's own
-    ops), "replace" (op specs instead of them; [] = nothing), "match": "any" | "all" (a conditional's terms),
-    "payment": a literal-payment command for 85 (Translator.gil_payment_command)."""
+    ops), "replace" (op specs instead of them; [] = nothing), "match": "any" | "all" (a conditional's terms), "case":
+    a DE-E3 load's name (a test of the case word its event never loads: Translator.case_words),
+    "payment": a literal-payment command for 85 (Translator.gil_payment_command). `battle_rules`: the battle bits
+    whose PR rule the builder ends with the story (Routes.battle_scripts)."""
     by_off = {E.parse_addr(a): p for a, p in (patches or {}).items()}
     arrivals = dict(arrivals or {})
-    if not by_off and not arrivals:
+    if not by_off and not arrivals and not battle_rules:
         return base
 
     class Patched(base):
+        battle_rules_ended = base.battle_rules_ended | frozenset(battle_rules)
+        case_words = {**base.case_words, **{off: p["case"] for off, p in by_off.items() if "case" in p}}
+
         def condition_matches_any(self, ins):
             p = by_off.get(ins.off)
             if p is not None and "match" in p:
@@ -652,6 +657,30 @@ def trigger_object(px, py, eid, script_id, name):
             "properties": [{"name": k, "type": types[type(v)], "value": v} for k, v in vals.items()]}
 
 
+def examine_object(px, py, eid, script_id, name, underfoot=False):
+    """A PR thing to examine (object_type 5) at PR tile (px, py) running `script_id`: something the party faces, from
+    any side (the script asks for the direction itself), or with `underfoot` a spot of the floor they stand on."""
+    vals = {"accept_action_direction": 0 if underfoot else 15, "action_id": 2 if script_id else 0, "affected": True, "asset_id": 0,
+            "birdview_puppet": False, "collision": not underfoot, "confirm_landing": False, "direction": 0, "entity_id": eid,
+            "flight_altitude_ratio": 1, "front": False, "gimmick": underfoot, "interactive_icon_h_offset": 0,
+            "interactive_icon_type": 4, "interactive_icon_v_offset": -4 if underfoot else 0, "link_object_id": 0, "message_key": "",
+            "object_id": 0, "object_type": 5, "script_id": script_id, "se_id": 0, "talk_target_transportation_ids": "",
+            "target_transportation_ids": "", "visible_minimap": False}
+    types = {bool: "bool", int: "int", str: "string"}
+    return {"gid": 1001, "height": 16, "id": eid, "name": name, "rotation": 0, "type": "", "visible": True,
+            "width": 16, "x": px * 16, "y": (py + 1) * 16,
+            "properties": [{"name": k, "type": types[type(v)], "value": v} for k, v in vals.items()]}
+
+
+def tile_object(prog, entry, x, y, px, py, eid, script_id, name, mode="field"):
+    """The PR object for the event at `entry` of an SNES tile (x, y) drawn at PR tile (px, py): one to step on, or one
+    to examine where the event only answers the action button (event_translate.examined_spot)."""
+    spot = T.examined_spot(prog, entry, x, y, mode)
+    if spot is None:
+        return trigger_object(px, py, eid, script_id, name)
+    return examine_object(px + spot[0] - x, py + spot[1] - y, eid, script_id, name, underfoot=spot == (x, y))
+
+
 def visibility_ops(t, items, always=(), untied_shown=True):
     """Room load-script ops hiding added NPCs: `items` = [(SNES map, NPC, show bit or None, entity id)]. A None bit:
     an actor its scene shows (always hidden at first); else hidden while the bit's PR flag is clear. A bit of
@@ -687,6 +716,7 @@ class Routes:
         self.flags = {k: tuple(v) for k, v in self.doc.get("flags", {}).items()}
         self.entries = self.doc.get("entries", [])
         self.patches = self.doc.get("patches", {})
+        self.battle_rules = {r["bit"]: r["until"] for r in self.doc.get("battle_rules", [])}
         self.arrivals = {tuple(r["source"]): (r["target"]["room"], r["target"]["point_id"])
                          for r in self.doc.get("arrivals", [])}
         self.by_entry = {E.parse_addr(r["source"]["entry"]): r for r in self.entries}
@@ -709,10 +739,6 @@ class Routes:
                 for r in self.entries if "room" in r["decision"].get("target", {})
                 and kind in (None, r["source"].get("kind"))}
 
-    def examine(self):
-        """Tile entries started with the action button (an examined spot, not a step-on)."""
-        return {r["source"]["entry"] for r in self.entries if r["decision"].get("trigger") == "examine"}
-
     def retired(self):
         """Script-name prefixes earlier builds used for these entries (their registrations are removed)."""
         return tuple(p for r in self.entries for p in r["decision"].get("retire", []))
@@ -724,7 +750,13 @@ class Routes:
         patches = dict(self.patches)
         for a, p in ((decision or {}).get("patches") or {}).items():
             patches[a] = {**patches.get(a, {}), **p}
-        return patched(base, patches, self.flags, self.arrivals)
+        return patched(base, patches, self.flags, self.arrivals, self.battle_rules)
+
+    def battle_scripts(self, translator):
+        """[(name, script)]: the PR battle scripts whose rule ends once a story flag is set (`battle_rules`)."""
+        import port_native_bits
+        return [port_native_bits.rule_until(bit, flag_ref(translator, ref, self.flags))
+                for bit, ref in sorted(self.battle_rules.items())]
 
 
 def main(argv=None):

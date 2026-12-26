@@ -17,6 +17,14 @@
     "note": "World of Ruin: as the World of Balance"
    }
   ],
+  "5": [
+   {
+    "pr": "Map_40012",
+    "dx": 8,
+    "dy": -4,
+    "note": "the dark room scenes fade to: CC/D2F8's 6B 05 (8,7) and the PR's sc_e_0135 (Map_40012, point 1 at (16, 3)), the one scene of the pair with one such change on each side; eight PR scenes use it so"
+   }
+  ],
   "6": [
    {
     "pr": "Map_20170",
@@ -39,6 +47,14 @@
     "dx": 0,
     "dy": 0,
     "note": "2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 2 of the 2 SNES entities no pair placed; PR-side tiles 0.88, coverage 1.0, walk 1.0 over 25 cells"
+   }
+  ],
+  "13": [
+   {
+    "pr": "Map_40010",
+    "dx": 1,
+    "dy": -1,
+    "note": "CA/4F3A's 6B 0D (15,7) and the PR's sc_e_0607_5 (point 1 at (16, 6)): the Floating Continent's fall, the change before the two last lines and the world map"
    }
   ],
   "19": [
@@ -115,6 +131,14 @@
     "dx": 0,
     "dy": 0,
     "note": "2026-11-21: a mod's event spots no pair placed; 4 of 4 spots, tiles 0.83/0.58, coverage 1.0"
+   }
+  ],
+  "120": [
+   {
+    "pr": "Map_20100",
+    "dx": 0,
+    "dy": 0,
+    "note": "Doma Castle in the scenes of its poisoning: map 121's layouts and graphics (9, 10), a map of its own only for the events; the tiles alone paired it with the castle of Cyan's dream"
    }
   ],
   "126": [
@@ -335,6 +359,14 @@
     "dx": 6,
     "dy": 0,
     "note": "Lonely Island fishing shore: both exits return to the island exterior, with 97% agreeing walkable cells at (+6,0)."
+   }
+  ],
+  "399": [
+   {
+    "pr": "Map_20310",
+    "dx": 22,
+    "dy": 0,
+    "note": "Lonely Island's northern cliff (CA/54BA and the PR's sc_e_0628): the three exit tiles (5-7,31) are the PR's (27-29,31), the walk-in (8,29) its one point (30,29); the PR drew more sea to the west"
    }
   ],
   "400": [
