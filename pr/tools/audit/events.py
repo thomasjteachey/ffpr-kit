@@ -184,8 +184,15 @@ class Events:
 
     def by_chance(self, e):
         """Whether event e, or one it calls, goes one way or another by a random draw."""
-        return any((self.ops.get(c.op) or {}).get("prim") in ("random_skip", "random_jump")
-                   for x in self.calls(e) for c in self.cmds(x))
+        return self._uses(e, "random_skip", "random_jump")
+
+    def trades(self, e):
+        """Whether event e, or one it calls, opens an inn or a shop: what is bought there is the player's choice (in a
+        recording, its button presses), not the event's."""
+        return self._uses(e, "inn", "shop")
+
+    def _uses(self, e, *prims):
+        return any((self.ops.get(c.op) or {}).get("prim") in prims for x in self.calls(e) for c in self.cmds(x))
 
     def bytes_of(self, e):
         """Event e's own bytes in the package's code."""
