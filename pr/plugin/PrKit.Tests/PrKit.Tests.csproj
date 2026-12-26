@@ -31,6 +31,12 @@
     <Compile Include="..\PrKit\Ff6\*.cs" />
     <!-- the seed screens' flag strings (the rest of PrKit/Seeds needs the game) -->
     <Compile Include="..\PrKit\Seeds\Flags.cs" />
+    <Compile Include="..\PrKit\Multiworld\*.cs" />
+    <!-- a seed run's clock, LiveSplit client, tracker server and race files -->
+    <Compile Include="..\PrKit\Seeds\RunClock.cs" />
+    <Compile Include="..\PrKit\Seeds\LiveSplitClient.cs" />
+    <Compile Include="..\PrKit\Seeds\TrackerServer.cs" />
+    <Compile Include="..\PrKit\Seeds\RunRace.cs" />
     <!-- FF V's game-free rules (the rest of PrKit/Ff5 needs FF V's game types) -->
     <Compile Include="..\PrKit\Ff5\OriginalAtbRules.cs" />
     <Compile Include="..\PrKit\Ff5\ReequipRules.cs" />

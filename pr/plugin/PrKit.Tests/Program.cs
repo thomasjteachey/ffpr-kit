@@ -44,12 +44,27 @@ static class Program
         Test("SNES ATB: a mod's Speed Balance, Quickfill, time held for actions", AtbOwn);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
+        Test("Track: an untaken check shows its neutral name, never its reward", TrackChecks.Hidden);
+        Test("Track: taken by the record, by a story bit, or not known", TrackChecks.Taken);
+        Test("Track: in reach, blocked by what, or no rule", TrackChecks.Reachable);
+        Test("Track: the way to a check in words, and the In Reach page", TrackChecks.WaysInWords);
+        Test("Track: the record's text, and a save without one", TrackChecks.RecordText);
+        Test("Track: a hint is shown once it is heard, and kept with the save", TrackChecks.Hints);
+        Test("Track: the reward command and the line shown tell the record", TrackChecks.RewardCommand);
+        Test("Track: chests by their treasure flags, and every address", TrackChecks.Chests);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
         Test("event VM: an offer, a table by who is fit, amounts, words, a trigger's own writes", EventVmCommands);
+        Test("event VM: tells which events begin", EventVmBegan);
         Test("event package: what the party must ride for a step trigger", EventPackageRiding);
         Test("event package: a battle group's second formation", EventPackageRareBattle);
         Test("event package: the SNES map a door leads to, by its cell and the story", EventPackageLeadsTo);
+        Test("seed runs: the clock, its record and how it ends", RunChecks.Clock);
+        Test("seed runs: LiveSplit against a stand-in server", RunChecks.LiveSplit);
+        Test("seed runs: the tracker's web server and overlay", RunChecks.Tracker);
+        Test("seed runs: a run file, and which seed it fits", RunChecks.RaceFiles);
+        Test("seed runs: broken, huge and hostile run files", RunChecks.BrokenRaceFiles);
+        Test("seed runs: ahead or behind a friend's run", RunChecks.RaceGaps);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
@@ -63,6 +78,13 @@ static class Program
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
         Test("a port's reward rules: multiplied, capped, absent", PortRewardRules);
         Test("seed options: a typed value's spelling", FlagSpelling);
+        Test("multiworld: addresses, items by index", MultiworldChecks.Protocol);
+        Test("multiworld: the client against a room's server", MultiworldChecks.Client);
+        Test("multiworld: what a slot holds, read for a generator", MultiworldChecks.SlotReader);
+        Test("multiworld: joining a room by its server and slot", MultiworldChecks.Join);
+        Test("multiworld: a port's places (taken, closed, given by the plugin) and a save's record", MultiworldChecks.Room_Places);
+        Test("multiworld: a session (offline checks, busy game, older save, goal)", MultiworldChecks.Session);
+        Test("multiworld: the web host's room page", MultiworldChecks.WebRoom);
         Test("battle ledger: the ring keeps the newest rows", LedgerChecks.Ring);
         Test("battle ledger: CSV cells, columns and notes", LedgerChecks.Csv);
         Test("bug report: zip names, the file plan, a log's tail", LedgerChecks.BundlePlan);
@@ -516,6 +538,27 @@ static class Program
         }
         public int CaseWord(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => 0;
         public int? Quantity(PrKit.Events.SnesEventVm vm, string name) => Values.TryGetValue(name, out int v) ? v : null;
+    }
+
+    // event 1 (at 0) calls event 2 (at 4); a trigger's case at 100 runs event 1
+    static void EventVmBegan()
+    {
+        using var dd = System.Text.Json.JsonDocument.Parse("""
+            {"game": "t", "bit_count": 256, "word_count": 1, "ops": {
+              "CD": {"name": "call", "prim": "call", "size": 3, "args": [["event", "e"]]},
+              "FF": {"name": "end", "prim": "return", "size": 1, "args": []}}}
+            """);
+        using var pd = System.Text.Json.JsonDocument.Parse(
+            "{\"code\": \"" + Convert.ToBase64String(Convert.FromHexString("CD0200FFFF")) + "\", \"events\": [0, 0, 4], " +
+            "\"entries\": {\"100\": {\"cases\": [[[], 1]]}}}");
+        var d = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+        var vm = new PrKit.Events.SnesEventVm(d, PrKit.Events.SnesEventPackage.Parse(pd.RootElement),
+                                              new PrKit.Events.SnesEventState(d.BitCount, d.WordCount), new TableHost());
+        var began = new List<int>();
+        vm.Began = began.Add;
+        vm.Start(100);
+        for (int i = 0; i < 20 && vm.Running; i++) vm.Tick();
+        Eq("1 2", string.Join(" ", began), "the trigger's event, then the one it calls");
     }
 
     static void EventVmCommands()
