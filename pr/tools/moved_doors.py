@@ -474,7 +474,9 @@ class MovedDoors:
             sc = self.load(name)
             PS.hook(sc, 1, "in_no_version", [PS.op("ResetFlag", i=[i], s=[c]) for c, i in sorted(self.used)])
             PS.save(sc, out)
-            written.add(PS.rel(name))
+            group, stem = PS.rel(name).rsplit(".", 1)[0].split("/", 1)
+            R.add_keys(out, group, "room_clones", [("/".join(stem.split("/")[-2:]), stem)])
+            written |= {PS.rel(name), f"{group}/keys/room_clones.json"}
         return written
 
 

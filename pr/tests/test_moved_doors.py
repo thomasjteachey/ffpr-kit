@@ -132,6 +132,15 @@ class Doors(unittest.TestCase):
         for to, story in self.leads(75, (22, 14)).values():
             self.assertEqual(("Map_20010", 1, 0), (to, story[self.c.doors.bits[32]], story[self.c.doors.bits[20]]))
 
+    def test_the_game_is_told_of_every_file(self):
+        """Magicite serves only the files its folder's keys name: another one is written for nothing."""
+        named, files = set(), {f for f in self.files if "/keys/" not in f and not f.startswith("master/")}
+        for f in self.files - files:
+            if "/keys/" in f:
+                with open(os.path.join(self.tmp.name, *f.split("/")), encoding="utf-8") as k:
+                    named |= {f"{f.split('/')[0]}/{v}" for v in json.load(k)["values"]}
+        self.assertEqual(set(), {f for f in files if f.rsplit(".", 1)[0] not in named})
+
     def test_the_world_maps_forget_the_version(self):
         import pr_script as PS
         import script_machine as SMC
