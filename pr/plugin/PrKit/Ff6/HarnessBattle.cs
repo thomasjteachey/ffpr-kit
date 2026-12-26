@@ -312,7 +312,7 @@ namespace PrKit.Ff6
             bool all = on.Count > 1;
             string before = State(by, on);
             bool can = on.Any(m => client.IsUseAbility(ability, by.Id, m.Id, all));
-            bool cast = can && client.UseAbility(by.Id, ability, new Il2CppStructArray<int>(on.Select(m => m.Id).ToArray()));
+            bool cast = can && client.UseAbilityByValue(by.Id, ability, new Il2CppStructArray<int>(on.Select(m => m.Id).ToArray()), all);
             return $"menucast: {by.Name} casts ability {ability} on {string.Join(", ", on.Select(m => m.Name))}: usable {can}, cast {cast}; " +
                    $"before {before}; after {State(by, on)}";
 

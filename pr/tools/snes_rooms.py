@@ -1329,6 +1329,11 @@ def _tilelayer(src, rows):
     return out
 
 
+def is_doorway(obj):
+    """An arrival point or a door (object_type 0, 3): by its type, the world maps' have Japanese names."""
+    return any(p.get("name") == "object_type" and p.get("value") in (0, 3) for p in obj.get("properties") or [])
+
+
 def object_layer(map_dir):
     """The entity layer a PR map keeps its doors and arrivals on (GroundObject, UpperObject or
     BottomObject: the level its rooms are walked on), else the one matching its collision layer."""
@@ -1342,7 +1347,7 @@ def object_layer(map_dir):
             for lay in ls:
                 if lay.get("type") == "objectgroup":
                     for o in lay.get("objects") or []:
-                        if o.get("name") in ("GotoMap", "PointIn"):
+                        if is_doorway(o):
                             counts[lay.get("name")] += 1
                 walk(lay.get("layers", []))
         walk(d.get("layers", []))

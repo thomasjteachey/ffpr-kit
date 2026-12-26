@@ -52,7 +52,7 @@ namespace PrKit.Ff6
             Harness.Register("storyparties", StoryParties, "storyparties [ACTIVE SLOT1 SLOT2 SLOT3]: stage or inspect the three party slots. " +
                 "Use comma-separated status IDs, with b for back row (e.g. 7,3b)");
             Harness.Register("cores", _ => Cores(false), "cores: every interpreter core running a script: its address and instruction");
-            Harness.Register("fieldcell", FieldCell, "fieldcell <x> <y>: position the private fixture in the current room");
+            Harness.Register("fieldcell", FieldCell, "fieldcell <x> <y>: position the private fixture in the current room; the cell counts from the corner of the room's map range (object type 27), not the tilemap's");
             Harness.Register("fieldnpc", FieldNpc, "fieldnpc <script> [dx dy]: inspect an NPC or position the private fixture one cell away");
             // a scene that hangs fails its test, but the game goes on: the interpreter's own ExitAll ends every core
             Harness.Register("endscript", _ =>

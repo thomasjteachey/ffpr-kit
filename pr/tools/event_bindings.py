@@ -657,11 +657,12 @@ def trigger_object(px, py, eid, script_id, name):
             "properties": [{"name": k, "type": types[type(v)], "value": v} for k, v in vals.items()]}
 
 
-def examine_object(px, py, eid, script_id, name, underfoot=False):
+def examine_object(px, py, eid, script_id, name, underfoot=False, doorway=False):
     """A PR thing to examine (object_type 5) at PR tile (px, py) running `script_id`: something the party faces, from
-    any side (the script asks for the direction itself), or with `underfoot` a spot of the floor they stand on."""
+    any side (the script asks for the direction itself), or with `underfoot` a spot of the floor they stand on.
+    With `doorway` the party can walk onto it once the wall there opens: the ground alone blocks it until then."""
     vals = {"accept_action_direction": 0 if underfoot else 15, "action_id": 2 if script_id else 0, "affected": True, "asset_id": 0,
-            "birdview_puppet": False, "collision": not underfoot, "confirm_landing": False, "direction": 0, "entity_id": eid,
+            "birdview_puppet": False, "collision": not (underfoot or doorway), "confirm_landing": False, "direction": 0, "entity_id": eid,
             "flight_altitude_ratio": 1, "front": False, "gimmick": underfoot, "interactive_icon_h_offset": 0,
             "interactive_icon_type": 4, "interactive_icon_v_offset": -4 if underfoot else 0, "link_object_id": 0, "message_key": "",
             "object_id": 0, "object_type": 5, "script_id": script_id, "se_id": 0, "talk_target_transportation_ids": "",
@@ -672,13 +673,15 @@ def examine_object(px, py, eid, script_id, name, underfoot=False):
             "properties": [{"name": k, "type": types[type(v)], "value": v} for k, v in vals.items()]}
 
 
-def tile_object(prog, entry, x, y, px, py, eid, script_id, name, mode="field"):
+def tile_object(prog, entry, x, y, px, py, eid, script_id, name, mode="field", doors=()):
     """The PR object for the event at `entry` of an SNES tile (x, y) drawn at PR tile (px, py): one to step on, or one
-    to examine where the event only answers the action button (event_translate.examined_spot)."""
+    to examine where the event only answers the action button (event_translate.examined_spot). `doors`: the map's exit
+    tiles; a wall examined there is one the scene opens."""
     spot = T.examined_spot(prog, entry, x, y, mode)
     if spot is None:
         return trigger_object(px, py, eid, script_id, name)
-    return examine_object(px + spot[0] - x, py + spot[1] - y, eid, script_id, name, underfoot=spot == (x, y))
+    return examine_object(px + spot[0] - x, py + spot[1] - y, eid, script_id, name, underfoot=spot == (x, y),
+                          doorway=spot in doors)
 
 
 def visibility_ops(t, items, always=(), untied_shown=True):

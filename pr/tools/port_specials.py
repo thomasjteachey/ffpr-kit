@@ -94,11 +94,28 @@ def pr_specials():
     return out
 
 
+SPECIAL = 0xEF    # an AI script's "the monster's special attack"
+
+
+def moved_bosses(van, mod):
+    """The vanilla bosses a mod put at a new number past the vanilla table, by their AI script to the letter, when it uses
+    their special: they keep the PR's own routine (port_monster_ext), whose script names the special of the old number."""
+    if not S.extended(mod, "monsters"):
+        return set()
+    import port_monster_ext
+    import snes_ai
+    rows = P.Table("monster")
+    theirs = [script for script in (snes_ai.script(mod, e) for e in port_monster_ext.new_monsters(mod))
+              if any(SPECIAL in args for part in script for name, args in part if name in ("attack", "random"))]
+    return {j for j in range(384) if rows.rows.get(j + 1, {}).get("boss") == "1" and snes_ai.script(van, j) in theirs}
+
+
 def plan(van, mod):
     """{SNES monster e: PR ability carrying its mod special}, plus what to write:
     (owner, {ability: (template ability, the mod byte, [monsters])}). An ability shared by monsters
-    the mod treats alike is rebuilt in place; otherwise each mod byte that changed gets its own copy
-    (COPY_BASE + n, in a fixed order) and the shared one stays the PR's. When a rebuilt ability
+    the mod treats alike is rebuilt in place, unless a boss moved to another number still uses it (moved_bosses);
+    otherwise each mod byte that changed gets its own copy (COPY_BASE + n, in a fixed order) and the shared one
+    stays the PR's. When a rebuilt ability
     has multiple SNES names, each name after the first gets a further copy of the same effect."""
     key = (id(van), id(mod))
     if key in _PLANS:
@@ -112,7 +129,8 @@ def plan(van, mod):
     for e, a in specials.items():
         sharers.setdefault(a, []).append(e)
     owner, writes, n = dict(specials), {}, 0
-    for a in sorted(sharers):
+    kept = {specials[j] for j in moved_bosses(van, mod) if j in specials}
+    for a in sorted(sharers, key=lambda a: (a in kept, a)):
         es = sorted(sharers[a])
         changed = {}
         for e in es:
@@ -124,7 +142,7 @@ def plan(van, mod):
             changed.setdefault((be[e].raw[31], multiplier(ve[e].raw[31])), []).append(e)
         if not changed:
             continue
-        if len(changed) == 1 and sum(map(len, changed.values())) == len(es):
+        if a not in kept and len(changed) == 1 and sum(map(len, changed.values())) == len(es):
             ((byte, _), who), = changed.items()
             writes[a] = (a, byte, who)     # every monster sharing it: rebuilt in place
             continue
