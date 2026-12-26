@@ -115,20 +115,21 @@ namespace PrKit
         {
             var provider = BattleResultProviderInstanceManager.Instance()?.GetCurrentProvider();
             if (provider == null) return $"{c.Name}: no battle result provider";
-            int id = c.Id, start = c.Parameter.ConfirmedLevel(), guard = 0;
+            int id = c.Id, start = c.Parameter.ConfirmedLevel(), guard = 0, still = 0;
             while (c.Parameter.ConfirmedLevel() < target && guard++ < 200)
             {
                 int before = c.Parameter.ConfirmedLevel();
                 var one = new Il2CppSystem.Collections.Generic.List<Last.Data.User.OwnedCharacterData>();
                 one.Add(c);
                 var result = provider.Genelate(one.Cast<Il2CppSystem.Collections.Generic.IEnumerable<Last.Data.User.OwnedCharacterData>>(),
-                    Math.Max(1, c.GetNextExp()), 0, new Il2CppSystem.Collections.Generic.List<Last.Data.DropItemData>(), null);
+                    Math.Max(1, c.GetNextExp()) * (1 + still), 0, new Il2CppSystem.Collections.Generic.List<Last.Data.DropItemData>(), null);
                 // the levelled copy, as the result screen keeps it (Genelate alone moves the experience, not the stats)
                 if (result?.CharacterList != null)
                     foreach (var row in result.CharacterList)
                         if (row?.AfterData != null && row.AfterData.Id == id) new OwnedCharacterClient().SetOwnedCharacter(row.AfterData);
                 c = Owned().FirstOrDefault(o => o.Id == id) ?? c;
-                if (c.Parameter.ConfirmedLevel() == before) return $"{c.Name}: stuck at Lv{before} (exp {c.CurrentExp}, next {c.GetNextExp()})";
+                still = c.Parameter.ConfirmedLevel() == before ? still + 1 : 0;      // (the result may take a part of it off)
+                if (still > 3) return $"{c.Name}: stuck at Lv{before} (exp {c.CurrentExp}, next {c.GetNextExp()})";
             }
             return $"{c.Name} Lv{start}->{c.Parameter.ConfirmedLevel()} HP {c.Parameter.ConfirmedMaxHp()} MP {c.Parameter.ConfirmedMaxMp()}";
         }

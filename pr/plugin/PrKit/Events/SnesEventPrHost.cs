@@ -315,6 +315,7 @@ namespace PrKit.Events
             else if (ops.Main.Count > 0 || ops.Blocks.Count > 0)
                 script.AddRaw(ops.Main, ops.Blocks, $"SNES {ins.Name} {ins.Addr:X6}");
             Write(vm, ops.Bits);
+            if (ops.Ends) { Landing = null; vm.Stop("the remaster's own script goes on"); }
             return true;
         }
 
