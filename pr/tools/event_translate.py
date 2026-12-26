@@ -595,10 +595,8 @@ def song_bgm(song):
 def maps():
     global _maps
     if _maps is None:
-        if os.path.exists(MAPS_FILE):
-            d = _json(MAPS_FILE)
-        else:
-            d = {"flags": {}, "bgm": {}, "se": {}}
+        from kit_data import kit_data
+        d = _json(kit_data(MAPS_FILE, "the remaster's flags, songs and sounds for the SNES's"))
         _maps = {"flags": {int(k, 16): (v[0], v[1]) for k, v in d["flags"].items()},
                  "bgm": {int(k): v[0] for k, v in d["bgm"].items()},
                  "se": {int(k): v[0] for k, v in d["se"].items()},
@@ -608,16 +606,15 @@ def maps():
                  "se_loops": {},                    # SNES sound -> the PR SE that loops as it does
                  "se_silent": set(),                # SNES sounds that play nothing
                  "song_env": {}}                    # SNES song that is a place's noise -> the PR's environment sound
-        if os.path.exists(OVERRIDES_FILE):          # ties confirmed by hand win
-            o = _json(OVERRIDES_FILE)
-            for k, v in o.get("flags", {}).items():
-                _maps["flags"][int(k, 16)] = (v[0], v[1])
-            _maps["either"] = {int(k, 16): [tuple(x) for x in v[:-1]] for k, v in o.get("either", {}).items()}
-            for k, v in o.get("se", {}).items():         # SNES sound (decimal) -> PR SE id
-                if not k.startswith("_"):
-                    _maps["se"].setdefault(int(k), v)
-            _maps["se_loops"] = {int(k): v[0] for k, v in o.get("se_loops", {}).items()}
-            _maps["song_env"] = {int(k): v[0] for k, v in o.get("song_env", {}).items()}
+        o = _json(kit_data(OVERRIDES_FILE, "the ties of SNES flags, songs and sounds confirmed by hand"))   # these win
+        for k, v in o.get("flags", {}).items():
+            _maps["flags"][int(k, 16)] = (v[0], v[1])
+        _maps["either"] = {int(k, 16): [tuple(x) for x in v[:-1]] for k, v in o.get("either", {}).items()}
+        for k, v in o.get("se", {}).items():         # SNES sound (decimal) -> PR SE id
+            if not k.startswith("_"):
+                _maps["se"].setdefault(int(k), v)
+        _maps["se_loops"] = {int(k): v[0] for k, v in o.get("se_loops", {}).items()}
+        _maps["song_env"] = {int(k): v[0] for k, v in o.get("song_env", {}).items()}
         import recorded_sounds                      # the mod's own recordings, for the sounds the PR has none for
         once, loops, _maps["se_silent"] = recorded_sounds.ties()
         for cue, se in once.items():
