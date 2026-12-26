@@ -571,7 +571,8 @@ namespace PrKit
                 "battle's own script (sc_b_...) runs, or an error if none does (the game would call that battle won at once)");
             Add("encount", Encount, "encount <party>: a random-encounter style battle");
             Add("log", _ => TakeLog(), "log: battle actions since the last log");
-            Add("keepalive", KeepAlive, "keepalive [on|off]: every living party member's HP and MP held at full in every battle " +
+            Add("keepalive", KeepAlive, "keepalive [on|fit|off]: every living party member's HP and MP held at full in every battle; fit: the " +
+                "fallen stand up again too, and what stops a member acting is cured, so a fight takes as long as the monsters' own HP does " +
                 "(any game; a sweep's fight ends by its finish step, not by a wipe); no args: the setting");
 #if !FF6_BUILD
             // FF VI's endfight is the AI host's (Ff6/HarnessBattle); elsewhere the game's own KO condition
@@ -1714,12 +1715,39 @@ namespace PrKit
 
         // keepalive: a test's party doesn't wipe (a strong monster party against a test save's party: a sweep's Lose
         // flakes); checked every 15 frames, living members only (a KO stays a KO)
-        static bool keepAlive;
+        static bool keepAlive, keepFit;
+
+        // the statuses that stop a member acting or aiming, KO among them
+        static readonly Last.Defaine.ConditionType[] Disabling =
+        {
+            Last.Defaine.ConditionType.UnableFight, Last.Defaine.ConditionType.Mineralization, Last.Defaine.ConditionType.SlowlyMineralization,
+            Last.Defaine.ConditionType.Confusion, Last.Defaine.ConditionType.Bersak, Last.Defaine.ConditionType.Sleep,
+            Last.Defaine.ConditionType.Paralysis, Last.Defaine.ConditionType.Stop, Last.Defaine.ConditionType.Kappa,
+            Last.Defaine.ConditionType.Frog, Last.Defaine.ConditionType.Pig, Last.Defaine.ConditionType.Zombie,
+            Last.Defaine.ConditionType.Blind, Last.Defaine.ConditionType.Doom, Last.Defaine.ConditionType.Manipulate,
+        };
+
+        // a party member stood back up, those statuses cured and the HP full; whether anything changed
+        internal static bool MakeFit(BattleConditionController cc, BattlePlayerData u)
+        {
+            var p = u?.BattleUnitDataInfo?.Parameter;
+            if (p == null) return false;
+            var has = new HashSet<Last.Defaine.ConditionType>();
+            if (p.CurrentConditionList != null) foreach (var c in p.CurrentConditionList) if (c != null) has.Add((Last.Defaine.ConditionType)c.ConditionType);
+            bool changed = false;
+            foreach (var t in Disabling) if (has.Contains(t)) { cc.InterruptRemoveCondition(u, t); changed = true; }
+            if (p.CurrentHP < p.ConfirmedMaxHp()) { p.CurrentHP = p.ConfirmedMaxHp(); changed = true; }
+            return changed;
+        }
 
         static string KeepAlive(string[] a)
         {
-            if (a.Length > 0) keepAlive = a[0].Equals("on", StringComparison.OrdinalIgnoreCase);
-            return $"keepalive {(keepAlive ? "on" : "off")}";
+            if (a.Length > 0)
+            {
+                keepFit = a[0].Equals("fit", StringComparison.OrdinalIgnoreCase);
+                keepAlive = keepFit || a[0].Equals("on", StringComparison.OrdinalIgnoreCase);
+            }
+            return $"keepalive {(keepFit ? "fit" : keepAlive ? "on" : "off")}";
         }
 
         static void KeepAliveTick()
@@ -1727,9 +1755,11 @@ namespace PrKit
             if (!keepAlive || Time.frameCount % 15 != 0 || !InBattle) return;
             try
             {
+                var cc = keepFit ? BattlePlugManager.Instance().BattleConditionController : null;
                 foreach (var u in BattlePlugManager.Instance().GetPlayerUnits() ?? new BattlePlayerData[0])
                 {
                     var p = u?.BattleUnitDataInfo?.Parameter;
+                    if (cc != null) MakeFit(cc, u);
                     if (p == null || p.CurrentHP <= 0) continue;
                     p.CurrentHP = p.ConfirmedMaxHp();
                     p.CurrentMP = p.ConfirmedMaxMp();
