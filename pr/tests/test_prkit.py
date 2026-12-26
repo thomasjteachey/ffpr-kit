@@ -7,6 +7,7 @@ is started, nothing in the real game folders or Deck is touched.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -404,6 +405,22 @@ class PublishPrivacy(unittest.TestCase):
         ok = {"a.py": r"C:\Users\Public\Documents", "b.md": "Windows 10.0.19045; BepInEx 6.0.0-be.697; 172.32.0.1",
               "c.cs": "127.0.0.1:47812, 8.8.8.8, 1.10.100.1000", "d.json": '{"id": 7656119}'}
         self.assertEqual(R.user_paths([], ok), [])
+
+
+class EngineTypesLeftOut(unittest.TestCase):
+    """The games were built without some engine types their own code never uses. The interop assemblies offer them all
+    the same, and the engine crashes (an access violation, no exception) when it makes an array of one."""
+
+    def test_a_gradients_keys_are_never_asked_for(self):
+        found = []
+        for root, _, files in os.walk(os.path.join(PR, "plugin", "PrKit")):
+            for name in files:
+                if name.endswith(".cs"):
+                    with open(os.path.join(root, name), encoding="utf-8-sig") as f:
+                        code = re.sub(r"//.*", "", f.read())
+                    if re.search(r"\bGradient(Color|Alpha)Key\b|\.(colorKeys|alphaKeys|SetKeys)\b", code):
+                        found.append(name)
+        self.assertEqual(found, [], "see EffectRamps.Each(Gradient): change the engine's own colors in place")
 
 
 class HookAudit(unittest.TestCase):

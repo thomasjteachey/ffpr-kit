@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Il2CppInterop.Runtime;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -101,15 +100,35 @@ namespace PrKit
             return to;
         }
 
-        static Gradient Each(Gradient g, Func<Color, Color> change)
+        // A gradient's colors, changed where the engine keeps them. Never Gradient.colorKeys, alphaKeys or SetKeys: the
+        // game was built without the types of their keys, and the engine crashes making an array of them. The engine's
+        // own gradient (2019.4.20, the same file in all six games) starts with eight colors, whose alphas belong to the
+        // alpha keys; how many of the colors are keys is a byte at 0xA0. The first key is compared with what the engine
+        // answers for the gradient's start: if they differ, the gradient stays as it is.
+        static unsafe Gradient Each(Gradient g, Func<Color, Color> change)
         {
-            var from = g.colorKeys;
-            var keys = new Il2CppStructArray<GradientColorKey>(from.Length);
-            for (int i = 0; i < from.Length; i++) keys[i] = new GradientColorKey { color = change(from[i].color), time = from[i].time };
-            var to = new Gradient { mode = g.mode };
-            to.SetKeys(keys, g.alphaKeys);
-            return to;
+            const int MostKeys = 8, KeyCount = 0xA0;
+            var colors = (Color*)g.m_Ptr;
+            if (colors == null) return g;
+            int count = ((byte*)colors)[KeyCount];
+            var start = g.Evaluate(0);
+            if (count < 1 || count > MostKeys || !Same(start, colors[0]))
+            {
+                if (!warned) Kit.Warn($"[effect looks] a gradient's keys aren't where they should be ({count} keys, starts {start}): left alone");
+                warned = true;
+                return g;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                var to = change(colors[i]);
+                to.a = colors[i].a;
+                colors[i] = to;
+            }
+            return g;
         }
+
+        static bool warned;
+        static bool Same(Color a, Color b) => Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) < 0.02f;
 
         static bool Colored(Texture2D t)
         {
