@@ -50,6 +50,12 @@ namespace PrKit.Seeds
         // the game shows only the current seed's saves, each seed has its own autosave and quick save,
         // deleting a seed deletes its saves. Set before Init. Off: one list, each save remembers its seed.
         public bool SavesPerSeed;
+        // The seed the running game plays (its id; null or "": none), whose saves the game shows. The active one,
+        // unless the mod takes seeds in itself and one can be waiting for a restart (ModOn off, AfterApply).
+        public Func<string> Playing;
+        // which seed a save from before the lists was made on, when the slot map doesn't say (null: with no seed)
+        public Func<string> UnrecordedSaves = () => null;
+        string PlayingId => Playing != null ? Playing() : ModOn() ? Active?.Id : null;
         public readonly SeedRuns Runs = new SeedRuns();
 
         public SeedInfo Active;
@@ -97,9 +103,9 @@ namespace PrKit.Seeds
             BugReport.AddFile("seed/" + JsonName, () => Active == null ? null : Path.Combine(Active.Dir, JsonName));
             if (SavesPerSeed)
             {
-                ModSaves.ListFolder = () => ModOn() && Active != null ? Active.Id : ModSaves.DefaultList;
+                ModSaves.ListFolder = () => PlayingId is { Length: > 0 } id ? id : ModSaves.DefaultList;
                 // the flat saves' seeds, recorded by the one-list version ("": saved with no seed)
-                ModSaves.LegacyFolder = slot => slots.TryGetValue(slot, out var sid) && !string.IsNullOrEmpty(sid) ? sid : null;
+                ModSaves.LegacyFolder = slot => slots.TryGetValue(slot, out var sid) ? (sid == "" ? null : sid) : UnrecordedSaves();
                 Runs.PathFor = () => ModSaves.ModFolder() is string m ? Path.Combine(m, "runs.json") : null;
             }
             else Runs.PathFor = () => Path.Combine(Root(), "runs.json");
@@ -247,8 +253,8 @@ namespace PrKit.Seeds
                 Save();
                 LastApply = $"{(s == null ? "vanilla" : Describe(s))}: {data}; {files.Count} files, {evicted} cached assets dropped";
                 Kit.Info($"{Tag} applied " + LastApply);
-                if (SavesPerSeed) ModSaves.SwitchList();   // the game's Load/Continue show this seed's saves
                 AfterApply?.Invoke(s);
+                if (SavesPerSeed) ModSaves.SwitchList();   // the game's Load/Continue show the played seed's saves
                 return null;
             }
             catch (Exception e)
@@ -356,7 +362,7 @@ namespace PrKit.Seeds
         public string Delete(SeedInfo s)
         {
             if (s == null || !Directory.Exists(s.Dir)) return "that seed is already gone";
-            if (s.Id == Active?.Id) return "it's the current seed: play another seed (or none) first";
+            if (s.Id == Active?.Id || s.Id == PlayingId) return "it's the current seed: play another seed (or none) first";
             if (SavesPerSeed)
             {
                 int n = ModSaves.CountSaves(s.Id);

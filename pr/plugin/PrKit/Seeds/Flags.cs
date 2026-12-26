@@ -217,7 +217,7 @@ namespace PrKit.Seeds
                     int colon = t.IndexOf(':');
                     var name = colon < 0 ? t : t.Substring(0, colon);
                     if (!Defs.Flags.TryGetValue(name, out var d) || (colon < 0) != (d.Nargs == 0)) { Unknown.Add(t); continue; }
-                    Set(name, colon < 0 ? null : new[] { t.Substring(colon + 1).ToLowerInvariant() });
+                    Set(name, colon < 0 ? null : new[] { Spelled(d, t.Substring(colon + 1)) });
                 }
                 return;
             }
@@ -237,6 +237,13 @@ namespace PrKit.Seeds
             }
         }
 
+        // a typed value in the randomizer's own spelling: one of its choices or its special value whatever the case,
+        // free text as typed, anything else in lower case
+        static string Spelled(FlagDef d, string value) =>
+            d.Choices?.FirstOrDefault(c => string.Equals(c, value, StringComparison.OrdinalIgnoreCase))
+            ?? (d.Special != null && string.Equals(d.Special, value, StringComparison.OrdinalIgnoreCase) ? d.Special : null)
+            ?? (d.Text ? value : value.ToLowerInvariant());
+
         bool IsFlagToken(string t) => Defs.Flags.ContainsKey(t) || (t.StartsWith("-") && t.Length > 1 && !char.IsDigit(t[1]) && t[1] != '.');
 
         // in the screen's order (the randomizer's sections), unknown tokens last
@@ -249,7 +256,7 @@ namespace PrKit.Seeds
                         if (on.TryGetValue(d.Flag, out var v))
                         {
                             if (Defs.Style == FlagStyle.Colon)
-                                parts.Add(d.Nargs == 0 || v.Count == 0 ? d.Flag : d.Flag + ":" + v[0]);
+                                parts.Add(d.Nargs == 0 || v.Count == 0 ? d.Flag : Tokens.Quote(d.Flag + ":" + v[0]));
                             else
                             {
                                 parts.Add(d.Flag);

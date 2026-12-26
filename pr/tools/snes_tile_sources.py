@@ -481,6 +481,13 @@ class Source:
             ids[n] = self._ids.setdefault(image.tobytes(), len(self._ids))
         return ids[inverse].reshape(h, w)
 
+    def map_picture(self, mid):
+        """A whole map as the SNES shows it with no sprite on it, RGBA (a room backdrop: PrKit RoomBackdrops)."""
+        field = self.fields[mid]
+        h, w = field.layers[0].shape
+        return np.vstack([np.hstack([self.picture(field.look, *self.cell(field, x, y)) for x in range(w)])
+                          for y in range(h)]).astype(np.uint8)
+
     @lru_cache(maxsize=1 << 16)
     def parts(self, look, upper, lower):
         """A cell's picture: (under sprites, over sprites, the pixels BG1 drew)."""
