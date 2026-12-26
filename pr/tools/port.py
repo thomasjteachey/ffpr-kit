@@ -1338,6 +1338,8 @@ def _main(profile):
     changed["monster_party"] =port_ap(van, mod, tables) | port_escape(van, mod, tables) | port_event_formations(van, mod, tables)
     changed["product"] = port_shops(van, mod, tables)
     import port_chests
+    # chests the mod forgot on a map the SNES keeps twice: profile.leftover_chests {chest: the one whose contents it takes}
+    port_chests.LEFTOVER = getattr(profile, "leftover_chests", None) or {}
     # chests the mod deleted: opt-in, profile.deleted_chest_gifts {(map, x, y): (content id, num)} (the mod's
     # own pick-up there; {} = just remove them)
     for name, ids in port_chests.port(van, mod, OUT, log, tables, getattr(profile, "deleted_chest_gifts", None)).items():
