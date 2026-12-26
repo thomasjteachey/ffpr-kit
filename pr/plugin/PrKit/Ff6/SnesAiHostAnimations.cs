@@ -191,6 +191,31 @@ namespace PrKit.Ff6
             return true;
         }
 
+        // FA: the monster's own movement or flash, or a sound. Returns the PR ability to queue for it (the same in the PR,
+        // so the turn's lines and attacks wait for it), or 0 when nothing is to queue: a monster that can't act (falling, out
+        // of reach) shows the ability's effect at once.
+        static int Animate(Fight f, BattleEnemyData unit, int slot, SnesAiAction a)
+        {
+            if (a.B1 == SnesAi.AnimationSound)
+            {
+                if (D.Cues.TryGetValue(a.B3, out int se) && se > 0) BattleUtility.PlaySe(se, 0f);
+                else if (Seen.Add($"cue:{a.B3:x2}")) Log($": sound {a.B3:x2} (FA 09) has no PR sound");
+                return 0;
+            }
+            int ability = SnesAi.AnimationAbility(a.B1);
+            var row = ability > 0 ? Master.Get<Last.Data.Master.Ability>(ability) : null;
+            if (row == null || unit == null || f.Hidden.Contains(slot)) return 0;
+            if (!IsDead(unit) && !f.AtZero.ContainsKey(unit.UniqueId) && !HasCondition(unit, NotTargetingCondition)) return ability;
+            try
+            {
+                BattlePlugManager.Instance()?.EventCommand?.PlayEffectToEnemy(
+                    new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int>(new[] { unit.UniqueId }), row.BattleEffectAssetId);
+                if (Verbose) Log($": unique {unit.UniqueId} shows FA {a.B1:x2} (effect {row.BattleEffectAssetId})");
+            }
+            catch (System.Exception ex) { Hooks.WarnOnce("enemy-ai-animation", ex); }
+            return 0;
+        }
+
         static Vector3 ToPictureSpace(Transform picture, Vector3 shift) =>
             picture.parent == null ? shift : picture.parent.InverseTransformVector(shift);
 

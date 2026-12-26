@@ -484,7 +484,7 @@ def port_enemies(van, mod, tables):
         # with profiles.rom_battle_bits, against the PR's row, not vanilla's byte: the PR's one undead the SNES has
         # that it doesn't (L.10 Magic, a mod's Lv.1 Mage: species 2, flags {4}) takes the mod's (audit 2026-12-18)
         pr_undead = bool(int(row["species"]) & 1)
-        if (ev.raw[18] ^ eb.raw[18]) & 0x80 or port_specials.ROM_BITS and bool(eb.raw[18] & 0x80) != pr_undead:
+        if (ev.raw[18] ^ eb.raw[18]) & 0x80 or "kind" in port_specials.ROM_BITS and bool(eb.raw[18] & 0x80) != pr_undead:
             undead = bool(eb.raw[18] & 0x80)
             sp = int(row["species"])
             setv(row, "species", sp | 1 if undead else sp & ~1, ch)
@@ -493,7 +493,7 @@ def port_enemies(van, mod, tables):
         # human (byte 18 bit 4): species bit 1, which the man-killers' effective_species 2 reads (Butterfly, Man Eater,
         # Morning Star, Kusarigama x2). A mod made Lich, Banshee, Wight, Dullahan, Ziegfried... human and Bonelord, Fiend,
         # Yeti, Heresy... not (audit 2026-12-18)
-        if (ev.raw[18] ^ eb.raw[18]) & 0x10 and port_specials.ROM_BITS:
+        if (ev.raw[18] ^ eb.raw[18]) & 0x10 and "kind" in port_specials.ROM_BITS:
             sp = int(row["species"])
             setv(row, "species", sp | HUMAN_SPECIES if eb.raw[18] & 0x10 else sp & ~HUMAN_SPECIES, ch)
         if ev.items != eb.items:
@@ -1298,8 +1298,9 @@ def _main(profile):
     M.SPELL_OVERRIDES.clear()
     M.SPELL_OVERRIDES.update(getattr(profile, "spell_relocations", None) or {})
     import port_specials
+    import profiles
     port_specials.SNES_AI = bool(getattr(profile, "snes_ai", False))   # before anything plans the specials
-    port_specials.ROM_BITS = bool(getattr(profile, "rom_battle_bits", False))   # profiles.rom_battle_bits
+    port_specials.ROM_BITS = profiles.rom_bits(profile)
     port_specials._PLANS.clear()
     if M.SPELL_OVERRIDES:
         log(f"spells relocated to abilities of their own: {M.SPELL_OVERRIDES}")
@@ -1311,7 +1312,7 @@ def _main(profile):
     # A mod that rebuilt FF6's item list: each slot's PR row and look, and a vanilla baseline
     # in the mod's item numbering for the diffs below (tools/item_identity.py; off unless the profile asks)
     import item_identity
-    van, item_rows, _ = item_identity.prepare(profile, van, mod, tables, messages, log)
+    van, item_rows, item_slots = item_identity.prepare(profile, van, mod, tables, messages, log)
     changed.update(port_characters(van, mod, tables, messages))
     changed.update(port_items(van, mod, tables, jobs))
     for k, v in list(port_sell(tables).items()) + list(item_rows.items()):
@@ -1353,6 +1354,9 @@ def _main(profile):
     import event_translate
     alloc = getattr(profile, "snes_event_alloc", None)
     port_effects.flag_commands = effects.flag_commands(lambda bit: event_translate.story_flag(bit, alloc))
+    if getattr(profile, "rages_from_battles", False):
+        for name, ids in port_effects.add_rages(van, mod, tables, log).items():
+            changed.setdefault(name, set()).update(ids)
     for name, ids in port_effects.port_rages(van, mod, tables, log, profile.rage_odds).items():
         changed.setdefault(name, set()).update(ids)
     tuning = getattr(profile, "condition_tuning", None) or {}
@@ -1368,7 +1372,8 @@ def _main(profile):
     for name, ids in port_specials.port(van, mod, tables, messages, log, profile).items():
         changed.setdefault(name, set()).update(ids)
     import port_flags
-    for name, ids in port_flags.port(van, mod, tables, log, profile).items():
+    for name, ids in port_flags.port(van, mod, tables, log, profile, sp.templates if sp.effects else None,
+                                         sp.own_effects).items():
         changed.setdefault(name, set()).update(ids)
     import port_skills
     for name, ids in port_skills.port(van, mod, tables, log).items():
@@ -1507,6 +1512,15 @@ def _main(profile):
         vdata = S.rom_bytes(VANILLA_ROM)
         snes_music.port(os.path.join(OUT, "music"), mod.data, vdata, log)
         snes_mod_art.port(os.path.join(OUT, "art"), mod.data, vdata, log)
+    import port_weapon_looks   # each weapon's sprite, hit and throw, for a profile that registers the mod's table; else nothing
+    for name, ids in port_weapon_looks.port(mod, item_slots, tables, OUT, log).items():
+        changed.setdefault(name, set()).update(ids)
+    import port_attack_looks   # each attack's effect, for a profile that registers the mod's; else nothing
+    for name, ids in port_attack_looks.port(mod, tables, OUT, log).items():
+        changed.setdefault(name, set()).update(ids)
+    import port_backdrops   # the battle backgrounds of a profile that registers the mod's table; else nothing
+    for name, ids in port_backdrops.port(van, mod, tables, OUT, log).items():
+        changed.setdefault(name, set()).update(ids)
     import port_encounters
     encounters = port_encounters.EncounterPorter(van, mod, tables, log)
     for name, ids in encounters.port().items():
@@ -1527,6 +1541,7 @@ def _main(profile):
                                      rage_first=getattr(profile, "veldt_rage_first", False),
                                      required_formations=getattr(profile, "veldt_required_formations", ())).items():
         changed.setdefault(name, set()).update(ids)
+    port_weapon_looks.thrown(mod, item_slots, OUT, log)
     if getattr(profile, "event_fights", False):
         import port_events   # A mod's own story fights (its packs' formations), after the chests' boxes
         for name, ids in port_events.port(van, mod, tables, encounters, OUT, log,

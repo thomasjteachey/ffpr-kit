@@ -595,26 +595,33 @@ def song_bgm(song):
 def maps():
     global _maps
     if _maps is None:
-        if os.path.exists(MAPS_FILE):
-            d = _json(MAPS_FILE)
-        else:
-            d = {"flags": {}, "bgm": {}, "se": {}}
+        from kit_data import kit_data
+        d = _json(kit_data(MAPS_FILE, "the remaster's flags, songs and sounds for the SNES's"))
         _maps = {"flags": {int(k, 16): (v[0], v[1]) for k, v in d["flags"].items()},
                  "bgm": {int(k): v[0] for k, v in d["bgm"].items()},
                  "se": {int(k): v[0] for k, v in d["se"].items()},
                  "arrivals": {tuple(int(x) for x in k.split(",")): tuple(v[0]) for k, v in d.get("arrivals", {}).items()},
                  "maps": {int(k): v[0] for k, v in d.get("maps", {}).items()},
                  "either": {},                      # bit -> the PR flags that mean it is set when any of them is
-                 "se_loops": {}}                    # SNES sound -> the PR SE that loops as it does
-        if os.path.exists(OVERRIDES_FILE):          # ties confirmed by hand win
-            o = _json(OVERRIDES_FILE)
-            for k, v in o.get("flags", {}).items():
-                _maps["flags"][int(k, 16)] = (v[0], v[1])
-            _maps["either"] = {int(k, 16): [tuple(x) for x in v[:-1]] for k, v in o.get("either", {}).items()}
-            for k, v in o.get("se", {}).items():         # SNES sound (decimal) -> PR SE id
-                if not k.startswith("_"):
-                    _maps["se"].setdefault(int(k), v)
-            _maps["se_loops"] = {int(k): v[0] for k, v in o.get("se_loops", {}).items()}
+                 "se_loops": {},                    # SNES sound -> the PR SE that loops as it does
+                 "se_silent": set(),                # SNES sounds that play nothing
+                 "song_env": {}}                    # SNES song that is a place's noise -> the PR's environment sound
+        o = _json(kit_data(OVERRIDES_FILE, "the ties of SNES flags, songs and sounds confirmed by hand"))   # these win
+        for k, v in o.get("flags", {}).items():
+            _maps["flags"][int(k, 16)] = (v[0], v[1])
+        _maps["either"] = {int(k, 16): [tuple(x) for x in v[:-1]] for k, v in o.get("either", {}).items()}
+        for k, v in o.get("se", {}).items():         # SNES sound (decimal) -> PR SE id
+            if not k.startswith("_"):
+                _maps["se"].setdefault(int(k), v)
+        _maps["se_loops"] = {int(k): v[0] for k, v in o.get("se_loops", {}).items()}
+        _maps["song_env"] = {int(k): v[0] for k, v in o.get("song_env", {}).items()}
+        import recorded_sounds                      # the mod's own recordings, for the sounds the PR has none for
+        once, loops, _maps["se_silent"] = recorded_sounds.ties()
+        for cue, se in once.items():
+            if cue not in _maps["se_loops"]:
+                _maps["se"].setdefault(cue, se)
+        for cue, se in loops.items():
+            _maps["se_loops"].setdefault(cue, se)
     return _maps
 
 
@@ -627,22 +634,43 @@ FREE_FLAG_RANGES = (("ScenarioFlag4", 0, 131), ("ScenarioFlag3", 80, 255), ("Sce
                     ("ScenarioFlag3", 23, 31))
 
 
-def loop_stop(comment=""):
-    return op("StopEnvSe", i=[LOOP_SLOT], comment=comment)
+def loop_stop(comment="", slot=LOOP_SLOT):
+    return op("StopEnvSe", i=[slot], comment=comment)
 
 
-def end_sounds(ops, loop, quiet):
-    """`ops` of an event that starts a looping sound (`loop`) or turns the music down (`quiet`), with both undone where
-    the scene leaves off (a map, a battle, its end), so that neither outlives it. The next sound ends the loop too: on
-    the SNES it takes its channel."""
+SOUND_VOLUME = "KIT:sound_volume"   # PrKit/Events/SceneSounds.cs: <0-255 of the player's setting> <seconds>
+
+
+def sound_volume(level, seconds, comment=""):
+    return op("SysCall", s=[f"{SOUND_VOLUME} {level} {seconds}"], comment=comment)
+
+
+def _env_slot(o):
+    """The environment slot an op plays a sound in, None for any other op."""
+    return o["operands"]["iValues"][2] if o["mnemonic"] == "PlayEnvSe" else None
+
+
+def _low_sounds(o):
+    call = (o["operands"]["sValues"] or [""])[0] if o["mnemonic"] == "SysCall" else ""
+    return call.startswith(SOUND_VOLUME) and call.split()[1] != "255"
+
+
+def end_sounds(ops, loop=False, quiet=False, noise=False, low=False):
+    """`ops` of an event that starts a looping sound (`loop`), a place's noise for a song (`noise`) or turns the music
+    (`quiet`) or the effects (`low`) down, with it undone where the scene leaves off (a map, a battle, its end), so that
+    none outlives it. The next sound ends the loop too: on the SNES it takes its channel; the next song ends the noise."""
     out = []
-    for o in ops:
+    for k, o in enumerate(ops):
         n = o["mnemonic"]
         leaves = n in ("ChangeMap", "Encount", "Exit")
-        if loop and (leaves or n in ("PlaySE", "PlayEnvSe")):
+        if loop and (leaves or n == "PlaySE" or _env_slot(o) == LOOP_SLOT):
             out.append(loop_stop("the looping sound ends"))
+        if noise and (n in ("PlayBGM", "ReplayBgm") or n == "StopBGM" and not (k + 1 < len(ops) and _env_slot(ops[k + 1]) == 0)):
+            out.append(loop_stop("the next song ends the noise", 0))
         if quiet and leaves:
             out.append(op("SetVolume", i=[0, 1], r=[0, 1], comment="the music as loud as it was"))
+        if low and leaves:
+            out.append(sound_volume(255, 0, "the effects as loud as they were"))
         out.append(o)
     return out
 
@@ -896,6 +924,8 @@ class Translator:
         self.subs = {}                           # SNES call target -> label
         self.puppet_n = 0
         self.after = []                          # [(name, script)] after-battle scripts
+        self.shared_n = 0                        # scripts not made again because another way had made them (continuation)
+        self.passed_on = {}                      # what a continuation got from the script before it (child)
         self.pending_wait = False                # an async puppet call not yet finished
         self.joined = set()                      # characters joined in this scene
         self.stub_at = {}                        # SNES address -> (class, command) left as a stub
@@ -1146,10 +1176,12 @@ class Translator:
         sc["Animations"] = list(self.extra_anims)
         ops = []
         segs = [("Main", main)] + blocks
-        loop = any(o["mnemonic"] == "PlayEnvSe" for _, block in segs for o in block)
-        quiet = any(o["mnemonic"] == "SetVolume" and o["operands"]["rValues"][1] < 1 for _, block in segs for o in block)
-        if loop or quiet:
-            segs = [(label, end_sounds(block, loop, quiet)) for label, block in segs]
+        every = [o for _, block in segs for o in block]
+        undo = {"loop": any(_env_slot(o) == LOOP_SLOT for o in every), "noise": any(_env_slot(o) == 0 for o in every),
+                "quiet": any(o["mnemonic"] == "SetVolume" and o["operands"]["rValues"][1] < 1 for o in every),
+                "low": any(_low_sounds(o) for o in every)}
+        if any(undo.values()):
+            segs = [(label, end_sounds(block, **undo)) for label, block in segs]
         for label, block in segs:
             sc["Segments"].append({"Label": label, "EntryPoint": len(ops), "Count": len(block)})
             ops.extend(block)
@@ -1298,11 +1330,41 @@ class Translator:
         """A translator for a continuation script (after a battle, on arrival after a warp): the
         same class and hooks (a mod's text, entity layers), its own blocks."""
         t = type(self)(self.rom, name, snes_map, self.alloc, self.dialog_hook, self.prog, pr_map)
-        for k, v in vars(self).items():
-            if k not in vars(t):           # a subclass's hooks set on the instance (texts, layers...)
-                setattr(t, k, v)
+        t.passed_on = {k: v for k, v in vars(self).items()
+                       if k not in vars(t)}   # a subclass's hooks set on the instance (texts, layers...)
+        vars(t).update(t.passed_on)
         t.joined = self.joined
         return t
+
+    def nth(self):
+        """The number of this script's next continuation: a shared one counts each time, so sharing renames nothing."""
+        return len(self.after) + self.shared_n + 1
+
+    def continuation(self, letter, entry, snes_map, pr_map, start=None):
+        """The name of the script the scene goes on in (_m: on another map, _b: after a battle). It is made once for a
+        place, a state and what a script passes on: a scene whose ways meet again after each map change (one test per
+        character, each with its own room) would otherwise double at every test."""
+        if getattr(self, "continued", None) is None:
+            self.continued = {}
+        name = f"{self.name}_{letter}{self.nth()}"
+        t = self.child(name, snes_map, pr_map)
+        t.start_tiles = dict(start or {})
+        state = {k: v if isinstance(v, (int, str, tuple, type(None))) else id(v) for k, v in t.passed_on.items()
+                 if k not in ("continued", "timer_scripts", "skip_to")}
+        key = (letter, entry, snes_map, pr_map, tuple(sorted(t.start_tiles.items())), tuple(sorted(self.joined)),
+               repr(sorted(state.items(), key=lambda kv: kv[0])))
+        if key in self.continued:
+            name, size = self.continued[key]
+            self.shared_n += size
+            return name
+        self.continued[key] = name, 1       # (a way back to here while it is being made)
+        script = t.translate(entry)
+        self.after.append((name, script, pr_map))
+        self.after.extend(t.after)
+        self.shared_n += t.shared_n
+        self.take_counts(t)
+        self.continued[key] = name, 1 + len(t.after) + t.shared_n
+        return name
 
     def timer_script(self, event):
         """A0's expiry event -> the name of its script (a continuation in this script's PR room, translated once per
@@ -1312,11 +1374,12 @@ class Translator:
         key = (event, self.pr_map)
         after = self.timer_scripts.get(key)
         if after is None:
-            after = self.timer_scripts[key] = "%s_t%d" % (self.name, len(self.after) + 1)
+            after = self.timer_scripts[key] = "%s_t%d" % (self.name, self.nth())
             t = self.child(after, self.snes_map, self.pr_map)
             script = t.translate(event)
             self.after.append((after, script, self.pr_map))
             self.after.extend(t.after)
+            self.shared_n += t.shared_n
             self.take_counts(t)
         return after
 
@@ -1551,6 +1614,8 @@ class Translator:
             if n == "song" and song == 0:
                 return ok([op("StopBGM", r=[0.0], comment="SNES F0: explicit silence")])
             b = self.song_bgm(song, n)
+            if b is None and song in maps()["song_env"]:
+                return ok(self.song_noise(song), "song -> environment sound")
             if b is None:
                 return self.left(ins, "song not tied")
             return ok([op("PlayBGM", i=[b, 1], comment=f"SNES song {song}")])
@@ -1571,10 +1636,14 @@ class Translator:
             loop = maps()["se_loops"].get(a["sound"])
             if loop is not None:
                 return ok([op("PlayEnvSe", i=[loop, 1, LOOP_SLOT], comment=f"SNES sound {a['sound']:02X}, loops")], "sound loop")
+            if a["sound"] in maps()["se_silent"]:
+                return ok([], "silent sound")
             se = maps()["se"].get(a["sound"])
             if se is None:
                 return self.left(ins, "sound not tied")
-            return ok([op("PlaySE", i=[se, 1], comment=f"SNES sound {a['sound']:02X}")])
+            pan = a.get("pan", self.effects_pan)      # F5's own, else where F6 83 put the effects
+            return ok([op("PlaySE", i=[se, 1], comment=f"SNES sound {a['sound']:02X}",
+                          **({"r": [0, 0, round((pan - 0x80) / 128, 2)]} if pan != 0x80 else {}))])
         if n in ("battle", "battle_nogameover"):
             return self.battle(ins, sub)
         if n in ("item_add", "item_remove"):
@@ -2410,11 +2479,15 @@ class Translator:
         return ops, True
 
     def battle(self, ins, sub):
-        """4D/4C: the pack's first formation's PR party; the code after it goes in a script of its
+        """4D/4C: the pack's PR party (battle_parties); the code after it goes in a script of its
         own (Encount names it)."""
         f, party = self.battle_party(ins.args["pack"])
         if f is None:
             return self.left(ins, "pack")
+        if self.battle_scene(f):               # nobody to fight: the event goes on as it does after the scene
+            self.done["battle"] += 1
+            self.report[("battle", "a scene, no fight")] += 1
+            return [], True
         if party is None:                      # a formation the PR has no party for yet
             self.needs_formations.add(f)
             return self.left(ins, f"formation {f} has no PR party yet")
@@ -2423,8 +2496,7 @@ class Translator:
         cont = ins.off + ins.size
         registry = self.battle_continuations
         if registry is None:
-            after = f"{self.name}_b{len(self.after) + 1}"
-            self.add_battle_script(after, cont, ())
+            after = self.continuation("b", cont, self.snes_map, self.pr_map)
         else:
             returns = self.battle_returns
             key = (self.pr_map, self.snes_map, self.pressed_a, cont, returns)
@@ -2433,17 +2505,25 @@ class Translator:
                 after = f"{registry.prefix}_{len(registry.scripts) + 1}"
                 registry.scripts[key] = after
                 self.add_battle_script(after, cont, returns)
-        return [op("Encount", i=[party], s=[after], comment=f"SNES pack {ins.args['pack']} formation {f}"),
+        return [op("Encount", i=self.battle_parties(ins.args["pack"]), s=[after], comment=f"SNES pack {ins.args['pack']} formation {f}"),
                 op("Exit")], False
 
     def add_battle_script(self, name, entry, returns):
         t = self.child(name, self.snes_map, self.pr_map)
-        if self.battle_continuations is not None:
-            t.fallbacks.update(self.fallbacks)
+        t.fallbacks.update(self.fallbacks)
         script = t.translate(entry, returns=returns)
         self.after.append((name, script, self.pr_map))
         self.after.extend(t.after)
+        self.shared_n += t.shared_n
         self.take_counts(t)
+
+    effects_pan, effects_low = 0x80, False      # F6 83 / 82: where and whether lower the sounds after it play
+
+    def song_noise(self, song):
+        """The ops of a SNES "song" that is a place's noise (wind, waves, a fire): the PR's scenes stop the music and
+        play the noise in the room's environment slot, where the next room's own replaces it."""
+        return [op("StopBGM", r=[0.0]),
+                op("PlayEnvSe", i=[maps()["song_env"][song], 1, 0], comment=f"SNES song {song}: a noise")]
 
     def sound_command(self, ins):
         """F6: a command straight to the SNES's sound program, with its two parameters."""
@@ -2458,6 +2538,8 @@ class Translator:
             return op("SetVolume", i=[0, 1], r=[seconds, level], comment=f"SNES F6 {c:02X}: song volume {ins.args['c']:02X}")
         if c in (0x10, 0x11):                      # a song from the start, at a volume
             b = self.song_bgm(ins.args["b"], "song")
+            if b is None and ins.args["b"] in maps()["song_env"]:
+                return ok(self.song_noise(ins.args["b"]), "song -> environment sound")
             if b is None:
                 return self.left(ins, "song not tied")
             return ok([op("PlayBGM", i=[b, 1], comment=f"SNES song {ins.args['b']}"), volume(0)], "song at a volume")
@@ -2468,11 +2550,15 @@ class Translator:
                       + ([op("StopSE", i=[0]), loop_stop()] if c != 0xF1 else []), "stop")
         if c == 0x82 and ins.args["c"] == 0:       # the effects fade out: what plays then is a loop
             return ok([loop_stop("SNES F6 82: the effects fade out")], "effects fade out")
-        if c == 0x82 and ins.args["c"] == 0xFF:
-            return ok([], "effects at full volume, as the PR always plays them")
-        return self.left(ins, {0x82: "volume of the effects: PR scripts set the music's alone",
-                               0x83: "panning of the effects: PR scripts have none"}.get(
-                                   c, "tempo or pitch of the song: PR scripts have none"))
+        if c == 0x82:
+            low, self.effects_low = self.effects_low, ins.args["c"] != 0xFF
+            if not low and not self.effects_low:
+                return ok([], "effects at full volume, as the PR always plays them")
+            return ok([sound_volume(ins.args["c"], time, f"SNES F6 82: effects at {ins.args['c']:02X}")], "volume of the effects")
+        if c == 0x83:
+            self.effects_pan = ins.args["c"]
+            return ok([], "panning of the effects: on the sounds after it")
+        return self.left(ins, "tempo or pitch of the song: PR scripts have none")
 
     def take_counts(self, t):
         """Adds a continuation script's counts and needs to this script's."""
@@ -2514,11 +2600,24 @@ class Translator:
         numbers aren't vanilla's (more songs, a second driver) overrides this."""
         return song_bgm(song)
 
-    def battle_party(self, pack):
-        """An event battle's pack -> (its formation, the PR party to fight or None). A mod whose packs
+    def battle_party(self, pack, which=0):
+        """An event battle's pack -> (its first or second formation, the PR party to fight or None). A mod whose packs
         map straight to parties of its own overrides this (a mod's EX data: packs 0-12 -> 30768+)."""
-        f = self.pack_formation(pack)
+        f = self.pack_formation(pack, which)
         return f, (None if f is None else self.party_for(f))
+
+    def battle_scene(self, formation):
+        """True for a formation whose monsters only run battle events (snes_ai.directs): a scene the SNES stages as a
+        battle. The PR stages its own where the story has it, so no fight starts. A mod whose events start one of them
+        anywhere else says which (its formations and scripts are where its ROM has them)."""
+        return False
+
+    def battle_parties(self, pack):
+        """The PR parties an Encount draws from for a pack. The SNES fights the pack's second formation one time in four
+        (C0/A5B1: a random byte of C0 or more), the PR any of the up to four parties given, all alike (its own
+        sc_e_0404_1: 112, 112, 112, 118)."""
+        first, second = self.battle_party(pack)[1], self.battle_party(pack, 1)[1]
+        return [first] if second in (None, first) else [first] * 3 + [second]
 
     def shop_ops(self, shop):
         """9B <shop> -> PR ops that open it, or None (a stub): `shop_command` with the PR product group the porter
@@ -2540,10 +2639,10 @@ class Translator:
         import idmap
         return idmap.party(formation)
 
-    def pack_formation(self, pack):
+    def pack_formation(self, pack, which=0):
         import port_chests as C
         d = self.rom.data
-        a = C.PACK2 + 4 * pack
+        a = C.PACK2 + 4 * pack + 2 * which
         return (d[a] | d[a + 1] << 8) & 0x7FFF
 
     def parent_map(self, m):
@@ -2583,13 +2682,7 @@ class Translator:
         nxt = self.prog.code.get((cont, "field"))
         after = ""
         if nxt is not None and nxt.flow != "end" and ins.off not in self.prog.map_ends:
-            after = f"{self.name}_m{len(self.after) + 1}"
-            t = self.child(after, a["map"], pr_name)
-            t.start_tiles = {ST.SLOTS[0]: (px, py)}
-            script = t.translate(cont)
-            self.after.append((after, script, pr_name))
-            self.after.extend(t.after)
-            self.take_counts(t)
+            after = self.continuation("m", cont, a["map"], pr_name, {ST.SLOTS[0]: (px, py)})
         iv = [pr_id, point] + ([0, 0, 1 if ins.op == 0x6B else 0, 0] if after else [])
         return [op("ChangeMap", i=iv, s=[after] if after else [],
                    comment=f"SNES map {a['map']} ({a['x']},{a['y']}) -> {pr_name} ({x},{y}), point {point} at ({px},{py})"),
@@ -2999,17 +3092,21 @@ _ids = None
 
 
 def map_ids():
-    """({PR map name: id}, {id: name}) from map.csv."""
+    """({PR map name: id}, {id: name}) from map.csv. A room with two rows (the Narshe mines, the Floating Continent: other
+    monsters and music at one point of the story) is the first one's: the game's scenes lead there."""
     global _ids
     if _ids is None:
-        a = {row["map_name"]: int(row["id"]) for row in P.Table("map")}
+        a, names = {}, {}
+        for row in P.Table("map"):
+            a.setdefault(row["map_name"], int(row["id"]))
+            names[int(row["id"])] = row["map_name"]
         for root in MAP_ROOTS[::-1]:       # a port folder's own map rows (its new rooms)
             path = os.path.join(root, "master", "Assets", "GameAssets", "Serial", "Data", "Master", "map.csv")
             if os.path.exists(path):
                 import csv
                 with open(path, encoding="utf-8-sig", newline="") as f:
                     a.update({row["map_name"]: int(row["id"]) for row in csv.DictReader(f)})
-        _ids = (a, {v: k for k, v in a.items()})
+        _ids = (a, {**names, **{v: k for k, v in a.items()}})
     return _ids
 
 
@@ -3045,12 +3142,15 @@ def pr_animations(asset):
 _asset_names = None
 
 
+MOVES_AS = {}       # a mod's own mapobject ids: {id: the game's group whose animations it has}
+
+
 def asset_name(asset):
-    """A PR field sprite's asset name by its mapobject id (None: none)."""
+    """A PR field sprite's asset name by its mapobject id (None: none); for a mod's own sprite, the one it moves as."""
     global _asset_names
     if _asset_names is None:
         _asset_names = {int(row["id"]): row["asset_name"] for row in P.Table("mapobject")}
-    return _asset_names.get(asset)
+    return MOVES_AS.get(asset) or _asset_names.get(asset)
 
 
 _pose_pictures = None

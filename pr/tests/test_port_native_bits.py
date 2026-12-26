@@ -1,6 +1,7 @@
 """port_native_bits: which SNES bit changes reach the remaster's own rules, items and chests."""
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -35,6 +36,11 @@ class NativeBits(unittest.TestCase):
             N.rules("ff6", gone)
         with self.assertRaises(kit_data.KitDataMissing):
             C.rules("ff6", gone)
+        import event_translate as T
+        for name in ("MAPS_FILE", "OVERRIDES_FILE"):        # the sounds monsters' scripts play, story flags
+            with mock.patch.object(T, name, str(gone)), mock.patch.object(T, "_maps", None):
+                with self.assertRaises(kit_data.KitDataMissing):
+                    T.maps()
         import ff5_events as E
         saved = E.DATA
         E.DATA = str(gone.parent)

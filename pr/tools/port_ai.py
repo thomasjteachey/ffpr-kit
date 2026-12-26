@@ -129,14 +129,26 @@ class BossPolicy:
     def add_event_parties(self, mpt):
         """The parties port_events made for the mod's story fights (7000 + the PR's event party: the mod's line-up
         on that party's look and battle script) count as the fights their monsters are in."""
+        self._add((pid, r) for pid, r in mpt.rows.items()
+                  if 7000 <= pid < 9000)   # port_events' story fights, and new_fights' (8000 + formation)
+
+    def add_own_parties(self, mpt):
+        """A monster no party of the game fields (its unused ones, those only another fight's event brings in) that the mod
+        puts in formations of its own: the parties made for them are the fights it is in. Left out, it counted as having no
+        fight and kept whatever AI the game's row names: a monster of another number's, or none. -> their SNES ids."""
+        own = {pid: r for pid, r in mpt.rows.items() if pid not in P.Table("monster_party").rows}
+        new = {m for r in own.values() for m in (int(r.get(f"monster{k}", "0") or 0) for k in range(1, 10))
+               if 0 < m <= 384 and not self.parties.get(m)}
+        self._add(own.items(), new)
+        return sorted(m - 1 for m in new)
+
+    def _add(self, parties, only=None):
         names = {r["id"]: r["script_name"] for r in P.Table("script")}
-        for pid, r in mpt.rows.items():
-            if not 7000 <= pid < 9000:   # port_events' story fights, and new_fights' (8000 + formation)
-                continue
+        for pid, r in parties:
             name = names.get(r.get("script_name"))
             for k in range(1, 10):
                 m = int(r.get(f"monster{k}", "0") or 0)
-                if not m:
+                if not m or only is not None and m not in only:
                     continue
                 if pid not in self.parties.setdefault(m, []):
                     self.parties[m].append(pid)
@@ -235,10 +247,10 @@ SNES_AI_VERSION = 6   # v6: Chadarnook's swap handshake (AI variable 9) after th
 
 
 # what the plugin's interpreter does today (the plugin's enemy-AI code): every attack, target, condition, variable,
-# timer reset (FB 00/04), battle line (F3) and animation (FA, cosmetic: left out), and on death "everyone
-# leaves like a boss" (F5 op 1/4 on mask FF) or the monster's own exit; a monster whose seed mod's script needs
-# anything else (bringing monsters in or out, battle events, formation changes, items, forced commands,
-# other misc effects) keeps its previous AI until the plugin does it
+# timer reset (FB 00/04), battle line (F3) and animation (FA: the PR's own ability for each, SnesAi.AnimationAbility;
+# a sound by snes_ai_data's cues), and on death "everyone leaves like a boss" (F5 op 1/4 on mask FF) or the
+# monster's own exit; a monster whose script needs anything else (battle events and formation changes the profile
+# doesn't name, commands without an ability, other misc effects) keeps its previous AI until the plugin does it
 SNES_AI_MISC = {0x00, 0x04}
 # with SNES_AI_STATUS (the mod): the battle's end (02, 09), a status set/cleared on itself (0B/0C), a target
 # made invincible / vulnerable (01/05: the SNES's $3A3C zeroes its damage), monsters made targetable /
@@ -252,6 +264,10 @@ PROFILE = None   # the porting profile (port.py): its per-fight AI settings, bel
 # (steal and hit) has no monster version: Steal. Rows Square has no copy of are made from 7700 on.
 ITEM_ABILITY_BASE = 7700
 CMD_ABILITY = {0x00: 1, 0x05: 693, 0x06: 693, 0x16: 1391, 0x18: 694}
+# The party's commands without a monster version of Square's, by the PR ability they play: a script that uses one gets a
+# copy of the row as a monster's (type 3). The profile's snes_ai_commands {command: PR ability} wins (a mod whose command
+# casts something else).
+PARTY_COMMAND_ABILITY = {0x1A: 18, 0x1B: 19}   # Health, Shock
 THROW_EFFECT = {"5": "1169", "3": "1169", "4": "1167", "15": "1170"}   # weapon category -> throw animation
 SQUARE_THROWS = range(740, 757)
 SQUARE_ITEM_USE = 760
@@ -261,6 +277,15 @@ def profile_setting(name, default=None):
     """A per-fight AI setting of the porting profile (a porting profile: snes_ai_events, ...)."""
     v = getattr(PROFILE, name, None) if PROFILE is not None else None
     return default if v is None else v
+
+
+def command_known(c):
+    return c in CMD_ABILITY or c in PARTY_COMMAND_ABILITY or c in profile_setting("snes_ai_commands", {})
+
+
+def formation_targets(ops):
+    """The SNES formations an AI section changes to (F2)."""
+    return {args[1] | (args[2] & 0x7F) << 8 for op, args in ops if op == "formation"}
 
 
 def snes_ai_unsupported(main, counter, events_ok=(), formation_ok=False):
@@ -278,7 +303,7 @@ def snes_ai_unsupported(main, counter, events_ok=(), formation_ok=False):
                 return f"{section}: {op}"
             if op == "misc" and args[0] not in SNES_AI_MISC | (SNES_AI_STATUS_MISC if SNES_AI_STATUS else set()):
                 return f"{section}: misc {args[0]:02x}"
-            if op == "command" and any(c != 0xFE and c not in CMD_ABILITY for c in args):
+            if op == "command" and any(c != 0xFE and not command_known(c) for c in args):
                 return f"{section}: command {' '.join(f'{c:02x}' for c in args)}"
             # "enemies" (F5): the plugin brings members in and out (the plugin's enemy-AI entries code); until that's on,
             # only a death's "everyone dies" runs there
@@ -343,6 +368,7 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_ca
     listed in battle_script/keys/vanilla_ai_remnants.json. Returns log lines."""
     import port_chests
     import pr_script as Sc
+    from port_monster_ext import KEPT_ROUTINES      # a boss with vanilla's AI goes on with these
     host_entrance_calls = host_entrance_calls or {}
     plugin_monsters = set(plugin_monsters)
     akeys, keys, out = port_chests.asset_keys(), {}, []
@@ -354,7 +380,7 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_ca
     for name in sorted(origins.keys() | host_entrance_calls.keys()):
         s = origins.get(name, {"monsters": (), "events": {}, "ops": ()})
         mons = s["monsters"]
-        if name not in host_entrance_calls and (not mons or not all(m in plugin_monsters for m in mons)):
+        if name in KEPT_ROUTINES or name not in host_entrance_calls and (not mons or not all(m in plugin_monsters for m in mons)):
             continue
         called = set()
         for m in mons:
@@ -653,6 +679,9 @@ def port(van, mod, tables, out_dir, log, battle_messages=False):
         bosses.drop_parties(taken)
     if SNES_AI and mpt0 is not None:
         bosses.add_event_parties(mpt0)
+        own = bosses.add_own_parties(mpt0)
+        if own:
+            log(f"  monsters only the mod's own formations field: SNES {', '.join(map(str, own))}")
     native_reactions = profile_setting("snes_ai_native_reactions", {})
     for e in range(384):
         vmain, vcounter = A.script(van, e)
@@ -679,7 +708,8 @@ def port(van, mod, tables, out_dir, log, battle_messages=False):
             events_ok = set(event_modes.get(e, {}))
             events_ok.update(n for s in bosses.party_scripts.get(e + 1, ()) for n in INTRO_SCRIPTS.get(s, ()))
             why = snes_ai_unsupported(bmain, bcounter, events_ok, e in profile_setting("snes_ai_formation_changes", {})
-                                      or e in profile_setting("snes_ai_formation_deaths", ()) or e in changing)
+                                      or e in profile_setting("snes_ai_formation_deaths", ()) or e in changing
+                                      or mpt0 is not None and routable(mod, bmain + bcounter, mpt0.rows))
             moves = any(op == "enemies" and not (args[1] in (1, 5) and args[2] == 0xFF)
                         for op, args in list(bmain) + list(bcounter))   # F5 other than "everyone dies"
             if why is None and moves:
@@ -753,7 +783,7 @@ def port(van, mod, tables, out_dir, log, battle_messages=False):
         for e in [e for e in compiled if is_boss[e]]:
             mates = {m - 1 for p in bosses.parties.get(e + 1, []) if not (SNES_AI and p in replaced)
                      for m in bosses.party_members(p)} - {e}
-            blocking = sorted(m for m in mates if (is_boss[m] if SNES_AI else m in changed_bosses) and m not in compiled)
+            blocking = sorted(m for m in mates if (is_boss.get(m) if SNES_AI else m in changed_bosses) and m not in compiled)
             if blocking:
                 del compiled[e]
                 boss_kept[e] = f"shares a fight with boss(es) {blocking} that keep the PR script"
@@ -850,6 +880,8 @@ def port(van, mod, tables, out_dir, log, battle_messages=False):
     if followups:
         sa["formation_changes"] = {row["formation"]: {row["followup_formation"]: row["followup_party"]} for row in followups}
         sa["formation_final_only"] = sorted(native_turns)
+    if SNES_AI:
+        formation_routes(mod, sa, sorted(e for e in shimmed if e in compiled))
         for row in followups:
             if "battle_script" in row:
                 party = row["party"]
@@ -884,12 +916,14 @@ def item_abilities(mod, abt, tables, changed, taken=()):
     for every item the seed mod's scripts use or throw (F6 00/01 i1 i2): Square's monster ability where it made one
     (by the weapon's power, the item's effect), else a row of our own from ITEM_ABILITY_BASE up."""
     import idmap as M
-    used, thrown = set(), set()
-    for e in range(384):
+    used, thrown, commands = set(), set(), set()
+    for e in monster_ids():
         main, counter = A.script(mod, e)
         for op, args in list(main) + list(counter):
             if op == "item":
-                (thrown if args[0] else used).update(args[1:3])
+                (thrown if args[0] else used).update(i for i in args[1:3] if i != 0xFE)
+            elif op == "command":
+                commands.update(args)
     content = tables.get("content") or P.Table("content")
     items = tables.get("item") or P.Table("item")
     weapons = tables.get("weapon") or P.Table("weapon")
@@ -920,7 +954,16 @@ def item_abilities(mod, abt, tables, changed, taken=()):
             continue
         sq = abt[SQUARE_ITEM_USE]
         out["item_use"][i] = SQUARE_ITEM_USE if all(sq[k] == v for k, v in cols.items()) else new_row(SQUARE_ITEM_USE, **cols)
+    out["commands"].update(profile_setting("snes_ai_commands", {}))
+    for c in sorted(commands & PARTY_COMMAND_ABILITY.keys() - out["commands"].keys()):
+        out["commands"][c] = new_row(PARTY_COMMAND_ABILITY[c], type_id="3")
     return out
+
+
+def monster_ids():
+    """Every monster with a script to read: the SNES's 384, and a mod's past them once port_monster_ext has numbered them."""
+    import idmap as M
+    return [*range(384), *sorted(M.MONSTER_EXT)]
 
 
 def item_use_cols(i, tables):
@@ -1134,6 +1177,19 @@ def snes_ai_data(van, mod, ab, vmo, scripts, mp=None, resolver=None, battle_line
         battle = battle_ability(ab, vdoc)
         out["battle"][e] = battle
         out["special"][e] = port_specials.special_of(van, mod, e, battle) or battle
+    cues = set()
+    for e in monster_ids():   # (a mod's own monsters: their scripts join the data in port_monster_ext.snes_ai_extend)
+        for op, args in (op for section in A.script(mod, e) for op in section):
+            if op == "message" and e >= 384:
+                shown.add(args[0])
+            elif op == "animate" and args[0] == 9:
+                cues.add(args[2])
+    if cues:
+        import event_translate as T
+        ties = T.maps()["se"]      # what the events play for the same cues
+        out["cues"] = {c: ties[c] for c in sorted(cues) if c in ties}
+        if cues - ties.keys() - T.maps()["se_silent"]:
+            out["unmapped_cues"] = sorted(cues - ties.keys() - T.maps()["se_silent"])
     # battle lines: the PR's own (its text, in the player's language) where it has the line, else the
     # few short ones of our own; none from the ROM (the ROM-free generator ships no dialogue)
     out["message_keys"], out["unmapped_messages"] = {}, []
@@ -1230,6 +1286,72 @@ def snes_ai_data(van, mod, ab, vmo, scripts, mp=None, resolver=None, battle_line
         if waits:
             out["zero_hp_wait"] = waits
     return out
+
+
+def formation_monsters(rom, f):
+    """The SNES monsters formation f shows from the start, sorted."""
+    import port_encounters as E
+    return sorted(e for e, _, _ in E.formation(rom, f) if e not in (0xFF, 0x1FF))
+
+
+def routable(rom, ops, rows):
+    """Whether the script changes the formation (F2), and only to formations the PR has a party for
+    (profile snes_ai_formation_routes: the plugin stages them itself, SnesAiHostFormations.cs)."""
+    if not profile_setting("snes_ai_formation_routes", False):
+        return False
+    targets = formation_targets(ops)
+    return bool(targets) and not partyless(rom, targets, rows)
+
+
+def partyless(rom, formations, rows):
+    """Those of `formations` that no party in `rows` stands for."""
+    import port_encounters as E
+    import idmap as M
+    fought = {f for p, f in M.party_formation().items() if p in rows}
+    fought.update(profile_setting("snes_ai_formations", {}).values())
+    return sorted(f for f in formations if not (E.party_ids(f, rows) or f in fought or party_like(rom, f, rows)))
+
+
+def party_like(rom, f, rows):
+    """A party of the game's with exactly formation f's monsters (a mod that moved the fight to another number), or None."""
+    want = formation_monsters(rom, f)
+    import idmap as M
+    for p in sorted(P.Table("monster_party").rows):
+        row = rows.get(p)
+        if row and want and sorted(int(row[f"monster{k}"]) for k in range(1, 10) if row.get(f"monster{k}", "0") not in ("0", "")) \
+                == sorted(M.monster(e) for e in want):
+            return p
+    return None
+
+
+def formation_routes(rom, sa, monsters):
+    """Adds to sa["formation_changes"] {formation: {the formation its monsters' scripts change to (F2): the PR party that
+    comes in}}, for the monsters the plugin runs (profile snes_ai_formation_routes). A formation that no party with slots
+    and the right monsters stands for is left out: the host then logs the change as not done. sa["formation_changes"]'s
+    own rows (snes_ai_followups) win."""
+    if not profile_setting("snes_ai_formation_routes", False):
+        return
+    import port_encounters as E
+    parties = {}
+    for p, f in sa["formations"].items():
+        parties.setdefault(f, []).append(p)
+    holders = {}
+    for f in {*range(576), *sa["formations"].values()}:
+        for e, _, _ in E.formation(rom, f, include_hidden=True):
+            holders.setdefault(e, set()).add(f)
+    routes = sa.setdefault("formation_changes", {})
+    for e in monsters:
+        for target in sorted(formation_targets(op for section in A.script(rom, e) for op in section)):
+            want = formation_monsters(rom, target)
+            fits = [p for p in parties.get(target, ()) if p in sa["party_slots"] and want ==
+                    sorted(m[0] for m in sa["party_members"].get(p) or () if m and m[2] == 1)]
+            if not fits:
+                continue
+            party = min(fits, key=lambda p: (p != E.first_party_id(target), p))
+            for f in sorted(holders.get(e, ())):
+                routes.setdefault(f, {}).setdefault(target, party)
+    if not routes:
+        del sa["formation_changes"]
 
 
 ZERO_WAIT_HITS = {1, 2, 3}                         # FC 01/02/03: hit by a command, a spell, an item

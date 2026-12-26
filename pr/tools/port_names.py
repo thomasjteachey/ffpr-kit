@@ -4,14 +4,17 @@ list, Scan).
 The PR's monster rows 1-384 are the SNES monsters 0-383 (row = SNES id + 1); rows past 384 are the
 PR's copies for its own fights and keep their row's key. Some PR name keys are shared by monsters the
 mod names apart (for example MSG_MON_NAME_02 is both its Soldier and its Recruit; the four Mag
-Roaders; Siegfried and Ziegfried; Lakshmi and Chadarnook): the first SNES row keeps the shared key,
-each other one gets a key of its own (MSG_<KEY_TAG>_MON_NAME_<row>, profiles.KEY_TAG), and so does its Rage's content row.
+Roaders; Siegfried and Ziegfried; Lakshmi and Chadarnook): the row that still is who the PR's text names keeps the
+shared key (so do the PR's copies of it), else the first; each other one gets a key of its own
+(MSG_<KEY_TAG>_MON_NAME_<row>, profiles.KEY_TAG), and so does its Rage's content row. A monster whose key the PR has no
+text for, one its players never see named, gets one too if the mod made another monster of it.
 
 With profile.rename_all every named monster gets the mod's name, else only those the mod renamed.
 SNES names the mod left empty or marked as event placeholders ("(Event)") keep the PR's; a leading
 "!" (the mod's mark on a scripted copy: "!Whelk") is dropped.
 """
 import collections
+import re
 
 import ff6snes as S
 import prdata as P
@@ -49,18 +52,43 @@ def port_character_names(van, mod, messages, log=print):
     return done
 
 
+def _letters(name):
+    return "".join(c for c in re.sub(r"<[^>]*>", "", name or "").lower() if c.isalnum())
+
+
+def monster_names(rom):
+    """The names of `rom`'s monsters by SNES id: the long ones its profile registered, else its table's."""
+    return S.extended(rom, "monster_names") or [e.name for e in S.enemies(rom)]
+
+
+def key_keepers(monster, names, old, pr):
+    """{name key: the PR monster row (SNES id + 1) that keeps it}, for the keys the PR has a text for: the row the mod
+    still calls what that text says (or what vanilla did), else the first one it names."""
+    keep = {}
+    for r in sorted(monster.rows):
+        key = monster[r]["mes_id_name"]
+        name = display(names[r - 1]) if r <= min(384, len(names)) else ""
+        if not name or key not in pr:
+            continue
+        same = _letters(name) == _letters(pr[key]) or name == display(old[r - 1])
+        if key not in keep or same and not keep[key][1]:
+            keep[key] = (r, same)
+    return {key: r for key, (r, _) in keep.items()}
+
+
 def port_monster_names(van, mod, tables, messages, rename_all=False, log=print):
     """messages[key] = the mod's name; new keys where a shared one would name two monsters alike.
     Returns {table: changed row ids}."""
     mo = tables.setdefault("monster", P.Table("monster"))
     content = tables.setdefault("content", P.Table("content"))
-    ve, me = S.enemies(van), S.enemies(mod)
+    theirs, ours = monster_names(van), monster_names(mod)
     pr = P.messages()
+    keep = key_keepers(mo, ours, theirs, pr)
     want = {}   # PR row -> the name it should show
     for r in mo.rows:
-        if r > 384 or r - 1 >= len(me):
+        if r > 384 or r - 1 >= len(ours):
             continue
-        name, old = display(me[r - 1].name), display(ve[r - 1].name)
+        name, old = display(ours[r - 1]), display(theirs[r - 1])
         if name and (rename_all or name != old):
             want[r] = name
     by_key = collections.defaultdict(list)
@@ -71,15 +99,19 @@ def port_monster_names(van, mod, tables, messages, rename_all=False, log=print):
             if c["type_id"] == "4" and int(c["type_value"]) >= RAGE_ABILITY_BASE and c["mes_id_name"].startswith("MSG_MON_NAME_")}
     changed = {"monster": set(), "content": set()}
     named, own = 0, 0
+    by_key[None] = [r for r, row in mo.rows.items() if row["mes_id_name"] in ("", "None")]
     for key, rows in by_key.items():
-        snes_rows = sorted(r for r in rows if r in want)
-        if not snes_rows or key not in pr:   # a key the PR has no text for: a monster it never shows
-            continue
-        first = snes_rows[0]
-        messages[key] = want[first]
-        named += 1
-        for r in snes_rows[1:]:
-            if want[r] == want[first]:
+        first, shown = keep.get(key), None
+        snes_rows = sorted(r for r in rows if r in want and r != first)
+        if key in pr:
+            shown = want.get(first, pr[key])
+            if first in want:
+                messages[key] = shown
+                named += 1
+        else:   # a key the PR has no text for, a monster it never names: only one the mod renamed
+            snes_rows = [r for r in snes_rows if want[r] != display(theirs[r - 1])]
+        for r in snes_rows:
+            if want[r] == shown:
                 continue
             new = f"MSG_{profiles.KEY_TAG}_MON_NAME_{r}"
             messages[new] = want[r]

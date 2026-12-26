@@ -34677,27 +34677,24 @@
   ],
   "391": [
    {
-    "pr": "Map_30871_29",
-    "pr_id": 571,
-    "dx": 8,
-    "dy": 15,
+    "pr": "Map_40034",
+    "pr_id": 606,
+    "dx": 6,
+    "dy": 1,
     "how": "manual",
     "share": 1.0,
-    "share_pr": 0.746,
-    "coverage": 0.853,
-    "bits": 1937,
+    "share_pr": 1.0,
+    "coverage": 1.0,
+    "bits": 0,
     "entities": [
-     1,
-     17
+     0,
+     0
     ],
     "size": [
-     32,
-     37
+     38,
+     32
     ],
-    "walk": [
-     0.958,
-     48
-    ],
+    "walk": null,
     "world": "WoB",
     "cross": false,
     "lookalike": false

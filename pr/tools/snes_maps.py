@@ -49,10 +49,11 @@ LAYOUT_PTRS = 0x19CD90    # D9/CD90: 3-byte offsets into LAYOUT_DATA
 LAYOUT_DATA = 0x19D1B0    # D9/D1B0: LZSS layouts
 DATA_FILE = os.path.join(HERE, "..", "data", "snes_pr_maps.json")
 OVERRIDES_FILE = os.path.join(HERE, "..", "data", "snes_pr_maps_overrides.json")
+UNUSED_FILE = os.path.join(HERE, "..", "data", "snes_unused_maps.json")
 SIZES = (16, 32, 64, 128)
 
-Match = namedtuple("Match", "pr pr_id dx dy how share share_pr coverage bits entities size walk world cross lookalike",
-                   defaults=(None, None, False, False))
+Match = namedtuple("Match", "pr pr_id dx dy how share share_pr coverage bits entities size walk world cross lookalike "
+                            "scene", defaults=(None, None, False, False, False))
 
 
 # --- SNES map data ------------------------------------------------------------------------------
@@ -1167,7 +1168,7 @@ def build(rom_path=None, processes=None):
                         "cross": world_tag(snes_w.get(int(m)), pr_w.get(pr))[1],
                         "lookalike": (int(m), pr) in la}
                        for how, s, pr, dx, dy in rows]
-    missing = [m for m in range(MAPS) if str(m) not in doc_maps]
+    missing = [m for m in range(MAPS) if str(m) not in doc_maps and m not in unused()]
     print(f"no PR map for SNES maps: {missing}")
     doc = {"_source": "tools/snes_maps.py build (US v1.0 ROM + the PR's vanilla maps). PR (x, y) = SNES (x + dx, "
                       "y + dy). how: 'chests' = the map's chests pair by contents (port_chests); 'exits' = reached "
@@ -1203,12 +1204,28 @@ _table = None
 def overrides():
     """Hand-confirmed pairs (data/snes_pr_maps_overrides.json): [(SNES map, PR map, dx, dy, note)].
     A mod repository may supply its own file; the build follows exits from it too."""
+    return [(int(m), e["pr"], e["dx"], e["dy"], e.get("note", "")) for m, es in _overrides_doc()["maps"].items()
+            for e in es]
+
+
+def scene_rooms():
+    """{(SNES map, PR map)}: hand-confirmed pairs whose PR room was made for one scene ("scene": true). The two are the
+    same place, but the PR's picture isn't the SNES map's: no model to learn tiles from or to copy."""
+    return {(int(m), e["pr"]) for m, es in _overrides_doc()["maps"].items() for e in es if e.get("scene")}
+
+
+def unused():
+    """{SNES map: why} (data/snes_unused_maps.json): the SNES maps the game never shows, so no PR room is missing for them."""
+    with open(P.data_file(os.path.basename(UNUSED_FILE)), encoding="utf-8") as f:
+        return {int(m): why for m, why in json.load(f)["maps"].items()}
+
+
+def _overrides_doc():
     path = P.data_file(os.path.basename(OVERRIDES_FILE))
     if not os.path.exists(path):
-        return []
+        return {"maps": {}}
     with open(path, encoding="utf-8") as f:
-        return [(int(m), e["pr"], e["dx"], e["dy"], e.get("note", "")) for m, es in json.load(f)["maps"].items()
-                for e in es]
+        return json.load(f)
 
 
 def table():
@@ -1216,18 +1233,43 @@ def table():
     if _table is None:
         with open(DATA_FILE, encoding="utf-8") as f:
             _table = {int(k): [Match(**v) for v in vs] for k, vs in json.load(f)["maps"].items()}
-        ids = None
+        ids, scenes = None, scene_rooms()
         for m, pr, dx, dy, _ in reversed(overrides()):
             if ids is None:
                 ids = {r["map_name"]: int(r["id"]) for r in P.Table("map")}
             rest = [t for t in _table.get(m, []) if t.pr != pr]
-            _table[m] = [Match(pr, ids.get(pr), dx, dy, "manual", 1.0, 1.0, 1.0, 0, [0, 0], [0, 0])] + rest
+            _table[m] = [Match(pr, ids.get(pr), dx, dy, "manual", 1.0, 1.0, 1.0, 0, [0, 0], [0, 0],
+                               scene=(m, pr) in scenes)] + rest
     return _table
 
 
 def pr_maps(snes_map):
     """The PR maps of a SNES map, best first ([] when unknown)."""
     return table().get(snes_map, [])
+
+
+_owners = {}
+
+
+def foreign(snes_map, pr_map):
+    """Whether the PR room is another SNES map's: a lookalike, or a pair by tiles alone where doors, chests or a hand gave the
+    room to another map and this one has rooms of its own (two towns' inns drawn alike, one door each to their own town)."""
+    if not _owners:
+        for m, rows in table().items():
+            for mt in rows:
+                if mt.how in STRUCTURAL:
+                    _owners.setdefault(mt.pr, set()).add(m)
+    rows = pr_maps(snes_map)
+    mt = next((mt for mt in rows if mt.pr == pr_map), None)
+    if mt is None or mt.how in STRUCTURAL:
+        return False
+    return mt.lookalike or bool(_owners.get(pr_map, set()) - {snes_map}) and any(x.how in STRUCTURAL for x in rows)
+
+
+def own_rooms(snes_map, found, room=lambda row: row[0]):
+    """`found` (rows with a PR room each: where an object of the SNES map turned up) without the other maps' rooms (foreign),
+    or all of them where no room of its own is among them."""
+    return [row for row in found if not foreign(snes_map, room(row))] or list(found)
 
 
 _drawn, _paths = {}, None
@@ -1242,7 +1284,9 @@ def drawn(pr_map, x, y):
         rows = None
         if pr_map in _paths:
             layers = list(pr_layers(_paths[pr_map]).values())
-            rows = [[any(lay[r][c] for lay in layers) for c in range(len(layers[0][0]))] for r in range(len(layers[0]))]
+            if layers:      # a scene's room may be sprites alone: nothing to test, so any spot counts
+                rows = [[any(lay[r][c] for lay in layers) for c in range(len(layers[0][0]))]
+                        for r in range(len(layers[0]))]
         _drawn[pr_map] = rows
     rows = _drawn[pr_map]
     if rows is None:
@@ -1277,8 +1321,9 @@ if __name__ == "__main__":
     if cmd == "build":
         build()
     elif cmd == "show":
-        for m in ([int(sys.argv[2], 0)] if len(sys.argv) > 2 else sorted(table())):
-            print(m, ", ".join(f"{t.pr} ({t.dx:+d},{t.dy:+d}) {t.share:.2f}" for t in pr_maps(m)) or "-")
+        for m in ([int(sys.argv[2], 0)] if len(sys.argv) > 2 else sorted({*table(), *unused()})):
+            print(m, ", ".join(f"{t.pr} ({t.dx:+d},{t.dy:+d}) {t.share:.2f}" for t in pr_maps(m)) or
+                  unused().get(m, "-"))
     elif cmd == "pr":
         for m, t in snes_maps(sys.argv[2]):
             print(m, f"({t.dx:+d},{t.dy:+d}) {t.share:.2f}")

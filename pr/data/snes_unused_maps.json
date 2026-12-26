@@ -1,0 +1,22 @@
+{
+ "_about": "The SNES maps the original game never shows (US v1.0 map ids), so no Pixel Remaster room is missing for them. No exit of any map, no event code (walked or not, searched byte by byte for 6A, 6B, 79 and the vehicle loads D2, D3) and no start map of the program leads to them (2026-12-24). Read by tools/snes_maps.unused().",
+ "maps": {
+  "45": "No layout and nothing placed on it",
+  "46": "No layout and nothing placed on it",
+  "118": "Built (the Imperial camp's name and a 128x64 layout) but never shown",
+  "199": "No layout and nothing placed on it",
+  "222": "No layout and nothing placed on it",
+  "223": "No layout and nothing placed on it",
+  "224": "No layout and nothing placed on it",
+  "227": "No layout and nothing placed on it",
+  "228": "No layout and nothing placed on it",
+  "229": "No layout and nothing placed on it",
+  "230": "No layout and nothing placed on it",
+  "275": "Built (a 16x16 room named B3) but never shown",
+  "286": "No layout and nothing placed on it",
+  "333": "Built (a 32x32 layout) but never shown",
+  "380": "Built (a sky backdrop, BG2 only) but never shown",
+  "414": "Built (a 16x32 cave named Serpent Trench) but never shown",
+  "415": "Past the game's last map: its properties are leftover bytes"
+ }
+}

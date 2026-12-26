@@ -22,6 +22,11 @@ static class Program
         Test("feature switches and isolation", FeatureSwitches);
         Test("snake_case table to master type name", Pascal);
         Test("art new groups: art.json parsing, keys and the atlas address", ArtNewGroupsPlan);
+        Test("whose art shows: a mod's own over an add-on's, a character whole", ArtChecks.Claims);
+        Test("color tables: a picture repainted in another palette", ArtChecks.Grades);
+        Test("effect layers in a ramp's colors, by name", ArtChecks.Ramps);
+        Test("weapon sprites: the mod's colors and pixels over the game's", ArtChecks.Weapons);
+        Test("rooms in a mod's colors: the file", ArtChecks.Rooms);
         Test("SNES encounter rules: vanilla", EncountersVanilla);
         Test("SNES encounter rules: a mod's own roll and tables", EncountersOwn);
         Test("SNES battle openings: weighted layouts, relics and forced layouts", BattleOpenings);
@@ -48,8 +53,12 @@ static class Program
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
+        Test("spell effects: a mod's list, and one it can't mean", SpellEffectChecks.Reading);
+        Test("spell effects: hits, targets, statuses and amounts by the rules", SpellEffectChecks.Math);
         Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
+        Test("SNES AI: a formation change, animation commands, a free cell", SnesFormationChange);
+        Test("recorded sounds: once, endless, stopped", RecordedVoices);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
         Test("a port's reward rules: multiplied, capped, absent", PortRewardRules);
@@ -110,6 +119,50 @@ static class Program
         byte[] script = { 0xF5, 0x04, 0x00, 0x08, 0xF1, 0x33, 0xD9, 0xFF };
         var spell = SnesAi.RunMain(SnesAiMonster.FromScript(script), 4, battle).Single(a => a.Op == SnesAiOp.Attack);
         Expect(SnesAi.MaskOf(7), spell.Targets, "the spell targets the member that F5 just revealed");
+    }
+
+    static void SnesFormationChange()
+    {
+        // main script (attack, end), then the counter: at 0 HP it brings in formation 0x1BB (F2), or only plays F5
+        byte[] next = { 0xF0, 0x33, 0x33, 0x33, 0xFF, 0xFC, 0x12, 0x00, 0x00, 0xF2, 0x00, 0xBB, 0x01, 0xFF };
+        byte[] none = { 0xF0, 0x33, 0x33, 0x33, 0xFF, 0xFC, 0x12, 0x00, 0x00, 0xF5, 0x01, 0x00, 0xFF, 0xFF };
+        byte[] inMain = { 0xF2, 0x00, 0xBB, 0x01, 0xFF, 0xFF };
+        Eq((true, false, false), (SnesAi.CounterChangesFormation(next), SnesAi.CounterChangesFormation(none),
+                                  SnesAi.CounterChangesFormation(inMain)), "only a counter script's F2");
+        Eq((1180, 1541, 0), (SnesAi.AnimationAbility(0x00), SnesAi.AnimationAbility(0x07), SnesAi.AnimationAbility(0x0D)),
+           "FA's animations by ability row; Kefka's death has none");
+        Eq((4, 1, 5, 0), (SnesAi.NearestCell(4, c => true), SnesAi.NearestCell(4, c => c != 4), SnesAi.NearestCell(4, c => c == 5 || c == 9),
+                          SnesAi.NearestCell(4, c => false)), "its own cell, else the nearest free one, else none");
+    }
+
+    static void RecordedVoices()
+    {
+        static PrKit.Snes.RecordedSounds.Voice Voice(int loop) => new PrKit.Snes.RecordedSounds.Voice
+        {
+            Right = 0.5f,
+            Clip = new PrKit.Snes.RecordedSounds.Clip { LoopFrom = loop, Samples = new short[] { 10, 100, 20, 200, 30, 300 } },
+        };
+        static string Play(PrKit.Snes.RecordedSounds.Voice v, int frames)
+        {
+            var got = new List<string>();
+            for (int i = 0; i < frames; i++)
+            {
+                float left = 0, right = 0;
+                bool on = v.Next(1f, ref left, ref right);
+                got.Add($"{left:0}/{right:0}" + (on ? "" : "."));
+                if (!on) break;
+            }
+            return string.Join(" ", got);
+        }
+        Eq("10/50 20/100 30/150.", Play(Voice(-1), 9), "once, the right side at half");
+        Eq("10/50 20/100 30/150 20/100 30/150 20/100", Play(Voice(1), 6), "endless from its second frame");
+        var stopped = Voice(0);
+        stopped.Fade(2);
+        Eq("5/25 0/0 0/0.", Play(stopped, 9), "a stop fades out and ends it");
+        var clip = new PrKit.Snes.RecordedSounds.Clip { File = "x.pcm", LoopFrom = 1 };
+        Eq(4, PrKit.Snes.RecordedSounds.Pcm(new byte[8], clip).Length, "stereo frames");
+        try { PrKit.Snes.RecordedSounds.Pcm(new byte[4], clip); throw new Exception("a loop past the end was accepted"); }
+        catch (System.IO.InvalidDataException) { }
     }
 
     // PrKit/Ff6/BattleCalcRules.cs: the phase order BattleCalcs applies to one calculator result
@@ -611,6 +664,12 @@ static class Program
         Eq("MO_X_ATLAS", gs[1].Atlas, "an atlas name given");
         using var none = System.Text.Json.JsonDocument.Parse("{\"sprites\": {}}");
         Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing");
+        Eq(null, gs[0].Grade, "no grade: like's colors");
+        using var graded = System.Text.Json.JsonDocument.Parse(
+            "{\"new_groups\": {\"mo_x\": {\"like\": \"mo_ff6_n001_c00\", \"grade\": \"" + ArtChecks.Swapped() + "\"}}}");
+        var px = new byte[] { 255, 0, 0, 255, 9, 9, 9, 0 };
+        ArtNewGroups.Parse(graded.RootElement)[0].Grade.Apply(px);
+        Eq("0,0,255,255,9,9,9,0", string.Join(",", px), "a grade: like's colors moved, what is see-through left alone");
         const string dir = "Assets/GameAssets/Serial/Res/Chara/Map/MO_FF6_N001_C00/";
         var like = new Dictionary<string, string>
         {
