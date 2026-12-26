@@ -970,6 +970,26 @@ class OwnClearsTest(unittest.TestCase):
         self.assertFalse(EV.quiet_on_arrival([[392, 1], [0x1F1, 0]]))
 
 
+class LeftToTheGameTest(unittest.TestCase):
+    """ff5_events.left_to_the_game: which of the original game's own triggers the port still answers itself"""
+
+    def test_a_line_that_must_be_heard(self):
+        """NPC entries 100 and 101 both say line 7, in map 5; a room of it has an object for 101 only"""
+        import ff5_events as EV
+        vanilla = {5: [["npc", 1, 1, 100], ["npc", 2, 2, 101], ["npc", 3, 3, 102]], 6: [["tile", 4, 4, 200]]}
+        maps = {"5": {"rooms": [{"triggers": []}, {"triggers": [["npc", 2, 2, 101, 0, 0, 15]]}]}}
+        entries = {"100": {"npc_list": [7, 8]}, "101": {"npc_list": [7]}, "102": {"npc_list": [9]}, "200": {}}
+        rows = {m: {tuple(r) for r in rs} for m, rs in vanilla.items()}
+        self.assertEqual(EV.left_to_the_game(vanilla, maps, entries), rows)
+        got = EV.left_to_the_game(vanilla, maps, entries, must_hear=[7])
+        self.assertEqual(got, {5: rows[5] - {("npc", 1, 1, 100)}, 6: rows[6]})
+
+    def test_a_cell_the_party_lands_on(self):
+        import ff5_events as EV
+        got = EV.left_to_the_game({6: [["tile", 4, 4, 200], ["npc", 4, 4, 201], ["tile", 5, 4, 202]]}, {}, {}, {6: {(4, 4)}, 7: {(1, 1)}})
+        self.assertEqual(got, {6: {("npc", 4, 4, 201), ("tile", 5, 4, 202)}, 7: set()})
+
+
 class TrackTest(unittest.TestCase):
     """What the Track menu knows of a port's reward slots (tools/ff5_track.py), on a small package of our own."""
 

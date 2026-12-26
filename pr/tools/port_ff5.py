@@ -1488,10 +1488,12 @@ class Port(SnesPort):
         rom = EV.Rom(mod, van)
         mine = {int(m): h for p in self.patches for m, h in p.get("data", {}).get("room_hosts", {}).items()}
         hosts = EV.room_hosts(rom, mine)
+        dialog = {**{str(i): r for i, r in self.dialog_rows().items()},
+                  **{str(i): {"text": t} for i, t in self.inn_lines.items()}}
+        hints = self.hints(dialog)
         pkg = EV.package(mod, self.name, vanilla=van, own="changed", items=items, parties=parties,
-                         battle_groups=EV.battle_groups(mod), pr_ops=pr_ops, hosts=hosts,
-                         dialog={**{str(i): r for i, r in self.dialog_rows().items()},
-                                 **{str(i): {"text": t} for i, t in self.inn_lines.items()}},
+                         battle_groups=EV.battle_groups(mod), pr_ops=pr_ops, hosts=hosts, dialog=dialog,
+                         must_hear=[n for h in hints for n in h["lines"]],
                          monsters=self.idm.monsters, party_of=self.idm.party, **audio)
         if not pkg["owned"]:
             self.report["events"] = {"owned_maps": 0}
@@ -1554,6 +1556,20 @@ class Port(SnesPort):
     #  places  {slot: SNES map}: the place to show, where its own room's PR area says something else
     #  hints   {"opening": how each hint begins, "people": [{"lines": [dialogue lines that say it], "who", "map": SNES map}]}
     check_names, check_copies, check_rules = {}, (), {}
+
+    def hints(self, dialog):
+        """check_rules' hint people whose lines are hints in this seed, with what they say: [{"lines", "who", "map",
+        "text"}]. dialog: the package's rows."""
+        rules = self.check_rules.get("hints")
+        if not rules:
+            return []
+        story, out = {**self.gd.messages("story_mes"), **self.mm.text("story_mes_en")}, []
+        for p in rules["people"]:
+            line = dialog.get(str(p["lines"][0])) or {}
+            text = " ".join((line.get("text") or story.get(line.get("key")) or "").split())
+            if text.startswith(rules["opening"]):
+                out.append({**p, "text": text})
+        return out
 
     def write_track(self, pkg, rw, dl):
         """track.json beside the port, for the kit's Track pages (PrKit/Events/PortTrack.cs): the mod's key items (PR
@@ -1667,14 +1683,10 @@ class Port(SnesPort):
             worlds.append({"name": f"World {w + 1}", "pr_map": pid, "key_items": worlds_of.get(w + 1, []),
                            **rules.get("worlds", {}).get(w + 1, {})})
         hints = []
-        story = {**self.gd.messages("story_mes"), **self.mm.text("story_mes_en")} if rules.get("hints") else {}
-        for p in rules.get("hints", {}).get("people", []):
-            line = pkg["dialog"].get(str(p["lines"][0])) or {}
-            said = " ".join((line.get("text") or story.get(line.get("key")) or "").split())
-            if said.startswith(rules["hints"]["opening"]):
-                place = area_of(p["map"])
-                hints.append({"lines": p["lines"], "who": p["who"], "place": place["key"], "place_text": place["text"],
-                              "text": said})
+        for h in self.hints(pkg["dialog"]):
+            place = area_of(h["map"])
+            hints.append({"lines": h["lines"], "who": h["who"], "place": place["key"], "place_text": place["text"],
+                          "text": h["text"]})
         track = {"about": "the Track pages' data (tools/port_ff5.py write_track; PrKit/Events/PortTrack.cs)",
                  "key_items": key_items, "checks": checks, "copies": facts.copies, "shares": rules.get("shares", []),
                  "worlds": worlds, "hints": hints}
