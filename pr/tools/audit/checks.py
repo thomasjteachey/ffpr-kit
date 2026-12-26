@@ -1,8 +1,8 @@
 """A mod's own offline tools and tests as audits: what they report becomes findings, so they sit under the same
 baseline and the same gate as the kit's audits (and the train runs them: many were only ever run by hand).
 
-    checks.unittests("tests", "tests.test_wc", cwd=PR)                 each failing test is a finding
-    checks.command("state", [PY, "tools/wc_state_audit.py", "--json"], cwd=PR, parse=fn)
+    checks.unittests("tests", "tests.test_mod", cwd=PR)                 each failing test is a finding
+    checks.command("state", [PY, "tools/state_audit.py", "--json"], cwd=PR, parse=fn)
                                                                        fn(stdout, port) -> [finding]; without parse,
                                                                        a non-zero exit is one finding
 

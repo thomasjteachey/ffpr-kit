@@ -17,11 +17,13 @@ namespace PrKit
         // counter (Ff6/SnesEncounters) marks itself active there and scales its own per-step increment.
         const string RateKey = "prkit.encounterFrequency.rate";
         const string SnesCounterKey = "prkit.encounterFrequency.snesCounter";
+        const int Never = int.MaxValue;   // a threshold no step reaches
         static MethodInfo step;
         static PropertyInfo encounterMonitor;
         static Harmony owner;
         static Func<bool> everyStep;
         static bool counterChecked, snesCounter, forcingEncounter;
+        static EncounterLot lastLot;   // test runs only, for State
 
         static bool StockCounter => !FindSnesCounter();
         public static bool Available => step != null;
@@ -35,6 +37,11 @@ namespace PrKit
             }
         }
 
+        // Steps the game has checked for a battle, and (test runs) its own counter after the last one.
+        public static int Steps { get; private set; }
+        public static string State => $"steps {Steps}" + (lastLot == null ? ""
+            : $", progress {lastLot.GetMoveCount()} of {lastLot.GetSubtractSteps()}, enabled {lastLot.Enable}, battle ready {lastLot.IsReady()}");
+
         // The SNES counter's step rate with the setting applied (0 stops random battles).
         public static int ScaleSnesRate(int stepRate)
         {
@@ -47,11 +54,12 @@ namespace PrKit
         // called by a plugin that runs the SNES counter, so the stock threshold is left to it
         public static void MarkSnesCounter() => AppDomain.CurrentDomain.SetData(SnesCounterKey, true);
 
+        // rate null: this caller leaves the rate to whoever sets it (another plugin's option)
         public static bool Apply(Harmony harmony, Func<float> rate, Func<bool> forceEveryStep = null)
         {
             owner = harmony;
             everyStep = forceEveryStep;
-            AppDomain.CurrentDomain.SetData(RateKey, rate);
+            if (rate != null) AppDomain.CurrentDomain.SetData(RateKey, rate);
             encounterMonitor = AccessTools.Property(typeof(FootMonitoring), "encountMonitor");
             var method = AccessTools.Method(typeof(FootMonitoring), "ImmediatelyBeforeMoveingAction");
             if (encounterMonitor == null || !Hooks.Patch(harmony, method, typeof(RandomEncounterFrequency),
@@ -129,12 +137,17 @@ namespace PrKit
             }
         }
 
-        public static void BeforeStep(FootMonitoring __instance, out (EncounterLot Lot, int Original, int Scaled, int SavedProgress, bool Disabled) __state)
+        static EncounterLot LotOf(FootMonitoring foot) =>
+            (encounterMonitor.GetValue(foot) as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)?.TryCast<EncounterLot>();
+
+        public static void BeforeStep(FootMonitoring __instance, out (EncounterLot Lot, int Original, int Scaled, int SavedProgress) __state)
         {
             __state = default;
+            Steps++;
             float rate = Rate;
             bool force = everyStep?.Invoke() == true;
             if (!Available) return;
+            if (TestRun.Running) lastLot = LotOf(__instance);
             // Look for the SNES counter (and patch its Advance) on the first step, whatever the setting:
             // once its caller has run often, the JIT may inline that tiny method and a later patch is skipped.
             bool stock = StockCounter;
@@ -143,37 +156,38 @@ namespace PrKit
             if (!stock) return;
             try
             {
-                var lot = (encounterMonitor.GetValue(__instance) as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)
-                    ?.TryCast<EncounterLot>();
-                if (lot == null || (!force && !lot.Enable) || lot.IsReady()) return;
+                // The lot's Enable says nothing here: the game's step writes it (off in a vehicle, else on)
+                // right before its own check, in FF I-VI alike. Only the threshold holds through the step.
+                var lot = LotOf(__instance);
+                if (lot == null || lot.IsReady()) return;
+                int original = lot.GetSubtractSteps();
+                int progress = lot.GetMoveCount();
                 if (rate == 0f)
                 {
-                    lot.SetEnable(false);
-                    __state = (lot, 0, 0, 0, true);
+                    lot.SetRestoreData(0, Never);
+                    __state = (lot, original, Never, progress);
                     return;
                 }
-                int original = lot.GetSubtractSteps();
                 if (original <= 0) return;
                 int scaled = force ? 1 : Math.Max(1, (int)Math.Round(original / rate));
-                int progress = lot.GetMoveCount();
                 // Every Step still needs the game to add progress on this step.
                 lot.SetRestoreData(force ? 0 : progress, scaled);
-                __state = (lot, original, scaled, force ? progress : 0, false);
+                __state = (lot, original, scaled, force ? progress : 0);
             }
             catch (Exception e) { Hooks.WarnOnce("random encounter frequency", e); }
         }
 
-        public static void AfterStep((EncounterLot Lot, int Original, int Scaled, int SavedProgress, bool Disabled) __state)
+        public static void AfterStep((EncounterLot Lot, int Original, int Scaled, int SavedProgress) __state)
         {
-            // Keep the progress made by the game's single step and any new threshold it
+            // Keep the progress made by the game's single step (none at 0x) and any new threshold it
             // generated. The save always sees the game's unscaled threshold.
             forcingEncounter = false;
-            var (lot, original, scaled, savedProgress, disabled) = __state;
+            var (lot, original, scaled, savedProgress) = __state;
             if (lot == null) return;
             try
             {
-                if (disabled) lot.SetEnable(true);
-                else if (lot.GetSubtractSteps() == scaled) lot.SetRestoreData(savedProgress + lot.GetMoveCount(), original);
+                if (lot.GetSubtractSteps() != scaled) return;
+                lot.SetRestoreData(scaled == Never ? savedProgress : savedProgress + lot.GetMoveCount(), original);
             }
             catch (Exception e) { Hooks.WarnOnce("restore encounter threshold", e); }
         }

@@ -30,7 +30,8 @@ FLAG_BITS = [(IGNORE_DEFENSE, "flags1", 0x20, "defense_flags"), ("3", "flags2", 
 
 
 class FlagGroups:
-    def __init__(self, tables):
+    def __init__(self, tables, first_id=0):
+        self.first_id = first_id
         self.t = tables.setdefault("content_flag_group", P.Table("content_flag_group"))
         self.groups = {}
         for r in self.t:
@@ -48,8 +49,8 @@ class FlagGroups:
             return "0"
         if flags in self.index:
             return self.index[flags]
-        gid = str(max(int(g) for g in self.groups) + 1)
-        next_id = max(self.t.rows) + 1
+        gid = str(max(max(int(g) for g in self.groups) + 1, self.first_id))
+        next_id = max(max(self.t.rows) + 1, self.first_id)
         for f in sorted(flags, key=int):
             self.t.rows[next_id] = {"id": str(next_id), "group_id": gid, "content_flag_id": f}
             self.changed.add(next_id)
@@ -59,21 +60,33 @@ class FlagGroups:
         return gid
 
 
-def port(van, mod, tables, log, profile=None):
+LEVEL_FLAG = 0x40   # flags3 bit: the spell hits by level (its accuracy byte is the divisor), so never misses otherwise
+
+
+def port(van, mod, tables, log, profile=None, templates=None, own=None, attacks=None, first_id=0):
+    """`templates` ({ability: SNES slot of the vanilla spell its row was built on}): the row's flags are that spell's,
+    so "changed" compares with it; without it, with the vanilla spell of the same slot. `own` ({ability: whether it does
+    something else than that spell}): those take the mod's bits whatever the PR chose for the template. `attacks`:
+    [(ability, spell)] in place of the mod's 256 (SpellPorter.added_attack; needs `templates`). `first_id`: the lowest id
+    for new rows, for tables that are merged with a port's."""
     ab = tables.setdefault("ability", P.Table("ability"))
-    groups = FlagGroups(tables)
-    vs, ms = S.spells(van), S.spells(mod)
+    groups = FlagGroups(tables, first_id)
+    vs = S.spells(van)
+    attacks = [(M.spell(m.id), m) for m in S.spells(mod)[:len(vs)]] if attacks is None else attacks
     changed = set()
     for flag, attr, mask, setting in FLAG_BITS:
         mode = getattr(profile, setting, "changed")
         seen, added, removed = set(), [], []
-        for v, m in zip(vs, ms):
-            aid = M.spell(m.id)
+        for aid, m in attacks:
             if aid is None or aid not in ab.rows or aid in seen:
                 continue
             seen.add(aid)
             want = bool(getattr(m, attr) & mask)
-            if mode != "mod" and want == bool(getattr(v, attr) & mask):
+            v = vs[(templates or {}).get(aid, m.id)]
+            direct = (own or {}).get(aid)
+            if direct and flag == "1" and m.flags3 & LEVEL_FLAG:
+                want = True
+            if mode != "mod" and not direct and want == bool(getattr(v, attr) & mask):
                 continue
             row = ab[aid]
             flags = groups.flags(row["content_flag_group_id"])

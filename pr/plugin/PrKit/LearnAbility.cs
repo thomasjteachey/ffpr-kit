@@ -23,7 +23,7 @@ namespace PrKit
     // Every call writes the name of what it taught to the message key PickedNameKey, for the script's line after it
     // (Tag ITEM_N PickedNameKey).
     // Harness: `learned` the taught abilities, the ability screen's last drawn list and the equipped slots.
-    public static class LearnAbility
+    public static partial class LearnAbility
     {
         public const string Command = "KIT:learn";
         public const string SidecarName = "learned";
@@ -36,6 +36,9 @@ namespace PrKit
         static readonly Dictionary<int, SortedSet<int>> taught = new Dictionary<int, SortedSet<int>>();
         static bool enabled;
 
+        // a game whose own lists must count a taught ability as learned adds it here (its folder's PortHosts.cs)
+        static partial void EnableForGame(Harmony h);
+
         public static void Enable(Harmony h)
         {
             if (enabled) return;
@@ -44,15 +47,16 @@ namespace PrKit
             SaveSidecars.Add(h, SidecarName, Write, Read, () => taught.Clear());
             Hooks.Patch(h, AccessTools.Method(typeof(AbilityChangeBaseController), "UpdateList"), typeof(LearnAbility),
                 prefix: nameof(UpdateList_Prefix));
-#if FF5_BUILD
-            Ff5.TaughtAbilities.Enable(h);
-#endif
+            EnableForGame(h);
             Harness.Register("learned", Show, "learned: the abilities KIT:learn taught (per character status id) and the " +
                 "ability screen's last drawn list (character, contents)");
         }
 
         public static IReadOnlyCollection<int> Taught(int statusId) =>
             taught.TryGetValue(statusId, out var s) ? s : (IReadOnlyCollection<int>)Array.Empty<int>();
+
+        // (a test: what the last case taught is not known to the next)
+        public static void Forget() => taught.Clear();
 
         // what the call did: "KIT:learn 345: 1 new, 2 had; ..."
         public static string Run(string[] args)

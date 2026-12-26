@@ -50,14 +50,14 @@ namespace PrKit.Ff5
         public const string PortKey = "atb";                 // combat.json: "snes" on, "pr" off
         const string ForcedKey = "prkit.ff5.atb.forced";      // "snes" / "pr" / null (AppDomain: any plugin's Set)
         const string ForcedByKey = "prkit.ff5.atb.forced_by";
-        const string ClaimKey = "prkit.ff5.atb.host";
+        static readonly PortRule rule = new PortRule("atb", PortKey, "prkit.ff5.atb.host") { Hooked = () => "[atb] " + Status() };
+        static string missed = "";
 
-        public static string State = "not started";
+        public static string State => rule.State + missed;
         // what happened (harness `atb`, tests)
         public static int Resets, Fills, Openings, Advances, Delays, DelayFrames, DelaysDropped, Chants, Rescales, Songs;
         public static string LastOpening = "";
 
-        static bool started;
         static int onFrame = -1;
         static bool onNow;
 
@@ -108,27 +108,8 @@ namespace PrKit.Ff5
 
         // FeatureHost.ApplyAll (FF V builds): one plugin a process installs the hooks, when an installed port's
         // combat.json names the ATB (on or off: a seed option may switch it later)
-        public static void Start(Harmony h)
+        public static void Start(Harmony h) => rule.Start(() =>
         {
-            if (started) return;
-            started = true;
-            // none: Start may look again (FeatureHost.ReloadPort, a port installed while the game runs)
-            if (CombatRules.PortValue(PortKey) == null) { State = "no port's " + CombatRules.PackageFile + " names it: not hooked"; started = false; return; }
-            // the plugin that ships the port hooks it (PortClaim); another copy only when none does
-            string folder = CombatRules.PortFolder;
-            var turn = PortClaim.Check(folder, () => Start(h), out string why);
-            if (turn != PortClaim.Turn.Claim)
-            {
-                State = why;
-                if (turn == PortClaim.Turn.Wait) started = false;   // the retry starts it again on the first frame
-                return;
-            }
-            var d = AppDomain.CurrentDomain;
-            lock (d)
-            {
-                if (d.GetData(ClaimKey) != null) { State = PortClaim.Taken("atb", d.GetData(ClaimKey) as string, folder); return; }
-                d.SetData(ClaimKey, Kit.ModName);
-            }
             var t = typeof(OriginalAtb);
             var missing = new List<string>();
             void Need(bool ok, string what) { if (!ok) missing.Add(what); }
@@ -146,10 +127,10 @@ namespace PrKit.Ff5
             Need(Hooks.Patch(h, info, "CommandSelectInit", t, postfix: nameof(CommandSelect_Postfix)), "turn start");
             Need(Hooks.Patch(h, typeof(BattleProgressATB), "Update", t, prefix: nameof(Update_Prefix)), "turn pause");
             Need(Hooks.Patch(h, typeof(BattlePlugManager), "Start", t, postfix: nameof(BattleStart_Postfix)), "battle start");
-            State = $"hooked in {Kit.ModName}" + (missing.Count > 0 ? "; missing: " + string.Join(", ", missing) : "");
+            if (missing.Count > 0) missed = "; missing: " + string.Join(", ", missing);
             Harness.Register("atb", Command, "atb [status|snes|pr|port]: FF V's SNES ATB (OriginalAtb) and its counts");
-            Kit.Info("[atb] " + Status());
-        }
+            return null;
+        });
 
         // the act's chant time: the most derived GetChantingTime this game declares
         static bool PatchChant(Harmony h)

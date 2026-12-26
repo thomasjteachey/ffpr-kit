@@ -52,7 +52,7 @@ def roll(rom):
             and d[0xFF90:0xFF95] == bytes((0x22, 0xEA, 0xFB, 0xC2, 0x60)) and d[0x2FBEA:0x2FBEE] == bytes((0x20, 0x65, 0x4B, 0x6B)):
         return code[7], code[1]
     if code != bytes((0xBF, 0x00, 0xFD, 0xC0, 0x18, 0x6D, 0xA4, 0x1F)):
-        raise ValueError(f"the battle roll at C0/C48C is neither vanilla's nor BNW's: {code.hex(' ')}")
+        raise ValueError(f"the battle roll at C0/C48C is neither vanilla's nor a known mod's: {code.hex(' ')}")
     return 0, 256
 
 

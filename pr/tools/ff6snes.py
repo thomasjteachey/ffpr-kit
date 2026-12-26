@@ -52,8 +52,7 @@ MEMORY = {}
 # by the id() of the image's bytes (the object registered in MEMORY): {name: (file offset in the
 # image, record size, count)} for tables in the image, or data the profile hands the porters
 # ("monster_names", "special_names": lists by monster; "sprites": a snes_sprites-like reader).
-# Empty unless a profile registers its image (profile_tedition.build, through
-# port_monster_ext.register); readers that know a table read past the US count through extended().
+# Empty unless a profile registers its image (port_monster_ext.register); readers that know a table read past the US count through extended().
 # Tables: formations (15), formation_flags (4), formation_ap (1), monsters (32), monster_items (4,
 # the US layout's), sketches (2), monster_graphics (5), map_properties (33).
 EXTENDED = {}
@@ -236,7 +235,7 @@ def items(rom):
 SPELLS = 0x046AC0, 14, 256
 SPELL_NAMES = [(0x26F567, 7, 54), (0x26F6E1, 8, 27), (0x26F7B9, 10, 175)]  # magic, espers, skills
 # A mod moved and lengthened them (see c1/c3 asm "spell name length 12").
-SPELL_NAMES_BNW = [(0x2FFC00, 8, 54), (0x2FFDB0, 9, 27), (0x26F567, 11, 175)]
+SPELL_NAMES_MOVED = [(0x2FFC00, 8, 54), (0x2FFDB0, 9, 27), (0x26F567, 11, 175)]
 
 
 @dataclass
@@ -256,13 +255,13 @@ class Spell:
     status: tuple
 
 
-def is_bnw(rom):
+def moved_spell_names(rom):
     return decode_name(rom.b(0x2FFC00, 8)) == "Fire"
 
 
 def spell_name_tables(rom):
     """(magic, esper, skill) name tables: a followed layout's, else a mod's, else the US layout's."""
-    base = SPELL_NAMES_BNW if is_bnw(rom) else SPELL_NAMES
+    base = SPELL_NAMES_MOVED if moved_spell_names(rom) else SPELL_NAMES
     return [layout(rom, n, d) for n, d in zip(("magic_names", "esper_names", "skill_names"), base)]
 
 

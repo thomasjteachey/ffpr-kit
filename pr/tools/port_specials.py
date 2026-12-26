@@ -43,11 +43,10 @@ LAST = {}  # {"multipliers": {ability id: the mod multiplier / vanilla's}} for t
 # the profile runs the mod's own AI scripts (port.py sets it): their Special (0xEF) needs an ability even where the mod
 # kept the byte of a monster the PR gives no special
 SNES_AI = False
-ROM_BITS = False   # profiles.rom_battle_bits (port.py sets it): read by port, port_encounters and port_skills
-# the "specials" of profiles.rom_battle_bits (port.py sets it): the mod's bytes mean vanilla's. The specials the PR
-# lacks, a copy's unblockable bit from its byte, and the bytes no vanilla monster has (the two tables below, Reflect
-# taken off)
-SNES_BYTES = False
+# profiles.rom_bits, the parts a profile's rom_battle_bits takes from the ROM (port.py sets it). Here "specials": the mod's
+# bytes mean vanilla's. The specials the PR lacks, a copy's unblockable bit from its byte, and the bytes no vanilla monster
+# has (the two tables below, Reflect taken off)
+ROM_BITS = frozenset()
 # SNES statuses a special can set that status_condition's tables give as something else (what a monster's immunity
 # to Image or its initial statuses became) or not at all, as the PR's own attacks set them: Image (Fenrir), Frozen
 # (Northern Cross), Life 3 (its spell), Float (its spell)
@@ -106,20 +105,20 @@ def pr_specials():
     return out
 
 
-def plan(van, bnw):
+def plan(van, mod):
     """{SNES monster e: PR ability carrying its mod special}, plus what to write:
     (owner, {ability: (template ability, the mod byte, [monsters])}). An ability shared by monsters
     the mod treats alike is rebuilt in place; otherwise each mod byte that changed gets its own copy
     (COPY_BASE + n, in a fixed order) and the shared one stays the PR's. When a rebuilt ability
     has multiple SNES names, each name after the first gets a further copy of the same effect."""
-    key = (id(van), id(bnw))
+    key = (id(van), id(mod))
     if key in _PLANS:
         owner, writes, lacking_ids = _PLANS[key]
         LACKING.clear()
         LACKING.update(lacking_ids)
         return owner, writes
     specials = pr_specials()
-    ve, be = S.enemies(van), S.enemies(bnw)
+    ve, be = S.enemies(van), S.enemies(mod)
     sharers = {}
     for e, a in specials.items():
         sharers.setdefault(a, []).append(e)
@@ -128,7 +127,7 @@ def plan(van, bnw):
         es = sorted(sharers[a])
         changed = {}
         for e in es:
-            if ve[e].raw[31] == be[e].raw[31] or (S.blank_enemy(bnw, e) and not S.blank_enemy(van, e)):
+            if ve[e].raw[31] == be[e].raw[31] or (S.blank_enemy(mod, e) and not S.blank_enemy(van, e)):
                 continue                   # The mod kept it (or emptied the slot: the PR's monster stays)
             if build(be[e].raw[31]) is None:
                 continue                   # a byte the rebuild doesn't cover: the PR's stays
@@ -149,14 +148,14 @@ def plan(van, bnw):
 
     # a monster the PR gives no special (pr_specials leaves it out) still has the mod's byte: its own ability, built
     # from the PR's commonest special (the plain-hit one most bosses share), one per distinct byte. The AI's Special
-    # (0xEF), Rage and Sketch fell back to Fight: BNW's Ninja lost Vanish, Spirit Sleep, Maiden Imp, Magic Pot x4,
+    # (0xEF), Rage and Sketch fell back to Fight: a mod's Ninja lost Vanish, Spirit Sleep, Maiden Imp, Magic Pot x4,
     # Gold/Red Dragon x1.5 (audit 2026-12-18). Not for a mod that kept the byte (the PR made those its own way).
     lacking_ids = set()
-    if sharers and SNES_BYTES:
+    if sharers and "specials" in ROM_BITS:
         base = max(sharers, key=lambda a: (len(sharers[a]), -a))
         lacking = {}
         for e in range(min(len(ve), len(be), 384)):
-            if e in specials or S.blank_enemy(bnw, e) or ve[e].raw[31] == be[e].raw[31] and not SNES_AI:
+            if e in specials or S.blank_enemy(mod, e) or ve[e].raw[31] == be[e].raw[31] and not SNES_AI:
                 continue
             if build(be[e].raw[31]) is None:
                 continue
@@ -170,7 +169,7 @@ def plan(van, bnw):
             for e in who:
                 owner[e] = cid
 
-    names = [S.decode_name(raw).strip() for raw in bnw.table(*S.layout(bnw, "special_names", SPECIAL_NAMES))]
+    names = [S.decode_name(raw).strip() for raw in mod.table(*S.layout(mod, "special_names", SPECIAL_NAMES))]
     next_name_copy = NAME_COPY_BASE
     next_lacking = LACKING_BASE + len(lacking_ids)   # theirs stay in their own range: the 7900s keep their ids
     for aid, (template, byte, who) in sorted(writes.items()):
@@ -200,9 +199,9 @@ def plan(van, bnw):
     return owner, writes
 
 
-def special_of(van, bnw, e, default=None):
+def special_of(van, mod, e, default=None):
     """The PR ability monster e's mod special uses (default when the PR gives it none)."""
-    return plan(van, bnw)[0].get(e, default)
+    return plan(van, mod)[0].get(e, default)
 
 
 def multiplier(b):
@@ -213,7 +212,7 @@ def multiplier(b):
 
 def status_condition(n):
     """SNES status bit (0-31) -> PR condition id, from the porter's learned tables."""
-    if SNES_BYTES and n in SPECIAL_STATUS:
+    if "specials" in ROM_BITS and n in SPECIAL_STATUS:
         return SPECIAL_STATUS[n]
     for table in (R.ENEMY_IMMUNE, R.PROTECT, R.ENEMY_INITIAL):
         if n in table and table[n]:
@@ -226,7 +225,7 @@ def build(b):
     n, no_damage, unblockable = b & 0x3F, b >> 6 & 1, b >> 7 & 1
     funcs, mult = set(), 1.0
     if n < 0x20:
-        if SNES_BYTES and n in NO_STATUS:
+        if "specials" in ROM_BITS and n in NO_STATUS:
             cond = None
         else:
             cond = status_condition(n)
@@ -245,7 +244,7 @@ def build(b):
         funcs = DAMAGE | DRAIN_HP
     elif n == 0x31:
         funcs = set(DRAIN_MP)
-    elif SNES_BYTES:
+    elif "specials" in ROM_BITS:
         funcs = set(LIFT_REFLECT) if no_damage else DAMAGE | LIFT_REFLECT   # C2/3332
     else:
         return None
@@ -286,14 +285,14 @@ class FunctionGroups:
         return gid
 
 
-def port(van, bnw, tables, messages, log, profile=None):
+def port(van, mod, tables, messages, log, profile=None):
     ab = tables.setdefault("ability", P.Table("ability"))
     content = tables.setdefault("content", P.Table("content"))
     groups = FunctionGroups(tables)
     ability_content = {int(r["type_value"]): r for r in content if r["type_id"] == "4"}
     game_text = P.messages()
-    ve, be = S.enemies(van), S.enemies(bnw)
-    owner, writes = plan(van, bnw)
+    ve, be = S.enemies(van), S.enemies(mod)
+    owner, writes = plan(van, mod)
     changed, mults, changed_content = set(), {}, set()
     for aid, (template, byte, who) in sorted(writes.items()):
         funcs, system, unblockable, mult = build(byte)
@@ -305,8 +304,8 @@ def port(van, bnw, tables, messages, log, profile=None):
         row["system_id"] = system
         if unblockable:
             row["content_flag_group_id"] = UNBLOCKABLE_FLAG
-        elif row["content_flag_group_id"] == UNBLOCKABLE_FLAG and SNES_BYTES:
-            # the template's (BNW's Slurm, Crawler and Asura copies couldn't be dodged; their bytes have no bit 7)
+        elif row["content_flag_group_id"] == UNBLOCKABLE_FLAG and "specials" in ROM_BITS:
+            # the template's (a mod's Slurm, Crawler and Asura copies couldn't be dodged; their bytes have no bit 7)
             row["content_flag_group_id"] = "0"
         if aid in LACKING:
             # no vanilla special to keep: the row's own multiplier is the mod's (as port_monster_ext's), not the
@@ -332,7 +331,7 @@ def port(van, bnw, tables, messages, log, profile=None):
     LAST.update(multipliers=mults)
     rename_all = getattr(profile, "rename_all", False)
     vn = [S.decode_name(x).strip() for x in van.table(*SPECIAL_NAMES)]
-    bn = [S.decode_name(x).strip() for x in bnw.table(*S.layout(bnw, "special_names", SPECIAL_NAMES))]
+    bn = [S.decode_name(x).strip() for x in mod.table(*S.layout(mod, "special_names", SPECIAL_NAMES))]
     sharers = {}
     for e, a in owner.items():
         sharers.setdefault(a, []).append(e)
@@ -369,13 +368,13 @@ def port(van, bnw, tables, messages, log, profile=None):
     copies = sum(1 for aid, (t, _, _) in writes.items() if aid != t)
     lost = {}
     for _, byte, who in writes.values():
-        if SNES_BYTES and byte & 0x3F in NO_STATUS:
+        if "specials" in ROM_BITS and byte & 0x3F in NO_STATUS:
             lost.setdefault(NO_STATUS[byte & 0x3F], []).extend(who)
     if lost:
         log("monster special attacks that land without their status (port_specials.NO_STATUS): "
             + "; ".join(f"{s}: {sorted(w)}" for s, w in sorted(lost.items())))
     log(f"monster special attacks: {len(owner)} monsters assigned specials ({len(sharers)} abilities); "
-        f"{len(writes) - copies} rebuilt from BNW's byte in place, {copies} copies for monsters a shared special no "
+        f"{len(writes) - copies} rebuilt from the mod's byte in place, {copies} copies for monsters a shared special no "
         f"longer fits ({', '.join(f'{aid}: {sorted(w)}' for aid, (t, _, w) in sorted(writes.items()) if aid != t)}), "
         f"{len(mults)} with a damage multiplier (plugin), {len(groups.changed)} new function groups, {named} names; "
         f"no special in the PR's data: {sorted(set(range(384)) - set(owner))}")

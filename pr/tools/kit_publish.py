@@ -12,7 +12,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import bnw_text  # noqa: E402
+import ff6_text  # noqa: E402
 import repo_publish as R  # noqa: E402
 
 DEFAULT_OUT = R.KIT_REPO
@@ -122,12 +122,12 @@ def main():
     entries = [(s, n) for s, n in R.collect(PARTS, exclude=R.mod_tools) if n not in NOT_PUBLISHED
                and not n.endswith(".wip")
                and not (n.startswith("pr/tools/ghidra/") and n.split("/")[-1].startswith(MOD_PREFIXES))]
-    entries.append((bnw_text.VWF_TBL, "pr/data/vwf.tbl"))  # the menu font's text table (description decoding)
+    entries.append((ff6_text.VWF_TBL, "pr/data/vwf.tbl"))  # the menu font's text table (description decoding)
     # the SNES chests' areas for the chest matcher (port_chests' area table), from a mod (MIT)
     entries.append((os.path.join(R.PR, "data", "snes_chest_areas.json"), "pr/data/snes_chest_areas.json"))
     entries.append((os.path.join(R.PROJECT, "mods", "worlds-collide", "LICENSE.txt"), "pr/data/LICENSE-WorldsCollide.txt"))
     # SNES map -> PR map table with offsets (tools/snes_maps.py; ids and offsets only, no game data)
-    for f in ("snes_pr_maps.json", "snes_pr_maps_overrides.json"):
+    for f in ("snes_pr_maps.json", "snes_pr_maps_overrides.json", "snes_unused_maps.json"):
         entries.append((os.path.join(R.PR, "data", f), "pr/data/" + f))
     # SNES event -> PR map table for the event decoder/translator (tools/snes_events.py, event_translate.py;
     # learned from vanilla, no game data). a mod's own snes_event_*ted*.json go in its repo.

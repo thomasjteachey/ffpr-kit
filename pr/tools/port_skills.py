@@ -50,9 +50,10 @@ def port(van, mod, tables, log):
         done, skipped = 0, 0
         for e in range(count):
             # can't be sketched (byte 19 bit 5) where vanilla could be: no sketch group, as vanilla's 11 such rows
-            # (BNW's Whelk, Vargas, Number 024, the Tentacles, Ultros, Kefka could be sketched, audit 2026-12-18)
-            if port_specials.ROM_BITS and e + 1 in mon.rows and e < 384 and not S.blank_enemy(mod, e) and mod.data[0x0F0000 + 32 * e + 19] & NO_SKETCH and \
-                    not van.data[0x0F0000 + 32 * e + 19] & NO_SKETCH and mon[e + 1][col] != "0":
+            # (a mod's Whelk, Vargas, Number 024, the Tentacles, Ultros, Kefka could be sketched, audit 2026-12-18)
+            if ("sketch" in port_specials.ROM_BITS and e + 1 in mon.rows and e < 384 and not S.blank_enemy(mod, e)
+                    and mod.data[0x0F0000 + 32 * e + 19] & NO_SKETCH and not van.data[0x0F0000 + 32 * e + 19] & NO_SKETCH
+                    and mon[e + 1][col] != "0"):
                 unsketchable.append(e)
         for e in range(count):
             vs, ms = entries(van, at, e), entries(mod, at, e)
@@ -87,10 +88,10 @@ def port(van, mod, tables, log):
                 slots.append(row)
             if len(slots) != len(vs) or (strict and len(slots) != len(ids)):
                 # rows unlike vanilla's (a group the PR shares or made its own way): a group of the mod's entries,
-                # the PR's 50/50, so the mod's sketch is drawn and the shared group stays (BNW's Sea Flower, Slurm,
+                # the PR's 50/50, so the mod's sketch is drawn and the shared group stays (a mod's Sea Flower, Slurm,
                 # the Stooges, Kaiser, Ultima kept vanilla's sketches, audit 2026-12-18)
                 want = [pr_of(m) for m in ms]
-                if (not port_specials.ROM_BITS or None in want or any(a not in ported.rows for a in want)
+                if ("sketch" not in port_specials.ROM_BITS or None in want or any(a not in ported.rows for a in want)
                         or S.blank_enemy(mod, e)):   # left alone, as before (profiles.rom_battle_bits)
                     skipped += 1
                     continue

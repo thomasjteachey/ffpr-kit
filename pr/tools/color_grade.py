@@ -47,29 +47,32 @@ def from_lab(lab):
     return np.clip(np.rint(c * 255), 0, 255).astype(np.uint8)
 
 
-def move(colors, pairs):
-    """Rows of sRGB colors, each moved as the palette's near colors move."""
+def move(colors, pairs, soft=SOFT):
+    """Rows of sRGB colors, each moved as the palette's near colors move (`soft`: how far "near" reaches; a pair's
+    third number: its weight among them)."""
     import numpy as np
-    seen = collections.OrderedDict()
-    for old, new in pairs:              # a color the old palette repeats takes the mean of what its copies become
+    seen, weight = collections.OrderedDict(), collections.Counter()
+    for old, new, *n in pairs:          # a color the old palette repeats takes the mean of what its copies become
         seen.setdefault(tuple(old[:3]), []).append(tuple(new[:3]))
+        weight[tuple(old[:3])] += n[0] if n else 1
+    share = np.array([weight[k] for k in seen], float) if any(len(p) > 2 for p in pairs) else 1.0
     old = to_lab(list(seen))
     change = np.stack([to_lab(v).mean(0) for v in seen.values()]) - old
     out = np.empty((len(colors), 3), np.uint8)
     for i in range(0, len(colors), 4096):
         lab = to_lab(colors[i:i + 4096])
         d = ((lab[:, None, :] - old[None]) ** 2).sum(2)
-        w = np.exp(-(d - d.min(1, keepdims=True)) / (2 * SOFT ** 2))
+        w = np.exp(-(d - d.min(1, keepdims=True)) / (2 * soft ** 2)) * share
         out[i:i + 4096] = from_lab(lab + (w @ change) / w.sum(1, keepdims=True))
     return out
 
 
-def table(pairs, n=SIZE):
+def table(pairs, n=SIZE, soft=SOFT):
     """The table's bytes: n, then n^3 RGB triples, red fastest, then green, then blue."""
     import numpy as np
     at = np.rint(np.arange(n) * 255 / (n - 1)).astype(np.uint8)
     b, g, r = np.meshgrid(at, at, at, indexing="ij")
-    return bytes([n]) + move(np.stack([r.ravel(), g.ravel(), b.ravel()], 1), pairs).tobytes()
+    return bytes([n]) + move(np.stack([r.ravel(), g.ravel(), b.ravel()], 1), pairs, soft).tobytes()
 
 
 def pack(raw):

@@ -81,17 +81,17 @@ def code_packs(rom):
     return out
 
 
-def anchored_packs(van, bnw):
+def anchored_packs(van, mod):
     """Packs both ROMs call at the same address: event code's $4D <pack> (battle) or $4C <pack> (battle with
     no game over: the Lete River, the Imperial Base, Owzer's...; snes_events.py), or code loading a pack by
     number (code_packs: the mine cart ride, whose Mag Roader packs 41 and 144 the port had missed: their
     parties took the masks of a mod's empty formations 111/117/406, side attacks with the party on the tracks)."""
-    a, b = van.data, bnw.data
+    a, b = van.data, mod.data
     out = set()
     for i in range(*EVENT_CODE):
         if a[i] in (0x4C, 0x4D) and b[i] == a[i] and a[i + 1] == b[i + 1]:
             out.add(a[i + 1])
-    cb = code_packs(bnw)
+    cb = code_packs(mod)
     out.update(p for i, p in code_packs(van).items() if cb.get(i) == p)
     return out
 
@@ -139,13 +139,13 @@ def event_battles():
     return {k: sorted(v) for k, v in out.items()}
 
 
-def port(van, bnw, tables, porter, out_dir, log, bindings=None):
+def port(van, mod, tables, porter, out_dir, log, bindings=None):
     """Port event fights, with reviewed {PR party: (SNES pack, PR scripts)} bindings for specific calls."""
     mp = tables["monster_party"]
     pf = M.party_formation()
     names_v = [S.decode_name(x).strip() for x in van.table(*S.ENEMY_NAMES)]
-    names_b = [S.decode_name(x).strip() for x in bnw.table(*S.layout(bnw, "enemy_names", S.ENEMY_NAMES))]
-    anchors = anchored_packs(van, bnw)
+    names_b = [S.decode_name(x).strip() for x in mod.table(*S.layout(mod, "enemy_names", S.ENEMY_NAMES))]
+    anchors = anchored_packs(van, mod)
     entries = defaultdict(list)                      # vanilla formation -> [(pack, position)]
     for p in range(256):
         for i, f in enumerate(pack2(van, p)):
@@ -162,17 +162,17 @@ def port(van, bnw, tables, porter, out_dir, log, bindings=None):
     assets = {int(r["id"]): int(r["monster_asset_id"]) for r in P.Table("monster")}
 
     def take(party, fb, row, scripts, label, note=""):
-        bs = slots(bnw, fb)
+        bs = slots(mod, fb)
         pid = EVENT_PARTY_BASE + party
         new = porter.party_row(fb, row, pid)
         kept_layout = preserve_art_layout(new, row, assets)
         # escaping as port.port_escape decides it: a monster that can't be run from (SNES byte 19
         # bit 3) makes the party not_escape 2; the PR's special 3 stays
         if new["not_escape"] != "3":
-            new["not_escape"] = "2" if any(bnw.data[0x0F0000 + 32 * e + 19] & 0x08 for e, _ in bs) else "0"
+            new["not_escape"] = "2" if any(mod.data[0x0F0000 + 32 * e + 19] & 0x08 for e, _ in bs) else "0"
         mp.rows[pid] = new
         remap[party] = (pid, fb, scripts)
-        log(f"  event fight {label} -> BNW formation {fb}: {', '.join(names_b[e] for e, _ in bs)} "
+        log(f"  event fight {label} -> the mod's formation {fb}: {', '.join(names_b[e] for e, _ in bs)} "
             f"(party {pid}){' [event layout]' if kept_layout else ''}{note}")
 
     for party, scripts in sorted(battles.items()):
@@ -184,24 +184,24 @@ def port(van, bnw, tables, porter, out_dir, log, bindings=None):
         binding = bindings.get(party)
         if binding:
             pack, scripts = binding
-            cands = [bound_formation(van, bnw, pack, fv)]
+            cands = [bound_formation(van, mod, pack, fv)]
         else:
             packs_of[party] = {p for p, i in entries.get(fv, []) if p in anchors}
-            cands = sorted({pack2(bnw, p)[i] for p, i in entries.get(fv, []) if p in anchors})
-            cands = [f for f in cands if sorted(e for e, _ in slots(bnw, f)) != sorted(e for e, _ in vs)]
+            cands = sorted({pack2(mod, p)[i] for p, i in entries.get(fv, []) if p in anchors})
+            cands = [f for f in cands if sorted(e for e, _ in slots(mod, f)) != sorted(e for e, _ in vs)]
         if len(cands) > 1:
-            cands = [f for f in cands if slots(bnw, f)] or cands   # an empty filler entry (formation 0)
+            cands = [f for f in cands if slots(mod, f)] or cands   # an empty filler entry (formation 0)
         if not cands:
             continue                                  # a mod fights the same line-up here (or no pack)
         why = None
         fb = cands[0] if len(cands) == 1 else None
-        bs = slots(bnw, fb) if fb is not None else []
+        bs = slots(mod, fb) if fb is not None else []
         if fb is None:
-            why = f"BNW formations {cands}: more than one"
+            why = f"the mod's formations {cands}: more than one"
         elif not bs:
-            why = f"BNW formation {fb} is empty"
+            why = f"the mod's formation {fb} is empty"
         elif not all(present for _, present in bs):
-            why = f"BNW formation {fb} brings monsters in later"
+            why = f"the mod's formation {fb} brings monsters in later"
         elif row.get("script_name", "0") not in GENERIC:
             why = f"its own battle script ({row.get('script_name')})"
         elif not binding:
@@ -209,9 +209,9 @@ def port(van, bnw, tables, porter, out_dir, log, bindings=None):
             vnames = {names_v[e] for e, _ in vs}
             bnames = {names_b[e] for e, _ in bs}
             renamed = {names_b[e] for e, _ in vs}
-            gone = any(S.blank_enemy(bnw, e) for e, _ in vs)   # a mod can't stage vanilla's fight
+            gone = any(S.blank_enemy(mod, e) for e, _ in vs)   # a mod can't stage vanilla's fight
             if not (vnames & bnames or gone or renamed & bnames):
-                why = f"BNW formation {fb} ({', '.join(sorted(bnames))}) doesn't look like the same fight"
+                why = f"the mod's formation {fb} ({', '.join(sorted(bnames))}) doesn't look like the same fight"
                 looks[party] = (fb, row, scripts)
         label = f"party {party} ({', '.join(names_v[e] for e, _ in vs)}; {', '.join(scripts)})"
         if why:
@@ -228,10 +228,10 @@ def port(van, bnw, tables, porter, out_dir, log, bindings=None):
         if packs_of.get(party, set()) & switched:
             label = f"party {party} ({', '.join(names_v[e] for e, _ in slots(van, pf[party]))}; {', '.join(scripts)})"
             del skipped[label]
-            take(party, fb, row, scripts, label, "; its pack's other fight is BNW's")
+            take(party, fb, row, scripts, label, "; its pack's other fight is the mod's")
     # the event scripts call the new parties
     written = redirect(out_dir, {party: (pid, scripts) for party, (pid, fb, scripts) in remap.items()}, "bnw_events.json")
-    log(f"event fights: {len(remap)} fight BNW's formations ({sum(len(v) for v in written.values())} scripts); "
+    log(f"event fights: {len(remap)} fight the mod's formations ({sum(len(v) for v in written.values())} scripts); "
         f"{len(skipped)} keep the PR's line-up:")
     for label, why in sorted(skipped.items()):
         log(f"  kept {label}: {why}")
@@ -273,3 +273,95 @@ def redirect(out_dir, remap, keys_name):
         with open(os.path.join(kdir, keys_name), "w", encoding="utf-8") as fh:
             json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
     return written
+
+
+def story_parties(van, mod, called, party_of):
+    """({PR party: [the mod's]}, {PR party: the parties it could be}) for the PR's story battles whose event pack holds
+    another fight in the mod, monster-in-a-box scripts aside. A mod can hand a boss a new number and leave the event as it
+    was: only the pack tells, for the old number is another monster now. Two of the mod's where the pack's two places
+    held the same fight in vanilla. called: the packs vanilla's event code calls (two
+    packs can hold one formation; one nothing calls counts only where no other does); party_of(the mod's formation,
+    vanilla's in the same place of the pack) -> the PR party that fights it, or None."""
+    entries = defaultdict(list)
+    for p in range(256):
+        for i, f in enumerate(pack2(van, p)):
+            entries[M.party(f)].append((p, i, f))
+    boxes, anchors = set(C.miab_scripts()), anchored_packs(van, mod)
+    out, unclear = {}, {}
+    for party, scripts in sorted(event_battles().items()):
+        if boxes.issuperset(scripts):
+            continue
+        for packs in (called, anchors, range(256)):
+            held = defaultdict(list)                    # pack -> the mod's parties in it
+            for p, i, f in entries.get(party, ()):
+                if p in packs:
+                    now = party_of(pack2(mod, p)[i], f)
+                    held[p] += [now] * (now is not None and now not in held[p])
+            if held:
+                break
+        fights = {tuple(x) for x in held.values() if x}
+        if len(fights) > 1:
+            unclear[party] = sorted(fights)
+        elif fights and fights != {(party,)}:
+            out[party] = list(fights.pop())
+    return out, unclear
+
+
+def refight(out_dir, folders, parties, keys_name="story_fights.json"):
+    """The PR's own battle commands (the ones without a comment: a builder's carry one) start story_parties' parties: in
+    every script `folders` and out_dir ship, and in copies in out_dir of the PR's scripts that none of them does (a later
+    run takes those back first). -> [relative paths changed]."""
+    import glob
+    import pr_script as Sc
+    boxes, keys, done = set(C.miab_scripts()), C.asset_keys(), []
+    for listed in glob.glob(os.path.join(out_dir, "map_*", "keys", keys_name)):
+        with open(listed, encoding="utf-8") as fh:
+            old = json.load(fh)["values"]
+        for stem in old:
+            os.remove(os.path.join(os.path.dirname(os.path.dirname(listed)), *stem.split("/")) + ".json")
+        os.remove(listed)
+
+    def swap(sc):
+        n = 0
+        for m in sc.get("Mnemonics", ()):
+            if m.get("mnemonic") in BATTLES and not m.get("comment"):
+                iv = m["operands"]["iValues"]
+                for k in [k for k in battle_slots(m) if k < len(iv) and iv[k] in parties]:
+                    iv[k], *more = parties[iv[k]]
+                    for k2, party in zip([k2 for k2 in battle_slots(m) if k2 < len(iv) and not iv[k2]], more):
+                        iv[k2] = party                  # (an Encount picks one of its parties)
+                    m["comment"] = "the mod's battle"
+                    n += 1
+        return n
+
+    def save(sc, dest):
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(sc, ensure_ascii=False, separators=(",", ":")))
+    for folder in (*folders, out_dir):
+        for f in glob.glob(os.path.join(folder, "map_*", "**", "sc_*.json"), recursive=True):
+            if os.path.basename(f)[:-5] in boxes:
+                continue
+            with open(f, encoding="utf-8") as fh:
+                text = fh.read()
+            sc = json.loads(text) if '"Encount' in text else {}
+            if swap(sc):
+                save(sc, f)
+                done.append(os.path.relpath(f, folder).replace(os.sep, "/"))
+    battles, written = event_battles(), defaultdict(dict)
+    for name in sorted({s for party in parties for s in battles.get(party, ())} - boxes):
+        for f in Sc.all_paths(name):
+            rel = os.path.relpath(f, P.VANILLA).replace(os.sep, "/")
+            sc = Sc.load_path(f)
+            if any(os.path.exists(os.path.join(d, *rel.split("/"))) for d in (*folders, out_dir)) or not swap(sc):
+                continue
+            save(sc, os.path.join(out_dir, *rel.split("/")))
+            done.append(rel)
+            group, path = rel.split("/", 1)
+            stem = os.path.splitext(path)[0]
+            written[group][keys.get((group, stem), "/".join(stem.split("/")[-2:]))] = stem
+    for group, kv in written.items():
+        os.makedirs(os.path.join(out_dir, group, "keys"), exist_ok=True)
+        with open(os.path.join(out_dir, group, "keys", keys_name), "w", encoding="utf-8") as fh:
+            json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
+    return done

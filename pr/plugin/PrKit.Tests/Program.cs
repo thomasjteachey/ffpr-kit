@@ -22,27 +22,47 @@ static class Program
         Test("feature switches and isolation", FeatureSwitches);
         Test("snake_case table to master type name", Pascal);
         Test("art new groups: art.json parsing, keys and the atlas address", ArtNewGroupsPlan);
+        Test("whose art shows: a mod's own over an add-on's, a character whole", ArtChecks.Claims);
+        Test("color tables: a picture repainted in another palette", ArtChecks.Grades);
+        Test("effect layers in a ramp's colors, by name", ArtChecks.Ramps);
+        Test("weapon sprites: the mod's colors and pixels over the game's", ArtChecks.Weapons);
+        Test("rooms in a mod's colors: the file", ArtChecks.Rooms);
         Test("SNES encounter rules: vanilla", EncountersVanilla);
-        Test("SNES encounter rules: BNW's roll and tables", EncountersBnw);
+        Test("SNES encounter rules: a mod's own roll and tables", EncountersOwn);
         Test("SNES battle openings: weighted layouts, relics and forced layouts", BattleOpenings);
         Test("monster images: recipe, pixels, thumbnail", MonsterImagesRecipe);
         Test("monster images: files, keys, marker", MonsterImagesWrite);
         Test("monster images: slot-form color tables", MonsterImagesSlots);
         Test("FF V's SNES ATB rules (OriginalAtbRules)", Ff5AtbRules);
+        Test("FF V: what stays on after a job or ability change (ReequipRules)", Ff5ReequipRules);
+        Test("world map travel speeds (WorldTravelRules)", WorldTravelFactors);
         Test("SNES Suplex: the monsters it misses", SuplexRules);
+        Test("SNES party commands: assignments, an emptied party, the shown order", PartyPlans);
         Test("SNES ATB: fill rates, waits, Jump's air time", AtbRules);
         Test("SNES SwdTech: each mod's gauge + wait against the harness", SwdTechRules);
         Test("SNES ATB: which acts wait", AtbChants);
-        Test("SNES ATB: BNW's Speed Balance, Quickfill, time held for actions", AtbBnw);
+        Test("SNES ATB: a mod's Speed Balance, Quickfill, time held for actions", AtbOwn);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
+        Test("event package: a room's cut objects and moved parts", EventPackageRooms);
+        Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
+        Test("event VM: an offer, a table by who is fit, amounts, words, a trigger's own writes", EventVmCommands);
+        Test("event package: what the party must ride for a step trigger", EventPackageRiding);
+        Test("event package: a battle group's second formation", EventPackageRareBattle);
+        Test("event package: the SNES map a door leads to, by its cell and the story", EventPackageLeadsTo);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
+        Test("spell effects: a mod's list, and one it can't mean", SpellEffectChecks.Reading);
+        Test("spell effects: hits, targets, statuses and amounts by the rules", SpellEffectChecks.Math);
         Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
+        Test("SNES AI: a formation change, animation commands, a free cell", SnesFormationChange);
+        Test("recorded sounds: once, endless, stopped", RecordedVoices);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
+        Test("a port's reward rules: multiplied, capped, absent", PortRewardRules);
+        Test("seed options: a typed value's spelling", FlagSpelling);
         Test("battle ledger: the ring keeps the newest rows", LedgerChecks.Ring);
         Test("battle ledger: CSV cells, columns and notes", LedgerChecks.Csv);
         Test("bug report: zip names, the file plan, a log's tail", LedgerChecks.BundlePlan);
@@ -102,6 +122,35 @@ static class Program
         Expect(128, RelicMath.HalvedHits(128), "never hit"); Expect(59, RelicMath.HalvedHits(-10), "a clumsy one");
     }
 
+    static void PortRewardRules()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(
+            "{\"experience\": {\"times\": 4, \"max\": 65535}, \"ability_points\": {\"times\": 2}, \"bad\": 3}");
+        var experience = RewardScale.Read(doc.RootElement, "experience");
+        Eq(400, experience.Value.Of(100), "four times");
+        Eq(65535, experience.Value.Of(40000), "no more than the counter holds");
+        Eq(65535, experience.Value.Of(int.MaxValue), "no overflow on the way");
+        Eq(0, experience.Value.Of(-5), "a negative total is none");
+        Eq(600, RewardScale.Read(doc.RootElement, "ability_points").Value.Of(300), "no cap named: none");
+        Eq(false, RewardScale.Read(doc.RootElement, "bad").HasValue, "not a rule");
+        Eq(false, RewardScale.Read(doc.RootElement, "gil").HasValue, "none named");
+        Eq(false, RewardScale.Read(default, "experience").HasValue, "no rules at all");
+    }
+
+    static void FlagSpelling()
+    {
+        var set = PrKit.Seeds.FlagSet.Load("{\"style\": \"colon\", \"flags\": {\"who\": {\"type\": \"str\"}, "
+            + "\"boss\": {\"type\": \"str\", \"choices\": [\"Random\", \"BigOne\"]}, "
+            + "\"rate\": {\"type\": \"int\", \"min\": 1, \"max\": 9, \"special\": \"random\"}, \"fast\": {\"type\": \"bool\"}}, "
+            + "\"sections\": [{\"title\": \"All\", \"rows\": [{\"kind\": \"flag\", \"flag\": \"who\"}, {\"kind\": \"flag\", \"flag\": \"boss\"}, "
+            + "{\"kind\": \"flag\", \"flag\": \"rate\"}, {\"kind\": \"flag\", \"flag\": \"fast\"}]}]}");
+        var values = new PrKit.Seeds.FlagValues(set);
+        values.Parse("fast rate:RANDOM boss:bigone who:LeNa other:X");
+        Eq("who:LeNa boss:BigOne rate:random fast other:X", values.Serialize(), "choices as listed, text as typed");
+        values.Parse("\"who:Le Na\"");
+        Eq("\"who:Le Na\"", values.Serialize(), "text with a space is quoted");
+    }
+
     static void SnesMorphSelectors()
     {
         // F5 in the first command's operands, then a self-reveal, a masked reveal, an exit, and a truncated command.
@@ -120,6 +169,50 @@ static class Program
         byte[] script = { 0xF5, 0x04, 0x00, 0x08, 0xF1, 0x33, 0xD9, 0xFF };
         var spell = SnesAi.RunMain(SnesAiMonster.FromScript(script), 4, battle).Single(a => a.Op == SnesAiOp.Attack);
         Expect(SnesAi.MaskOf(7), spell.Targets, "the spell targets the member that F5 just revealed");
+    }
+
+    static void SnesFormationChange()
+    {
+        // main script (attack, end), then the counter: at 0 HP it brings in formation 0x1BB (F2), or only plays F5
+        byte[] next = { 0xF0, 0x33, 0x33, 0x33, 0xFF, 0xFC, 0x12, 0x00, 0x00, 0xF2, 0x00, 0xBB, 0x01, 0xFF };
+        byte[] none = { 0xF0, 0x33, 0x33, 0x33, 0xFF, 0xFC, 0x12, 0x00, 0x00, 0xF5, 0x01, 0x00, 0xFF, 0xFF };
+        byte[] inMain = { 0xF2, 0x00, 0xBB, 0x01, 0xFF, 0xFF };
+        Eq((true, false, false), (SnesAi.CounterChangesFormation(next), SnesAi.CounterChangesFormation(none),
+                                  SnesAi.CounterChangesFormation(inMain)), "only a counter script's F2");
+        Eq((1180, 1541, 0), (SnesAi.AnimationAbility(0x00), SnesAi.AnimationAbility(0x07), SnesAi.AnimationAbility(0x0D)),
+           "FA's animations by ability row; Kefka's death has none");
+        Eq((4, 1, 5, 0), (SnesAi.NearestCell(4, c => true), SnesAi.NearestCell(4, c => c != 4), SnesAi.NearestCell(4, c => c == 5 || c == 9),
+                          SnesAi.NearestCell(4, c => false)), "its own cell, else the nearest free one, else none");
+    }
+
+    static void RecordedVoices()
+    {
+        static PrKit.Snes.RecordedSounds.Voice Voice(int loop) => new PrKit.Snes.RecordedSounds.Voice
+        {
+            Right = 0.5f,
+            Clip = new PrKit.Snes.RecordedSounds.Clip { LoopFrom = loop, Samples = new short[] { 10, 100, 20, 200, 30, 300 } },
+        };
+        static string Play(PrKit.Snes.RecordedSounds.Voice v, int frames)
+        {
+            var got = new List<string>();
+            for (int i = 0; i < frames; i++)
+            {
+                float left = 0, right = 0;
+                bool on = v.Next(1f, ref left, ref right);
+                got.Add($"{left:0}/{right:0}" + (on ? "" : "."));
+                if (!on) break;
+            }
+            return string.Join(" ", got);
+        }
+        Eq("10/50 20/100 30/150.", Play(Voice(-1), 9), "once, the right side at half");
+        Eq("10/50 20/100 30/150 20/100 30/150 20/100", Play(Voice(1), 6), "endless from its second frame");
+        var stopped = Voice(0);
+        stopped.Fade(2);
+        Eq("5/25 0/0 0/0.", Play(stopped, 9), "a stop fades out and ends it");
+        var clip = new PrKit.Snes.RecordedSounds.Clip { File = "x.pcm", LoopFrom = 1 };
+        Eq(4, PrKit.Snes.RecordedSounds.Pcm(new byte[8], clip).Length, "stereo frames");
+        try { PrKit.Snes.RecordedSounds.Pcm(new byte[4], clip); throw new Exception("a loop past the end was accepted"); }
+        catch (System.IO.InvalidDataException) { }
     }
 
     // PrKit/Ff6/BattleCalcRules.cs: the phase order BattleCalcs applies to one calculator result
@@ -163,10 +256,10 @@ static class Program
         Eq((true, 100, "1"), (c.Changed, c.Value, string.Join(",", c.AddConditions ?? new int[0])), "an override adding a condition is a change");
     }
 
-    // PrKit/Ff6/SnesAiLives.cs: lives left from a counter script, as Extra Options shows them after the HP
+    // PrKit/Ff6/SnesAiLives.cs: lives left from a counter script, as an add-on shows them after the HP
     static void ExtraLives()
     {
-        // Brave New World's Yeti (SNES monster 272): at 0 HP it restores itself and counts the death in its own
+        // a mod's Yeti (SNES monster 272): at 0 HP it restores itself and counts the death in its own
         // byte ($24); with one death counted, everyone dies like a boss
         byte[] main = { 0xF0, 0xEE, 0xEE, 0xFE, 0xFF };
         byte[] Script(int deaths) => main.Concat(new byte[] { 0xFC, 0x06, 0x36, 0x00, 0xF5, 0x00, 0x00, 0x01, 0xF8, 0x24, 0x81,
@@ -291,6 +384,44 @@ static class Program
         Check("1,0,0,0,0,0", 0, 4);
     }
 
+    // PrKit/Ff6/PartyPlan.cs (the SNES's 3F and 3C)
+    static void PartyPlans()
+    {
+        var stay = new List<int>();
+        List<int>[] P(string text)
+        {
+            var out_ = new List<int>[3];
+            var parts = text.Split('/');
+            for (int k = 0; k < 3; k++)
+            {
+                out_[k] = new List<int>();
+                foreach (var id in parts[k].Split(',', StringSplitOptions.RemoveEmptyEntries)) out_[k].Add(int.Parse(id));
+            }
+            return out_;
+        }
+        string S(List<int>[] parties) => string.Join("/", new[] { string.Join(",", parties[0]), string.Join(",", parties[1]), string.Join(",", parties[2]) });
+        string Go(string from, int active, params (int, int)[] changes) => S(PrKit.Ff6.PartyPlan.Assign(P(from), active, changes, stay));
+
+        Eq("1,2,3//", Go("1,2//", 0, (3, 1)), "a new member goes last");
+        Eq("1,2//", Go("1,2//", 0, (2, 1)), "one already there keeps the place");
+        Eq("1,2,3,4//", Go("1,2,3,4//", 0, (5, 1)), "a full party takes nobody");
+        Eq("1/2/", Go("1,2//", 0, (2, 2)), "to party 2");
+        Eq("1//", Go("1,2//", 0, (2, 7)), "SNES party 7: out of the parties");
+        Eq("10//", Go("1,2,3,4//", 0, (1, 0), (2, 0), (3, 0), (4, 0), (10, 1)), "everybody out, one in, in one run");
+        Eq("", string.Join(",", stay), "nobody left over");
+
+        Eq("1,2//", Go("1,2//", 0, (1, 0), (2, 0)), "a run that empties the party keeps it");
+        Eq("1,2", string.Join(",", stay), "as leftovers");
+        Eq("7//", Go("1,2//", 0, (7, 1)), "the next one in replaces them");
+        Go("1,2//", 0, (1, 0), (2, 0));
+        Eq("9,2//", Go("1,2,9//", 0, (9, 1), (2, 1)), "one the game's own join added meanwhile stays, a leftover can come back");
+        Go("1,2//", 0, (1, 0), (2, 0));
+        Eq("3,4,5//", Go("3,4//", 0, (5, 1)), "a lineup changed by something else has no leftovers");
+        Eq("1/2/", Go("1,2//", 0, (1, 2), (2, 2)), "the party on the field never empties by a split either");
+
+        Eq("3,1,2//", S(PrKit.Ff6.PartyPlan.Order(P("1,2,3//"), 0, new[] { 3, 9 })), "3C: those shown first, nobody in or out");
+    }
+
     // PrKit/Ff6/SnesSuplexRules.cs (tests/test_snes_rules.py checks the list against the US ROM)
     static void SuplexRules()
     {
@@ -313,6 +444,185 @@ static class Program
         Eq(177, PrKit.Ff6.SnesSuplexRules.VanillaWithCopies.Length, "regulars + copies");
         Eq(true, PrKit.Ff6.SnesSuplexRules.Misses(suplex, 500, new HashSet<int>(PrKit.Ff6.SnesSuplexRules.VanillaWithCopies)),
            "Suplex misses a flagged monster's Coliseum copy");
+    }
+
+    // the porter's room rows (tools/snes_event_common.py FrontEnd.maps): "cut" and "parts"
+    static void EventPackageRooms()
+    {
+        const string json = @"{""code"":"""",""entries"":{},""maps"":{""315"":{""tiles"":[],""npcs"":[],""rooms"":[
+            {""id"":7,""name"":""Map_30230"",""dx"":-32,""dy"":52,""copy"":false,""entities"":{},""triggers"":[[""tile"",46,42,9,-1,-1,8]],
+             ""cut"":[5,6],""shows"":{""8"":[""sc_wall"",[1327,1628]]},""parts"":[[-32,52,32,0,63,63],[0,0,0,0,31,63]]},
+            {""id"":8,""name"":""Map_1"",""dx"":2,""dy"":-3,""copy"":false,""entities"":{},""triggers"":[]}]}}}";
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var rooms = PrKit.Events.SnesEventPackage.Parse(doc.RootElement).Maps[315].PrRooms;
+        void Cell(PrKit.Events.SnesEventPackage.PrRoom r, int x, int y, int px, int py)
+        {
+            var got = r.Cell(x, y);
+            if (got.X != px || got.Y != py) throw new Exception($"SNES ({x},{y}): want ({px},{py}), got ({got.X},{got.Y})");
+        }
+        Cell(rooms[0], 46, 42, 14, 94);     // the bridge's south half, drawn below the north
+        Cell(rooms[0], 15, 46, 15, 46);     // the north half
+        Cell(rooms[1], 10, 10, 12, 7);      // one part: the row's own offset
+        foreach (var (px, py, x, y) in new[] { (14, 94, 46, 42), (15, 46, 15, 46) })
+            if (rooms[0].SnesCell(px, py) != (x, y)) throw new Exception($"PR ({px},{py}): got {rooms[0].SnesCell(px, py)}");
+        if (rooms[1].SnesCell(12, 7) != (10, 10)) throw new Exception("one part backwards");
+        if (rooms[0].Shows[8].Script != "sc_wall" || !rooms[0].Shows[8].Events.SetEquals(new[] { 1327, 1628 }) || rooms[1].Shows.Count != 0)
+            throw new Exception("the scripts that show a room change");
+        if (!rooms[0].Cut.SetEquals(new[] { 5, 6 }) || rooms[1].Cut.Count != 0) throw new Exception("cut objects");
+    }
+
+    sealed class QuietHost : PrKit.Events.ISnesEventHost
+    {
+        public PrKit.Events.SnesEventWait Run(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => null;
+        public int CaseWord(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => 0;
+    }
+
+    // a dialect's step_clears and load_clears (FF V's rows, as tools/ff5_events.py writes them): an event's own party
+    // step and its warp clear what the SNES clears there, and a bit set after them stays for the player's next step
+    static void EventPackageRareBattle()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "events": [], "entries": {}, "packs": {"12": {"formation": 449, "party": 450, "rare": {"formation": 450, "party": 451, "odds": 64}},
+                       "13": {"formation": 7, "party": 8}, "14": {"formation": 9, "party": null}}}
+            """);
+        var packs = PrKit.Events.SnesEventPackage.Parse(doc.RootElement).Packs;
+        var rng = new Random(5);
+        int rare = 0;
+        for (int i = 0; i < 4000; i++)
+        {
+            int party = packs[12].Choose(rng);
+            if (party == 451) rare++; else Eq("450", party.ToString(), "the first formation's party");
+        }
+        Eq("True", (rare > 850 && rare < 1150).ToString(), "one time in four: " + rare);
+        Eq("8 -1", $"{packs[13].Choose(rng)} {packs[14].Choose(rng)}", "one formation; no PR party");
+    }
+
+    static void EventPackageLeadsTo()
+    {
+        // map 73: a door to 72, one to 76, a trigger over a door (the event of entry 9 warps to 76 or 80), one to itself
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "events": [], "entries": {"9": {"cases": [[[[43, 1]], 5], [[], 6]]}}, "maps": {},
+             "exits": {"73": [[33, 57, 72], [20, 20, 76], [40, 10, -1, 9], [40, 10, 72], [50, 50, 73]], "5": [156, 190]},
+             "lands": {"5": [79, 76], "6": [80]}}
+            """);
+        var p = PrKit.Events.SnesEventPackage.Parse(doc.RootElement);
+        string To(int from, (int, int)? at, int ev, params int[] among) =>
+            string.Join(",", p.LeadsTo(from, at, among, _ => ev).OrderBy(m => m));
+        Eq("72", To(73, (33, 56), 0, 72, 76, 80), "the door beside the cell");
+        Eq("76", To(73, (20, 20), 0, 72, 76, 80), "the other door");
+        Eq("76", To(73, (40, 10), 5, 72, 76, 80), "the trigger comes before the exit: the event's room among these");
+        Eq("80", To(73, (40, 10), 6, 72, 76, 80), "the same door at another point of the story");
+        Eq("72", To(73, (40, 10), 0, 72, 76, 80), "no event: the exit");
+        Eq("73", To(73, (50, 50), 0, 72, 73), "a door back into the map itself");
+        Eq("72,73,76,80", To(73, (1, 1), 0, 72, 73, 76, 80, 90), "no door there: every way out, and the map itself");
+        Eq("72,76", To(73, null, 0, 72, 76), "the cell unknown");
+        Eq("156", To(5, (0, 0), 0, 156, 210), "a package with maps only");
+        Eq("", To(1, null, 0, 72), "no way known");
+    }
+
+    static void EventVmOwnClears()
+    {
+        const string rows = @"""queue"":{""first"":-1,""last"":-1,""party_first"":32,""camera"":-1,""npc_first"":0},
+            ""byte_actions"":{""first"":0,""last"":111,""obj_shift"":8,""action_mask"":255,""obj_add"":32,
+                ""tables"":{""default"":[[],[""move"",0,1],[""move"",1,1],[""move"",2,1],[""move"",3,1],[""pose"",5]]}},
+            ""ops"":{""A4"":{""name"":""bit_hi_set"",""flow"":""next"",""cls"":"""",""prim"":""event_bit"",""size"":2,""args"":[[""bit"",""b"",{""add"":256}]]},
+                ""E1"":{""name"":""map_cut"",""flow"":""next"",""cls"":"""",""prim"":""warp"",""size"":6,
+                    ""args"":[[""map"",""w"",{""mask"":1023}],[""x"",""b"",{""at"":3,""mask"":63}],[""y"",""b"",{""at"":4}]]},
+                ""FF"":{""name"":""end"",""flow"":""end"",""cls"":"""",""prim"":""return"",""size"":1,""args"":[]}}}";
+        // set 1FC 1FD 1F1 188; the party: a pose, a step up; set 1FD; warp to map 40 (7,8); set 1FC; end
+        const string package = @"{""code"":""pPyk/aTxpIgMAaT94SgABwgApPz/"",""entries"":{},""maps"":{}}";
+        List<string> Run(string clears)
+        {
+            using var dd = System.Text.Json.JsonDocument.Parse(@"{""game"":""t"",""bit_count"":1536," + clears + rows);
+            using var pd = System.Text.Json.JsonDocument.Parse(package);
+            var dialect = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+            var state = new PrKit.Events.SnesEventState(dialect.BitCount, dialect.WordCount);
+            var vm = new PrKit.Events.SnesEventVm(dialect, PrKit.Events.SnesEventPackage.Parse(pd.RootElement), state, new QuietHost());
+            vm.Start(0);
+            for (int i = 0; i < 100 && vm.Running; i++) vm.Tick();
+            if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
+            var bits = vm.Trace.Lines.Where(l => l.StartsWith("bit ")).Select(l => l.Substring(4)).ToList();
+            bits.Add(string.Join(",", new[] { 0x188, 0x1F1, 0x1FC, 0x1FD }.Where(state.Bit).Select(b => b.ToString("X3"))));
+            return bits;
+        }
+        Eq("+1FC +1FD +1F1 +188 -1FC -1FD +1FD -1F1 -1FD +1FC 188,1FC",
+           string.Join(" ", Run(@"""step_clears"":[508,509],""load_clears"":[497,509],")), "FF V's clears");
+        // a game with none (FF IV, FF VI): every bit stays as the event left it
+        Eq("+1FC +1FD +1F1 +188 188,1F1,1FC,1FD", string.Join(" ", Run("")), "no clears");
+    }
+
+    // a host that answers quantities from a table and records what it was asked to do
+    sealed class TableHost : PrKit.Events.ISnesEventHost, PrKit.Events.ISnesEventQuantities
+    {
+        public readonly Dictionary<string, int> Values = new Dictionary<string, int>();
+        public PrKit.Events.SnesEventWait Run(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins)
+        {
+            if (ins.Prim == "gil") Values["gil"] += (ins.Name.EndsWith("remove") ? -1 : 1) * ins.Arg("gil");
+            return null;
+        }
+        public int CaseWord(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => 0;
+        public int? Quantity(PrKit.Events.SnesEventVm vm, string name) => Values.TryGetValue(name, out int v) ? v : null;
+    }
+
+    static void EventVmCommands()
+    {
+        const string dialect = """
+            {"game": "t", "bit_count": 256, "word_count": 1, "ops": {
+              "A2": {"name": "bit_set", "prim": "event_bit", "size": 2, "args": [["bit", "b"]]},
+              "AD": {"name": "inn", "prim": "offer", "size": 2, "args": [["price", "b"]]},
+              "AF": {"name": "gil_add", "prim": "gil", "size": 2, "args": [["gil", "b", {"mask": 127, "mul": 10, "mul_if": [128, 1000]}]]},
+              "B1": {"name": "party_gfx", "prim": "word", "size": 2, "args": [["word", "b", {"at": 0, "mask": 0}], ["value", "b"]]},
+              "E7": {"name": "by_fit", "prim": "fit_skip", "size": 1, "stride": 2, "fit": [[1, 1], [2, 2], [3, 4], [5, 4]], "args": []},
+              "FF": {"name": "end", "prim": "return", "size": 1, "args": []}}}
+            """;
+        List<string> Run(string code, int at, Dictionary<string, int> values, int[] answers, string more = "")
+        {
+            using var dd = System.Text.Json.JsonDocument.Parse(dialect);
+            using var pd = System.Text.Json.JsonDocument.Parse(
+                "{\"code\": \"" + Convert.ToBase64String(Convert.FromHexString(code)) + "\", \"events\": [0, 0]" + more + "}");
+            var d = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+            var host = new TableHost();
+            foreach (var kv in values) host.Values[kv.Key] = kv.Value;
+            var vm = new PrKit.Events.SnesEventVm(d, PrKit.Events.SnesEventPackage.Parse(pd.RootElement),
+                                                  new PrKit.Events.SnesEventState(d.BitCount, d.WordCount), host);
+            foreach (int a in answers) vm.Answers.Enqueue(a);
+            vm.Start(at);
+            for (int i = 0; i < 100 && vm.Running; i++) vm.Tick();
+            if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
+            return vm.Trace.Lines.Where(l => !l.StartsWith("start ") && !l.StartsWith("compare ")).Append("gil=" + (host.Values.TryGetValue("gil", out int g) ? g : 0)).ToList();
+        }
+        string Text(List<string> l) => string.Join(", ", l);
+        const string inn = ", \"pr_ops\": {\"0\": {\"ops\": [], \"offer\": {\"price\": 40, \"ask\": 13, \"paid\": 14, \"poor\": 15}}}";
+        var rich = new Dictionary<string, int> { ["gil"] = 40 };
+        Eq("line 13, choice 0 of 2, line 14, gil -40, bit +007, end return, gil=0", Text(Run("AD01A207FF", 0, rich, new[] { 0 }, inn)), "an inn: yes");
+        Eq("line 13, choice 1 of 2, end answer 1, gil=40", Text(Run("AD01A207FF", 0, rich, new[] { 1 }, inn)), "an inn: no ends the event");
+        Eq("line 13, choice 0 of 2, line 15, end 39 gil of 40, gil=39",
+           Text(Run("AD01A207FF", 0, new Dictionary<string, int> { ["gil"] = 39 }, new[] { 0 }, inn)), "an inn: too little gil ends it");
+        Eq("line 13, choice 0 of 2, line 14, bit +007, end return, gil=40",
+           Text(Run("AD01A207FF", 0, rich, new[] { 0 }, inn.Replace("15}", "15, \"free\": true}"))), "an offer the event charges for itself");
+        Eq("gil +500, gil +2000, end return, gil=2500", Text(Run("AF32AF82FF", 0, new Dictionary<string, int> { ["gil"] = 0 }, Array.Empty<int>())),
+           "an amount in tens, or in thousands with its high bit");
+        // a table of (set a bit, ...) by the fit members: characters 3 and 5 share a bit
+        string Fit(params int[] who) => Text(Run("E7" + "A201" + "A202" + "A203" + "A204" + "FF", 0, who.ToDictionary(c => "fit:" + c, _ => 1), Array.Empty<int>()));
+        Eq("fit 1, bit +001, bit +002, bit +003, bit +004, end return, gil=0", Fit(1), "one member fit: the first entry");
+        Eq("fit 4, bit +004, end return, gil=0", Fit(5), "the character who shares a bit");
+        Eq("fit 3, bit +003, bit +004, end return, gil=0", Fit(1, 2), "two members");
+        Eq("fit 0, bit +001, bit +002, bit +003, bit +004, end return, gil=0", Fit(), "nobody: the first entry");
+        // a trigger whose case writes a bit and asks for the word another command keeps
+        const string trigger = ", \"entries\": {\"500\": {\"cases\": [[[[\"word:0\", \"==\", [8]]], 0], [[[5, 0]], 1]], \"sets\": [[], [[9, 1]]]}}";
+        Eq("entry 0001F4 case 1 -> event 1, bit +009, word 0 8, end return, gil=0", Text(Run("B108FF", 500, new Dictionary<string, int>(), Array.Empty<int>(), trigger)),
+           "a trigger's own writes; a word kept");
+    }
+
+    static void EventPackageRiding()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "step_riding": {"maps": [0, 1], "riding": [0, 2, 3], "cells": [[0, 170, 88, [14, 15]]]}}
+            """);
+        var p = PrKit.Events.SnesEventPackage.Parse(doc.RootElement);
+        Eq("True False True False True True",
+           $"{p.Answers(0, 5, 5, 0)} {p.Answers(0, 5, 5, 14)} {p.Answers(0, 170, 88, 14)} {p.Answers(1, 170, 88, 14)} {p.Answers(7, 1, 1, 14)} {p.HasRidingRule(0)}",
+           "on foot; a flying ship; its own cell; not another map's; a map with no rule");
     }
 
     static void GameNames()
@@ -403,7 +713,13 @@ static class Program
         Eq("MO_TED_S183", gs[0].Atlas, "default atlas name: the group in capitals");
         Eq("MO_X_ATLAS", gs[1].Atlas, "an atlas name given");
         using var none = System.Text.Json.JsonDocument.Parse("{\"sprites\": {}}");
-        Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing (WC, BNW, BC)");
+        Eq(0, ArtNewGroups.Parse(none.RootElement).Count, "no new_groups: nothing");
+        Eq(null, gs[0].Grade, "no grade: like's colors");
+        using var graded = System.Text.Json.JsonDocument.Parse(
+            "{\"new_groups\": {\"mo_x\": {\"like\": \"mo_ff6_n001_c00\", \"grade\": \"" + ArtChecks.Swapped() + "\"}}}");
+        var px = new byte[] { 255, 0, 0, 255, 9, 9, 9, 0 };
+        ArtNewGroups.Parse(graded.RootElement)[0].Grade.Apply(px);
+        Eq("0,0,255,255,9,9,9,0", string.Join(",", px), "a grade: like's colors moved, what is see-through left alone");
         const string dir = "Assets/GameAssets/Serial/Res/Chara/Map/MO_FF6_N001_C00/";
         var like = new Dictionary<string, string>
         {
@@ -449,7 +765,7 @@ static class Program
 
     // a mod's (its ROM, tools/port_encounter_rates.py): the roll 4 + random x 233 / 256, so no battle until
     // the danger's high byte passes 4; a zone byte's terrain groups; the data as a mod's data file has it
-    static void EncountersBnw()
+    static void EncountersOwn()
     {
         var r = PrKit.Ff6.SnesEncounterRules.Parse(System.Text.Json.JsonDocument.Parse(
             "{\"name\":\"mod\",\"roll\":{\"add\":4,\"range\":233},\"world_zones\":{\"1\":[" + string.Join(",", new int[64].Select((_, i) => i == 1 ? 0x23 : 0xFF)) + "]}," +
@@ -599,22 +915,22 @@ static class Program
                      $"{what}: technique {n + 1}");
         }
         Charge("vanilla", PrKit.Ff6.SnesSwdTechRules.Gauge.Vanilla, 8, 16, 33, new[] { 67, 193, 321, 447, 577, 705, 833, 959 });
-        Charge("WC -fst", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 16, 33, new[] { 67, 99, 131, 161, 195, 227, 259, 289 });
-        Charge("T-Edition 3.0.7 (wait $40)", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 64, 33, new[] { 223, 253, 285, 317, 349, 381, 413, 445 });
-        Charge("BC swdtechspeed:faster", PrKit.Ff6.SnesSwdTechRules.Gauge.TwoEveryFrame, 8, 16, 33, new[] { 67, 83, 99, 113, 131, 147, 163, 177 });
-        Charge("BC swdtechspeed:fastest", PrKit.Ff6.SnesSwdTechRules.Gauge.FourEveryFrame, 8, 16, 33, new[] { 67, 75, 83, 89, 99, 107, 115, 121 });
-        Eq((7, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8), "BNW, eight known: +7 every 4 frames (the BCC skips the INC)");
-        Eq((9, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 7), "BNW, seven known: +9");
-        Eq((3, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 1), "BNW, one known: +3");
+        Charge("fast patch", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 16, 33, new[] { 67, 99, 131, 161, 195, 227, 259, 289 });
+        Charge("moved code (wait $40)", PrKit.Ff6.SnesSwdTechRules.Gauge.EveryFrame, 8, 64, 33, new[] { 223, 253, 285, 317, 349, 381, 413, 445 });
+        Charge("a randomizer's swdtechspeed:faster", PrKit.Ff6.SnesSwdTechRules.Gauge.TwoEveryFrame, 8, 16, 33, new[] { 67, 83, 99, 113, 131, 147, 163, 177 });
+        Charge("a randomizer's swdtechspeed:fastest", PrKit.Ff6.SnesSwdTechRules.Gauge.FourEveryFrame, 8, 16, 33, new[] { 67, 75, 83, 89, 99, 107, 115, 121 });
+        Eq((7, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 8), "by techniques, eight known: +7 every 4 frames (the BCC skips the INC)");
+        Eq((9, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 7), "by techniques, seven known: +9");
+        Eq((3, 4), PrKit.Ff6.SnesSwdTechRules.Step(PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 1), "by techniques, one known: +3");
         int nk = PrKit.Ff6.SnesAtbRules.NormalK, cb = PrKit.Ff6.SnesAtbRules.CharBias;
         try
         {
             PrKit.Ff6.SnesAtbRules.NormalK = 75; PrKit.Ff6.SnesAtbRules.CharBias = 51;     // a mod's own ATB numbers
-            Charge("BNW 3.0 (Speed 30, wait $20)", PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8, 32, 30, new[] { 132, 148, 168, 182, 206, 218, 240, 256 });
+            Charge("by techniques (Speed 30, wait $20)", PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 8, 32, 30, new[] { 132, 148, 168, 182, 206, 218, 240, 256 });
             for (int n = 0; n < 8; n++)
                 Near(new[] { 89, 104, 125, 139, 162, 175, 197, 212 }[n] / 60.0988,
-                     PrKit.Ff6.SnesSwdTechRules.ChargeSeconds(n, PrKit.Ff6.SnesSwdTechRules.Gauge.Bnw, 8, 32, 30, false, false, true), 3 / 60.0988,
-                     $"BNW under Quickfill: technique {n + 1}");
+                     PrKit.Ff6.SnesSwdTechRules.ChargeSeconds(n, PrKit.Ff6.SnesSwdTechRules.Gauge.ByTechsKnown, 8, 32, 30, false, false, true), 3 / 60.0988,
+                     $"by techniques, under Quickfill: technique {n + 1}");
         }
         finally { PrKit.Ff6.SnesAtbRules.NormalK = nk; PrKit.Ff6.SnesAtbRules.CharBias = cb; }
     }
@@ -625,7 +941,7 @@ static class Program
         Eq(126, PrKit.Ff6.SnesAtbRules.HasteK, "vanilla's Haste multiplier");
         Eq(48, PrKit.Ff6.SnesAtbRules.SlowK, "vanilla's Slow multiplier");
         Eq(24, PrKit.Ff6.SnesAtbRules.MonsterSpeedTerm, "vanilla's monster battle-speed term");
-        Near(19.2577, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, false, false), 0.00005, "Speed 50's fill per second (WcTest atb)");
+        Near(19.2577, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, false, false), 0.00005, "Speed 50's fill per second (in the game)");
         Near(25.2643, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, true, false), 0.00005, "Speed 50 with Haste");
         Near(9.6289, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, false, true), 0.00005, "Speed 50 with Slow");
         Near(9.6289, PrKit.Ff6.SnesAtbRules.Rate(50, false, 2, true, true), 0.00005, "Slow wins over Haste (C2/09D2)");
@@ -635,7 +951,7 @@ static class Program
         Eq(420, PrKit.Ff6.SnesAtbRules.AtbAdd(50, false, 2, false, false), "a character's add at Speed 50: 70 x 96 / 16");
         // Jump's air time: 224 x 256 at half the ATB's add a move: Speed 43 = 189 a move, 304 moves
         Near(304 / PrKit.Ff6.SnesAtbRules.TicksPerSecond, PrKit.Ff6.SnesAtbRules.JumpSeconds(43, false, 2, false, false), 1e-9, "Jump at Speed 43: 304 moves");
-        Near(10.10, PrKit.Ff6.SnesAtbRules.JumpSeconds(43, false, 2, false, false), 0.02, "Jump at Speed 43 (WcTest: 10.10 s)");
+        Near(10.10, PrKit.Ff6.SnesAtbRules.JumpSeconds(43, false, 2, false, false), 0.02, "Jump at Speed 43 (in the game: 10.10 s)");
         Near(52 / 60.0988, PrKit.Ff6.SnesAtbRules.WaitSeconds(16, 33, false, 0, false, false), 2 / 60.0988, "Fight's wait at Speed 33 (harness: 51-57 frames, 52 by the rule)");
         Near(104 / 60.0988, PrKit.Ff6.SnesAtbRules.WaitSeconds(32, 33, false, 0, false, false), 1e-9, "Magic's wait at Speed 33: 52 moves (1.73 s; the harness saw the act at 136 frames)");
         Eq(0.0, PrKit.Ff6.SnesAtbRules.WaitSeconds(0, 33, false, 0, false, false), "no wait");
@@ -647,14 +963,14 @@ static class Program
         try
         {
             PrKit.Ff6.SnesAtbRules.HasteK = 144;
-            Eq(70 * 144 >> 4, PrKit.Ff6.SnesAtbRules.AtbAdd(50, false, 2, true, false), "T-Edition's Haste multiplier");
+            Eq(70 * 144 >> 4, PrKit.Ff6.SnesAtbRules.AtbAdd(50, false, 2, true, false), "a mod's Haste multiplier");
         }
         finally { PrKit.Ff6.SnesAtbRules.HasteK = was; }
     }
 
     // a mod's ATB (its c2.asm C2/09D2 ATBMultipliers, ef.asm EF/FBC8 Quickfill, C2/1124 nATB): the kit's
     // settings for it give a mod's numbers, and the vanilla defaults (some mods) are untouched once put back.
-    static void AtbBnw()
+    static void AtbOwn()
     {
         var R = typeof(PrKit.Ff6.SnesAtbRules);
         int nk = PrKit.Ff6.SnesAtbRules.NormalK, hk = PrKit.Ff6.SnesAtbRules.HasteK, sk = PrKit.Ff6.SnesAtbRules.SlowK;
@@ -797,47 +1113,47 @@ static class Program
         try
         {
             PrKit.Ff6.SnesStatusClock.AddHaste = 96;
-            Near(4 * 256.0 / 96 * 32 / PrKit.Ff6.SnesStatusClock.FramesPerSecond, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "T-Edition's Haste add");
+            Near(4 * 256.0 / 96 * 32 / PrKit.Ff6.SnesStatusClock.FramesPerSecond, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "a mod's Haste add");
         }
         finally { PrKit.Ff6.SnesStatusClock.AddHaste = was; }
         StatusClockMods();
     }
 
-    // each mod's clock from its ROM (SnesClockRules): BNW's twice-as-often ticks on a faster clock
+    // each mod's clock from its ROM (SnesClockRules): twice-as-often ticks on a faster clock
     static void StatusClockMods()
     {
         double fps = PrKit.Ff6.SnesStatusClock.FramesPerSecond;
-        var ted = PrKit.Ff6.SnesClockRules.TEdition;
-        Eq((96, 9, 18, 64), (ted.AddHaste, ted.StopSteps, ted.SleepSteps, ted.AddNormal), "T-Edition: Haste 96, Stop 9 (C2/09D2, C2/4668)");
+        var mod = new PrKit.Ff6.SnesClockRules { AddHaste = 96, StopSteps = 9 };
+        Eq((96, 9, 18, 64), (mod.AddHaste, mod.StopSteps, mod.SleepSteps, mod.AddNormal), "a mod sets its own numbers, the rest stay vanilla's");
         try
         {
             PrKit.Ff6.SnesStatusClock.Use(PrKit.Ff6.SnesClockRules.BraveNewWorld);
             double step = 256.0 / 75 * 32 / fps;   // 1.82 s on average
-            Near(2 * step, MeanGap(RunClock(400, 0, Po | Re), "Regen"), 0.02, "BNW Regen: 2 steps (3.64 s)");
-            Near(4 * step, MeanGap(RunClock(400, 0, Po | Re), "Poison"), 0.03, "BNW Poison: 4 steps (7.27 s)");
-            Near(2 * step, MeanGap(RunClock(400, 0, Re | Sa), "Sap"), 0.02, "BNW Sap: Regen's flag");
-            Near(2 * 256.0 / 90 * 32 / fps, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "BNW Haste's Regen (add 90)");
-            Near(2 * 256.0 / 60 * 32 / fps, MeanGap(RunClock(400, 0, Sl | Re), "Regen"), 0.02, "BNW Slow's Regen (add 60)");
+            Near(2 * step, MeanGap(RunClock(400, 0, Po | Re), "Regen"), 0.02, "faster clock: Regen: 2 steps (3.64 s)");
+            Near(4 * step, MeanGap(RunClock(400, 0, Po | Re), "Poison"), 0.03, "faster clock: Poison: 4 steps (7.27 s)");
+            Near(2 * step, MeanGap(RunClock(400, 0, Re | Sa), "Sap"), 0.02, "faster clock: Sap: Regen's flag");
+            Near(2 * 256.0 / 90 * 32 / fps, MeanGap(RunClock(400, 0, Ha | Re), "Regen"), 0.02, "faster clock: Haste's Regen (add 90)");
+            Near(2 * 256.0 / 60 * 32 / fps, MeanGap(RunClock(400, 0, Sl | Re), "Regen"), 0.02, "faster clock: Slow's Regen (add 60)");
             // Poison ticks between Regen's (steps 1 and 5), both keep their pace together
             var both = RunClock(200, 0, Po | Re);
-            Eq(true, Math.Abs(both.Count(x => x.Kind == "Regen") - 2 * both.Count(x => x.Kind == "Poison")) <= 2, "BNW: two Regens to a Poison");
+            Eq(true, Math.Abs(both.Count(x => x.Kind == "Regen") - 2 * both.Count(x => x.Kind == "Poison")) <= 2, "faster clock: two Regens to a Poison");
             Eq((9, 9, 0, 10), (PrKit.Ff6.SnesStatusClock.SleepSteps, PrKit.Ff6.SnesStatusClock.StopSteps,
-                               PrKit.Ff6.SnesStatusClock.ReflectSteps, PrKit.Ff6.SnesStatusClock.FreezeSteps), "BNW timers");
+                               PrKit.Ff6.SnesStatusClock.ReflectSteps, PrKit.Ff6.SnesStatusClock.FreezeSteps), "faster clock: timers");
             var rng = new Random(3);
             for (int i = 0; i < 200; i++)
             {
                 int lv = rng.Next(1, 100), n = PrKit.Ff6.SnesStatusClock.CondemnedCount(lv, rng);
-                if (n < 10 || n > 41 || (lv <= 1 && n != 41)) throw new Exception($"BNW Condemned at level {lv}: {n}");
+                if (n < 10 || n > 41 || (lv <= 1 && n != 41)) throw new Exception($"faster clock: Condemned at level {lv}: {n}");
             }
             var r1 = new Random(0);
-            Eq(true, Enumerable.Range(0, 50).Any(_ => PrKit.Ff6.SnesStatusClock.CondemnedCount(99, r1) == 10), "BNW Condemned floor 10 (random past 30)");
-            Eq(41, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, r1), "BNW Condemned at level 1: 41 (no level added)");
+            Eq(true, Enumerable.Range(0, 50).Any(_ => PrKit.Ff6.SnesStatusClock.CondemnedCount(99, r1) == 10), "faster clock: Condemned floor 10 (random past 30)");
+            Eq(41, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, r1), "faster clock: Condemned at level 1: 41 (no level added)");
             // a Reflect with no timer never runs out
             var c = new PrKit.Ff6.SnesStatusClock(0);
             var r2 = new Random(1);
             c.Visit(PrKit.Ff6.SnesStatus.None, r2);
             for (int i = 0; i < 2000; i++) c.Visit(PrKit.Ff6.SnesStatus.Reflect, r2);
-            Eq(PrKit.Ff6.SnesStatus.None, c.Expired, "BNW Reflect: no timer");
+            Eq(PrKit.Ff6.SnesStatus.None, c.Expired, "faster clock: Reflect: no timer");
         }
         finally { PrKit.Ff6.SnesStatusClock.Use(PrKit.Ff6.SnesClockRules.Vanilla); }
         Eq(81 - 1, PrKit.Ff6.SnesStatusClock.CondemnedCount(1, new Random(0)), "vanilla Condemned at level 1: 81 - 1");
@@ -894,6 +1210,41 @@ static class Program
         calls = 0;
         RunClock(60, 0, Re | St, null, (c, k) => { calls++; return k; });
         Eq(0, calls, "no StepKind while stopped");
+    }
+
+    static void Ff5ReequipRules()
+    {
+        Eq(true, PrKit.Ff5.ReequipRules.PutsOnTheBest(true, true), "Optimal after a job change");
+        Eq(false, PrKit.Ff5.ReequipRules.PutsOnTheBest(true, false), "Optimal after an ability change: kept");
+        Eq(false, PrKit.Ff5.ReequipRules.PutsOnTheBest(false, true), "Keep after a job change");
+        Eq(true, PrKit.Ff5.ReequipRules.Fits(true, true, false), "the job wears it");
+        Eq(true, PrKit.Ff5.ReequipRules.Fits(true, false, true), "an ability (Equip Swords) lets the job wear it");
+        Eq(false, PrKit.Ff5.ReequipRules.Fits(true, false, false), "neither does");
+        Eq(false, PrKit.Ff5.ReequipRules.Fits(false, true, true), "a second weapon without Dual-Wield");
+        Eq(true, PrKit.Ff5.ReequipRules.Asks(true, 1), "the box before something comes off");
+        Eq(false, PrKit.Ff5.ReequipRules.Asks(true, 0), "no box when all stays");
+        Eq(false, PrKit.Ff5.ReequipRules.Asks(false, 0), "nor where the game has none");
+    }
+
+    static void WorldTravelFactors()
+    {
+        var none = new PrKit.WorldTravelRules();
+        for (int state = 0; state <= 7; state++)
+            foreach (bool held in new[] { false, true })
+                Near(1, none.Factor(state, held, false), 1e-6, $"no rules: the game's own speed (state {state})");
+        var r = new PrKit.WorldTravelRules { FootRun = 2, Vehicle = 3, VehicleSlow = 0.5f, AirshipSlow = 0.25f };
+        Near(1, r.Factor(PrKit.WorldTravelRules.Walk, false, false), 1e-6, "walking");
+        Near(2, r.Factor(PrKit.WorldTravelRules.Walk, true, false), 1e-6, "the button runs");
+        Near(2, r.Factor(PrKit.WorldTravelRules.Walk, false, true), 1e-6, "Default Speed: Run");
+        Near(1, r.Factor(PrKit.WorldTravelRules.Walk, true, true), 1e-6, "... and the button walks");
+        Near(1, r.Factor(PrKit.WorldTravelRules.Run, true, false), 1e-6, "the run state has its own speed");
+        foreach (int v in new[] { PrKit.WorldTravelRules.Airship, PrKit.WorldTravelRules.Ship, PrKit.WorldTravelRules.LowFlying, PrKit.WorldTravelRules.Chocobo })
+        {
+            Near(3, r.Factor(v, false, true), 1e-6, $"vehicle {v}: Default Speed doesn't matter");
+            Near(v == PrKit.WorldTravelRules.Airship ? 0.25 : 0.5, r.Factor(v, true, false), 1e-6, $"vehicle {v}: slow while held");
+        }
+        Near(1, r.Factor(6, true, true), 1e-6, "a sliding floor stays");
+        Near(1, r.Factor(7, true, true), 1e-6, "a speed of its own stays");
     }
 
     // FF V's SNES ATB (PrKit/Ff5/OriginalAtbRules.cs): the SNES's wait 120 - Agility + Weight / 8, turned into the PR's

@@ -131,9 +131,9 @@ def dialect(d, base=FF6):
     ops = {}
     for code in sorted(d.ops):
         ops[f"{code:02X}"] = op_row(d.ops[code])
-    for code in range(0xC0, 0xD0):                     # if all / any of (op & 7) + 1 bits
+    for code in range(0xC0, 0xD0):                     # if any / all of (op & 7) + 1 bits
         ops[f"{code:02X}"] = {"name": d.ops[code].name, "flow": "cond", "cls": "flow", "prim": "if_bits",
-                              "size": "cond", "bits": (code & 7) + 1, "any": code >= 0xC8}
+                              "size": "cond", "bits": (code & 7) + 1, "any": E.matches_any(code)}
     out["ops"] = ops
     return out
 
@@ -237,19 +237,20 @@ def package(rom, maps=(), name="ff6_vanilla", prog=None, owned=(), with_ops=True
 
 
 def map_exits(rom, rooms):
-    """{SNES map: [SNES maps its own exits lead to]} for the maps with a PR room (the ROM's short and long exit tables, at
-    the ROM's own map tables; 0x1FF, back to the parent map, left out). The router reads it when a PR room stands for several SNES maps."""
+    """{SNES map: [[x, y, the SNES map the exit there leads to]]} for the maps with a PR room (the ROM's short and long exit
+    tables, at the ROM's own map tables; 0x1FF, back to the parent map, left out). The router reads it when a PR room
+    stands for several SNES maps."""
     import event_translate as T
     import snes_maps
     t = T.rom_map_tables(rom) or snes_maps.US       # a mod that moved its map tables: where its field code reads them
     out = {}
     for m in sorted(int(k) for k in rooms):
         try:
-            to = {d for _tiles, d, _x, _y in snes_maps.snes_exits(rom.data, m, t) if d != 0x1FF and d != m}
+            to = sorted({(x, y, d) for tiles, d, _x, _y in snes_maps.snes_exits(rom.data, m, t) if d != 0x1FF for x, y in tiles})
         except (IndexError, KeyError, ValueError):
             continue
         if to:
-            out[str(m)] = sorted(to)
+            out[str(m)] = [list(row) for row in to]
     return out
 
 

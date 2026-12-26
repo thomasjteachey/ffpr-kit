@@ -29,6 +29,14 @@ VANILLA_ROM = os.environ.get("FF6_VANILLA_ROM") or next(
      if os.path.exists(p)), os.path.join(ROOT, "..", "rom", "vanilla", ROM_NAME))
 
 
+def data_file(name):
+    """A data table tools read from pr/data: the host's own copy where it keeps one, else the one the kit ships
+    beside these tools (a mod repository that pins the kit as its submodule holds only its own data)."""
+    own = os.path.join(ROOT, "data", name)
+    kit = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", name))
+    return kit if not os.path.exists(own) and os.path.exists(kit) else own
+
+
 FILE_TAG = None   # a port's profile.file_tag (tools/port.py sets it for the port it runs)
 
 
@@ -87,6 +95,13 @@ class Table:
         return out.getvalue()
 
 
+def atlas_of(ts):
+    """The atlas a tilemap's "tilesets" entry draws from: its image's name, which is the texture's. Its "name" is what
+    the map's author called it: the same for different images ("tileset", "Map_40000"), or another map's ("map157" for
+    map158.png), in 31 of the game's groups."""
+    return os.path.splitext(os.path.basename(ts.get("image") or ts["name"]))[0]
+
+
 def messages(name="system", lang="en"):
     out = {}
     with open(os.path.join(MESSAGE, f"{name}_{lang}.txt"), encoding="utf-8") as f:
@@ -101,3 +116,20 @@ def messages(name="system", lang="en"):
 def strip_tags(text):
     import re
     return re.sub(r"<[^>]*>", "", text or "").strip()
+
+
+def gil_group(products, groups, amount):
+    """(group, new product row's id or None): the product group that stands for an amount of gil (one row, content 0, its
+    coefficient the gil), what SetGilTag and RemoveGil take; one is added to both tables' rows ({id: row}) when there
+    is none, past every product and product_group id."""
+    members = {}
+    for r in products.values():
+        members.setdefault(int(r["group_id"]), []).append(r)
+    for g, rows in sorted(members.items()):
+        if len(rows) == 1 and int(rows[0]["content_id"]) == 0 and int(rows[0]["coefficient"]) == amount:
+            return g, None
+    g, pid = 1 + max([*members, *groups]), 1 + max(products)
+    products[pid] = dict(products[min(products)], id=str(pid), content_id="0", group_id=str(g), coefficient=str(amount),
+                         purchase_limit="0")
+    groups[g] = dict(groups[min(groups)], id=str(g))
+    return g, pid

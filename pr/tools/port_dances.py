@@ -18,6 +18,7 @@ import os
 import ff6snes as S
 import idmap as M
 import prdata as P
+import seed_rules
 
 TABLE = 0x0FFE80
 NATIVE, ELSEWHERE, STUMBLE = 1, 37, 262
@@ -54,8 +55,8 @@ def port(van, mod, tables, log, profile=None, messages=None):
             plan = [(native, [repeat, uncommon, rare, shift], [*alternate_rates, 0]),
                     (steps_else, [shift, uncommon, rare, repeat], [*alternate_rates, 0]),
                     (stumble, [STUMBLE], [0])]
-        elif "-dns" in os.environ.get("WC_FLAGS", "").split():
-            # The seed mod's -dns (dances no stumble): elsewhere as on the dance's own background
+        elif seed_rules.now().dances_never_stumble:
+            # elsewhere as on the dance's own background
             plan = [(native, m, None), (steps_else, m, [int(arg[i]["invocation_rate"]) for i in native]), (stumble, [STUMBLE], [0])]
         else:
             plan = [(native, m, None), (steps_else, m, None)]
@@ -195,7 +196,7 @@ def describe_rages(texts, tables, messages):
         return f"{round(100 * share)}%"
 
     changed, own, made = set(), 0, 0
-    for r in P.Table("ability"):
+    for r in tables.get("ability") or P.Table("ability"):
         if r["type_id"] != str(RAGE_ABILITY_TYPE):
             continue
         aid, mid = int(r["id"]), int(r["data_a"])

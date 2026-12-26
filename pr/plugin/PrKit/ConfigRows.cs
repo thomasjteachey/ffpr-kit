@@ -20,18 +20,20 @@ namespace PrKit
 
     // A mod's On/Off rows in the game's Config menu: a copy of one of the game's On/Off rows with a command
     // type of the mod's own, after the battle rows (and after rows other mods put there). The way Battle
-    // Options adds its Cast Bars and Enemy ATB rows (BattleOptionsPlugin/ConfigMenu.cs, decompiled
-    // 2026-11-18, tools/decomp/battle_options): the menu's rows are ConfigCommandControllers in its
+    // Options adds its Cast Bars and Enemy ATB rows (its ConfigMenu.cs, decompiled
+    // 2026-11-18): the menu's rows are ConfigCommandControllers in its
     // commandList; InitializeCommandList sets each up (SetCommandUseType: its name and kind;
     // SetCommandNameList: its choices and the current one, targetIndex); Left/Right
     // (SwitchArrowSelectTypeProcess) steps targetIndex and the game's own class applies a type it knows
-    // (one it doesn't: nothing, so these hooks do it all); SwitchDescriptionText is the help line.
+    // (one it doesn't: nothing, so these hooks do it all); SwitchDescriptionText is a row's help line, and
+    // SetDescriptionText the one of a choice (by targetIndex), for the game's rows whose choices have each their own.
     // First used for a mod's Encounters On/Off (madsiur's option for a mod's config menu).
     public static class ConfigRows
     {
         const int BattleMode = 1, BattleMessage = 3, OwnTypes = 7000;
         static readonly List<ConfigRow> rows = new List<ConfigRow>();
         static readonly List<(int Type, Func<bool> When)> hidden = new List<(int, Func<bool>)>();
+        static readonly List<(int Type, int Index, string Name, string Help)> reworded = new List<(int, int, string, string)>();
         static bool patched, listPatched, listHooked;
         public static int RowsAdded, RowsHidden;
 
@@ -42,6 +44,14 @@ namespace PrKit
         {
             hidden.Add((type, when ?? (() => true)));
             PatchList(h);
+        }
+
+        // Another name and help line for one choice (`index`, 0 = the first) of one of the game's own rows, for a mod whose
+        // rules make that choice do something else. The choice itself and where the game keeps it stay as they are.
+        public static void Reword(Harmony h, int type, int index, string name, string help)
+        {
+            reworded.Add((type, index, name, help));
+            PatchRows(h);
         }
 
         static bool PatchList(Harmony h)
@@ -55,6 +65,11 @@ namespace PrKit
         public static void Add(Harmony h, ConfigRow row)
         {
             rows.Add(row);
+            PatchRows(h);
+        }
+
+        static void PatchRows(Harmony h)
+        {
             if (patched) return;
             patched = true;
             int serial = Game.Current == PrGame.FF4 ? 0 : (int)Game.Current;   // FF4's own class is Serial.FF0's
@@ -65,7 +80,8 @@ namespace PrKit
             if (Patch(h, Find(game, "SetCommandNameList", 1), postfix: nameof(Names_Postfix))) n++;
             if (Patch(h, Find(game, "SwitchArrowSelectTypeProcess", 2), postfix: nameof(Arrow_Postfix))) n++;
             if (Patch(h, Find(game, "SwitchDescriptionText", 2), postfix: nameof(Describe_Postfix))) n++;
-            Kit.Info($"[config] {n} of 5 Config menu hooks on {game.FullName} for {Kit.ModName}'s rows");
+            if (Patch(h, Find(game, "SetDescriptionText", 2), postfix: nameof(DescribeChoice_Postfix))) n++;
+            Kit.Info($"[config] {n} of 6 Config menu hooks on {game.FullName} for {Kit.ModName}'s rows");
         }
 
         static bool Patch(Harmony h, MethodBase m, string prefix = null, string postfix = null)
@@ -194,7 +210,15 @@ namespace PrKit
         {
             try
             {
-                var cr = Ours(TypeOf(__0));
+                int type = TypeOf(__0);
+                foreach (var w in reworded)
+                {
+                    var own = w.Type == type ? __0.NameList : null;
+                    if (own == null || w.Index >= own.Count) continue;
+                    own[w.Index] = w.Name;
+                    if (__0.targetIndex == w.Index) __0.SetArrowChangeText(w.Name);
+                }
+                var cr = Ours(type);
                 var names = cr == null ? null : __0.NameList;
                 if (names == null) return;
                 names.Clear();
@@ -224,6 +248,17 @@ namespace PrKit
                 if (cr != null) __result = cr.Help;
             }
             catch (Exception e) { Hooks.WarnOnce("config.describe", e); }
+        }
+
+        // the game's both shows the line and returns it
+        public static void DescribeChoice_Postfix(Menu __instance, ConfigCommandType __0, int __1, ref string __result)
+        {
+            try
+            {
+                foreach (var w in reworded)
+                    if (w.Type == (int)__0 && w.Index == __1) __instance.SetDescriptionText(__result = w.Help);
+            }
+            catch (Exception e) { Hooks.WarnOnce("config.choice", e); }
         }
 
         static string Msg(string key, string fallback)

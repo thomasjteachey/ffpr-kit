@@ -298,10 +298,11 @@ def installed_bgm():
     return bgm, names
 
 
-def map_overrides(vanilla, rom, log=None, event_maps=None):
+def map_overrides(vanilla, rom, log=None, event_maps=None, graph=None):
     """PR maps whose SNES map the mod gave another song: {pr map id: {"from": [PR bgm ids], "slot": s, "snes_map"}}.
     vanilla / rom: US-layout bytes (map songs at MAP_SONGS). event_maps {SNES map: (vanilla song its entrance event
-    plays, the mod's song)}: songs the map table doesn't show (a mod's event changes)."""
+    plays, the mod's song)}: songs the map table doesn't show (a mod's event changes). graph: door_graph()'s, when the
+    mod has its own copy."""
     pairs = map_pairs()
     event_maps = event_maps or {}
     if pairs is None:
@@ -345,16 +346,16 @@ def map_overrides(vanilla, rom, log=None, event_maps=None):
                 _say(log, f"music: PR map {pid} is SNES maps {sm:#x} (slot {slot:#x}) and {sm2:#x} (slot {slot2:#x}); "
                           f"{sm:#x}'s kept (its pair is surer)")
         out[pid] = {"from": sorted(f), "slot": slot, "snes_map": sm}
-    return inherit_kept(out, by_pr, vanilla, rom, bgm, names, door_graph(), log)
+    return inherit_kept(out, by_pr, vanilla, rom, bgm, names, graph if graph is not None else door_graph(), log)
 
 
 def door_graph():
-    """{PR map name: {PR maps its vanilla doors lead to or come from}}: the entrance index's copy (a mod's entrance index, in
-    the generator bundle too); None without it."""
+    """{PR map name: {PR maps its vanilla doors lead to or come from}} (snes_maps.PrDoors, from the game's extract);
+    None without the extract (a mod's generator on a player's machine passes its own copy: map_overrides' graph)."""
+    import snes_maps
     try:
-        import bc_entrances
-        return bc_entrances.graph_of(bc_entrances.load_index())
-    except Exception:  # noqa: BLE001 - no index: no inherited area songs
+        return snes_maps.PrDoors().graph()
+    except OSError:
         return None
 
 

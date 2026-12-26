@@ -4,21 +4,16 @@ every mod's profile (profiles.Profile.descriptions) and the vanilla ROM.
 
   sections(rom_path) -> {"spells": [...54], "items": [...], "blitz": [...], ...}
 
-The byte legend (bigrams, element and skill icons) and the menu font's table are a mod's
-(its descriptions.asm and vwf.tbl; of the legend, vanilla's text uses only $01 newline and $C0 "/");
-without a mod's source the font comes from pr/data/vwf.tbl and the entry counts from COUNTS. A mod's own
-tables (its Rage descriptions at C4/A820, its esper summon text) are a mod's repository's:
-tools/port_bnw_descriptions.py.
+The byte legend (CODES: bigrams, element and skill icons) and the menu font's table (data/vwf.tbl) come from a
+fan mod's source; of the legend, vanilla's text uses only $01 newline and $C0 "/". A mod with more or fewer entries
+passes counts. Tables a mod adds are read by its own tools, with decode().
 """
 import os
 import re
 
 import prdata as P
 
-SOURCE = os.path.normpath(os.path.join(P.ROOT, "..", "mods", "brave-new-world", "source"))
-DESC_ASM = os.path.join(SOURCE, "bnw 3.0", "asm", "descriptions.asm")
-
-# Byte codes from the legend at the top of descriptions.asm (bigrams + icons).
+# Byte codes (bigrams + icons).
 CODES = {
     0x07: "at", 0x08: "g ", 0x0E: " - ", 0xE0: "s ", 0xE1: "le", 0xE2: "al", 0xE4: "in",
     0xE5: "et", 0xE7: "e ", 0xEB: " d", 0xEC: "il", 0xF0: "ta", 0xF1: "re", 0xF3: "\"S",
@@ -31,11 +26,9 @@ CODES = {
     0xC0: "/", 0xD2: "=", 0x01: "\n",
     0x03: " ", 0x11: "1/2", 0x12: "3/4", 0xD8: "X", 0xD9: "Y", 0xE6: "", 0xEE: "+",
 }
-# the menu font's text table; the generator bundle (a mod's bundle tool) carries a copy in data/
-# (and the kit's own pr/data, for a mod repository with the kit as its kit/ submodule)
-VWF_TBL = next((p for p in (os.path.join(SOURCE, "asm", "banks", "vwf.tbl"), os.path.join(P.ROOT, "data", "vwf.tbl"),
-                            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "vwf.tbl"))
-                if os.path.exists(p)), os.path.join(SOURCE, "asm", "banks", "vwf.tbl"))
+# the menu font's text table: a generator bundle carries a copy in its data/; else the kit's own
+_KIT_TBL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "vwf.tbl")
+VWF_TBL = next((p for p in (os.path.join(P.ROOT, "data", "vwf.tbl"), _KIT_TBL) if os.path.exists(p)), _KIT_TBL)
 
 
 def _font():
@@ -59,71 +52,8 @@ SECTIONS = {  # name: (text org, pointer org)
     "esper_bonus": ("EDFE00", "EDFFD0"),
 }
 
-# entries per table (from a mod's descriptions.asm), for when the asm isn't there (generator bundle)
+# entries per table, unless the caller says otherwise
 COUNTS = {"items": 255, "spells": 54, "blitz": 8, "bushido": 8, "lores": 12, "equip_bonus": 27, "esper_bonus": 16}
-
-_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|\$([0-9A-Fa-f]{2})')
-
-
-def decode_db(operands):
-    out = []
-    for m in _TOKEN.finditer(operands):
-        if m.group(1) is not None:
-            s = m.group(1).replace("|", "\n")
-            s = s.replace("[", "\"").replace("]", "\"").replace("`", "\"").replace("^", "\"")
-            out.append(s)
-        else:
-            b = int(m.group(2), 16)
-            if b == 0x00:
-                break
-            out.append(CODES.get(b, FONT.get(b, "")))
-    return "".join(out)
-
-
-def _blocks(path):
-    """Yield (org, [lines]) for each org block in an asm file."""
-    org, lines = None, []
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for raw in f:
-            line = raw.rstrip("\n")
-            m = re.match(r"\s*org\s+\$([0-9A-Fa-f]+)", line)
-            if m:
-                if org is not None:
-                    yield org, lines
-                org, lines = m.group(1).upper(), []
-            elif org is not None:
-                lines.append(line)
-    if org is not None:
-        yield org, lines
-
-
-def _labels_and_pointers(path):
-    labels, pointers = {}, {}
-    for org, lines in _blocks(path):
-        ptrs = []
-        pending = None  # label on its own line, db on the next
-        for line in lines:
-            code = line.split(";", 1)[0] if '"' not in line.split(";", 1)[0] or line.count('"') % 2 == 0 else line
-            m = re.match(r"\s*([A-Za-z_][A-Za-z_0-9]*)\s*:\s*db\s+(.*)$", line)
-            if m:
-                labels[m.group(1)] = decode_db(m.group(2))
-                pending = None
-                continue
-            m = re.match(r"\s*([A-Za-z_][A-Za-z_0-9]*)\s*:\s*(;.*)?$", line)
-            if m:
-                pending = m.group(1)
-                continue
-            m = re.match(r"\s*db\s+(.*)$", line)
-            if m and pending:
-                labels[pending] = decode_db(m.group(1))
-                pending = None
-                continue
-            m = re.match(r"\s*dw\s+([A-Za-z_][A-Za-z_0-9]*)", code)
-            if m:
-                ptrs.append(m.group(1))
-        if ptrs:
-            pointers[org] = ptrs
-    return labels, pointers
 
 
 def tidy(text, icons=False):
@@ -164,7 +94,8 @@ def tidy(text, icons=False):
     return re.sub(r"\s*\n\s*", "\n", t).strip()
 
 
-def _decode_rom(data):
+def decode(data):
+    """a description's bytes, up to its $00, as text with {icons}"""
     import ff6snes
     out = []
     for x in data:
@@ -176,9 +107,8 @@ def _decode_rom(data):
 
 
 def sections(rom_path, only=None, icons=False, counts=None):
-    """Descriptions read from the ROM at rom_path via its pointer tables (ground truth);
-    Explicit counts take precedence over a mod's asm and the default counts. icons: see tidy."""
-    pointers = _labels_and_pointers(DESC_ASM)[1] if os.path.exists(DESC_ASM) else None
+    """Descriptions read from the ROM at rom_path via its pointer tables (ground truth). counts: {table: entries}
+    where a table isn't COUNTS long. icons: see tidy."""
     with open(rom_path, "rb") as f:
         rom = f.read()
     if len(rom) % 0x8000 == 0x200:
@@ -188,9 +118,7 @@ def sections(rom_path, only=None, icons=False, counts=None):
         if only and name not in only:
             continue
         base, ptr = int(text_org, 16) - 0xC00000, int(ptr_org, 16) - 0xC00000
-        n = (counts or {}).get(name)
-        if n is None:
-            n = len(pointers.get(ptr_org, [])) if pointers is not None else COUNTS[name]
-        out[name] = [tidy(_decode_rom(rom[base + int.from_bytes(rom[ptr + 2 * i:ptr + 2 * i + 2], "little"):][:200]), icons)
+        n = (counts or {}).get(name, COUNTS[name])
+        out[name] = [tidy(decode(rom[base + int.from_bytes(rom[ptr + 2 * i:ptr + 2 * i + 2], "little"):][:200]), icons)
                      for i in range(n)]
     return out

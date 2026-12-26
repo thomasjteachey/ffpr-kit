@@ -4,7 +4,7 @@
 
 The PR has no BG3: where vanilla FF VI draws water, mist or light on BG3, the remaster painted it into each map
 group's own tiles (vanilla maps 42, 70, 73, 90, 175, 315 and 316 checked: no layer of its own, no shared water
-atlas). A mod that gives a room a BG3 layer vanilla's room lacks (Brave New World floods the ladder room of the
+atlas). A mod that gives a room a BG3 layer vanilla's room lacks (one floods the ladder room of the
 Cave to the Ancient Castle, SNES maps 401/402) therefore loses it in a port: the map step (tools/mod_maps.py)
 redraws BG1/BG2 cells only, and the room's atlas has no art for it.
 
@@ -15,11 +15,11 @@ map pixel the BG1 scroll ($5C/$60) puts it; BG1 tiles the SNES draws in front of
 map are stitched into one picture of the whole map, 16 px a cell, transparent where BG3 never shows.
 
 How BG3 meets the layers under it is fitted per map against the screens: opaque (screen = BG3), half (screen =
-(under + BG3) / 2, FF VI's water: Brave New World's pool fits to 0.16 colour levels in 31), add, sub or half sub.
+(under + BG3) / 2, FF VI's water: a mod's pool fits to 0.16 colour levels in 31), add, sub or half sub.
 The picture holds BG3's own colours with the alpha of that blend (opaque 255, the others 128: PrKit draws with
 alpha blending, so add and sub are only approximated, and say so in the log).
 
-BG3 may animate (BNW's pool ripples: 8 pictures, each held 8 SNES frames). The first screen that shows BG3 is
+BG3 may animate (a mod's pool ripples: 8 pictures, each held 8 SNES frames). The first screen that shows BG3 is
 watched alone for PROBE frames; when its pictures repeat in a cycle, every screen is taken once per picture of the
 cycle, in the middle of that picture's hold (the boots are frame-exact, so every screen's cycle keeps the same
 time), and the map gets one picture per step plus the order and holds. BG3 that changes without a cycle (a
@@ -74,7 +74,7 @@ class Ff6:
     bg3_scroll = (0x6C, 0x70)
     # map px = screen px + scroll word + screen_origin. The field's scroll words are 8 px right of the screen's
     # left edge (the party, centred on screen x 128, stands on map x scroll + 128 - 8), and the SNES shows BG
-    # line VOFS + 1 on screen line 0. Fitted on BNW's ladder room against the PR's tiles (2026-12-23: without it the
+    # line VOFS + 1 on screen line 0. Fitted on a mod's ladder room against the PR's tiles (2026-12-23: without it the
     # pool stood half a cell right, the water covering half of each ladder)
     screen_origin = (-8, 1)
 
