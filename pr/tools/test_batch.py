@@ -1287,9 +1287,13 @@ def until_drawn(h, transcript, timeout=60):
     return False, f"'untildrawn' timed out ({timeout} s): {last}"
 
 
+EVENT_HOLD = 10     # seconds
+
+
 def free_field(h, transcript, timeout=120, hold=1.5):
     """a free field (no script, not the title) for `hold` seconds on end (an event script can start a moment
-    after the field appears)"""
+    after the field appears); EVENT_HOLD while the game still says "field state Event": the scene goes on with its next
+    script (2026-12-26: a battle started there met the scene's own map change and never ended)"""
     end = time.time() + timeout
     since, last = None, None
     rx = re.compile(FREE_RX)
@@ -1300,7 +1304,7 @@ def free_field(h, transcript, timeout=120, hold=1.5):
             last = FRAME.sub("", r)
         if rx.search(r):
             since = since or time.time()
-            if time.time() - since >= hold:
+            if time.time() - since >= (max(hold, EVENT_HOLD) if "field state Event" in r else hold):
                 transcript.append("  ~ free field")
                 return True, None
         else:
