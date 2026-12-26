@@ -192,6 +192,28 @@ class PortTest(unittest.TestCase):
         self.assertEqual(content["mes_id_description"], "MSG_SCMD_INF_07")
         self.assertTrue(self.gd.messages("system")[content["mes_id_description"]])
 
+    def test_the_mods_own_spell_prices(self):
+        """A mod with a price table for magic shops: spells vanilla never sells get a price, unchanged stock loses the
+        PR's own discount, and a mod without one keeps vanilla's."""
+        import ff5_mod_code as MC
+        import port_ff5
+        van, table = self.p.van.data, 0xE80000       # (past the vanilla ROM's end)
+        mod = bytearray(van.ljust(0x290000, b"\0"))
+        for i, word in ((0x12, 0x0C01), (0x90, 0x0A03)):      # 120 and 10000 gil
+            mod[(table & 0x3FFFFF) + 2 * i:(table & 0x3FFFFF) + 2 * i + 2] = word.to_bytes(2, "little")
+        port = port_ff5.Port(bytes(mod), "Ff5Prices", van, gd=self.gd, out=self.tmp)
+        ability, was = port.mm.table("ability"), MC.spell_prices
+        cure, blue = port.ability_of_spell(0x12), port.ability_of_spell(0x90)
+        before = ability[cure]["buy"]
+        port.port_spell_prices()
+        self.assertEqual(ability[cure]["buy"], before)
+        try:
+            MC.spell_prices = lambda mod, van: table
+            port.port_spell_prices()
+        finally:
+            MC.spell_prices = was
+        self.assertEqual((int(ability[cure]["buy"]), int(ability[blue]["buy"])), (120, 10000))
+
     def test_values_land_on_their_rows(self):
         import ff5_idmap as M5
         m = M5.load()
@@ -715,6 +737,13 @@ class ModCodeTest(unittest.TestCase):
         gil = self.code("ADDF0B C9F0 D00E A950 8D370B A9C3 8D380B AD4709 6B AD4709 6B")
         mod, van = self.roms([(MC.INN_TEXT, text), (MC.INN_GIL, gil)])
         self.assertEqual(MC.inn_offers(mod, van), [{"arg": 0xF0, "price": 50000, "ask": 0xE193B6, "paid": 0xE19470, "free": True}])
+
+    def test_a_magic_shops_own_prices(self):
+        import ff5_mod_code as MC
+        code = self.code("AF02287E C9C0C0 F00E A90000 BF0000F8 8D0A28 5CC6F2C2 A90000 BF0002F8 8D0A28 5CC6F2C2")
+        mod, van = self.roms([(MC.SHOP_PRICE, code)])
+        self.assertEqual((MC.spell_prices(mod, van), MC._shop_price_tables(MC._rom(mod))), (0xF80000, (0xF80000, 0xF80200)))
+        self.assertIsNone(MC.spell_prices(van, van))
 
     def test_command_shapes(self):
         import ff5_mod_code as MC
