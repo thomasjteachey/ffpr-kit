@@ -212,6 +212,14 @@ namespace PrKit
                     }
                     return "fixture items: " + string.Join(" ", counts);
                 }
+                case "gil":
+                {
+                    if (a.Length != 2 || !int.TryParse(a[1], out int want) || want < 0) return "error: fixture gil N";
+                    var udm = UserDataManager.Instance();
+                    var client = new Last.Management.OwnedItemClient();
+                    if (want > udm.OwendGil) client.AddGil(want - udm.OwendGil); else client.RemoveGil(udm.OwendGil - want);
+                    return $"fixture gil: {udm.OwendGil}";
+                }
                 case "give":
                 {
                     if (a.Length < 3 || a.Length % 2 == 0) return "error: fixture give CONTENT COUNT [CONTENT COUNT ...]";
@@ -225,15 +233,6 @@ namespace PrKit
                         given.Add($"{content}x{count}");
                     }
                     return "fixture give: " + string.Join(" ", given);
-                }
-                case "gil":
-                {
-                    if (a.Length != 2 || !int.TryParse(a[1], out int gil) || gil < 0) return "error: fixture gil N";
-                    var items = new OwnedItemClient();
-                    int had = UserDataManager.Instance().OwendGil;
-                    if (gil > had) items.AddGil(gil - had);
-                    else if (gil < had) items.RemoveGil(had - gil);
-                    return $"fixture gil: {had}->{UserDataManager.Instance().OwendGil}";
                 }
                 case "name":
                 {
