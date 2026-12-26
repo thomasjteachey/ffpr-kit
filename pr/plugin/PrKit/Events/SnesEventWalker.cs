@@ -248,7 +248,7 @@ namespace PrKit.Events
             {
                 var p = e?.Property;
                 if (p == null) continue;
-                var (x, y) = SnesEventRunner.CellOf(fc, e.transform);
+                var (x, y) = CellOf(fc, e);
                 if (Math.Abs(x - cell.X) + Math.Abs(y - cell.Y) > 2) continue;
                 sb.Append($" e{p.EntityId}/{p.ObjectType}@{x},{y}{(Shows(e) ? "" : " hidden")}");
             }
@@ -334,6 +334,9 @@ namespace PrKit.Events
         }
 
         static bool Shows(FieldEntity e) => e.gameObject == null || e.gameObject.activeInHierarchy;
+
+        // the tilemap cell an object of the field stands on
+        static (int X, int Y) CellOf(Last.Map.FieldController fc, FieldEntity e) => SnesEventRunner.CellOf(fc, e.transform.position);
 
         // the party put on the next free cell beside the one it is to step onto. -> false: no side is left
         static readonly (string Key, int X, int Y)[] sides = { ("up", 0, 1), ("down", 0, -1), ("left", 1, 0), ("right", -1, 0) };
@@ -508,7 +511,7 @@ namespace PrKit.Events
                             {
                                 // an object the party steps on: walked onto like a bare cell, so the game itself asks for it
                                 stepObject = hit;
-                                cell = SnesEventRunner.CellOf(fc, hit.transform);
+                                cell = CellOf(fc, hit);
                             }
                         }
                         if (cell is { } to)

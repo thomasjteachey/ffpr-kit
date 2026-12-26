@@ -146,7 +146,7 @@ STATE_ONLY_PRIMS = frozenset({"event_bit", "battle_bit", "word", "nop", "return"
 def plays_scene(steps, dl):
     """Whether the commands (op codes) show anything: a line, an actor, a fade, a warp, a battle, a song... Anything
     the dialect lists outside STATE_ONLY_PRIMS, or doesn't list at all (party and object actions), counts. A mod that
-    cuts a scene keeps the vanilla event's place with bit writes only (Career Day's Tycoon return): that event plays
+    cuts a scene keeps the vanilla event's place with bit writes only (a cut Tycoon return): that event plays
     none, and the remaster's own scene for it is cut too (snes_native_flags.json, a row's scene event)."""
     for op in steps:
         row = dl["ops"].get(f"{op:02X}")

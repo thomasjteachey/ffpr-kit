@@ -280,17 +280,3 @@ class Events:
         if start:
             out |= self.calls(start)
         return frozenset(out)
-
-    def unowned_events(self):
-        """The events only maps the port doesn't own can start: the remaster's own scripts play those places."""
-        out = set()
-        for m, d in self.seed.pkg["maps"].items():
-            if int(m) in self.seed.owned:
-                continue
-            for _x, _y, entry in d.get("tiles", []):
-                for ev in self.entry_events(entry):
-                    out |= self.calls(ev)
-            for _slot, _x, _y, entry, _bit in d.get("npcs", []):
-                for ev in self.entry_events(entry):
-                    out |= self.calls(ev)
-        return out

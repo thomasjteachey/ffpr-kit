@@ -80,5 +80,21 @@ class BaseData(unittest.TestCase):
         self.assertEqual(BD.blanked(recs, kept, {4: 0, 8: 0, 1: 0x41}), ["t:1"])
         self.assertEqual(BD.blanked(recs, kept, {}), [])
 
+    def test_no_rom_and_manifest(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "sub"))
+            for f in ("a.sfc", os.path.join("sub", "b.json")):
+                with open(os.path.join(d, f), "w", encoding="ascii") as h:
+                    h.write("x")
+            got = BD.manifest(d)
+            self.assertEqual(sorted(got), ["a.sfc", "sub/b.json"])
+            self.assertEqual(len(set(got.values())), 1)
+            with BD.NoRom():
+                self.assertRaises(PermissionError, open, os.path.join(d, "a.sfc"), "rb")
+                self.assertRaises(PermissionError, open, os.path.join(d, "ff5-disasm", "x"), "rb")
+                open(os.path.join(d, "sub", "b.json"), encoding="ascii").close()
+            open(os.path.join(d, "a.sfc"), "rb").close()
+
+
 if __name__ == "__main__":
     unittest.main()

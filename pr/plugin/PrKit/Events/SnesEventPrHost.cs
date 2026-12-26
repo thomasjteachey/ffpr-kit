@@ -210,13 +210,11 @@ namespace PrKit.Events
                         if (driver.SeFade is { } se) FadePlayingSounds(se.Volume, se.Seconds);
                     });
                 case "starting_jobs":
-#if FF5_BUILD
-                    if (p.TryOps(ins.Addr, Room?.Id ?? -1, out var setup) && setup.StartingJobs.Length > 0)
+                    if (StartJobs != null && p.TryOps(ins.Addr, Room?.Id ?? -1, out var setup) && setup.StartingJobs.Length > 0)
                     {
                         Splice(vm, ins);
-                        return SyncThen(() => Ff5.StartingJobs.Apply(setup.StartingJobs, Log));
+                        return SyncThen(() => StartJobs(setup.StartingJobs, Log));
                     }
-#endif
                     Note(ins.Prim);
                     return null;
                 case "sound":
@@ -630,6 +628,7 @@ namespace PrKit.Events
         //   held_monster:<n>    the monster party member n (0-3) caught and holds (PR monster id; 0: none)
         //   facing              the way the player faces, in the SNES games' order (0 up, 1 right, 2 down, 3 left)
         internal static int WalkFacing = -1;    // a test walker's case (SnesEventWalker): the way the party is taken to face
+        internal static Action<int[], Action<string>> StartJobs = null;   // the party's first jobs, in a game that has jobs (its PortHosts.cs)
 
         public int? Quantity(SnesEventVm vm, string name)
         {

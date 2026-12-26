@@ -460,7 +460,7 @@ namespace PrKit.Events
             if (t.Pass ? type != DoorObject : !t.StandIn || type == DoorObject || type == NpcObject) return false;
             var fc = FieldMaps.Controller;
             if (fc == null) return false;
-            var cell = SnesEventRunner.CellOf(fc, who.transform);
+            var cell = SnesEventRunner.CellOf(fc, who.transform.position);
             var (x, y) = pr.SnesCell(cell.X, cell.Y);
             return Math.Abs(x - t.X) + Math.Abs(y - t.Y) <= (t.StandIn ? 1 : 0);
         }
@@ -539,7 +539,7 @@ namespace PrKit.Events
             // a show bit below the game's first NPC switch is no switch: always shown. FF VI's start at 0x300; a package
             // that carries the new game's NPC switches (init_bits: FF V's, from 0x200) says where its own start. (With
             // 0x300 for FF V, an NPC under switch 0x100 counted as shown whatever its switch said, and took the talk
-            // from the story variant on its cell that was: Career Day's event 1677 never started.)
+            // from the story variant on its cell that was, whose event never started.)
             var pkg = SnesEventRunner.Package;
             int first = pkg != null && pkg.InitFirst >= 0 ? pkg.InitFirst : 0x300;
             return npc == null || s == null || npc.ShowBit < first || s.Bit(npc.ShowBit);
