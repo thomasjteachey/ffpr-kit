@@ -1441,9 +1441,9 @@ The ring, the CSV and the zip's file plan are tested offline (`PrKit.Tests`: `Le
   help, state, press, wait, skipmsg, newgame, slots, load, warp, script, battle, encount, log, shot,
   shotinfo, quit.
 - Screenshots, still headless: `kit.py run <game> --harness --graphics` (BNW: `probe_headless.ps1
-  -Graphics`) keeps a graphics device with no window; `shot <file.png> [width [height]] [layers]`
+  -Graphics`) keeps a graphics device with no window; `shot <file.png> [width [height]] [layers] [world]`
   draws the frame from the game's cameras (a windowless run draws nothing by itself) and writes a
-  PNG, `layers` each off-screen layer too (field, UI); `shotinfo` lists the cameras and canvases. Something quick (a
+  PNG, `layers` each off-screen layer too (field, UI), `world` without the canvases (a title demo: the game turns its UI camera off for it); `shotinfo` lists the cameras and canvases. Something quick (a
   casting motion, a battle entry): `film <count> <every> <sheet.png> [width] [when <regex>]` puts a picture each few
   frames on one sheet, starting at the battle log line that matches; `film` alone says when it's written.
   A mod adds its own: `Harness.Register("jobs", args => "...", "jobs: each character's job")`; a

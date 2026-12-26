@@ -581,8 +581,8 @@ namespace PrKit
             if (!commands.ContainsKey("snesev")) Events.SnesEventRunner.Register();
 #endif
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
-            Register("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras, and a plugin's own screen over it " +
-                "('layers': each off-screen layer too) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
+            Register("shot", Shot, "shot <file.png> [width [height]] [layers] [world]: the game's picture to a PNG, drawn from its cameras, and a plugin's own screen over it " +
+                "('layers': each off-screen layer too; 'world': no canvases, only what the cameras that are on see) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
             Add("film", Film, "film <count> <every> <sheet.png> [width] [when <regex>]: count pictures, one each `every` frames, on one sheet " +
                 "(10 across): from now, or from the battle log line that matches. No arguments: how far it is (\"filmed\" once written)");
             Add("shotinfo", _ => ShotInfo(), "shotinfo: the screen, every camera (target, viewport), image showing a texture and root canvas (mode, camera): what shot draws");
@@ -1548,14 +1548,14 @@ namespace PrKit
 
         static string Shot(string[] a, int tick)
         {
-            if (a.Length < 1) return "error: shot <file.png> [width [height]] [layers]";
+            if (a.Length < 1) return "error: shot <file.png> [width [height]] [layers] [world]";
             string said;
             try
             {
                 if (tick == 0)
                 {
                     Drop();
-                    picture = Compose();
+                    picture = Compose(canvases: !a.Skip(1).Any(x => x.Equals("world", StringComparison.OrdinalIgnoreCase)));
                 }
                 bool pageOpen = Time.frameCount - guiFrame <= 2;
                 if (picture != null && !picture.Page && pageOpen && tick < 120) return null;
@@ -1572,7 +1572,9 @@ namespace PrKit
             picture = null;
         }
 
-        static Picture Compose()
+        // canvases false: only what the cameras that are on see. A scene the game shows with its UI camera off (a title's
+        // demo) is otherwise covered by the windows left open under it.
+        static Picture Compose(bool canvases = true)
         {
             int sw = Math.Max(16, Screen.width), sh = Math.Max(16, Screen.height);
             var rt = new RenderTexture(sw, sh, 24);
@@ -1584,7 +1586,7 @@ namespace PrKit
                 // cameras the active canvases draw through (a disabled one among them is rendered by hand)
                 var canvasCams = new HashSet<IntPtr>();
                 foreach (var cv in Object.FindObjectsOfType<Canvas>())
-                    if (cv != null && cv.isRootCanvas && cv.enabled && cv.gameObject.activeInHierarchy && cv.worldCamera != null)
+                    if (canvases && cv != null && cv.isRootCanvas && cv.enabled && cv.gameObject.activeInHierarchy && cv.worldCamera != null)
                         canvasCams.Add(cv.worldCamera.Pointer);
                 var cams = new List<Camera>();
                 foreach (var c in Resources.FindObjectsOfTypeAll<Camera>())
@@ -1625,7 +1627,7 @@ namespace PrKit
                 // 3. canvases drawn straight to the screen
                 var overlayCanvases = new List<Canvas>();
                 foreach (var cv in Object.FindObjectsOfType<Canvas>())
-                    if (cv != null && cv.isRootCanvas && cv.enabled && cv.gameObject.activeInHierarchy && cv.renderMode == RenderMode.ScreenSpaceOverlay)
+                    if (canvases && cv != null && cv.isRootCanvas && cv.enabled && cv.gameObject.activeInHierarchy && cv.renderMode == RenderMode.ScreenSpaceOverlay)
                         overlayCanvases.Add(cv);
                 if (overlayCanvases.Count > 0)
                 {
