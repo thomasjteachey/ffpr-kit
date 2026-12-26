@@ -1755,7 +1755,8 @@ namespace PrKit
             if (!keepAlive || Time.frameCount % 15 != 0 || !InBattle) return;
             try
             {
-                var cc = keepFit ? BattlePlugManager.Instance().BattleConditionController : null;
+                // (a fallen fighter raised while the battle still sets its units up leaves it in phase InBattle for good)
+                var cc = keepFit && $"{Object.FindObjectOfType<BattleController>()?.stateMachine?.Current}" == "Play" ? BattlePlugManager.Instance().BattleConditionController : null;
                 foreach (var u in BattlePlugManager.Instance().GetPlayerUnits() ?? new BattlePlayerData[0])
                 {
                     var p = u?.BattleUnitDataInfo?.Parameter;
