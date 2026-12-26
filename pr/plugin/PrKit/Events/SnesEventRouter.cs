@@ -280,7 +280,7 @@ namespace PrKit.Events
             {
                 var id = e?.Property?.EntityId ?? 0;
                 var a = list.Find(x => x.Entity == id);
-                if (a == null || a.ShowBit < 0 || staged.Contains(id)) continue;   // (cutscene actors: shown and hidden by the event)
+                if (a == null || a.ShowBit < 0 || staged.Contains(id) || sentOff.Contains(id)) continue;   // (shown and hidden by the event)
                 bool show = a.SnesMap == snes && (SnesEventRunner.State == null || SnesEventRunner.State.Bit(a.ShowBit)) && !Doubled(p, prMap, a, there);
                 var go = e.gameObject;
                 if (go != null && go.activeSelf != show) go.SetActive(show);
@@ -289,6 +289,16 @@ namespace PrKit.Events
 
         // the objects that weren't on the field and an event of this room visit brought on: its own from then on
         static readonly HashSet<int> staged = new HashSet<int>();
+
+        // the objects an event of this room visit took off the field: off until the room loads again, whatever their switch
+        // says, as on the SNES (it reads the switches when a map loads). Without this an added NPC the event hid, with its
+        // switch still on, was back as soon as the event was over (the wolf of Quelb twice on one cell; Bal's gate guards)
+        static readonly HashSet<int> sentOff = new HashSet<int>();
+        public static void SentOff(int entity, bool off)
+        {
+            if (entity <= 0) return;
+            if (off) sentOff.Add(entity); else sentOff.Remove(entity);
+        }
 
         // An event is about to play an object: false when it isn't on the field (its NPC's switch is off), and the event
         // doesn't bring it on (`shows`). The game waits for a move of such an object for good, so its steps are made
@@ -332,7 +342,7 @@ namespace PrKit.Events
             try
             {
                 int visit = FieldMaps.Active?.Revision ?? -1;
-                if (settled != visit) staged.Clear();
+                if (settled != visit) { staged.Clear(); sentOff.Clear(); }
                 settled = visit;
                 ShowAdded(MapScripts.MapId, true);
                 if (p.InitFirst < 0) return;
@@ -562,7 +572,7 @@ namespace PrKit.Events
                 if (f.Value.MapId != arrivedPr) arrivedPr = arrivedSnes = -1;
                 lastRevision = f.Value.Revision;
                 events.Clear();     // a room load reads the NPCs' events from the map again
-                if (settled != lastRevision) staged.Clear();
+                if (settled != lastRevision) { staged.Clear(); sentOff.Clear(); }
                 // a room the running scene warped into: the scene goes on there; its entrance event isn't started over it
                 // (the SNES calls it from inside the warp when the warp's flags ask; not modelled yet)
                 entranceDue = !SnesEventRunner.Busy;
