@@ -131,7 +131,8 @@ static class RunChecks
         Refused(With("\"key\": \"b\"", "\"key\": \"a\""), "there twice", "the same boss twice");
         Refused(With("\"key\": \"b\"", "\"key\": 5"), "no name", "a key that's a number");
         Refused(With("\"seed-1\"", "\"\""), "seed is missing", "no seed");
-        Refused(With("\"seed-1\"", "\"" + new string('s', 500) + "\""), "seed is missing", "a seed too long");
+        Refused(With("\"seed-1\"", "\"" + new string('s', 5000) + "\""), "seed is missing", "a seed too long");
+        Ok(RunFile.Read(With("\"seed-1\"", "\"" + new string('s', 300) + "\""), out _)?.Seed.Length == 300, "a player's own long seed text reads back");
         Refused(With("\"events\": [", "\"events\": 5, \"other\": ["), "no events", "events a number");
         Refused(With("\"events\": [", "\"events\": [7, "), "event isn't one", "an event a number");
         Refused(With("\"events\": [", "\"events\": [" + string.Concat(Enumerable.Repeat("{},", 2001))), "too many events", "too many");

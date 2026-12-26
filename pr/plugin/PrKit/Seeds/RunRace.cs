@@ -17,7 +17,7 @@ namespace PrKit.Seeds
         public const string Format = "ffpr-run", Extension = ".run.json";
         public const int Version = 1;
         public const int MaxBytes = 1 << 20, MaxEvents = 2000;
-        const int MaxShort = 128, MaxFlags = 20000;
+        const int MaxShort = 128, MaxSeed = 1000, MaxFlags = 20000;   // (a seed is whatever text its player typed)
         const double MaxSeconds = 1000 * 3600.0;
 
         public sealed class Item
@@ -106,7 +106,7 @@ namespace PrKit.Seeds
                 if (version > Version) { error = "This run was saved by a newer version of the mod: update yours to race it."; return null; }
                 var run = new RunFile
                 {
-                    Mod = Text(r, "mod", MaxShort), ModVersion = Text(r, "modVersion", MaxShort), Seed = Text(r, "seed", MaxShort),
+                    Mod = Text(r, "mod", MaxShort), ModVersion = Text(r, "modVersion", MaxShort), Seed = Text(r, "seed", MaxSeed),
                     Hash = Text(r, "hash", MaxShort), Flags = Text(r, "flags", MaxFlags), End = Text(r, "end", MaxShort) ?? "",
                     Label = Text(r, "label", 48) ?? "",
                 };
@@ -172,6 +172,8 @@ namespace PrKit.Seeds
             return sb.ToString();
         }
 
+        static string Brief(string s) => s.Length <= 48 ? s : s.Substring(0, 45) + "...";
+
         static string Plain(string s) => string.Join(" ", Clean(s ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
 
         // why this run can't be raced on that seed (a sentence), or null. sameFlags: the mod's own way to compare options
@@ -180,7 +182,7 @@ namespace PrKit.Seeds
         {
             plainFlags ??= Plain;
             if (Mod != mod) return $"This run is from another mod ({Mod}).";
-            if (Seed != Clean(seed)) return $"This run is on another seed: {Seed}. Yours is {Clean(seed)}.";
+            if (Seed != Clean(seed)) return $"This run is on another seed: {Brief(Seed)}. Yours is {Brief(Clean(seed))}.";
             if (plainFlags(Flags) != plainFlags(Clean(flags))) return "This run has the same seed text but other options, so it's another game.";
             if (Hash != Clean(hash))
                 return $"This run's seed and options are the same, but its hash isn't ({(Hash == "" ? "none" : Hash)}; yours {Clean(hash)}): " +
