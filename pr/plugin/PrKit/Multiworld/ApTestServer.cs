@@ -75,6 +75,32 @@ namespace PrKit.Multiworld
             return s;
         }
 
+        // a whole room: {"seed", "slots": [{"number", "name", "game", "data", "holds": {location: [item, player, flags]},
+        // "start": [item]}], "names": {game: {"items": {name: number}, "locations": {name: number}}}}: what an .archipelago
+        // file holds, for a test on a computer without Archipelago
+        public static ApTestServer OfRoom(string roomJson)
+        {
+            using var doc = JsonDocument.Parse(roomJson);
+            var r = doc.RootElement;
+            var s = new ApTestServer { SeedName = r.GetProperty("seed").GetString() };
+            foreach (var x in r.GetProperty("slots").EnumerateArray())
+            {
+                var slot = new Slot
+                {
+                    Number = x.GetProperty("number").GetInt32(), Name = x.GetProperty("name").GetString(), Game = x.GetProperty("game").GetString(),
+                    Data = x.GetProperty("data").Clone(),
+                };
+                foreach (var h in x.GetProperty("holds").EnumerateObject())
+                    slot.Holds[long.Parse(h.Name)] = new ApClient.NetItem { Item = h.Value[0].GetInt64(), Player = h.Value[1].GetInt32(), Location = long.Parse(h.Name), Flags = h.Value[2].GetInt32() };
+                foreach (var i in x.GetProperty("start").EnumerateArray())
+                    slot.Received.Add(new ApClient.NetItem { Item = i.GetInt64(), Player = slot.Number, Location = -2 });
+                s.Slots.Add(slot);
+            }
+            Dictionary<string, long> Numbers(JsonElement e) => e.EnumerateObject().ToDictionary(n => n.Name, n => n.Value.GetInt64());
+            foreach (var g in r.GetProperty("names").EnumerateObject()) s.Names[g.Name] = (Numbers(g.Value.GetProperty("items")), Numbers(g.Value.GetProperty("locations")));
+            return s;
+        }
+
         // port 0: a free one; the same port again after Stop is the server coming back
         public void Start(int port = 0)
         {
@@ -231,7 +257,12 @@ namespace PrKit.Multiworld
                     }).ConfigureAwait(false);
                     break;
                 case "StatusUpdate":
-                    if (s != null && m.GetProperty("status").GetInt32() == 30) s.Goal = true;
+                    if (s == null || m.GetProperty("status").GetInt32() != 30 || s.Goal) break;
+                    s.Goal = true;
+                    List<Peer> everyone;
+                    lock (gate) everyone = peers.Where(p => p.Slot != null).ToList();
+                    foreach (var p in everyone)
+                        await Tell(p, new { cmd = "PrintJSON", type = "Goal", data = new[] { new { text = $"{s.Name} (Team #1) has completed their goal." } } }).ConfigureAwait(false);
                     break;
             }
         }
