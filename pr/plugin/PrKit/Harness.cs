@@ -482,6 +482,7 @@ namespace PrKit
                 return error ?? $"holding {a[0]} for {pressUntil - pressFrom} frames";
             }, "hold <key>[+<key>] <frames>: start a timed key hold and allow other commands while the key is down");
             Add("state", _ => State(), "state: scene, map, battle, script");
+            Add("naming", NamingWindow.Drive, "naming [NAME]: the window that names a character: whether it is open, or NAME entered in it (then `press action`)");
             Add("uitext", HarnessUiText.Read, "uitext [regex]: the text on screen, a line of the screen each, top to bottom (> where a menu cursor points)");
 #if FF6_BUILD
             Add("eventstate", Ff6.HarnessStory.ReadEventState,
