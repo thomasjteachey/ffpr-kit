@@ -12,10 +12,10 @@ namespace PrKit.Ff6
     // once for the undead (C2/0BAF) and once more for the absorbed element (C2/0BDF), whoever casts. The PR flips for
     // the absorbed element too, but BattleUtility.IsReverseRecovery (asked by DamageAggregater.CheckUndead, after a
     // function's own Calc) leaves the undead flip out when a monster heals a monster, so one flip is left: damage.
-    // A party member's heal gets both and needs nothing. BNW's White-D is undead and absorbs Holy: its own Holy Wind
+    // A party member's heal gets both and needs nothing. With an undead White Dragon that absorbs Holy, its own Pearl Wind
     // heals it on the SNES (seen in the emulator, 2026-12-24: 20000 HP to 29999) and hurt it in the port.
     // A monster's heal on an undead monster that does not absorb the element is left as the PR has it; on the SNES it
-    // would hurt, but no BNW enemy group has that pair.
+    // would hurt.
     public static class SnesUndeadAbsorb
     {
         const int Absorb = 4;   // ResistanceAttributeType
