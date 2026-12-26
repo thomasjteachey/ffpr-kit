@@ -40,7 +40,7 @@ namespace PrKit.Seeds
         public Func<bool> RefuseSaves = () => false;               // the seed's own no-saving rule (the seed flag -nosaves)
         public string RefuseNote = "no saving";                    // its name in the log
         public Action<SeedInfo> BeforeApply;                       // repairs to a seed's files before it's applied
-        public Action<SeedInfo> AfterApply;                        // the seed (null: none) is now the game's
+        public Action<SeedInfo> AfterApply;                        // the seed (null: none) is now the game's (a live apply, or the active one at startup)
         public Action<string> Warn;                                // a message for the player (startup apply failed)
         public Action OnLoading;                                   // a save is being loaded (not a New Game)
         public Func<SeedInfo, string> Describe = s => s == null ? "none" : string.IsNullOrEmpty(s.Hash) ? s.SeedText : $"{s.SeedText} ({s.Hash})";
@@ -306,7 +306,9 @@ namespace PrKit.Seeds
                 var k = key.Replace('\\', '/');
                 var last = k.Split('/').Last();
                 var parent = k.Split('/').Reverse().Skip(1).FirstOrDefault() ?? "";
-                if (last.StartsWith("sc_ai_", StringComparison.Ordinal) && stems.Contains(last)) drop.Add(key);   // a seed mod's AI slots, any tag
+                // a seed mod's AI slots (any tag) and the battle scripts
+                if ((last.StartsWith("sc_ai_", StringComparison.Ordinal) || last.StartsWith("sc_b_", StringComparison.Ordinal))
+                    && stems.Contains(last)) drop.Add(key);
                 else if (last == "entity_default" && maps.Contains(parent)) drop.Add(key);
                 else if (stems.Contains(last) && EvictAlso(last)) drop.Add(key);
             }
@@ -434,6 +436,11 @@ namespace PrKit.Seeds
             StartupFailed = r.Failed;
             Kit.Info($"{Tag} seed {LastApply} (startup{(startupTries > 0 ? $", try {startupTries + 1}" : "")})");
             if (r.Failed != 0) Warn?.Invoke("Couldn't load this seed's data at startup: restart the game, or pick the seed again on the mod's screen.");
+            // the mod's own part of the seed (its art, its songs), as after a live apply: without it a game started with
+            // a seed already chosen had the seed's tables but not the pictures they name, and a battle with a redrawn
+            // monster began with no monsters
+            try { AfterApply?.Invoke(Active); }
+            catch (Exception e) { Kit.Error($"{Tag} seed {Describe(Active)} (startup): {e}"); }
         }
 
         // --- saves ------------------------------------------------------------------------

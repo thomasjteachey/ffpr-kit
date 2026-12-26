@@ -107,6 +107,15 @@ def monster_sprites(rom):
         return None
 
 
+def picture(sprites, i):
+    """What monster i's picture is in an image (monster_sprites' reader): its place, depth, stencil and tiles, not its
+    palette. None where the reader can't say."""
+    try:
+        return sprites.picture(i)
+    except Exception:
+        return None
+
+
 def feet_offsets(cell, feet):
     """(x_position, y_position) standing a monster's feet (SNES pixels) on the PR's `cell`."""
     (ax, ay), (sx, sy) = CELL_FEET[cell], OFFSET_PX
@@ -590,13 +599,26 @@ class EncounterPorter:
             out.update(got)
 
     # --- new parties for a mod formations -----------------------------------------------
+    def vanilla_pictures(self):
+        """{picture: the first vanilla monster that has it}."""
+        if not hasattr(self, "_pictures"):
+            van = monster_sprites(self.van)
+            self._pictures = {key: j for j in reversed(range(384)) if (key := picture(van, j))}
+        return self._pictures
+
     def box(self, e):
-        """Mod monster e's picture's opaque box (the vanilla monster's where the mod's image has no picture of it)."""
+        """Mod monster e's picture's opaque box: vanilla_box of the vanilla monster whose picture it is (measured from
+        the mod's image, a ROM-free generator's input gave a boss drawn as another monster its own old box: that
+        input has the graphics entries, not the pictures), else measured from the mod's image, else vanilla monster
+        e's."""
         if not hasattr(self, "_boxes"):
             self._boxes, self._sprites = {}, monster_sprites(self.mod)
         if e not in self._boxes:
             try:
-                self._boxes[e] = self._sprites.sprite(e).bbox() if self._sprites else None
+                j = self.vanilla_pictures().get(picture(self._sprites, e))
+                self._boxes[e] = vanilla_box(j) if j is not None else None
+                if not self._boxes[e]:
+                    self._boxes[e] = self._sprites.sprite(e).bbox() if self._sprites else None
             except Exception:
                 self._boxes[e] = None
             if not self._boxes[e]:
