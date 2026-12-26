@@ -476,6 +476,7 @@ namespace PrKit
                 return error ?? $"holding {a[0]} for {pressUntil - pressFrom} frames";
             }, "hold <key> <frames>: start a timed key hold and allow other commands while the key is down");
             Add("state", _ => State(), "state: scene, map, battle, script");
+            Add("naming", NamingWindow.Drive, "naming [NAME]: the window that names a character: whether it is open, or NAME entered in it (then `press action`)");
 #if FF6_BUILD
             Add("eventstate", Ff6.HarnessStory.ReadEventState,
                 "eventstate [CATEGORY:INDEX|item:CONTENT_ID ...]: read the active party, gil, flags and item counts");
@@ -951,6 +952,12 @@ namespace PrKit
                 return $"the field's state is {st}";
             return null;
         }
+
+        // a map's own script can run as long as the map with the player in control (map 112's sc_map_20160, map 119's
+        // sc_map_20170): such a one holds nothing up
+        internal static bool MapLongScript() =>
+            (MapScripts.Current ?? "").StartsWith("sc_map_", StringComparison.Ordinal) && Scene() == "field" &&
+            FieldState() == SubSceneManagerMainGame.State.Player;
 
         // the main game's sub-scene (Player = the player has the field; ChangeMap, FieldReady, Event, Message ...), null
         // when there's none or it can't be read
@@ -1833,12 +1840,8 @@ namespace PrKit
             var script = Last.Interpreter.Integrator.Instance;
             if (MapScripts.MainCoreAlive(script))
             {
-                // a map's own script can run as long as the map with the player in control (map 112's sc_map_20160,
-                // map 119's sc_map_20170): "map script", so a wait for a free field (`(?!.*; script )`) isn't held by it
-                string name = script.scriptName ?? "";
-                bool mapLong = name.StartsWith("sc_map_", StringComparison.Ordinal) && Scene() == "field" &&
-                               FieldState() == SubSceneManagerMainGame.State.Player;
-                sb.Append(mapLong ? $"; map script {name}" : $"; script {name}");
+                // "map script", so a wait for a free field (`(?!.*; script )`) isn't held by it
+                sb.Append(MapLongScript() ? $"; map script {script.scriptName}" : $"; script {script.scriptName}");
             }
             sb.Append($"; messages {(SkipMessages ? "skipped" : "shown")}");
             // the main game's sub-scene (Player: the player has the field); after "messages" so older patterns still match
