@@ -98,5 +98,54 @@ class MatchFlags(unittest.TestCase):
         self.assertEqual(self.match(set(), {0: ("armor", 9), 1: None}), {(1, 10, 10): [50], self.HERE: [51]})
 
 
+class BoxGround(unittest.TestCase):
+    """A chest a seed makes a monster box fights on its room's battle background, as the SNES does (the PR's is its
+    party's: a cave's box with formation 366 fought on the snowy cliffs, 2026-12-26)."""
+
+    def setUp(self):
+        import ff6snes as S
+        import port_chests as C
+        import prdata as P
+        if not (os.path.exists(P.VANILLA_ROM) and os.path.isdir(P.VANILLA)):
+            self.skipTest("no vanilla ROM or game data")
+        self.C, self.P, self.rom = C, P, S.Rom(P.VANILLA_ROM)
+        self.van = P.Table("monster_party").rows
+
+    def test_every_chest_room_has_a_ground(self):
+        rooms = {os.path.basename(os.path.dirname(e["file"])) for e in self.C.pr_chests()}
+        grounds = {r: self.C.room_ground(self.rom, r) for r in rooms}
+        paintings = {r["id"] for r in self.P.Table("battle_background_asset")}
+        self.assertLessEqual(set(grounds.values()) - {None}, paintings)
+        self.assertLessEqual(sum(g is None for g in grounds.values()), 6)
+        self.assertEqual(grounds["Map_20101_3"], "27")      # no battles of its own: the SNES map's, not its peaceful twin's
+
+    def test_a_box_fights_in_its_room(self):
+        import port_encounters as E
+        import seed_info
+        import seed_live
+        with tempfile.TemporaryDirectory() as out:
+            path = os.path.join(out, *seed_live.MASTER_PATH.split("/"), "monster_party.csv")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(self.P.Table("monster_party").to_csv(self.van.keys()))
+            cave, logs = "Map_30771_1", []
+            ground = self.C.room_ground(self.rom, cave)
+            self.assertNotEqual(self.van[367][self.C.BG], ground)
+            there = next(p for p, r in self.van.items() if r[self.C.BG] == ground)
+            boxes, forms = {"1": 367, "2": 367, "3": there, "4": 367}, {"1": 366, "2": 366, "3": 0, "4": 366}
+            maps = {"1": cave, "2": cave, "3": cave, "4": "no such room"}
+            fights = seed_info.on_their_ground(boxes, forms, maps, self.rom, out, logs.append)
+            self.assertEqual((fights["3"], fights["4"]), (there, 367))
+            self.assertEqual(fights["1"], fights["2"])
+            self.assertNotIn(fights["1"], self.van)
+            self.assertIn(fights["1"], E.party_ids(366, {**self.van, fights["1"]: {}}))
+            with open(path, encoding="utf-8", newline="") as f:
+                rows = self.P.Table("monster_party", f.read()).rows
+            self.assertEqual(rows[fights["1"]], dict(self.van[367], id=str(fights["1"]), battle_background_asset_id=ground))
+            self.assertEqual(len(rows), len(self.van) + 1)
+            self.assertEqual(seed_info.on_their_ground(boxes, forms, maps, self.rom, out, logs.append), fights)
+            self.assertEqual(len(logs), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

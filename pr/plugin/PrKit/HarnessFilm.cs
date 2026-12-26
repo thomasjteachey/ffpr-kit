@@ -20,7 +20,6 @@ namespace PrKit
         static int filmLeft, filmEvery, filmNext, filmWidth;
         static string filmPath, filmState = "no film";
         static Regex filmCue;
-        static bool filming;      // Shot hands its picture over instead of writing it
 
         static string Film(string[] a)
         {
@@ -51,12 +50,13 @@ namespace PrKit
         {
             if (filmLeft == 0 || filmCue != null || Time.frameCount < filmNext) return;
             filmNext = Time.frameCount + filmEvery;
-            int had = filmed.Count;
-            filming = true;
-            string r;
-            try { r = Shot(new[] { filmPath, filmWidth.ToString() }); }
-            finally { filming = false; }
-            if (filmed.Count == had) { FilmEnd(); filmState = "error: film: " + r; return; }
+            try
+            {
+                var p = Compose();
+                FilmFrame(p.Rt);
+                Free(ref p.Rt);
+            }
+            catch (Exception e) { FilmEnd(); filmState = $"error: film: {e.GetType().Name}: {e.Message}"; return; }
             if (--filmLeft > 0) return;
             try
             {
@@ -81,7 +81,8 @@ namespace PrKit
 
         static void FilmFrame(RenderTexture picture)
         {
-            var copy = new RenderTexture(picture.width, picture.height, 0);
+            int w = Math.Max(16, filmWidth);
+            var copy = new RenderTexture(w, Math.Max(16, (int)Math.Round((double)w * picture.height / picture.width)), 0);
             Graphics.Blit(picture, copy);
             filmed.Add(copy);
         }

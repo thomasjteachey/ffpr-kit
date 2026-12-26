@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using Last.Battle;
 using UnityEngine;
@@ -32,8 +33,7 @@ namespace PrKit
         static bool installed;
         static string gradeName;
         static ColorGrade grade;
-        static readonly PaintedTextures painted = new PaintedTextures();
-        static readonly HashSet<string> warned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly PaintedTextures paint = new PaintedTextures("backdrop textures");
 
         public static bool Install(Harmony h)
         {
@@ -46,7 +46,8 @@ namespace PrKit
         {
             if (packFolder != null && !Directory.Exists(packFolder)) packFolder = null;
             if (string.Equals(folder, packFolder, StringComparison.OrdinalIgnoreCase)) return;
-            Restore();
+            paint.Restore();
+            Applied = 0;
             folder = packFolder;
             Status = folder == null ? "off" : $"{Path.GetFileName(folder)}: no battle yet";
             if (folder != null) Apply("switched on");
@@ -61,14 +62,14 @@ namespace PrKit
 
         public static void Started()
         {
-            if (folder == null && grade == null && painted.Count == 0) return;
+            if (folder == null && grade == null && paint.Count == 0) return;
             try { Apply("background started"); }
             catch (Exception e) { Hooks.WarnOnce("backdroptextures.start", e); }
         }
 
         static void Apply(string when)
         {
-            painted.Prune();
+            paint.Prune();
             var bg = Object.FindObjectOfType<BattleBackgroundController>();
             var main = bg?.GetSpriteObj()?.GetComponentInChildren<SpriteRenderer>(true);
             if (main == null) return;
@@ -85,54 +86,35 @@ namespace PrKit
                 if (!tex.name.StartsWith("BG_", StringComparison.OrdinalIgnoreCase)) continue;   // another plugin's picture on the renderer: its own business
                 var file = folder == null ? null : Path.Combine(folder, tex.name + ".png");
                 if (file != null && !File.Exists(file)) file = null;
-                if (file == null && grade == null) { painted.PutBack(tex.Pointer); own++; continue; }
+                if (file == null && grade == null) { paint.PutBack(tex.Pointer); own++; continue; }
                 if (Overwrite(tex, file)) done++;
             }
-            Applied = painted.Count;
+            Applied = paint.Count;
             Status = $"{(folder == null ? "no pack" : Path.GetFileName(folder))}{(grade == null ? "" : $", colors of background {gradeName}")}: " +
                      $"{done} textures of {main.sprite?.name} overwritten, {own} the game's ({when})";
             Kit.Info($"[backdrop textures] {Status}");
         }
 
         // the pack's PNG (null: the game's own pixels) in the grade's colors onto the game's texture
-        static bool Overwrite(Texture2D game, string file)
+        static bool Overwrite(Texture2D game, string file) => paint.Paint(game, $"{file}|{gradeName}#{(grade == null ? 0 : RuntimeHelpers.GetHashCode(grade))}", own =>
         {
-            string shows = file + "|" + gradeName;
-            string what = file == null ? game.name : Path.GetFileName(file);
-            try
-            {
-                painted.Paint(game, shows, own =>
-                {
-                    var px = file == null ? own() : Load(file, game);
-                    if (grade != null) PaintedTextures.Repaint(px, grade);
-                    return px;
-                });
-                return true;
-            }
-            catch (Exception e)
-            {
-                if (warned.Add(shows)) Kit.Warn($"[backdrop textures] {what}: {e.Message}");
-                return false;
-            }
-        }
+            var px = file == null ? own() : Read(file, game);
+            if (px != null && grade != null) PaintedTextures.Repaint(px, grade);
+            return px;
+        });
 
-        static Color32[] Load(string file, Texture2D game)
+        // the PNG's pixels, null when its size isn't the game's
+        static Color32[] Read(string file, Texture2D game)
         {
             var load = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
                 if (!ImageConversion.LoadImage(load, File.ReadAllBytes(file))) throw new InvalidDataException("bad PNG");
-                if (load.width != game.width || load.height != game.height)
-                    throw new InvalidDataException($"{load.width}x{load.height}, the game's is {game.width}x{game.height}: skipped");
-                return load.GetPixels32();
+                if (load.width == game.width && load.height == game.height) return load.GetPixels32();
+                paint.Warn(file, $"{Path.GetFileName(file)} is {load.width}x{load.height}, the game's {game.width}x{game.height}: skipped");
+                return null;
             }
             finally { Object.Destroy(load); }
-        }
-
-        static void Restore()
-        {
-            painted.Restore();
-            Applied = 0;
         }
 
         public static string Describe() => $"backdrop textures: {Status}; {Applied} overwritten";

@@ -43,9 +43,20 @@ LAST = {}  # {"multipliers": {ability id: the mod multiplier / vanilla's}} for t
 # the profile runs the mod's own AI scripts (port.py sets it): their Special (0xEF) needs an ability even where the mod
 # kept the byte of a monster the PR gives no special
 SNES_AI = False
-# profiles.rom_bits, the parts a profile's rom_battle_bits takes from the ROM (port.py sets it). Here "specials": the ones
-# the PR lacks, and a copy's unblockable bit from its byte
+# profiles.rom_bits, the parts a profile's rom_battle_bits takes from the ROM (port.py sets it). Here "specials": the mod's
+# bytes mean vanilla's. The specials the PR lacks, a copy's unblockable bit from its byte, and the bytes no vanilla monster
+# has (the two tables below, Reflect taken off)
 ROM_BITS = frozenset()
+# SNES statuses a special can set that status_condition's tables give as something else (what a monster's immunity
+# to Image or its initial statuses became) or not at all, as the PR's own attacks set them: Image (Fenrir), Frozen
+# (Northern Cross), Life 3 (its spell), Float (its spell)
+SPECIAL_STATUS = {0x0A: 19, 0x19: 32, 0x1A: 31, 0x1F: 17}
+# statuses an enemy's hit can't give in the PR: the attack keeps its damage and loses the status. Near Fatal follows
+# HP on both, Chanting is only a pose; Magitek, Dance, Rage and Morph are read from the target's own command, dance,
+# monster or gauge, which someone hit by one doesn't have; Hidden is no status there, and Interceptor's is his owner's
+NO_STATUS = {0x03: "Magitek", 0x09: "Near Fatal", 0x10: "Dance", 0x18: "Rage", 0x1B: "Morph", 0x1C: "Chanting",
+             0x1D: "Hidden", 0x1E: "Interceptor"}
+LIFT_REFLECT = {(12, 2002, 0, 0)}   # the PR's Eraser and Devil Claw: 0x32 and up
 
 
 _SPECIALS = None
@@ -219,6 +230,8 @@ def multiplier(b):
 
 def status_condition(n):
     """SNES status bit (0-31) -> PR condition id, from the porter's learned tables."""
+    if "specials" in ROM_BITS and n in SPECIAL_STATUS:
+        return SPECIAL_STATUS[n]
     for table in (R.ENEMY_IMMUNE, R.PROTECT, R.ENEMY_INITIAL):
         if n in table and table[n]:
             return table[n][0]
@@ -230,10 +243,13 @@ def build(b):
     n, no_damage, unblockable = b & 0x3F, b >> 6 & 1, b >> 7 & 1
     funcs, mult = set(), 1.0
     if n < 0x20:
-        cond = status_condition(n)
-        if cond is None:
-            return None
-        funcs.add((9, cond, 0, 0))
+        if "specials" in ROM_BITS and n in NO_STATUS:
+            cond = None
+        else:
+            cond = status_condition(n)
+            if cond is None:
+                return None
+            funcs.add((9, cond, 0, 0))
         if not no_damage:
             funcs |= DAMAGE
     elif n < 0x30:
@@ -246,6 +262,8 @@ def build(b):
         funcs = DAMAGE | DRAIN_HP
     elif n == 0x31:
         funcs = set(DRAIN_MP)
+    elif "specials" in ROM_BITS:
+        funcs = set(LIFT_REFLECT) if no_damage else DAMAGE | LIFT_REFLECT   # C2/3332
     else:
         return None
     system = "5" if no_damage or n == 0x31 else "3"
@@ -366,6 +384,13 @@ def port(van, mod, tables, messages, log, profile=None):
                 changed_content.add(int(row["id"]))
                 named += 1
     copies = sum(1 for aid, (t, _, _) in writes.items() if aid != t)
+    lost = {}
+    for _, byte, who in writes.values():
+        if "specials" in ROM_BITS and byte & 0x3F in NO_STATUS:
+            lost.setdefault(NO_STATUS[byte & 0x3F], []).extend(who)
+    if lost:
+        log("monster special attacks that land without their status (port_specials.NO_STATUS): "
+            + "; ".join(f"{s}: {sorted(w)}" for s, w in sorted(lost.items())))
     log(f"monster special attacks: {len(owner)} monsters assigned specials ({len(sharers)} abilities); "
         f"{len(writes) - copies} rebuilt from the mod's byte in place, {copies} copies for monsters a shared special no "
         f"longer fits ({', '.join(f'{aid}: {sorted(w)}' for aid, (t, _, w) in sorted(writes.items()) if aid != t)}), "

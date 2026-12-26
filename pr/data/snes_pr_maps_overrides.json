@@ -1,5 +1,5 @@
 {
- "_about": "Hand-confirmed SNES map -> PR map pairs (US v1.0 map ids; PR (x, y) = SNES (x + dx, y + dy)). tools/snes_maps.py lists them first and its build follows exits from them, so one confirmed room can place its neighbours. Add a pair when you have confirmed it in the game or by its objects; rebuild with: python tools/snes_maps.py build",
+ "_about": "Hand-confirmed SNES map -> PR map pairs (US v1.0 map ids; PR (x, y) = SNES (x + dx, y + dy)). tools/snes_maps.py lists them first and its build follows exits from them, so one confirmed room can place its neighbours. Add a pair when you have confirmed it in the game or by its objects; rebuild with: python tools/snes_maps.py build door_rooms: more rooms of a map for its doors alone (tools/room_doors.py), which no other tool reads; \"only\" names the entrances a pair stands for. not_door_rooms: pairs that index leaves out.",
  "maps": {
   "0": [
    {
@@ -717,6 +717,152 @@
     "dx": 0,
     "dy": 0,
     "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): its other-world twin"
+   }
+  ]
+ },
+ "not_door_rooms": {
+  "121": ["Map_30850"],
+  "123": ["Map_30851_1", "Map_30851_2", "Map_30851_3", "Map_30851_4", "Map_30851_5", "Map_30851_6", "Map_30851_7", "Map_30851_8"],
+  "124": ["Map_30851_1", "Map_30851_2", "Map_30851_3", "Map_30851_4", "Map_30851_5", "Map_30851_6", "Map_30851_7", "Map_30851_8"],
+  "125": ["Map_20450", "Map_20100"],
+  "126": ["Map_20101_1", "Map_20101_2", "Map_20101_3", "Map_20101_4", "Map_20101_5", "Map_20101_6", "Map_20101_7", "Map_20101_8", "Map_20451_1", "Map_20451_2", "Map_20451_3", "Map_20451_4", "Map_20451_5", "Map_20451_6", "Map_20451_7", "Map_20451_8"],
+  "267": ["Map_30871_27"],
+  "285": ["Map_30850"],
+  "340": ["Map_20460"],
+  "341": ["Map_20460"],
+  "343": ["Map_20460"],
+  "344": ["Map_20270"]
+ },
+ "door_flags": {"_about": "SNES event bits' PR flags for the door index, by what the scripts around the doors do with them", "01A": ["ScenarioFlag1", 51], "091": ["ScenarioFlag2", 19], "09C": ["ScenarioFlag2", 28], "0A4": ["ScenarioFlag2", 41]},
+ "story_versions": [
+  {"maps": [69, 72], "by": [["01A", 69]], "else": 72, "note": "South Figaro Cave: the world map's event picks one"},
+  {"maps": [70, 73], "by": [["01A", 70]], "else": 73},
+  {"maps": [121, 285], "by": [["032", 285]], "else": 121, "note": "Doma Castle, during the siege and after"},
+  {"maps": [231, 233, 234], "by": [["110", 231], ["057", 233]], "else": 234, "note": "the opera's seats: the lobby's event picks one"},
+  {"maps": [232, 237, 238], "by": [["110", 232], ["057", 237]], "else": 238},
+  {"maps": [299, 300], "else": 300, "note": "Phoenix Cave: one door both maps list; the way to it is on 300"},
+  {"maps": [340, 341, 343], "by": [["09C", 340], ["099", 341]], "else": 343, "note": "Thamasa: the houses' events pick one"},
+  {"maps": [42, 43], "else": 43}
+ ],
+ "door_rooms": {
+  "237": [
+   {
+    "pr": "Map_20160",
+    "dx": 0,
+    "dy": 0,
+    "note": "the mansion's gallery"
+   },
+   {
+    "pr": "Map_20440",
+    "dx": 0,
+    "dy": 0,
+    "note": "World of Ruin"
+   },
+   {
+    "pr": "Map_20161_4",
+    "dx": 0,
+    "dy": 2,
+    "note": "the west stair, a room of its own on the PR"
+   },
+   {
+    "pr": "Map_20441_4",
+    "dx": 0,
+    "dy": 2,
+    "note": "World of Ruin"
+   }
+  ],
+  "238": [
+   {
+    "pr": "Map_20161_1",
+    "dx": 0,
+    "dy": 3,
+    "note": ""
+   },
+   {
+    "pr": "Map_20441_1",
+    "dx": 0,
+    "dy": 3,
+    "note": "World of Ruin"
+   },
+   {
+    "pr": "Map_20161_4",
+    "dx": 0,
+    "dy": 2,
+    "note": "the west stair"
+   },
+   {
+    "pr": "Map_20441_4",
+    "dx": 0,
+    "dy": 2,
+    "note": "World of Ruin"
+   }
+  ],
+  "293": [
+   {
+    "pr": "Map_30871_1",
+    "dx": 0,
+    "dy": 0,
+    "note": "the PR joined map 293's hall and map 339's"
+   }
+  ],
+  "299": [
+   {
+    "pr": "Map_30651_7",
+    "dx": 0,
+    "dy": -11,
+    "note": "stand-in: the SNES spot is a ledge only the turtle reaches, a wall on the PR; this room's own dead end",
+    "only": [
+     8
+    ]
+   }
+  ],
+  "317": [
+   {
+    "pr": "Map_30821_1",
+    "dx": 2,
+    "dy": 0,
+    "note": "the cave of many doors"
+   },
+   {
+    "pr": "Map_30821_2",
+    "dx": 0,
+    "dy": 0,
+    "note": "its last room"
+   }
+  ],
+  "339": [
+   {
+    "pr": "Map_30871_1",
+    "dx": 0,
+    "dy": 0,
+    "note": "the PR joined map 293's hall and map 339's"
+   }
+  ],
+  "351": [
+   {
+    "pr": "Map_30541_1",
+    "dx": 3,
+    "dy": 3,
+    "note": ""
+   }
+  ],
+  "406": [
+   {
+    "pr": "Map_30811_4",
+    "dx": 9,
+    "dy": -28,
+    "note": "stand-in: the SNES ledge (two cells, one door) isn't on the PR; the cave's other dead end",
+    "only": [
+     5
+    ]
+   }
+  ],
+  "410": [
+   {
+    "pr": "Map_30871_2",
+    "dx": 0,
+    "dy": 0,
+    "note": "the PR joined map 410's first part and map 296"
    }
   ]
  }

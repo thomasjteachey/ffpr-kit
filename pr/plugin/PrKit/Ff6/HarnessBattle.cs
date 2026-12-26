@@ -162,7 +162,11 @@ namespace PrKit.Ff6
             // past a fighter's max (a test monster kept alive): the max goes up with it
             if (hp > p.ConfirmedMaxHp()) p.BaseMaxHp = Math.Max(p.BaseMaxHp, hp);
             p.CurrentHP = hp;
-            if (a.Length > 2 && int.TryParse(a[2], out int mp)) p.CurrentMP = mp;
+            if (a.Length > 2 && int.TryParse(a[2], out int mp))
+            {
+                if (mp > p.ConfirmedMaxMp()) p.BaseMaxMp = Math.Max(p.BaseMaxMp, mp);
+                p.CurrentMP = mp;
+            }
             return Describe(a[0], u);
         }
 
@@ -365,6 +369,10 @@ namespace PrKit.Ff6
                 if (items?.OnSelected == null || item == null || items.selectedBattlePlayerData == null ||
                     !items.IsSelectableItem(items.selectedBattlePlayerData.BattleUnitDataInfo.Parameter, item))
                     return $"error: item {content} cannot be selected";
+                // as the menu's own confirm: the target selection takes its item from this list
+                var chosen = new Il2CppSystem.Collections.Generic.List<Last.Data.User.OwnedItemData>();
+                chosen.Add(item);
+                items.SelectedItemDataList = chosen;
                 items.OnSelected.Invoke(item);
                 return $"battleitem: selected content {content}";
             }
@@ -372,8 +380,10 @@ namespace PrKit.Ff6
             {
                 var actor = Unit(args[1]);
                 var target = controller.targetSelectController;
-                if (actor == null || target?.TargetItem == null || target.OnTargetSelect == null)
-                    return "error: no active item target selection";
+                // a consumable aims as the item it is; a piece of equipment that casts aims as its spell
+                if (actor == null || target?.OnTargetSelect == null || (target.TargetItem == null && target.TargetAbility == null))
+                    return $"error: no active item target selection (item {target?.TargetItem?.ContentId ?? 0}, spell {target?.TargetAbility?.Id ?? 0}, " +
+                           $"{(target?.OnTargetSelect == null ? "nothing" : "an act")} waiting for a target)";
                 var list = new Il2CppSystem.Collections.Generic.List<BattleUnitData>();
                 list.Add(actor);
                 var type = actor.TryCast<BattlePlayerData>() != null

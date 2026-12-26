@@ -24,6 +24,7 @@ import json
 import os
 from collections import Counter, defaultdict
 
+import ff6snes as S
 import prdata as P
 import port_encounters as PE
 
@@ -139,7 +140,8 @@ def set_codes(van, mod, s2p=None, log=print):
     for s in used:
         if s not in s2p:
             continue
-        maps = [m for m in range(MAPS) if enabled(van, m) and van.data[MAP_PACKS + m] in PE.packs_of(s2p, s)]
+        maps = [m for m in range(MAPS) if enabled(van, m) and van.data[MAP_PACKS + m] in PE.packs_of(s2p, s) and
+                m not in S.reused_maps(mod)]
         live = [m for m in maps if not (enabled(mod, m) and unused_pack(mod, mod.data[MAP_PACKS + m]))] or maps
         codes = Counter(map_code(mod, m) if enabled(mod, m) else NONE for m in live)
         if not codes:
@@ -155,7 +157,7 @@ def set_codes(van, mod, s2p=None, log=print):
         log(f"encounter rates: {len(mixed)} PR sets stand for SNES maps the mod rates differently: " + "; ".join(mixed))
     given = {m for snes in PE.GAINED_MAPS.values() for m in snes}
     gained = [m for m in range(MAPS) if enabled(mod, m) and not enabled(van, m) and not unused_pack(mod, mod.data[MAP_PACKS + m])
-              and m not in given]
+              and m not in given and m not in S.own_rooms(mod)]
     if gained:
         log(f"encounter rates: SNES maps with random battles only in the mod and no PR map given a set (port_encounters.gained_maps): {gained}")
     return out

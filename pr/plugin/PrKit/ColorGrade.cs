@@ -9,15 +9,26 @@ namespace PrKit
     // picture, and the game's own is repainted on the player's machine (BackdropLooks). tools/color_grade.py makes it.
     //   text: base64 of a zlib stream: one byte N, then N^3 RGB triples, red fastest, then green, then blue.
     // Black stays black (the game's pictures pad with it) and see-through stays as it is.
+    // Two shorter texts: a PaletteSwap's ("swap:..."), a change known as a rule; "<text>><text>", one change after another.
     public sealed class ColorGrade
     {
         readonly int n;
         readonly byte[] table;
 
+        readonly Func<byte, byte, byte, (byte R, byte G, byte B)> rule;     // the shorter texts' change, no table
+
         ColorGrade(int n, byte[] table) { this.n = n; this.table = table; }
+        ColorGrade(Func<byte, byte, byte, (byte, byte, byte)> rule) { this.rule = rule; }
 
         public static ColorGrade Parse(string text)
         {
+            int next = text.IndexOf('>');
+            if (next >= 0)
+            {
+                ColorGrade first = Parse(text.Substring(0, next)), then = Parse(text.Substring(next + 1));
+                return new ColorGrade((r, g, b) => { var c = first.Map(r, g, b); return then.Map(c.R, c.G, c.B); });
+            }
+            if (PaletteSwap.Is(text)) return new ColorGrade(PaletteSwap.Parse(text).Map);
             using var packed = new MemoryStream(Convert.FromBase64String(text));
             using var z = new ZLibStream(packed, CompressionMode.Decompress);
             using var all = new MemoryStream();
@@ -33,6 +44,7 @@ namespace PrKit
         public (byte R, byte G, byte B) Map(byte r, byte g, byte b)
         {
             if ((r | g | b) == 0) return (0, 0, 0);
+            if (rule != null) return rule(r, g, b);
             // the cell of the cube and how far into it, in 255ths of a cell
             int R = r * (n - 1), G = g * (n - 1), B = b * (n - 1);
             int r0 = Math.Min(R / 255, n - 2), g0 = Math.Min(G / 255, n - 2), b0 = Math.Min(B / 255, n - 2);

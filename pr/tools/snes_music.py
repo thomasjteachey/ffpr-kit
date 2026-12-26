@@ -66,6 +66,7 @@ READERS = {
 # LDA list,X, then BEQ (a 0-terminated list in some mods) or BMI (up to an id
 # >= $80: a randomizer's music patch)
 PAUSE_LONG = ("a505f012a2ffffe8bf", {"f008": "zero", "3008": "high"})
+PAUSE_LIST = 0x506F9      # vanilla's pause list (C5/06F9)
 TABLES = ("song", "inst", "brr", "loop", "pitch", "adsr")
 QUORUM = 5               # readers that must agree on a copy of the driver (7 tables + count)
 BGM_BASE = 1000          # a mod song's PR bgm id: 1000 + its song number (pr/MODDING.md: new songs)
@@ -145,6 +146,14 @@ def main_driver(rom, drivers=None):
     if not drivers:
         raise ValueError("no copy of FF6's sound driver loader found (rewritten sound code)")
     return next((d for d in drivers if d["delta"] == 0), drivers[0])
+
+
+def home_driver(rom):
+    """The driver at FF6's own place, by its known addresses: for data that has the driver's tables but not its code (a
+    generator that runs without a ROM). A ROM whose sound code may have been moved or rewritten: main_driver."""
+    rom = SS.unheader(bytes(rom))
+    return {"delta": 0, "pointers": dict(SS.FF6_POINTERS), "readers": 0,
+            "count": rom[SS.rom_offset(SS.FF6_POINTERS["count"])] or 0x100, "pause": PAUSE_LIST, "pause_end": "vanilla"}
 
 
 def read(rom, driver, slots=None, slot_offset=0, sample_offset=0):

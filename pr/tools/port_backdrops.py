@@ -139,6 +139,7 @@ def rows(mod):
 
 
 def _map_byte(rom, m):
+    """The background entry SNES map m's properties name."""
     ext = S.extended(rom, "map_properties")
     if m <= MAPS:
         return rom.data[MAP_PROPS + 33 * m + 2] & 0x7F

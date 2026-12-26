@@ -23,7 +23,8 @@ namespace PrKit
     //                                        a named layer's old textures stay loaded (what's on screen keeps
     //                                        drawing; reused if it comes back); only a base Load frees them
     //
-    // art.json: {"sprites": {address: {"png": file, "rect": [x, y, w, h], "pivot": [px, py], "ppu": 1, "border": [l, b, r, t]}},
+    // art.json: {"sprites": {address: {"png": file, "rect": [x, y, w, h], "pivot": [px, py], "ppu": 1, "border": [l, b, r, t],
+    //            "tile": true}},                              (a window's picture that repeats instead of stretching)
     //            "atlases": {atlas name: {sprite name: {png, rect, pivot}}}}
     // rect is top-down pixels in the PNG (as tools/snes_charsprites.py pack writes it); pivot is
     // Unity's (0..1, from the bottom left); 1 pixel per unit, point filtered (the PR's own setting).
@@ -55,6 +56,7 @@ namespace PrKit
             public Vector2 Pivot;
             public float Ppu = 1f;     // pixels per unit (the PR's characters and monsters: 1; its UI: 100)
             public Vector4 Border;     // a 9-slice UI sprite's borders (left, bottom, right, top)
+            public bool Tile;          // a window's background that repeats over it
             public Sprite Sprite;      // made on first use
             public bool New;           // an address of a key we added: the game has no asset there
             public bool Preload;       // put in completeAssetDic on Load (else when the game first checks it)
@@ -65,6 +67,7 @@ namespace PrKit
         static Dictionary<string, Dictionary<string, Entry>> atlases = new Dictionary<string, Dictionary<string, Entry>>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<string, Il2CppSystem.Object> originals = new Dictionary<string, Il2CppSystem.Object>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<IntPtr, UnityEngine.UI.Image.Type> repeating = new Dictionary<IntPtr, UnityEngine.UI.Image.Type>();   // an image that repeats -> how the game drew it
         static readonly Dictionary<string, Sprite> uiOriginals = new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
         const string UiAddress = "Assets/GameAssets/Common/UI/Common/Sprites/";
         static readonly HashSet<IntPtr> ours = new HashSet<IntPtr>();
@@ -412,7 +415,9 @@ namespace PrKit
                 lock (gate)
                 {
                     var address = UiAddress + name;
-                    if (sprites.TryGetValue(address, out var entry))
+                    bool changed = sprites.TryGetValue(address, out var entry);
+                    Repeat(image, changed && entry.Tile);
+                    if (changed)
                     {
                         var replacement = Make(address, entry);
                         if (replacement == null || current.Pointer == replacement.Pointer) return;
@@ -424,6 +429,19 @@ namespace PrKit
                 }
             }
             catch (Exception ex) { Hooks.WarnOnce("art UI image", ex); }
+        }
+
+        // a window's background repeats its picture (Entry.Tile), or is drawn the game's way again
+        static void Repeat(UnityEngine.UI.Image image, bool tile)
+        {
+            if (tile)
+            {
+                if (image.type == UnityEngine.UI.Image.Type.Tiled) return;
+                if (repeating.Count > 2000) repeating.Clear();       // images of menus long gone
+                repeating[image.Pointer] = image.type;
+                image.type = UnityEngine.UI.Image.Type.Tiled;
+            }
+            else if (repeating.Remove(image.Pointer, out var own) && image.type == UnityEngine.UI.Image.Type.Tiled) image.type = own;
         }
 
         static void NoteGame(Il2CppSystem.Object o, string address)
@@ -839,6 +857,7 @@ namespace PrKit
             var en = new Entry { Folder = folder, Png = e.GetProperty("png").GetString(), Rect = new Rect(x, y, w, h), Pivot = pv };
             if (e.TryGetProperty("ppu", out var u)) en.Ppu = u.GetSingle();
             if (e.TryGetProperty("preload", out var pl) && pl.ValueKind == JsonValueKind.True) en.Preload = true;
+            en.Tile = e.TryGetProperty("tile", out var ti) && ti.ValueKind == JsonValueKind.True;
             if (e.TryGetProperty("border", out var b)) en.Border = new Vector4(b[0].GetSingle(), b[1].GetSingle(), b[2].GetSingle(), b[3].GetSingle());
             return en;
         }

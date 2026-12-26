@@ -4,10 +4,12 @@ atlas-packed sprite groups keep one packed texture plus a Sprite per frame; this
     import pr_atlas
     fr = pr_atlas.frames(bundle_path)          # {frame name: (w, h, rgba top-down)}
     info = pr_atlas.sprites(bundle_path)       # {frame name: {"rect": [x, y_top, w, h], "pivot": [px, py], "texture": name}}
+    sh = pr_atlas.sheets(bundle_path, names)   # sheets no atlas packed: {texture: (w, h, rgba, {frame name: rect})}
 
 Unity 2019.4's layouts, read without type trees (the PR's bundles):
   Sprite (213): m_Name, m_Rect (4 f), m_Offset (2 f), m_Border (4 f), m_PixelsToUnits, m_Pivot (2 f), m_Extrude (u32),
-    m_IsPolygon (bool, aligned), m_RenderDataKey (GUID 16 B + i64), ...
+    m_IsPolygon (bool, aligned), m_RenderDataKey (GUID 16 B + i64), m_AtlasTags (string[]), m_SpriteAtlas (PPtr), its
+    render data: texture (PPtr), ...
   SpriteAtlas (687078895): m_Name, m_PackedSprites (PPtr[]), m_PackedSpriteNamesToIndex (string[]), m_RenderDataMap:
     count, then per entry (104 B) the key (GUID + i64), SpriteAtlasData: texture PPtr (i32 + i64), alphaTexture PPtr,
     textureRect (4 f: x, y from the bottom, w, h), textureRectOffset (2 f), atlasRectOffset (2 f), uvTransform (4 f),
@@ -92,6 +94,37 @@ def sprites(path):
         tex, x, y, w, h = r
         th = texs[tex][2]
         out[name] = {"rect": [int(x), int(th - y - h), int(w), int(h)], "pivot": list(piv), "texture": texs[tex][0]}
+    return out
+
+
+def sheets(path, names):
+    """The named textures of a bundle whose sprites no atlas packed (a scene's own sheets), each with its frames:
+    {texture name: (w, h, rgba top-down, {frame name: [x, y from the top, w, h]})}."""
+    b = pr_bundle.Bundle(path)
+    out = {}
+    for node in b.serialized_files():
+        sf = pr_bundle.SerializedFile(b.file(node))
+        d, found = sf.data, {}
+        for pid, (cid, st, size) in sf.objects.items():
+            if cid == TEXTURE and _blob(d, st)[0].decode("utf-8", "replace") in names:
+                t = pr_images.texture(sf, b, st, st + size)
+                if t:
+                    found[pid] = t[0]
+                    out[t[0]] = (t[1], t[2], t[3], {})
+        for cid, st, _ in sf.objects.values():
+            if cid != SPRITE:
+                continue
+            name, i = _blob(d, st)
+            x, y, w, h = (int(v) for v in struct.unpack_from("<4f", d, i))
+            i = st + ((i + 16 + 8 + 16 + 4 + 8 + 4 + 1 - st + 3) & ~3) + 24         # as _sprite's, and past the key
+            (tags,) = struct.unpack_from("<i", d, i)
+            i += 4
+            for _ in range(tags):
+                _, i = _blob(d, i)
+            (tex,) = struct.unpack_from("<q", d, i + 12 + 4)                        # past the atlas and the file id
+            if tex in found:
+                sheet = out[found[tex]]
+                sheet[3][name.decode("utf-8", "replace")] = [x, sheet[1] - y - h, w, h]
     return out
 
 

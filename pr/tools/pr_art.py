@@ -212,7 +212,7 @@ class ArtWriter:
         with open(os.path.join(self.folder, name), "wb") as f:
             f.write(data)
 
-    def sprite(self, address, png, rect, pivot=(0.5, 0), ppu=None, border=None, preload=False):
+    def sprite(self, address, png, rect, pivot=(0.5, 0), ppu=None, border=None, preload=False, tile=False):
         e = {"png": png, "rect": list(rect), "pivot": list(pivot)}
         if ppu is not None:
             e["ppu"] = ppu
@@ -220,11 +220,20 @@ class ArtWriter:
             e["border"] = list(border)
         if preload:
             e["preload"] = True
+        if tile:
+            e["tile"] = True
         self.art["sprites"][address] = e
 
     def key(self, group, key, address):
         """A key the game lacks (group + key -> address): ArtSwap adds it to the game's asset list."""
         self.art.setdefault("keys", {}).setdefault(group, {})[key] = address
+
+    def sheet(self, texture, w, h, rgba):
+        """A scene's own sheet, whole and in the game's size: the plugin's SheetArt overwrites the texture of that name."""
+        import pr_images
+        fn = f"sheet_{texture}.png"
+        self.png(fn, pr_images.png(w, h, rgba))
+        self.art.setdefault("sheets", {})[texture] = {"png": fn}
 
     def character(self, group, frames, field=None):
         """A character group's frames ({name: 32x32 rgba}) as one sheet: its battle addresses and, given its field
@@ -254,12 +263,14 @@ class ArtWriter:
         self.png(fn, C.pack({"Default_00": rgba}, size=C.FACE, cols=1)[0])
         self.sprite(ADDR_FACE.format(G=group.upper()), fn, [0, 0, C.FACE, C.FACE], pivot=(0.5, 0.5))
 
-    def ui(self, name, w, h, rgba, border=(0, 0, 0, 0)):
-        """A UI sprite of the `common` group (100 px per unit, pivot centre, 9-slice border l, b, r, t)."""
+    def ui(self, name, w, h, rgba, border=(0, 0, 0, 0), tile=None):
+        """A UI sprite of the `common` group (100 px per unit, pivot centre, 9-slice border l, b, r, t). tile: a window's
+        background that repeats, each copy this many of the UI's units wide."""
         import pr_images
         fn = f"ui_{name.lower()}.png"
         self.png(fn, pr_images.png(w, h, rgba))
-        self.sprite(ADDR_UI.format(n=name), fn, [0, 0, w, h], pivot=(0.5, 0.5), ppu=100, border=border, preload=True)
+        self.sprite(ADDR_UI.format(n=name), fn, [0, 0, w, h], pivot=(0.5, 0.5), ppu=100 * w / tile if tile else 100, border=border,
+                    preload=True, tile=bool(tile))
 
     def monster(self, m, group, asset_row, w, h, rgba, pivot=(0.5, 0.0), thumb=None, pr_id=None, asset_id=None):
         """SNES monster m on an image of its own: key {GROUP}_B{m:03} in `group` (an image group whose shadow and

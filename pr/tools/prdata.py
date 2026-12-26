@@ -37,6 +37,16 @@ def data_file(name):
     return kit if not os.path.exists(own) and os.path.exists(kit) else own
 
 
+_images = {}
+
+
+def image_key(image):
+    """A ROM image (its bytes, or a reader of them) as a cache's key. The image is kept: once it is freed Python may give
+    its id() to the next one, which would then get the old one's answers."""
+    _images[id(image)] = image
+    return id(image)
+
+
 FILE_TAG = None   # a port's profile.file_tag (tools/port.py sets it for the port it runs)
 
 
