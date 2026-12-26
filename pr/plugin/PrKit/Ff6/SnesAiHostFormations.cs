@@ -25,12 +25,14 @@ namespace PrKit.Ff6
             public List<SnesAiAction> Exits = new List<SnesAiAction>();
             public int LinesBefore, Lines;  // the battle lines shown when it was asked for, and those the script filed with it
             public int[] Slots;             // the SNES slot of each cell once its members are on their way
+            public readonly List<(int prId, int cell)> Late = new List<(int, int)>();   // they wait for the old wave's cells
             public EntityMeshRenderer.Direction? EnemiesFaced;   // the way the enemies looked before the party crossed
             public FormationStep Step;
             public double StepAt, GiveUpAt; // Clock: not before, and no longer than
         }
 
         const double FormationActsLimit = 14, FormationHold = 45;
+        const double LateArrival = 2;   // after the rest of its wave: the old monsters' deaths have played by then
 
         // A monster whose own counter script asks for another formation decides at 0 HP what comes next; so does one
         // whose turns stay the PR's (SnesAiData.FormationFinalOnly).
@@ -173,7 +175,7 @@ namespace PrKit.Ff6
             var cells = (int[])data.PartySlots[next.Party].Clone();
             var members = data.PartyMembers[next.Party];
             // InBattleEnemy cannot replace a unit that is still in the battle: a cell the old wave holds passes its member
-            // to the nearest free one
+            // to the nearest free one. Six after six don't fit the nine cells: the rest come once the old wave is out.
             var held = new HashSet<int>();
             foreach (var enemy in bm.GetEnemyUnits())
                 if (enemy != null && !f.RetiredWaveUnits.Contains(enemy.Pointer)) held.Add(enemy.UniqueId);
@@ -188,7 +190,7 @@ namespace PrKit.Ff6
                     int free = SnesAi.NearestCell(cell, k => k < cells.Length && cells[k] < 0 && !held.Contains(k));
                     if (free < 1)
                     {
-                        Log($": formation change to party {next.Party}: no free cell for slot {slot}");
+                        next.Late.Add((PrMonsterOf(member[0]), cell));
                         continue;
                     }
                     cells[cell] = -1;
@@ -226,7 +228,7 @@ namespace PrKit.Ff6
             {
                 if (enemy == null || f.RetiredWaveUnits.Contains(enemy.Pointer)) continue;
                 int cell = enemy.UniqueId, slot = cell > 0 && cell < next.Slots.Length ? next.Slots[cell] : -1;
-                if (slot >= 0 && !IsDead(f, enemy) && enemy.GetMonster()?.Id == PrMonsterOf(members[slot][0])) arrived.Add((enemy, slot));
+                if (slot >= 0 && !IsDead(f, enemy) && !next.Late.Exists(late => late.cell == cell) && enemy.GetMonster()?.Id == PrMonsterOf(members[slot][0])) arrived.Add((enemy, slot));
                 else old.Add(enemy);
             }
             if (arrived.Count == 0) return;   // (the hold's limit ends the wait)
@@ -277,9 +279,12 @@ namespace PrKit.Ff6
                 var body = next.EnemiesFaced == null ? null : Body(unit);
                 if (body != null && body.direction == next.EnemiesFaced) body.SetBackAttack();
             }
+            foreach (var (prId, cell) in next.Late) wave.Creating.Enqueue((prId, cell, false, next.Entrance, 0));
+            wave.CreateAt = wave.Clock + LateArrival;
             Current = wave;
-            bm.BattleEndJugment?.SetEnabled(true);
-            if (Verbose) Log($": formation {wave.Formation:x3}, party {next.Party} is entering ({arrived.Count} monsters{(keptHp.Count > 0 ? $", HP {string.Join(" ", keptHp.Values)}" : "")})");
+            if (next.Late.Count > 0) Hold(wave, bm, LateArrival + 3 + 3 * next.Late.Count);
+            else bm.BattleEndJugment?.SetEnabled(true);
+            if (Verbose) Log($": formation {wave.Formation:x3}, party {next.Party} is entering ({arrived.Count} monsters{(next.Late.Count > 0 ? $", {next.Late.Count} to follow" : "")}{(keptHp.Count > 0 ? $", HP {string.Join(" ", keptHp.Values)}" : "")})");
         }
 
         // ---- the party runs past the monster (FA 06) ---------------------------------------------------------

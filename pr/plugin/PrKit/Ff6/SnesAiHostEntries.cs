@@ -528,7 +528,7 @@ namespace PrKit.Ff6
                     f.HoldEnd = false;
                 }
             }
-            if (f.Creating.Count == 0) return;
+            if (f.Creating.Count == 0 || f.Clock < f.CreateAt) return;
             var (prId, cell, untargetable, animation, morphFrom) = f.Creating.Dequeue();
             if (f.Next == null || LeftBehind(f, bm, cell))
             {

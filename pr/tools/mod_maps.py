@@ -1245,6 +1245,8 @@ class Builder:
         snes_room_colors.write(os.path.join(out, self.colors_name), self.room_colors())
         for pr, patch in sorted(self.patches.items()):     # vanilla PR maps with cells redrawn in place
             self.R.patch_map(out, pr, patch, self.keys_name)
+        import snes_world
+        snes_world.port(self.data, self.us, out, self.keys_name, self.log)
         for pr in sorted(self.additions.keys() | self.native_chest_edits.keys()):
             self.write_vanilla_entities(out, pr)
         path = self.report_path()
