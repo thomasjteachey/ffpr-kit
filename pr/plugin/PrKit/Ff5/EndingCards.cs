@@ -13,10 +13,12 @@ namespace PrKit.Ff5
         const int Galuf = 3, Krile = 5, EffectUnit = 1;
         const string BeforeEffect = "HideBattleUI", AfterRecord = "戦績表示終了";     // calls of every card's script
         static readonly Dictionary<int, int[]> OnePlace = new() { [Krile] = new[] { Galuf }, [Galuf] = new[] { Krile } };
+        static bool enabled;     // the port hosts start again with every seed taken in while the game runs
 
         public static void Enable(Harmony h)
         {
-            if (!Game.Require(PrGame.FF5)) return;
+            if (enabled || !Game.Require(PrGame.FF5)) return;
+            enabled = true;
             PartyStandIns.Enable(h, OnePlace);
             Hooks.Patch(h, typeof(Native), "OpenEndRollStatusCommon", typeof(EndingCards), prefix: nameof(Card_Prefix));
             EventSystemCalls.RegisterExact(h, BeforeEffect, script => { PartyStandIns.Retarget(script, "PlayBattleEffect", EffectUnit); return null; });
