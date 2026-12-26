@@ -893,7 +893,7 @@ class Port(SnesPort):
             if mn["mnemonic"].startswith("Encount"):
                 mn["operands"]["iValues"][:2] = parties
                 mn["operands"]["sValues"][0] = after["Name"]
-        return self.chest_scripts(e, [main, after], scripts, fresh)
+        return self.chest_scripts(e, [main, after], scripts, fresh, own_line=bool(post))
 
     def new_reward_chest(self, e, commands, scripts, fresh, post=()):
         """A chest that runs commands before it opens (a reward no chest content gives: an ability's KIT:learn):
@@ -909,7 +909,7 @@ class Port(SnesPort):
         end = next(mn for mn in ops if mn["mnemonic"] == "Exit")
         doc["Mnemonics"] = [nop, *commands, box, *post, end]
         doc["Name"] = f"sc_prkit_chest_{os.path.basename(os.path.dirname(e['file']))[4:].lower()}_{e['obj']}"
-        return self.chest_scripts(e, [doc], scripts, fresh)
+        return self.chest_scripts(e, [doc], scripts, fresh, own_line=bool(post))
 
     def get_command(self, contents):
         """The kit's SysCall that gives a progressive reward's first content the party lacks (KIT:get a>b>c)."""
@@ -942,10 +942,13 @@ class Port(SnesPort):
                     self.mm.asset(*self._group_path(f), doc)
                     self.log(f"events: {name} ({room}) ends with a game over")
 
-    def chest_scripts(self, e, docs, scripts, fresh):
+    def chest_scripts(self, e, docs, scripts, fresh, own_line=False):
         """New room scripts for PR chest entity e (docs[0] the one the chest runs): their TreasureBox opens it by its
         entity_id (a plain chest may have none, 0: it gets the room's next free one, fresh {room: next}); written
-        beside the room, listed in its package and in script.csv. Returns docs[0]'s script id and the entity_id."""
+        beside the room, listed in its package and in script.csv. own_line: the chest holds nothing (content 0) and the
+        script says what it gave, so TreasureBox opens it without its line (operand 2): with it the game looks up the
+        content's name, fails on 0 before it sets the chest's flag, and the chest could be opened again.
+        Returns docs[0]'s script id and the entity_id."""
         with open(e["file"], encoding="utf-8") as fh:
             entity = PC.entity_props(json.load(fh), e["obj"], PC.is_chest).get("entity_id", 0)
         room = os.path.dirname(e["file"])
@@ -958,6 +961,8 @@ class Port(SnesPort):
             for mn in d["Mnemonics"]:
                 if mn["mnemonic"] == "TreasureBox":
                     mn["operands"]["iValues"][0] = entity
+                    if own_line:
+                        mn["operands"]["iValues"][2] = 1
         group, rel = self._group_path(e["file"])
         folder = os.path.dirname(rel)
         for d in docs:
