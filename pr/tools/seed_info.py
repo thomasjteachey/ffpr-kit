@@ -179,7 +179,29 @@ def box_parties(van_rom, seed_rom, packs, maps, seed_dir=None, log=None, make_mi
     if seed_dir:
         make = party_maker(van_rom, seed_rom, forms, maps, seed_dir) if make_missing else None
         boxes = chest_parties(boxes, forms, seed_dir, log, make)
+        boxes = on_their_ground(boxes, forms, maps, seed_rom, seed_dir, log)
     return boxes
+
+
+def on_their_ground(boxes, forms, maps, seed_rom, seed_dir, log):
+    """chest_parties' answer with every party on the battle background of the room its box stands in (port_chests.room_ground),
+    as the SNES fights a box on its map's: the PR's is the party's, so a cave's box with a formation from the snowy cliffs
+    fought in the snow. A party elsewhere than its box is copied (port_chests.on_ground) into the seed's monster_party.csv."""
+    import port_chests as PC
+    path = os.path.join(seed_dir, *"master/Assets/GameAssets/Serial/Data/Master".split("/"), "monster_party.csv")
+    if not os.path.exists(path):
+        return boxes
+    with open(path, encoding="utf-8", newline="") as f:
+        table = P.Table("monster_party", f.read())
+    out, made = {}, set()
+    for flag, party in boxes.items():
+        ground = PC.room_ground(seed_rom, maps.get(flag, ""))
+        out[flag] = PC.on_ground(table, forms[flag], party, ground, made) if ground else party
+    if made:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(table.to_csv(table.rows.keys()))
+        log(f"monster chests: {len(made)} parties on their room's background")
+    return out
 
 
 # Every PR battle script a SNES formation's party runs (idmap.party; port_ai's pr/vanilla/battle_script read
