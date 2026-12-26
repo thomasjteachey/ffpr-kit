@@ -8,8 +8,8 @@ using Serial.FF6.Calc;
 
 namespace PrKit.Ff6
 {
-    // The most one hit or heal can do. The game has a MAX_HIT_VALUE constant (game_constant_int.csv), but its battle
-    // code never asks for it: 9999 is written into the damage calculators themselves (every 9999 in the DLL's battle code,
+    // The most one hit or heal can do. The game has a MAX_HIT_VALUE constant (game_constant_int.csv), but its damage
+    // calculators never ask for it: 9999 is written into the damage calculators themselves (every 9999 in the DLL's battle code,
     // 2026-12-26). So a mod's higher limit in the data alone does nothing. Set changes all of them or none; the number
     // itself is the mod's data.
     public static class HitLimit
