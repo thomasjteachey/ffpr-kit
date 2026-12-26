@@ -157,7 +157,7 @@ class WholeDungeon(unittest.TestCase):
         self.assertFalse([f for f in files if "/Map_20070/entity_default" in f])       # the game's room stays as it is
 
     def test_a_number_that_was_taken_is_still_copied_from(self):
-        """BC's caves put a copy of one room on map 83 and a copy of map 83 on another number: that one is the game's 83."""
+        """A mod may put a copy of one room on map 83 and a copy of map 83 on another number: that one is the game's 83."""
         import room_doors as D
         c = self.plan({403: 83, 83: SOURCE}, mod=self.table({403: 83, 83: SOURCE}))
         self.assertEqual({403: 83, 83: SOURCE}, c.copies)

@@ -345,8 +345,10 @@ gets by talking and the story flag that takes it away, in a copy or in one of th
   (`PrKit/FieldSaves.cs`, all games: `FieldSaves.Enable(harmony, active)`, harness `kitsave`). `"KIT:party_menu 4|5|6,7 12"`
   opens the game's menu for three parties with these characters locked in theirs, as the opera's locks two, and 12 out of
   reach (`PrKit/Ff6/FieldParty.cs`: `EnableMenu(harmony, active)`; `Parties()`, `Active()` and `SetParties(...)` read and set
-  all three). A mod that brings everyone in at a level of its own sets `start_level = 1` in its port profile, so that
-  nobody has the game's.
+  all three). A mod that brings everyone in at a level of its own sets the seed rule `first_level=1`
+  (`profile.seed = seed_rules.SeedRules(...)`), so that nobody has the game's. `PrKit/RowMenu.cs` (every game with rows):
+  `RowMenu.Enable(harmony, active)` makes the main menu's Formation change rows at the first pick and never places; harness
+  `kitrows`.
 - `door_check.DoorCheck(c, files)` reads the written files back and compares every door with the mod's table, in both
   worlds, every version of the room and every outcome of the event on its tile: `.wrong` must be empty. `.walk(landings,
   story)` gives every entrance one can get to from some landings, through all the doors.
