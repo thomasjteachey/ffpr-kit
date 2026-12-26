@@ -120,6 +120,8 @@ namespace PrKit.Seeds
             if (!on && ls == null) return;
             var c = Ls();
             c.Port = test ? TestPort : portEntry?.Value ?? 16834;
+            // turned on in the middle of a run: LiveSplit hears of the run it missed the start of
+            if (on && !c.Enabled && clock.Running && IsCurrent) c.Resume(clock.Seconds, counting);
             c.Enabled = on;
         }
 
