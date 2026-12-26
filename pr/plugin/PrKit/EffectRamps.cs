@@ -1,0 +1,189 @@
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace PrKit
+{
+    // One particle layer of a battle effect in the colors of a ramp (EffectLooks). A layer's color is its picture's times
+    // its particles' (at the start, and over their life). Whichever of the two has the color takes the ramp, and the
+    // other only keeps how bright it is:
+    //   - a material that maps its picture between two colors (the game's effect shader), or a picture with colors of
+    //     its own: these are moved, and the particles' colors become grays;
+    //   - a gray picture, or one mapped between near grays with colored particles: the particles' colors are moved.
+    static class EffectRamps
+    {
+        const string Mapped = "GRDIENT_ON", Edged = "ALPHA_EDGE_ON";     // the effect shader's keywords, as it spells them
+        static readonly string[] MapColors = { "_GradientBlackColor", "_GradientWhiteColor" };
+        const string EdgeColor = "_AlphaEdgeColor";
+        const float Tinted = 0.06f, NearGray = 0.15f;     // how far apart the parts of a color are that isn't a gray
+        static readonly Dictionary<IntPtr, bool> colored = new Dictionary<IntPtr, bool>();
+
+        // `material` is the layer's own copy; what is made for it goes in `made`
+        public static void Paint(ParticleSystem ps, Material material, ColorRamp ramp, List<Object> made)
+        {
+            var main = ps.main;
+            var start = main.startColor;
+            var life = LifeColors.Read(ps);
+            bool plain = IsGray(start) && (life == null || IsGray(life));
+            bool painted = material != null && PaintPicture(material, plain, ramp, made);
+            if (painted)
+            {
+                main.startColor = Each(start, Gray);
+                if (life != null) LifeColors.Write(ps, Each(life, Gray));
+            }
+            else if (life == null || IsGray(life) && !IsGray(start))
+                main.startColor = Each(start, c => Moved(c, ramp));
+            else if (start.m_Mode == ParticleSystemGradientMode.Color)       // one color for all: the life's take it in
+            {
+                var one = start.m_ColorMax;
+                LifeColors.Write(ps, Each(life, c => Moved(new Color(c.r * one.r, c.g * one.g, c.b * one.b, c.a), ramp)));
+                main.startColor = new ParticleSystem.MinMaxGradient(new Color(1, 1, 1, one.a));
+            }
+            else
+            {
+                main.startColor = Each(start, c => Moved(c, ramp));
+                LifeColors.Write(ps, Each(life, Gray));
+            }
+        }
+
+        // moves the picture's own colors, false when it has none (`plain`: the particles' are gray too)
+        static bool PaintPicture(Material material, bool plain, ColorRamp ramp, List<Object> made)
+        {
+            if (material.IsKeywordEnabled(Edged)) material.SetColor(EdgeColor, Moved(material.GetColor(EdgeColor), ramp));
+            if (material.IsKeywordEnabled(Mapped))
+            {
+                if (!plain && Array.TrueForAll(MapColors, name => Spread(material.GetColor(name)) < NearGray)) return false;
+                foreach (var name in MapColors) material.SetColor(name, Moved(material.GetColor(name), ramp));
+                return true;
+            }
+            if (!(material.mainTexture?.TryCast<Texture2D>() is Texture2D picture) || !Colored(picture)) return false;
+            var copy = Repainted(picture, ramp);
+            made.Add(copy);
+            material.mainTexture = copy;
+            return true;
+        }
+
+        static Color Moved(Color c, ColorRamp ramp)
+        {
+            var (r, g, b) = ramp.Map(c.r, c.g, c.b);
+            return new Color((float)r, (float)g, (float)b, c.a);
+        }
+
+        static Color Gray(Color c)
+        {
+            float v = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+            return new Color(v, v, v, c.a);
+        }
+
+        static float Spread(Color c) => Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+        static bool IsGray(Color c) => Spread(c) < Tinted;
+
+        static bool IsGray(ParticleSystem.MinMaxGradient g)
+        {
+            bool gray = true;
+            Each(g, c => { gray &= IsGray(c); return c; });
+            return gray;
+        }
+
+        // every color of a particle color setting changed: one color, two, or gradients over a life
+        static ParticleSystem.MinMaxGradient Each(ParticleSystem.MinMaxGradient g, Func<Color, Color> change)
+        {
+            var to = new ParticleSystem.MinMaxGradient(change(g.m_ColorMax));
+            to.m_Mode = g.m_Mode;
+            to.m_ColorMin = change(g.m_ColorMin);
+            if (g.m_GradientMax != null) to.m_GradientMax = Each(g.m_GradientMax, change);
+            if (g.m_GradientMin != null) to.m_GradientMin = Each(g.m_GradientMin, change);
+            return to;
+        }
+
+        static Gradient Each(Gradient g, Func<Color, Color> change)
+        {
+            var from = g.colorKeys;
+            var keys = new Il2CppStructArray<GradientColorKey>(from.Length);
+            for (int i = 0; i < from.Length; i++) keys[i] = new GradientColorKey { color = change(from[i].color), time = from[i].time };
+            var to = new Gradient { mode = g.mode };
+            to.SetKeys(keys, g.alphaKeys);
+            return to;
+        }
+
+        static bool Colored(Texture2D t)
+        {
+            if (colored.TryGetValue(t.Pointer, out bool known)) return known;
+            double sum = 0;
+            int n = 0;
+            foreach (var p in PaintedTextures.Pixels(t))
+            {
+                if (p.a < 26) continue;
+                sum += Math.Max(p.r, Math.Max(p.g, p.b)) - Math.Min(p.r, Math.Min(p.g, p.b));
+                n++;
+            }
+            if (colored.Count > 512) colored.Clear();     // textures long unloaded
+            return colored[t.Pointer] = n > 0 && sum / n / 255 >= Tinted;
+        }
+
+        static Texture2D Repainted(Texture2D t, ColorRamp ramp)
+        {
+            var px = PaintedTextures.Pixels(t);
+            var moved = new Dictionary<int, Color32>();
+            for (int i = 0; i < px.Length; i++)
+            {
+                var p = px[i];
+                if (p.a == 0) continue;
+                int key = p.r | p.g << 8 | p.b << 16;
+                if (!moved.TryGetValue(key, out var to))
+                {
+                    var (r, g, b) = ramp.Map(p.r / 255.0, p.g / 255.0, p.b / 255.0);
+                    moved[key] = to = new Color32((byte)Math.Round(255 * r), (byte)Math.Round(255 * g), (byte)Math.Round(255 * b), 255);
+                }
+                px[i] = new Color32(to.r, to.g, to.b, p.a);
+            }
+            var copy = new Texture2D(t.width, t.height, TextureFormat.RGBA32, false)
+            { name = t.name, filterMode = t.filterMode, wrapMode = t.wrapMode, hideFlags = HideFlags.HideAndDontSave };
+            copy.SetPixels32(px);
+            copy.Apply(false, true);
+            return copy;
+        }
+
+        // A particle's color over its life. The game's own code never asks for it, so its assemblies left the property
+        // out; the engine still has it, and is asked by name.
+        static class LifeColors
+        {
+            const string Module = "UnityEngine.ParticleSystem/ColorOverLifetimeModule::";
+            [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate byte Asked(ref IntPtr module);
+            [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void Passed(ref IntPtr module, IntPtr value);
+            static readonly Asked enabled = Engine<Asked>("get_enabled_Injected");
+            static readonly Passed get = Engine<Passed>("get_color_Injected"), set = Engine<Passed>("set_color_Injected");
+
+            static T Engine<T>(string name) where T : Delegate
+            {
+                var at = IL2CPP.il2cpp_resolve_icall(Module + name);
+                if (at != IntPtr.Zero) return Marshal.GetDelegateForFunctionPointer<T>(at);
+                Kit.Warn($"[effect looks] the engine has no {Module}{name}: colors over a particle's life stay the game's");
+                return null;
+            }
+
+            // null: the layer's particles keep their first color (or the engine doesn't tell)
+            public static ParticleSystem.MinMaxGradient Read(ParticleSystem ps)
+            {
+                if (enabled == null || get == null || set == null) return null;
+                var module = ps.Pointer;           // the module is a struct of one field, its particle system
+                if (enabled(ref module) == 0) return null;
+                var colors = new ParticleSystem.MinMaxGradient(Color.white);
+                get(ref module, IL2CPP.il2cpp_object_unbox(colors.Pointer));
+                return colors;
+            }
+
+            public static void Write(ParticleSystem ps, ParticleSystem.MinMaxGradient colors)
+            {
+                var module = ps.Pointer;
+                set(ref module, IL2CPP.il2cpp_object_unbox(colors.Pointer));
+            }
+        }
+    }
+}
+#endif

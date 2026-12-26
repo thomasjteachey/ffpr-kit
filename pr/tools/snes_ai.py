@@ -50,5 +50,23 @@ def script(rom, enemy_id):
     return parse(d, data + off)
 
 
+def directs(main, counter, formation):
+    """True for a monster that in this formation only runs battle events (F7): no act of its own and no answer to one. The
+    SNES has such monsters stage a scene as a battle (Kefka and the espers at the Sealed Gate); nobody fights them. One
+    script serves several of these scenes, each part for one formation (FC 1B)."""
+    acts = {"attack", "random", "command", "item"}
+    if any(name in acts for name, _ in main + counter):
+        return False
+    runs = True
+    for name, args in main:
+        if name == "if" and args[0] == 0x1B and args[1] | args[2] << 8 != formation:
+            runs = False
+        elif name == "endif":
+            runs = True
+        elif name == "event" and runs:
+            return True
+    return False
+
+
 def fmt(ops):
     return " ; ".join(name if not args else f"{name} {' '.join(f'{a:02x}' for a in args)}" for name, args in ops)

@@ -30,6 +30,7 @@ why).
 | `lint` | any | a script jump past the end, a script handed to that no file holds, a line key with no text, an object whose script id has no row; an event package's line (an event's or a person's) with no text; a song, a sound or a sound-driver command an event plays, or an owned map's own song, with nothing in the port; a text in the base translation's own wording (`lint/wording`, against `data/<game>_wording.bin`, hashes of its word runs) |
 | `checks.*` | any | a mod's own tests and tools under the same gate: each failing test, each bad line of a generator's log (a step that failed while the run ended 0), a tool's report read by a parser |
 | `columns` | fixed FF VI ports | a spell, monster, item, weapon or armor row that kept its template's value where the mod's ROM record differs; which column follows which byte is learned from the vanilla game |
+| `effects` (`ff6.spell_effects`) | fixed FF VI ports whose profile names its effect routines | a spell whose ability row, with the plugin's rule for it, does something else than the mod's battle code does with its ROM record; a menu or Reflect bit that disagrees; a plugin rule that isn't the ROM's |
 | `native` | event-VM ports | a scene, reward or trigger of the remaster's that still runs beside the mod's events |
 | `rooms` | event-VM ports | an SNES map the player can get to that no PR room stands for; a warp with no arrival, or one on another cell; a PR door that leads elsewhere than its SNES exit |
 | `rewards` | event-VM ports | a reward slot nothing gives, or that two things give |
@@ -37,6 +38,8 @@ why).
 
 `columns` and `native` report candidates: a porter or a mod may leave something on purpose. `compare` reports facts
 about the SNES game (it found that FF V's `gil_add` gives ten times its operand).
+
+`lint` also reports a script's fight (`Encount`) whose party has no row in `monster_party.csv`.
 
 ## Wiring a mod
 

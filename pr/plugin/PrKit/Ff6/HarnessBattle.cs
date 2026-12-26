@@ -25,6 +25,7 @@ namespace PrKit.Ff6
     //   giveespers [all|<content id>..]   magicite into the inventory (memory only; content type 9), e.g. to see
     //                                  a mod's Magicite list in a test
     //   equip <party 0-3|cN> <content id> [equip slot 1-6]   wear an item (given first if needed; memory only)
+    //   menucast <party 0-3|cN> <ability> <party 0-3|cN|all>   cast a spell they know as the field menu does (teach it with storyteach)
     // Units: p<n> = the n-th party member (GetPlayerUnits order, dead ones included), e<n> = the n-th monster.
     public static class HarnessBattle
     {
@@ -60,6 +61,7 @@ namespace PrKit.Ff6
             Harness.Register("partyheal", _ => PartyHeal(), "partyheal: every party member back to full HP, KO and Petrify removed (a long idle test fight the monsters would otherwise end)");
             Harness.Register("giveespers", GiveEspers, "giveespers [all|<content id>..]: magicite into the inventory (memory only)");
             Harness.Register("equip", Equip, "equip <party 0-3|cN> <content id> [equip slot 1-6, default 5 (relic 1)]: give the item if needed and equip it (memory only)");
+            Harness.Register("menucast", MenuCast, "menucast <party 0-3|cN> <ability> <party 0-3|cN|all>: cast a known spell the way the field menu does; HP, MP and conditions before and after");
             Harness.Register("ticks", Ticks, "ticks [clear]: the kit's SNES status clock this run: Regen/Sap/Poison ticks per fighter (count, gaps in s)");
         }
 
@@ -281,6 +283,53 @@ namespace PrKit.Ff6
             return $"giveespers: {n} added, {udm.OwnedMagicStoneList.Count} owned";
         }
 
+        // a character by place in the party (0-3) or by status id (cN)
+        static OwnedCharacterData Member(string who)
+        {
+            var udm = UserDataManager.Instance();
+            if (udm?.OwnedCharacterList == null) return null;
+            int charId = -1;
+            if (who.StartsWith("c") && int.TryParse(who.Substring(1), out int status))
+            {
+                foreach (var o in udm.OwnedCharacterList) if (o != null && o.characterStatusId == status) return o;
+            }
+            else if (int.TryParse(who, out int idx))
+            {
+                var party = udm.GetPartyMemberData();
+                if (party != null && idx >= 0 && idx < party.Count && party[idx] != null) charId = party[idx].Id;
+            }
+            foreach (var o in udm.OwnedCharacterList) if (o != null && o.Id == charId) return o;
+            return null;
+        }
+
+        static string MenuCast(string[] a)
+        {
+            if (a.Length < 3 || !int.TryParse(a[1], out int ability)) return "error: menucast <party 0-3|cN> <ability> <party 0-3|cN|all>";
+            var by = Member(a[0]);
+            var on = (a[2] == "all" ? new[] { "0", "1", "2", "3" } : new[] { a[2] }).Select(Member).Where(m => m != null).ToList();
+            if (by == null || on.Count == 0) return $"error: no character {(by == null ? a[0] : a[2])}";
+            var client = new OwnedCharacterClient();
+            bool all = on.Count > 1;
+            string before = State(by, on);
+            bool can = on.Any(m => client.IsUseAbility(ability, by.Id, m.Id, all));
+            bool cast = can && client.UseAbility(by.Id, ability, new Il2CppStructArray<int>(on.Select(m => m.Id).ToArray()));
+            return $"menucast: {by.Name} casts ability {ability} on {string.Join(", ", on.Select(m => m.Name))}: usable {can}, cast {cast}; " +
+                   $"before {before}; after {State(by, on)}";
+
+            static string State(OwnedCharacterData by, IEnumerable<OwnedCharacterData> on)
+            {
+                var text = new List<string> { $"MP {by.Parameter?.CurrentMP}" };
+                foreach (var m in on)
+                {
+                    var names = new List<string>();
+                    var list = m.Parameter?.CurrentConditionList;
+                    if (list != null) foreach (var c in list) if (c != null) names.Add(((ConditionType)c.ConditionType).ToString());
+                    text.Add($"{m.Name} HP {m.Parameter?.CurrentHP} [{string.Join(" ", names)}]");
+                }
+                return string.Join(", ", text);
+            }
+        }
+
         // equip <party index 0-3 | cN (character status id N)> <content id> [equip slot 1-6]: a test wears an item (a
         // relic's worn statuses, say) without the menus. Gives it first if the inventory has none. The equip menu's own
         // path (SetEquip), then UpdateEquipParameter, which rebuilds the parameter's Equip* lists (a plain EquipmentData
@@ -291,18 +340,7 @@ namespace PrKit.Ff6
             int es = a.Length > 2 && int.TryParse(a[2], out int e) && e >= 1 && e <= 6 ? e : 5;
             var udm = UserDataManager.Instance();
             if (udm?.OwnedCharacterList == null) return "error: load a save first";
-            int charId = -1;
-            if (a[0].StartsWith("c") && int.TryParse(a[0].Substring(1), out int status))
-            {
-                foreach (var o in udm.OwnedCharacterList) if (o != null && o.characterStatusId == status) { charId = o.Id; break; }
-            }
-            else if (int.TryParse(a[0], out int idx))
-            {
-                var party = udm.GetPartyMemberData();
-                if (party != null && idx >= 0 && idx < party.Count && party[idx] != null) charId = party[idx].Id;
-            }
-            Last.Data.User.OwnedCharacterData m = null;
-            foreach (var o in udm.OwnedCharacterList) if (o != null && o.Id == charId) { m = o; break; }
+            var m = Member(a[0]);
             if (m == null) return $"error: no character {a[0]}";
             var item = udm.SearchOwnedItem(content);
             if (item == null) { new OwnedItemClient().AddOwnedItem(content, 1); item = udm.SearchOwnedItem(content); }

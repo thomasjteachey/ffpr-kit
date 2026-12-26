@@ -42,7 +42,7 @@ namespace PrKit
             Harness.Register("fixture", Run,"fixture [join|leave ID.. | level ID|party LV | give CONTENT COUNT.. | gil N | name ID NAME | optimize ID|party | " +
                 "job ID JOB | spells | learn ID ABILITY.. | abilities ID|party | flags CAT:I=V.. | heal | items CONTENT.. | vehicles | mount NAME | dismount]: put the game at a story point through its own calls " +
                 "(party, levels by experience, items, Optimize, jobs, flags); items: how many of each content the party holds, " +
-                "and its gil (read only); vehicles: the save's vehicles as the game stores them (read only); no argument: the party");
+                "and its gil (read only; gil N sets it); vehicles: the save's vehicles as the game stores them (read only); no argument: the party");
         }
 
         static List<Last.Data.User.OwnedCharacterData> Owned() =>

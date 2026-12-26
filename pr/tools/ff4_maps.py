@@ -155,7 +155,8 @@ def learn(van, al=None):
 
 def atlas_ok(tm):
     """A stack the PR room can draw: every tile from an atlas its tilemap loads."""
-    names = {ts["name"] for ts in tm["tilesets"]}
+    import prdata as P
+    names = {P.atlas_of(ts) for ts in tm["tilesets"]}
     return lambda stack: all(not r or r[0] in names for r in stack)
 
 
