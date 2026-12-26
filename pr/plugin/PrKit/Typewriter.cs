@@ -83,11 +83,10 @@ namespace PrKit
                 prefix: nameof(Select_Prefix))) c++;
             if (Hooks.Patch(h, typeof(MessageSelectWindowManager), nameof(MessageSelectWindowManager.Play), typeof(Typewriter),
                 postfix: nameof(Select_Postfix))) c++;
+            // (not its Play: that is copied into its caller, so nothing calls it; its first frame hides the choices)
             if (Hooks.Patch(h, typeof(ChoiceWindowManager), nameof(ChoiceWindowManager.UpdateController),
                 typeof(Typewriter), prefix: nameof(Choice_Prefix))) c++;
-            if (Hooks.Patch(h, typeof(ChoiceWindowManager), nameof(ChoiceWindowManager.Play),
-                typeof(Typewriter), postfix: nameof(Choice_Postfix))) c++;
-            Kit.Info($"{logTag} typewriter text: {n} of 3 hooks, {c} of 4 choice hooks");
+            Kit.Info($"{logTag} typewriter text: {n} of 3 hooks, {c} of 3 choice hooks");
             return hooked;
         }
 
@@ -123,7 +122,6 @@ namespace PrKit
         public static bool Select_Prefix(MessageSelectWindowManager __instance) => Gate(__instance?.controller);
         public static void Select_Postfix(MessageSelectWindowManager __instance) => Gate(__instance?.controller);
         public static bool Choice_Prefix(ChoiceWindowManager __instance) => Gate(__instance?.controller);
-        public static void Choice_Postfix(ChoiceWindowManager __instance) => Gate(__instance?.controller);
 
         static void Hide(GameObject go)
         {

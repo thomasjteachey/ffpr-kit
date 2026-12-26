@@ -34,13 +34,10 @@ namespace PrKit.Seeds
             if (init != null) h.Patch(init, prefix: new HarmonyMethod(typeof(TitleMenuEntry), nameof(Initialize_Prefix)));
             if (set != null) h.Patch(set, prefix: new HarmonyMethod(typeof(TitleMenuEntry), nameof(SetCommand_Prefix)));
             // the entry's label: the menu looks Names up in a table our key isn't in, so set our
-            // entry's text once the menu is built, and again whenever it refreshes its views
+            // entry's text once the menu is built, and again when its command list is switched
             if (init != null) h.Patch(init, postfix: new HarmonyMethod(typeof(TitleMenuEntry), nameof(Label_Postfix)));
-            foreach (var name in new[] { "UpdateView", "SetActiveCommandList" })
-            {
-                var m = AccessTools.Method(typeof(Last.UI.KeyInput.TitleMenuCommandController), name);
-                if (m != null) h.Patch(m, postfix: new HarmonyMethod(typeof(TitleMenuEntry), nameof(Label_Postfix)));
-            }
+            var list = AccessTools.Method(typeof(Last.UI.KeyInput.TitleMenuCommandController), "SetActiveCommandList");
+            if (list != null) h.Patch(list, postfix: new HarmonyMethod(typeof(TitleMenuEntry), nameof(Label_Postfix)));
             Kit.Info($"{Tag} title menu entry: {(init != null && set != null ? "hooked" : "not found")}");
         }
 

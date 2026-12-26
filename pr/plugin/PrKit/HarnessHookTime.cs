@@ -28,6 +28,23 @@ namespace PrKit
             registered = true;
             Harness.Register("hooktime", Run, "hooktime add <Type> [method,...] | hooktime: time the game's methods " +
                 "(total, calls, longest call), costliest first; reading resets the counts");
+            Harness.Register("hooks", Patched, "hooks: log every game method patched with Harmony in this run, " +
+                "one `[hooks] Type::Method owners` line each (hook_sites.py --patched reads them)");
+        }
+
+        // What Harmony really patched, against what tools/ghidra/hook_sites.py read from the source: a hook
+        // written in a way the reader doesn't know shows up here. Full names, so one line is one method.
+        static string Patched(string[] a)
+        {
+            var lines = new List<string>();
+            foreach (var m in Harmony.GetAllPatchedMethods())
+            {
+                var owners = Harmony.GetPatchInfo(m)?.Owners;
+                lines.Add($"[hooks] {m.DeclaringType?.FullName}::{m.Name} {string.Join(",", owners ?? Enumerable.Empty<string>())}");
+            }
+            lines.Sort(StringComparer.Ordinal);
+            foreach (var line in lines) Kit.Info(line);
+            return $"hooks: {lines.Count} patched methods logged";
         }
 
         static string Run(string[] a)
@@ -60,6 +77,7 @@ namespace PrKit
                 if (costs.ContainsKey(m)) continue;
                 try
                 {
+                    // hook-audit: times whatever methods a test command names
                     harmony.Patch(m, prefix: new HarmonyMethod(typeof(HarnessHookTime), nameof(Before)),
                                   postfix: new HarmonyMethod(typeof(HarnessHookTime), nameof(After)));
                     costs[m] = new Cost();

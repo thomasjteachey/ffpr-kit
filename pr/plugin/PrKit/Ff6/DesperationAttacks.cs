@@ -27,6 +27,9 @@ namespace PrKit.Ff6
         const int FightCommand = 1, FightAbility = 1;
         static readonly Random random = new Random();
         static DesperationAttackSettings settings;
+        // abilities this hook gave a Fight act. Auto-battle repeats a fighter's last act with them, without asking for the
+        // Fight they came from: a repeat starts over as a Fight, so its attack is picked again
+        static readonly HashSet<int> given = new HashSet<int>();
         public static int Rolls { get; private set; }
 
         public static void Apply(Harmony harmony, DesperationAttackSettings rules)
@@ -55,6 +58,13 @@ namespace PrKit.Ff6
             return true;
         }
 
+        static Il2CppSystem.Collections.Generic.List<Ability> One(Ability ability)
+        {
+            var list = new Il2CppSystem.Collections.Generic.List<Ability>();
+            list.Add(ability);
+            return list;
+        }
+
         public static bool Select_Prefix(BattleActData battleActData)
         {
             var rules = settings;
@@ -65,7 +75,11 @@ namespace PrKit.Ff6
                 var character = unit?.ownedCharacterData;
                 if (character == null || battleActData.Command?.Id != FightCommand) return false;
                 var abilities = battleActData.abilityList;
-                if (abilities == null || abilities.Count == 0 || abilities[0]?.Id != FightAbility) return false;
+                if (abilities == null || abilities.Count == 0) return false;
+                if (battleActData.IsAutoBattleAct && !battleActData.isCopiedAct && given.Contains(abilities[0]?.Id ?? 0)
+                    && Master.Get<Ability>(FightAbility) is Ability fight)
+                    battleActData.abilityList = abilities = One(fight);
+                if (abilities[0]?.Id != FightAbility) return false;
 
                 if (rules.Abilities.TryGetValue(character.characterStatusId, out int id) && CanRoll(unit, character, rules)
                     && !SnesBlocks(battleActData))
@@ -73,14 +87,14 @@ namespace PrKit.Ff6
                     Rolls++;
                     if (random.Next(rules.RollSides) < rules.SuccessfulRolls && Master.Get<Ability>(id) is Ability ability)
                     {
-                        var chosen = new Il2CppSystem.Collections.Generic.List<Ability>();
-                        chosen.Add(ability);
-                        battleActData.abilityList = chosen;
+                        battleActData.abilityList = One(ability);
+                        given.Add(id);
                         rules.AttackSelected?.Invoke(unit, id);
                         return false;
                     }
                 }
                 rules.OrdinaryFight?.Invoke(battleActData, unit);
+                if (battleActData.abilityList is { Count: > 0 } picked && picked[0]?.Id is int other && other != FightAbility) given.Add(other);
             }
             catch (Exception e) { Hooks.WarnOnce("desperation-attacks", e); }
             return false;

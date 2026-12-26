@@ -36,6 +36,14 @@ class Pictures(unittest.TestCase):
         self.assertEqual(set(W.stretched({(x, 0): RED for x in range(33, 64)})), {(x, 0) for x in range(17, 64)})
 
 
+    def test_a_rods_picture_makes_a_rod(self):
+        row = lambda asset, category: {"battle_equipment_asset_id": asset, "category_type": category}
+        game = {12: row("7", "1"), 13: row("7", "3"), 53: row("47", "11")}
+        assets = {7: {"motion_type": "2"}, 47: {"motion_type": "8"}, 90: {"motion_type": "2"}}
+        now = {1: row("47", "4"), 2: row("7", "11"), 3: row("47", "11"), 4: row("7", "5"), 5: row("90", "11"), 6: row("0", "4")}
+        self.assertEqual(W.rod_categories(now, now, assets, game), {1: "11", 2: "1"})
+
+
 @unittest.skipUnless(installed(), "needs the original ROM and the game")
 class Original(unittest.TestCase):
     """The original game's own table gives back the game's own rows: every rule reads the remaster rightly."""
@@ -52,6 +60,9 @@ class Original(unittest.TestCase):
         names = P.Table("battle_equipment_asset").rows
         for row, asset in self.looks.assets.items():
             self.assertEqual(names[asset]["asset_name"], names[int(self.table[row]["battle_equipment_asset_id"])]["asset_name"])
+
+    def test_no_weapon_changes_its_swing(self):
+        self.assertEqual(W.rod_categories(self.table, self.table, P.Table("battle_equipment_asset").rows, self.table), {})
 
     def test_hits_keep_their_colors(self):
         self.assertEqual(self.looks.hits, {row: int(self.table[row]["battle_effect_asset_id"]) for row in self.rows.values()})

@@ -9,15 +9,14 @@ The two ways a hook breaks the game (PrKit/Hooks.cs, rules 1 and the short-code 
     (a mod's own tracker, 2026-11-21: a 4-byte setter body seventeen methods share).
   - tiny code (a ret, a jump, a ret in the first 6 bytes: Hooks.TinyNativeCode) and short code with a short jump
     inside it (Hooks.ShortNativeCode: a detour moves the jump into the padding).
-A hook site is found in the plugins' C# by its method: AccessTools.Method / DeclaredMethod / Property(Getter|Setter)
-(typeof(X), "M" or nameof(..M)), Hooks.Patch(h, typeof(X), "M", ...), a variable holding one, and a foreach over
-("M", ...) tuples with a typeof variable. "guarded" = it reaches Hooks.Patch (refused at run time: the hook is off),
-"raw" = a Harmony instance's own Patch (nothing checks it), "other" = a helper of the file's own.
+Hook sites are read from the plugins' C# by hook_scan.py. "guarded" = it reaches Hooks.Patch (refused at run time:
+the hook is off), "raw" = a Harmony instance's own Patch (nothing checks it). Whether anything calls a hooked method
+is ghidra/hook_sites.py's question.
 
 A finding exits 1. A comment "hook-audit: <why>" on the patch call's line or the 3 lines above it accepts it (a raw
 hook on shared code whose hook checks its instance with Hooks.IsA, say).
 
-    .venv/Scripts/python tools/hook_audit.py [--dump dump.cs] [--dll GameAssembly.dll] [--plugins plugin] [-v]
+    .venv/Scripts/python tools/hook_audit.py [--game ff5] [--dump dump.cs] [--dll GameAssembly.dll] [--plugins plugin] [-v]
 """
 import argparse
 import os
@@ -26,52 +25,86 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PR = os.path.dirname(HERE)
+sys.path.insert(1, HERE)
+import hook_scan  # noqa: E402
 
 RVA = re.compile(r"// RVA: 0x([0-9A-Fa-f]+) Offset: 0x([0-9A-Fa-f]+)")
-CLASS = re.compile(r"^(?:[a-z]+ )*(?:class|struct|interface|enum) ([^\s:]+)")
-NAME = r'(?:"(\w+)"|nameof\(\s*[\w.]*?(\w+)\s*\)|(\w+))'
-TYPE = r"(?:typeof\(\s*(?:global::)?([\w.]+)\s*\)|(\w+))"
-ACCESS = re.compile(r"AccessTools\.(Method|DeclaredMethod|PropertyGetter|PropertySetter|DeclaredPropertyGetter|"
-                    r"DeclaredPropertySetter)\(\s*" + TYPE + r"\s*,\s*" + NAME)
-HOOKS_TYPE = re.compile(r"Hooks\.Patch\(\s*\w+\s*,\s*" + TYPE + r"\s*,\s*" + NAME + r"\s*,\s*typeof")
-HOOKS_METHOD = re.compile(r"Hooks\.Patch\(\s*\w+\s*,\s*(\w+)\s*,\s*typeof")
-RAW = re.compile(r"\b(\w+)\.Patch\(\s*(AccessTools\.|\w+\s*,)")
-OTHER = re.compile(r"\b(?!Patch\b)(\w+)\(\s*\w+\s*,\s*typeof\(\s*(?:global::)?([\w.]+)\s*\)\s*,\s*" + NAME)
-MARK = "hook-audit:"
+CLASS = re.compile(r"^(?:[a-z]+ )*(?:class|struct|interface|enum) ([^\s:]+)(?:\s*:\s*([^/{]+))?")
 
 
 def strip_generic(name):
     return re.sub(r"<[^<>]*>$", "", name)
 
 
+def interop_name(name):
+    """A dump name as the interop assemblies have it: <SelectCommand>b__0 -> _SelectCommand_b__0."""
+    return name if name in (".ctor", ".cctor") else re.sub(r"[<>.]", "_", name)
+
+
 class Dump:
-    """dump.cs: methods by (class, name) and by RVA. A class is "Namespace.Name" (nested: Il2CppDumper's "Outer.Inner")."""
+    """dump.cs: methods by (class, name) and by RVA. A class is "Namespace.Name"; a nested one is "Namespace.Outer.Inner"
+    when its outer class is listed before it, else "Outer.Inner" (Il2CppDumper gives nested ones no namespace)."""
 
     def __init__(self, text):
-        self.by_name, self.by_rva, self.classes = {}, {}, set()
-        ns, cls, pending = "", None, None
+        self.by_name, self.by_rva, self.classes, self.bases, self.virtual = {}, {}, set(), {}, set()
+        self.abstract = set()                             # (class, name) with no code of their own
+        ns, cls, pending, outers, slot, bare = "", None, None, {}, False, False
         for line in text.splitlines():
             if line.startswith("// Namespace:"):
                 ns = line.split(":", 1)[1].strip()
                 continue
             m = CLASS.match(line)
             if m:
-                cls = (ns + "." if ns else "") + strip_generic(m.group(1))
+                name = strip_generic(m.group(1))
+                if "." in name:
+                    space = ns or outers.get(name.split(".")[0], "")
+                    name = ".".join(interop_name(p) for p in name.split("."))
+                else:
+                    space = ns
+                    outers[name] = ns
+                cls = (space + "." if space else "") + name
                 self.classes.add(cls)
+                if m.group(2):
+                    self.bases[cls] = [strip_generic(b.strip()) for b in m.group(2).split(",")]
                 continue
             m = RVA.search(line)
             if m:
-                pending = (int(m.group(1), 16), int(m.group(2), 16))
+                pending, slot = (int(m.group(1), 16), int(m.group(2), 16)), "Slot:" in line
                 continue
+            if "// RVA: -1" in line:
+                pending, bare = None, True
+                continue
+            if bare and cls:
+                n = re.search(r"([^\s(]+)\(", line)
+                if n:
+                    self.abstract.add((cls, interop_name(strip_generic(n.group(1)))))
+                    bare = False
             if pending and cls:
                 n = re.search(r"([^\s(]+)\(", line)
                 if n:
-                    name = strip_generic(n.group(1))
+                    name = interop_name(strip_generic(n.group(1)))
                     rva, off = pending
                     entry = (cls, name, line.strip(), rva, off)
                     self.by_name.setdefault((cls, name), []).append(entry)
                     self.by_rva.setdefault(rva, []).append(entry)
+                    if slot:
+                        self.virtual.add(entry)
                 pending = None
+
+    def methods(self, cls, name, prefix=False):
+        """The entries of a class's method (or of every method starting with name), else its base classes'."""
+        seen = set()
+        while cls and cls not in seen:
+            seen.add(cls)
+            if prefix:
+                found = [e for (c, n), rows in self.by_name.items() if c == cls and n.startswith(name) for e in rows]
+            else:
+                found = self.by_name.get((cls, name), [])
+            if found:
+                return found
+            space = cls.rsplit(".", 1)[0]
+            cls = next((c for base in self.bases.get(cls, [])[:1] for c in self.find_classes(base, [space])[:1]), None)
+        return []
 
     def find_classes(self, name, usings=(), aliases=None):
         """The dump classes a C# type name can be: an alias's target (using X = A.B;), the full name, a nested class
@@ -80,6 +113,11 @@ class Dump:
         leaves some)."""
         name = name.replace("global::", "")
         name = (aliases or {}).get(name, name)
+        if "*" in name:                                    # an interpolated name: Serial.FF{n}.X
+            pattern = re.compile(re.escape(name).replace(r"\*", r"\w*"))
+            return [c for c in self.classes if pattern.fullmatch(c)]
+        if name not in self.classes and name.startswith("Il2Cpp"):
+            name = name[len("Il2Cpp"):]                    # interop's name for a game namespace starting "System"
         if name in self.classes:
             return [name]
         nested = [c for c in self.classes if name.endswith("." + c) and "." in c]
@@ -117,104 +155,10 @@ def body(data, off):
     return length, tiny, short
 
 
-def _last_assign(text, var, before, pattern):
-    found = None
-    for m in re.finditer(r"\b" + re.escape(var) + r"\s*=\s*" + pattern, text):
-        if m.start() < before:
-            found = m
-    return found
-
-
-def _names(text, name_groups, before):
-    """A NAME match's method names: the literal, or a foreach variable's tuple/array strings."""
-    lit, nameof, var = name_groups
-    if lit or nameof:
-        return [lit or nameof]
-    loops = [m for m in re.finditer(r"foreach\s*\(\s*var\s*\(?\s*" + re.escape(var) + r"\b[^)]*\)?\s*in\s*new\s*[\w()]*\s*\[\]\s*\{(.*?)\}\s*\)",
-                                    text, re.S) if m.start() < before]
-    if not loops:
-        return []
-    return re.findall(r'(?:\(\s*)?"(\w+)"\s*[,)}]', loops[-1].group(1))
-
-
-def _types(text, type_groups, before):
-    full, var = type_groups
-    if full:
-        return full
-    m = _last_assign(text, var, before, r"typeof\(\s*(?:global::)?([\w.]+)\s*\)")
-    return m.group(1) if m else None
-
-
-def _ref_targets(text, m, before):
-    """AccessTools match -> [(type name, method name)]."""
-    kind = m.group(1)
-    t = _types(text, (m.group(2), m.group(3)), before)
-    names = _names(text, (m.group(4), m.group(5), m.group(6)), before)
-    pre = "get_" if kind.endswith("Getter") else "set_" if kind.endswith("Setter") else ""
-    return [(t, pre + n) for n in names] if t else []
-
-
 def sites(root):
     """Every hook site in the plugins: (file, line, how, type name, method name, (usings, aliases), accepted reason)."""
-    out = []
-    for dirpath, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in ("obj", "bin")]
-        for fn in files:
-            if not fn.endswith(".cs"):
-                continue
-            path = os.path.join(dirpath, fn)
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
-            if "Patch" not in text:
-                continue
-            usings = {u for u in re.findall(r"^using\s+([\w.]+)\s*;", text, re.M)}
-            aliases = dict(re.findall(r"^using\s+(\w+)\s*=\s*(?:global::)?([\w.]+)\s*;", text, re.M))
-            lines = text.splitlines()
-
-            def line_of(pos):
-                return text.count("\n", 0, pos) + 1
-
-            def accepted(ln):
-                for k in range(max(0, ln - 4), ln):
-                    if MARK in lines[k]:
-                        return lines[k].split(MARK, 1)[1].strip()
-                return None
-
-            def add(pos, how, targets):
-                ln = line_of(pos)
-                for t, n in targets:
-                    out.append((path, ln, how, t, n, (usings, aliases), accepted(ln)))
-
-            seen = set()
-            for m in HOOKS_TYPE.finditer(text):
-                t = _types(text, (m.group(1), m.group(2)), m.start())
-                if t:
-                    add(m.start(), "guarded", [(t, n) for n in _names(text, (m.group(3), m.group(4), m.group(5)), m.start())])
-                seen.add(m.start())
-            for pat, how in ((HOOKS_METHOD, "guarded"), (RAW, "raw")):
-                for m in pat.finditer(text):
-                    if how == "raw" and m.group(1) == "Hooks":
-                        continue
-                    if how == "raw":
-                        head = text[m.end(1) + 7:]
-                        inline = ACCESS.match(head.lstrip())
-                        if inline:
-                            add(m.start(), how, _ref_targets(text, inline, m.start()))
-                            continue
-                        var = re.match(r"\s*(\w+)", head).group(1)
-                    else:
-                        var = m.group(1)
-                    a = _last_assign(text, var, m.start(), r"(AccessTools\.\w+\([^;]*\))")
-                    if a:
-                        r = ACCESS.match(a.group(1))
-                        if r:
-                            add(m.start(), how, _ref_targets(text, r, a.start()))
-            for m in OTHER.finditer(text):
-                if m.group(1) in ("Method", "DeclaredMethod", "PropertyGetter", "PropertySetter") or \
-                        any(abs(m.start() - s) < 40 for s in seen):
-                    continue
-                add(m.start(), "other:" + m.group(1), [(m.group(2), n) for n in _names(text, (m.group(3), m.group(4), m.group(5)), m.start())])
-    return out
+    found, _, _ = hook_scan.scan(hook_scan.cs_files(root))
+    return [(s.path, s.line, s.how, s.type, s.method, (s.usings, s.aliases), s.accepted) for s in found]
 
 
 def audit(dump, data, found, log=print, verbose=False):
@@ -258,24 +202,22 @@ def audit(dump, data, found, log=print, verbose=False):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--dump", default=os.path.join(os.path.dirname(PR), "tools", "il2cpp_out", "dump.cs"))
+    ap.add_argument("--game", default="ff6")
+    ap.add_argument("--dump")
     ap.add_argument("--dll")
     ap.add_argument("--plugins", default=os.path.join(PR, "plugin"))
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
-    dll = a.dll
-    if not dll:
-        try:
-            sys.path.insert(0, HERE)
-            from prkit import games
-            g = games.get("ff6")
-            dll = os.path.join(g.install, "GameAssembly.dll") if g.installed else None
-        except Exception:  # noqa: BLE001
-            dll = None
-    if not (dll and os.path.exists(dll) and os.path.exists(a.dump)):
-        print(f"hook audit skipped: needs the dump ({a.dump}) and GameAssembly.dll ({dll or 'no FF6 install found'})")
+    dll, listing = a.dll, a.dump
+    if not (dll and listing):
+        sys.path.insert(1, os.path.join(HERE, "ghidra"))
+        import callers
+        found = callers.paths(a.game, dll=dll)
+        dll, listing = found.dll, listing or found.dump
+    if not (os.path.exists(dll) and os.path.exists(listing)):
+        print(f"hook audit skipped: needs the dump ({listing}) and GameAssembly.dll ({dll})")
         return 0
-    with open(a.dump, encoding="utf-8", errors="replace") as fh:
+    with open(listing, encoding="utf-8", errors="replace") as fh:
         dump = Dump(fh.read())
     with open(dll, "rb") as fh:
         data = fh.read()

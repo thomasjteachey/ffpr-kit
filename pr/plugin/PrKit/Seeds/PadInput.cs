@@ -27,6 +27,7 @@ namespace PrKit.Seeds
             foreach (var name in new[] { "GetKey", "GetKeyDown", "GetKeyUp", "AnyKey", "AnyKeyDown", "AnyKeyUp" })
                 foreach (var m in typeof(InputListener).GetMethods().Where(m => m.Name == name && m.ReturnType == typeof(bool)))
                 {
+                    // hook-audit: nothing in the game calls AnyKeyUp; the family is blocked whole
                     h.Patch(m, prefix: prefix);
                     n++;
                 }

@@ -1408,6 +1408,9 @@ namespace PrKit.Ff6
                 var p = ed?.BattleUnitDataInfo?.Parameter;
                 if (ed == null || p == null || (p.CurrentHP <= 0 && !f.AtZero.ContainsKey(ed.UniqueId))) continue;
                 f.Erased.Add(ed.UniqueId);   // no death script of its own
+                // a boss the PR's battle script ends the fight for (Ultros on the raft): the win check skips him while
+                // he has this condition, and without his script nothing else would end it
+                if (HasCondition(ed, CombatIneffective)) Lift(bm.EventCommand, ed, CombatIneffective);
                 f.Hidden.Remove(f.Slot.TryGetValue(ed.UniqueId, out int s) ? s : -1);
                 Kill(f, ed, why);
                 n++;
