@@ -239,6 +239,10 @@ A few static fields can't name every replacement: an accessory list holds armor 
 
 Three effects of the SNES item record exist nowhere in the remaster: "evade at random" (byte 12 bit 2, only the Beads have it), Reflect at low HP (byte 13 bit 2) and criticals for 28-35 MP (weapon special 15); no item of the original game has the last two. `SnesItemEffects.Apply` plays them for the content ids a mod sets in `RandomEvade`, `LowHpReflect` and `DearCriticals`, which `item_tables.wearers` lists. Call `SnesItemEffects.Update()` every battle frame.
 
+### Statuses at the start of a battle
+
+A mod that gives a status before anyone has acted (`BattleConditionController.InterruptAddCondition` as the battle opens) calls `EarlyStatusEffects.Apply(harmony)` once. When a status's effect starts, FF VI asks whether the last act's effect was cut short, and with no act yet it throws every frame: the battle stands still. Only statuses whose effect colors or shakes the bearer do it, so a test with Slow or Regen doesn't show it.
+
 ### Spells cast from the battle Item list
 
 The SNES lets any item but a consumable cast a spell from the Item list. The remaster's `weapon` and `armor` rows can say that (`trigger_ability_id`, `destroy_rate`), its `item` rows can't, and a Tool or scroll must keep its `item` row for Tools and Throw. `item_identity.usable_twin` adds an armor row with the item's own name, and `BattleItemCasts.Apply(harmony, twins)` offers it in the Item list while the party owns the item. The game casts it and rolls whether it breaks as for any armor. `FixedStatusInfo.UseItem`, the battle's record of what was used up, then gets the item instead of its twin.
