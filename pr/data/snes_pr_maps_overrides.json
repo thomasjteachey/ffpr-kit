@@ -222,10 +222,10 @@
   ],
   "126": [
    {
-    "pr": "Map_20451_2",
+    "pr": "Map_30851_2",
     "dx": 0,
     "dy": 3,
-    "note": "Doma Castle (WoR) east wing: a mod's merchant room, the Remedy chest SNES (55, 5) = PR (55, 8)"
+    "note": "Cyan's dream of Doma Castle, east wing: the Remedy chest SNES (55, 5) = PR (55, 8). No door leads to maps 125/126 from outside: only the dream's own events load them (CB/9514 after the train), and they leave for the castle, map 123. Until 2026-12-26 this named the World of Ruin castle's room, Map_20451_2, which is map 123's"
    }
   ],
   "136": [

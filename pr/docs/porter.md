@@ -531,13 +531,14 @@ Rages: SNES 0x0F4600 (2 attacks per monster) → the monster's
 2026-11-06 (BNW re-port): chests 159 PR chests in 93 map files, 5 of the PR's scripted chests
 filled (the game's own Tag / SetGilTag + "Obtained" line + GetItem, as vanilla's pick-ups),
 6 boxes with BNW's monsters on their box's background. Shops: 82 matched + 10 PR copies;
-SNES shop 86 is new in BNW (vanilla's is unused): a merchant NPC BNW added in Doma Castle (SNES
-map 126, NPC 16, WoR). The PR opens each shop with its own SysCall ("ショップを開く:<town>...",
+SNES shop 86 is new in BNW (vanilla's is unused): a merchant NPC BNW added in Cyan's dream of Doma
+Castle (SNES map 126, NPC 16). The PR opens each shop with its own SysCall ("ショップを開く:<town>...",
 one game method per shop with its group id), so a new shop needs a new NPC and a plugin call.
 
 2026-11-07: the rest. The merchant (tools/port_merchants.py, profile added_merchants; BnwPlugin
-ShopCalls.cs): an NPC copied from South Figaro WoR's shopkeeper, placed by the profile (BNW's
-spot is behind a wall in the PR room), script 9901 = the shopkeeper's script with SysCall
+ShopCalls.cs): an NPC copied from South Figaro WoR's shopkeeper, placed by the profile (behind a
+counter: its cells get the PR's RelayInteraction objects, "counter"; until 2026-12-26 he stood in the
+World of Ruin's castle, on the open side of it), script 9901 = the shopkeeper's script with SysCall
 "BNW:shop <group>", which the plugin answers with the game's Current.OpenShopCommon(group,
 isFirstClock). Every new script must be in its map's entry of the map group's package.json
 (pr_script.list_in_map): a map loads only the scripts listed there (MapModel.GetScript), and
@@ -615,7 +616,7 @@ By kind (rows = script units or entries; a place listed once per unit):
 | Dialogue only | 15 | Narshe, Nikeah, Owzer's, Esper Cave, Kefka's Tower... | ported (DialogText) |
 | Event battles (formations; 4 also flip a battle flag: Phantom Train, Zozo, Cultists' Tower, map 119) | 6 | Narshe, Doma, Phantom Train, Zozo, Cultists' Tower | formations ported (port_events); the battle flags not checked |
 | Julian's Schematics (SNES 55), Kaiser after the 8 dragons (304, the tally), the Sealed Gate's Kefka fight + lines | 4+ | Figaro, Kefka's Tower, Sealed Gate | ported (Julian earlier; Kaiser and the Sealed Gate by bnw-enemy-ai, tools/port_boss_events.py) |
-| Doma's new merchant | 1 | Doma Castle 126 | ported (port_merchants) |
+| The new merchant in Cyan's dream of Doma | 1 | Doma Castle (dream) 126 | ported (port_merchants) |
 | New save points | 22 (11 places) | Figaro Castle 63, Zozo 225, Zone Eater 276, Yeti's Cave 281, Burning Home 351, Cave on the Veldt 353, Cave to the Sealed Gate 384, Cultists' Tower 369, Ancient Castle 408, Kefka's Tower 337, map 414 | ported 9 (bnw-enemy-ai, tools/port_bnw_mechanics.py: the PR's SavePoint + sparkle pair on the room that draws the cell walkable); Figaro 63's room isn't among the PR maps snes_maps pairs with it, map 414 has no PR room |
 | Event rewards changed (items, espers, gil the scripts give) | 18 | Returners' Hideout (Banon's gifts), Narshe Mines, Figaro Castle 58, South Figaro 15, Mobliz (Phunbaba's magicite), Owzer's hidden items (4), Darill's Tomb, Floating Continent, Cave to the Sealed Gate ("ninja stuff"), Cultists' Tower 368, Ancient Castle (Odin/Raiden), Fenrir (398) | ported (bnw-enemy-ai, tools/port_bnw_rewards.py: 15 PR scripts' GetItem/RemoveItem changed, 11 given BNW's new gifts: 5 Dried Meat after Tritoch's flash, Daryl's Soul, Dadaluma's Hell Claw when fed Dried Meat (his battle bit on a PR flag), the Imperial and Celes optimized on the Floating Continent, the party restored before its escape fight, the Veldt cave's Kagenui swap; Odin's statue gives none, the Queen's gives Odin and takes nothing); the blacksmith is bnw-text-ui's, Leo's Crest bnw-scenes' |
 | The auction house gone; its espers sold by "Bob" (gil_remove + esper_add) | 18 removed + 3 added | Jidoor 200 (the auction's NPCs), Dragon's Neck Cabin 186, Coliseum 413, Cultists' Tower 362 | ported (port_bnw_mechanics): BNW's Jidoor has no exit into the auction house (map 198), so the PR's two town maps lose that door; Bob sells Golem and Zoneseek in the Dragon's Neck Cabin (a new script on its old man) and the Coliseum, Alexandr in the Cultists' Tower, BNW's prices and conditions (plugin SysCall "BNW:pay", flags ScenarioFlag4 0-2) |
