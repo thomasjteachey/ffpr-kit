@@ -1261,19 +1261,31 @@ NO_SPRITE = 0     # the SNES sprite of an NPC with no picture (a spot that is ta
 UNSEEN = (NO_SPRITE, 0xFF)
 
 
-def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed={}):
+def left_to_the_game(vanilla, maps, entries, landed={}, must_hear=()):
+    """{map: {(kind, x, y, entry)}}: the triggers the mod left as the original game has them (vanilla: vanilla_triggers)
+    that the remaster can go on answering itself. Not a step trigger of `landed`'s cells, nor an NPC who says a line of
+    must_hear and whom no room of the map has an object for (_answer_untied says what both are)."""
+    tellers, out = {int(k) for k, row in entries.items() if set(row.get("npc_list", ())) & set(must_hear)}, {}
+    for m in {*vanilla, *landed}:
+        tied = {t[3] for r in (maps.get(str(m)) or {}).get("rooms", ()) for t in r.get("triggers", ())}
+        out[m] = {row for row in map(tuple, vanilla.get(m, ()))
+                  if not (row[0] == "tile" and row[1:3] in landed.get(m, ())) and row[3] not in tellers - tied}
+    return out
+
+
+def _answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed={}, must_hear=()):
     """The mod's triggers and NPCs that no PR object stands for, answered by the port itself (FrontEnd.unanswered and
     FrontEnd.answer: step cells, pass doors, stand-ins, gated actors, NPC objects of the port's own); -> a tally. FF V's
     part: the original game's own triggers (vanilla_triggers), the flags an entry's events write, a room's size, the
     party members' sprites (no object: the party's own characters stand for those) and the look of an added NPC.
     flags: the package's native_flags (which of the remaster's story layouts a port can show).
-    landed: {map: {(x, y)}}, step triggers answered whether the mod changed them or not (NativeScripts.landed_on)."""
+    landed: {map: {(x, y)}}, step triggers answered whether the mod changed them or not (NativeScripts.landed_on).
+    must_hear: dialogue lines with a text of the mod's own that a player has to be able to hear: an NPC who says one, and
+    whom no room of the map has an object for, is answered too, though everything but the line is the original game's."""
     from types import SimpleNamespace
     from audit.events import Events
     ev = Events(SimpleNamespace(dl=rom.dl, pkg={"entries": entries}, code=code, events=events, owned=owned))
-    same = {m: {tuple(r) for r in rows} for m, rows in vanilla_triggers(rom, vrom).items()}
-    for m, cells in landed.items():
-        same[m] = {row for row in same.get(m, ()) if row[0] != "tile" or row[1:3] not in cells}
+    same = left_to_the_game(vanilla_triggers(rom, vrom), maps, entries, landed, must_hear)
     met = FE.layouts(flags)
     left = FE.unanswered(maps, owned, entries, same, lambda entry: {b for b, _v in ev.entry_effects(entry).bits}, met)
     sprites = rom.npc_sprites()
@@ -1308,7 +1320,7 @@ def _cond(c):
 
 def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None, parties=None, battle_groups=None,
             pr_ops=None, dialog=None, songs=None, sounds=None, ambience=None, hosts=None, monsters=None,
-            party_of=lambda f: f + 1):
+            party_of=lambda f: f + 1, must_hear=()):
     """The VM package (a dict) for FF V ROM bytes `data`.
     vanilla: RPGe's bytes (owned maps = those the mod changed; own="all" owns every map, a list owns those);
     items: {SNES item id: PR content id}; parties: the PR monster_party ids that exist; battle_groups: {event battle
@@ -1317,7 +1329,8 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff5_song_map.py), ambience: {SNES song: the PR SE its
     ambient channel plays for it}; monsters: {SNES monster: PR monster} (a case that asks what a member caught); hosts: {SNES map: {"room", "dx", "dy"}}, a
     PR room the mod's data gives a map no PR room stands for: the map's talking NPCs that fall inside it and have no PR
-    object get new ones (added_npcs), shown only while the room stands for that map (the package's "added")."""
+    object get new ones (added_npcs), shown only while the room stands for that map (the package's "added");
+    must_hear: lines whose speakers need an object (_answer_untied)."""
     global HOSTS, HOST_SIZE
     HOSTS, HOST_SIZE = {}, {}
     for m, h in (hosts or {}).items():
@@ -1422,7 +1435,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     # the PR scenario flags the remaster's own scripts check for scenes the VM plays (data/snes_native_flags.json)
     flags = native_flags(rom=rom)
     if vrom is not None:
-        tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed))
+        tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed, must_hear))
         tally["people_gone"] = NS.left_behind(rom, vrom, maps, owned)
     tally["room_changes"] = NS.room_changes(rom, maps, owned, entries)
     # warps and PR ops, per command

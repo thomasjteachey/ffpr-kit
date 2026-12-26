@@ -926,7 +926,8 @@ namespace PrKit.Seeds
                 if (i == cursor) GUI.Box(R(rect), C(""), onPages ? sSelDim : sSel);
                 float ix = rx + 12 + row.Indent * 28;
                 if (row.Header) { Label(ix, y, rw - 24, rh, row.Label, sHeader); continue; }
-                Label(ix, y, 560 - row.Indent * 28, rh, row.Label, row.Disabled ? sDim : sText);
+                // a row with no value has the whole line for its words
+                Label(ix, y, (row.Value == "" ? rw - 24 : 560) - row.Indent * 28, rh, row.Label, row.Disabled ? sDim : sText);
                 if (row.Value != "") Label(rx + 420, y, rw - 432, rh, row.Value, row.Disabled ? sDim : sValue);
                 if (Click(rect.x, rect.y, rect.width, rect.height))
                 {

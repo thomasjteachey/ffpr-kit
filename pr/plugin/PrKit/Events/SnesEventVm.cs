@@ -120,6 +120,8 @@ namespace PrKit.Events
         public int[] NpcList = Array.Empty<int>();
         // a mod's own reward command ran, for this slot of its reward table, at this address (a randomizer's checks: PortTrack)
         public Action<int, int> Rewarded;
+        // a dialogue line is shown (its number in the package's Dialog)
+        public Action<int> Said;
         readonly Stack<Frame> stack = new Stack<Frame>();
         readonly HashSet<int> toggledOff = new HashSet<int>();   // objects a "toggle" action hid in this run
         bool dark;                                               // a "fade_toggle" faded the screen out
@@ -712,8 +714,7 @@ namespace PrKit.Events
             switch (ins.Prim)
             {
                 case "message":
-                    LastDialog = ins.Arg("dlg") & d.DialogMask;
-                    Trace.Add("line", LastDialog.ToString());
+                    Told(ins.Arg("dlg"));
                     break;
                 case "item": Trace.Add("item", (ins.Name.EndsWith("remove") ? "-" : "+") + ins.Arg("item")); break;
                 case "gil": Trace.Add("gil", (ins.Name.EndsWith("remove") ? "-" : "+") + ins.Arg("gil")); break;
@@ -752,11 +753,17 @@ namespace PrKit.Events
             else After(ins, null);
         }
 
-        // a line by a command that isn't a message's own
-        void Say(SnesEventInstr ins, int line)
+        void Told(int line)
         {
             LastDialog = line & Dialect.DialogMask;
             Trace.Add("line", LastDialog.ToString());
+            Said?.Invoke(LastDialog);
+        }
+
+        // a line by a command that isn't a message's own
+        void Say(SnesEventInstr ins, int line)
+        {
+            Told(line);
             ins.Args["dlg"] = line;
             ins.Prim = "message";
             Host.Run(this, ins);

@@ -10,12 +10,16 @@ namespace PrKit.Events
     // A port's Track pages (a randomizer's tracker in the field menu: a mod shows them, e.g. FieldMenuEntry +
     // SeedScreen.ShowPages): read from track.json beside the port's event package (the porter's write_track), shown as
     // the game is now.
-    //  Progress   counts: checks taken, key items, jobs
+    //  Progress   counts: checks taken and in reach, key items, jobs
+    //  In Reach   the checks left that the mod's rules say can be had now
     //  Key Items  each key item (dim once owned) and the places whose locks it opens
-    //  Worlds     each world map, "here" on it, the key items that bring its vehicles
-    //  Checks     each reward place by its neutral name; what the seed put there only once it is taken (dim then)
-    // The data and the rules are PortChecks' (Name, Taken, MayShowReward). This class reads the file, asks the game, and
-    // keeps the game's record beside its saves: the reward slots the event VM gave (SnesEventRunner.Run hands it Give).
+    //  Worlds     each world map, "here" on it, open or what opens it, the key items that bring its vehicles
+    //  Checks     each reward place by its neutral name: in reach or what it needs, and what the seed put there only once
+    //             it is taken (dim then)
+    //  Hints      what the people who tell where rewards are have told the player so far (a seed with hints only)
+    // The data and the rules are PortChecks' (Name, Taken, WayTo, MayShowReward). This class reads the file, asks the game, and
+    // keeps the game's record beside its saves: the reward slots the event VM gave and the hints it showed
+    // (SnesEventRunner.Run hands it Give and Hear).
     public static class PortTrack
     {
         public const string File = "track.json";
@@ -32,6 +36,8 @@ namespace PrKit.Events
 
         // a check was just taken (a stream tracker's or a multiworld's cue)
         public static event Action<PortChecks.Check> CheckTaken;
+        // a hint was just heard for the first time in this game
+        public static event Action<PortChecks.Hint> HintHeard;
 
         // track.json from the hosted port's folder (again when the port changed: another seed is written to the same file)
         public static bool Load()
@@ -54,6 +60,7 @@ namespace PrKit.Events
             Data.Record = record;
             Data.Bit = b => SnesEventRunner.State?.Bit(b) ?? false;
             Data.Flag = Opened;
+            Data.Holds = HeldNow;
             Data.TextOf = Text;
             return KeyItems.Count + Checks.Count > 0;
         }
@@ -72,6 +79,15 @@ namespace PrKit.Events
             if (Data.Give(slot, at) is { } c)
                 try { CheckTaken?.Invoke(c); }
                 catch (Exception e) { Hooks.WarnOnce("track-check-taken", e); }
+        }
+
+        // the event VM shows this dialogue line
+        public static void Hear(int line)
+        {
+            Load();
+            if (Data.Hear(line) is { } h)
+                try { HintHeard?.Invoke(h); }
+                catch (Exception e) { Hooks.WarnOnce("track-hint-heard", e); }
         }
 
         // --- the game as it is now ---------------------------------------------------------------------------
@@ -98,6 +114,17 @@ namespace PrKit.Events
         // the party has the content, whatever its kind: an item held or worn, a spell or ability known (PartyContent)
         public static bool Owned(int content) => content >= 0 && PartyContent.Has(content);
 
+        // Owned, asked of the game four times a second at most: the pages' rows are read every frame, and each check asks
+        // for the key items it takes
+        static readonly Dictionary<int, bool> held = new Dictionary<int, bool>();
+        static long heldUntil;
+        static bool HeldNow(int content)
+        {
+            long now = Environment.TickCount64;
+            if (now >= heldUntil) { held.Clear(); heldUntil = now + 250; }
+            return held.TryGetValue(content, out bool has) ? has : held[content] = Owned(content);
+        }
+
         static int CurrentMap()
         {
             try { return UserDataManager.Instance()?.CurrentMapId ?? -1; }
@@ -115,11 +142,14 @@ namespace PrKit.Events
             int taken = Checks.Count(c => Data.Taken(c) == true), untold = Checks.Count(c => Data.Taken(c) == null);
             rows.Add(Line("Checks taken", $"{taken} / {Checks.Count}", false, untold == 0 ? "" :
                          $"{untold} more may be taken: this save is older than Track's record of them."));
-            rows.Add(Line("Key items", $"{KeyItems.Count(k => Owned(k.Content))} / {KeyItems.Count}", false));
+            var ways = Checks.Where(c => Data.Taken(c) != true).Select(c => Data.WayTo(c).Reach).ToList();
+            rows.Add(Line("Checks in reach now", ways.Count(w => w == Reach.Open).ToString(), false,
+                         $"{ways.Count(w => w == Reach.Blocked)} need something more, and for {ways.Count(w => w == Reach.Unknown)} the seed's rules don't tell."));
+            rows.Add(Line("Key items", $"{KeyItems.Count(Data.Has)} / {KeyItems.Count}", false));
             int jobs = 0;
             try { jobs = UserDataManager.Instance()?.ReleasedJobs?.Count ?? 0; } catch (Exception) { }
             rows.Add(Line("Jobs released", jobs.ToString(), false));
-            int locks = KeyItems.Sum(k => k.Locks.Count), open = KeyItems.Where(k => Owned(k.Content)).Sum(k => k.Locks.Count);
+            int locks = KeyItems.Sum(k => k.Locks.Count), open = KeyItems.Where(Data.Has).Sum(k => k.Locks.Count);
             rows.Add(Line("Locks opened", $"{open} / {locks}", false));
             return rows;
         }
@@ -129,7 +159,7 @@ namespace PrKit.Events
             var rows = new List<TrackRow>();
             foreach (var k in KeyItems)
             {
-                bool owned = Owned(k.Content);
+                bool owned = Data.Has(k);
                 var locks = string.Join(", ", k.Locks.Select(l => Text(l.Key, l.Text)).Where(s => s != "").Distinct());
                 rows.Add(Line(Text(k.Key, k.Text), owned ? "owned" + (locks != "" ? ": " + locks : "") : locks, owned,
                              locks != "" ? "Opens: " + locks : "Opens no lock on its own."));
@@ -143,24 +173,29 @@ namespace PrKit.Events
             int here = CurrentMap();
             foreach (var w in Worlds)
             {
-                var value = (w.PrMap >= 0 && w.PrMap == here ? "you are here" : "") +
-                            (w.KeyItems.Count > 0 ? (here == w.PrMap ? "; " : "") + "vehicles: " + string.Join(", ", w.KeyItems) : "");
-                rows.Add(Line(w.Name, value, false));
+                var say = new List<string>();
+                if (w.PrMap >= 0 && w.PrMap == here) say.Add("you are here");
+                if (!Data.IsOpen(w)) say.Add("shut");
+                if (w.KeyItems.Count > 0) say.Add("vehicles: " + string.Join(", ", w.KeyItems));
+                rows.Add(Line(w.Name, string.Join("; ", say), !Data.IsOpen(w), Data.IsOpen(w) ? "" : Data.WorldHelp(w)));
             }
             return rows;
         }
 
-        // Progress, Key Items, Worlds, Checks; a mod adds its own (its seed) after
+        // Progress, In Reach, Key Items, Worlds, Checks, and Hints when the seed has any; a mod adds its own (its seed) after
         public static List<Page> Pages()
         {
             Load();
-            return new List<Page>
+            var pages = new List<Page>
             {
                 new Page { Title = "Progress", Rows = ProgressRows },
+                new Page { Title = "In Reach", Rows = () => Data.ReachRows() },
                 new Page { Title = "Key Items", Rows = KeyItemRows },
                 new Page { Title = "Worlds", Rows = WorldRows },
                 new Page { Title = "Checks", Rows = () => Data.CheckRows() },
             };
+            if (Data.Hints.Count > 0) pages.Add(new Page { Title = "Hints", Rows = () => Data.HintRows() });
+            return pages;
         }
     }
 }
