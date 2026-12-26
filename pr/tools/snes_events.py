@@ -354,10 +354,12 @@ class Tables:
 
 
 class Rom:
-    def __init__(self, path, dialect, tables=None, name=None):
+    def __init__(self, path, dialect, tables=None, name=None, data=None):
+        """data: the ROM's bytes, for a mod whose profile holds a rebuilt image under its ROM's path (ff6snes.MEMORY)
+        while its events are read from the ROM as it is."""
         self.path, self.name = path, name or dialect.name
         import ff6snes   # a ROM held in memory (a ROM-free generator's output), a ROM-free output file, or the file
-        self.data = ff6snes.rom_bytes(path)
+        self.data = ff6snes.rom_bytes(path) if data is None else data
         self.dialect, self.tables = dialect, tables or Tables()
         self.size = len(self.data)
         self.dialog_choices = None      # dialogue number -> choice count (set by load())

@@ -241,9 +241,9 @@ def baseline_image(van, slots):
         for k in range(1, 9):
             a = SHOPS + 9 * sh + k
             img[a] = ren(img[a])
-    for base, size, count, fields in ((MONSTER_ITEMS[0], 4, 384, range(4)), (CHAR_INIT[0], 22, 64, range(15, 21)),
-                                      (MORPH_SETS[0], 4, 26, range(4))):
-        for i in range(count):
+    for base, size, rows, fields in ((MONSTER_ITEMS[0], 4, 384, range(4)), (CHAR_INIT[0], 22, 64, range(15, 21)),
+                                     (MORPH_SETS[0], 4, 26, range(4))):
+        for i in range(rows):
             for k in fields:
                 img[base + size * i + k] = ren(img[base + size * i + k])
     ptr = [int.from_bytes(img[CHEST_PTRS + 2 * m:CHEST_PTRS + 2 * m + 2], "little") for m in range(CHEST_MAPS + 1)]
