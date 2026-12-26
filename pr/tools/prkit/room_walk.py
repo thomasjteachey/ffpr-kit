@@ -23,7 +23,7 @@ BLOCKED = {0: frozenset(), 1: _ALL,
            6: frozenset(), 7: frozenset(),
            8: frozenset(((1, 1),)), 9: frozenset(((0, 1),)), 10: frozenset(((0, 0),)), 11: frozenset(((1, 0),)),
            12: frozenset(), 13: frozenset()}
-POINT_IN, GOTO_MAP, TO_LAYER = 0, 3, 4
+POINT_IN, GOTO_MAP, TO_LAYER, MAP_RANGE = 0, 3, 4, 27
 
 
 def props(obj):
@@ -103,6 +103,16 @@ class Room:
 
     def of_type(self, kind):
         return [(n, o, p) for n, o, p in self.objects if p.get("object_type") == kind]
+
+    def in_game(self, x, y):
+        """A cell as the running game counts it: from the corner of the part of the map it shows (MapRange), not from
+        the map's own. A tool that puts the party on a cell, or reads where it stands, needs this one."""
+        for _, o, _ in self.of_type(MAP_RANGE):
+            shown = cells(o)
+            (left, top), (right, bottom) = min(shown), max(shown)
+            if left <= x <= right and top <= y <= bottom:
+                return x - left, y - top
+        return x, y
 
 
 def cells(obj):
