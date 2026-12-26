@@ -6,6 +6,7 @@ namespace PrKit
     {
         partial void RegisterGameAi() => Ff6.SnesAiPortFf6.Register();
         partial void RegisterGameEngine() => Ff6.SnesEngineFf6.Register();
+        partial void RegisterGameRewards() => PortRewards.Install = (harmony, mod) => Ff6.SnesBattleRewards.Apply(harmony, mod);
     }
 }
 #endif

@@ -74,6 +74,12 @@ class SnesPort:
     # the game's SNES ATB on the PR's battle system (kit PrKit/Ff5/OriginalAtb: "snes" on, "pr" off), or None for a
     # game the kit has none for; written to combat.json as "atb" (a seed option can still switch it)
     snes_atb = None
+    # more of combat.json: what the port asks of the kit's battle rules beside those two, by the kit feature that reads
+    # it (kit CombatRules.PortSetting). A randomizer's seed sets these from its options:
+    #   "rewards": {"experience": {"times", "max"}, "ability_points": {"times", "max"}}   PrKit/PortRewards
+    #   "encounters": "every_step"                                                         PrKit/PortEncounters
+    #   "battle_speed": 0-4 (the Config menu's, 0 slowest), for a new game                 PrKit/Events/PortStart
+    combat_settings = None
 
 
     ADDED_POINT_ENTITY_FIRST = 9500   # entity ids of the arrival points a port adds to a room (point id added)
@@ -171,7 +177,9 @@ class SnesPort:
         that PR map and arrival point instead of the PR's opening (the kit's PortStart runs the start event there).
         start["gil"], when the game's module gives it: the gil the SNES game holds before that event runs. The PR's
         own INIT_GIL can stand for a grant its opening no longer makes as an event (FF V: 500, the SNES intro's), and
-        the mod's start event makes its own grant, so a port that kept the PR's figure started with both."""
+        the mod's start event makes its own grant, so a port that kept the PR's figure started with both.
+        start["items"], likewise: [(PR content, count)] the SNES game holds before the event (FF V: none; the PR's rows
+        hand out a Memento and three Potions on top of the three the event gives)."""
         t = self.mm.table("initialize_data")
         keys = {r["key_name"]: i for i, r in t.rows.items()}
         rows = [("INT_START_MAP_ID", start["map"]), ("INT_MAP_POINTIN", start["point"])]
@@ -181,6 +189,28 @@ class SnesPort:
             if key not in keys:
                 raise KeyError(f"initialize_data has no {key}")
             t.set(keys[key], "value1", value)
+        if start.get("items") is not None:
+            self.set_start_items(t, keys, list(start["items"]))
+
+    START_ITEMS = 5         # initialize_data's INIT_ITEM_1..5 (value1 the content, value2 the count)
+
+    def set_start_items(self, t, keys, items):
+        if len(items) > self.START_ITEMS:
+            raise ValueError(f"{len(items)} starting items: initialize_data has room for {self.START_ITEMS}")
+        for n in range(1, self.START_ITEMS + 1):
+            key = f"INIT_ITEM_{n}"
+            if n <= len(items):
+                content, count = items[n - 1]
+                row = keys.get(key)
+                if row is None:
+                    t.add({"key_name": key, "value1": content, "value2": count})
+                else:
+                    t.set(row, "value1", content)
+                    t.set(row, "value2", count)
+            elif key in keys:
+                # the game looks each row up by its key and skips one it doesn't find; a row can't be taken out of
+                # the game's own table, only changed
+                t.set(keys[key], "key_name", key + "_UNUSED")
 
     # --- items that run an event ------------------------------------------------------------------
     ITEM_EVENT = "KIT:item_event"         # the kit's SysCall (PrKit/Events/ItemEvents.cs)
@@ -226,12 +256,16 @@ class SnesPort:
         """combat.json beside the port's data: the default the kit's CombatRules reads."""
         os.makedirs(self.out, exist_ok=True)
         with open(os.path.join(self.out, "combat.json"), "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"rules": self.combat_rules, **({"atb": self.snes_atb} if self.snes_atb else {})}, f)
+            json.dump({"rules": self.combat_rules, **({"atb": self.snes_atb} if self.snes_atb else {}),
+                       **(self.combat_settings or {})}, f)
             f.write("\n")
         self.report["combat_rules"] = self.combat_rules
         if self.snes_atb:
             self.report["atb"] = self.snes_atb
-        self.log(f"combat rules: {self.combat_rules}" + (f", ATB: {self.snes_atb}" if self.snes_atb else "") + " (combat.json)")
+        if self.combat_settings:
+            self.report["combat_settings"] = self.combat_settings
+        self.log(f"combat rules: {self.combat_rules}" + (f", ATB: {self.snes_atb}" if self.snes_atb else "") +
+                 (f", {json.dumps(self.combat_settings)}" if self.combat_settings else "") + " (combat.json)")
 
     def write_report(self):
         path = os.path.join(PR_ROOT, "build", "port_checks", f"{self.name}_{self.game}_port.json")

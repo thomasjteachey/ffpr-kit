@@ -10,6 +10,9 @@ from collections import namedtuple
 from functools import lru_cache
 
 Cmd = namedtuple("Cmd", "event pos op args")
+# primitives that do nothing by themselves: the package has the command's PR ops, or it is skipped
+NO_ARRIVAL = "warp with no PR arrival"
+OWN_WORK = ("unsupported", "offer", "name_check", "vehicle", "tint")
 SIZES = {"b": 1, "w": 2, "e": 2, "a": 3}
 
 
@@ -22,13 +25,22 @@ def _kit():
     return EV
 
 
+def answered(seed, room):
+    """[(kind, x, y, entry)] of one PR room row of the package: every SNES trigger and NPC the router answers there,
+    through a PR object tied to it ("triggers") that can be on the field in this port, or by the party's cell ("steps":
+    a step trigger no object stands for)."""
+    return [(t[0], t[1], t[2], t[3]) for t in room.get("triggers", []) if True in seed.met(room["name"], t[6])] + \
+           [("tile", s[0], s[1], s[2]) for s in room.get("steps", [])]
+
+
 class Effects:
     """What an event (with the events it calls) does, as far as a static read tells."""
 
     def __init__(self):
         self.rewards, self.battles, self.warps, self.lines = [], [], [], []
         self.bits, self.shops, self.party, self.items, self.vehicles = [], [], [], [], []
-        self.unsupported = []       # (op name, pos): commands the host has no primitive or PR op for
+        self.unsupported = []       # (op name, pos): commands the host has no primitive or PR op for, and no reason
+        self.limits = []            # (op name, pos): the same, with the reason in the dialect's row ("limit")
         self.pr_ops = []            # the PR commands the port gave its commands
         self.events = set()
 
@@ -91,7 +103,9 @@ class Events:
             v = int.from_bytes(raw[here:here + size], "little")
             if "mask" in opts:
                 v &= opts["mask"]
-            return (v >> opts.get("shift", 0)) * opts.get("mul", 1) + opts.get("add", 0)
+            bit, factor = opts.get("mul_if", (0, 1))
+            mul = factor if int.from_bytes(raw[here:here + size], "little") & bit else opts.get("mul", 1)
+            return (v >> opts.get("shift", 0)) * mul + opts.get("add", 0)
         return None
 
     @lru_cache(maxsize=None)
@@ -102,6 +116,16 @@ class Events:
         code = self.seed.code
         return tuple(Cmd(e, pos, op, bytes(code[pos + 1:pos + n]))
                      for pos, op, n in self.EV.walk(code, self.seed.events[e], self.dl) if n)
+
+    def prim(self, c):
+        """What a command does, by its dialect's word for it."""
+        return (self.ops.get(c.op) or {}).get("prim")
+
+    def warp(self, c):
+        """(SNES map, x, y) a warp lands on: by the game's own reader where it has one (a world map's cell can take bits
+        that name a facing elsewhere)."""
+        at = getattr(self.EV, "warp_at", None)
+        return at and at(bytes((c.op,)) + c.args, 0, c.op, 1 + len(c.args)) or tuple(self.arg(c, k) for k in ("map", "x", "y"))
 
     def _is(self, c, prim=None, name=None):
         row = self.ops.get(c.op) or {}
@@ -116,7 +140,8 @@ class Events:
             if x in seen or not 0 < x < len(self.seed.events):
                 continue
             seen.add(x)
-            todo.extend(self.arg(c, "event") or 0 for c in self.cmds(x) if self._is(c, "call"))
+            # (a call, or a command whose event starts later by itself: a timer's)
+            todo.extend(self.arg(c, "event") or 0 for c in self.cmds(x))
         return frozenset(seen)
 
     @lru_cache(maxsize=None)
@@ -149,11 +174,18 @@ class Events:
                     out.vehicles.append(name)
                 if str(c.pos) in pr_ops:
                     out.pr_ops.append((c.pos, pr_ops[str(c.pos)]))
-                elif prim == "unsupported" and str(c.pos) not in bit_cases:
+                elif row.get("limit") and not any(self.arg(c, k) in v for k, v in row.get("limit_but", {}).items()):
+                    out.limits.append((name, c.pos))
+                elif prim in OWN_WORK and str(c.pos) not in bit_cases:
                     out.unsupported.append((name, c.pos))
                 if prim == "warp" and str(c.pos) not in warps:
-                    out.unsupported.append(("warp with no PR arrival", c.pos))
+                    out.unsupported.append((NO_ARRIVAL, c.pos))
         return out
+
+    def by_chance(self, e):
+        """Whether event e, or one it calls, goes one way or another by a random draw."""
+        return any((self.ops.get(c.op) or {}).get("prim") in ("random_skip", "random_jump")
+                   for x in self.calls(e) for c in self.cmds(x))
 
     def bytes_of(self, e):
         """Event e's own bytes in the package's code."""
@@ -183,6 +215,19 @@ class Events:
                 flat(conds)
         return frozenset(out)
 
+    @lru_cache(maxsize=None)
+    def written_bits(self):
+        """The flags that can be set at all: a new game's own (the package's init_bits) and those an event sets; None
+        when the package doesn't say what a new game starts with."""
+        init = self.seed.pkg.get("init_bits")
+        if not init:
+            return None
+        raw = bytes.fromhex(init["hex"])
+        out = {init["first"] + 8 * i + b for i, v in enumerate(raw) for b in range(8) if v >> b & 1}
+        for e in range(1, len(self.seed.events)):
+            out |= {b for b, v in self.effects(e).bits if v}
+        return frozenset(out)
+
     def entry_events(self, entry):
         """The events an entry's cases can run."""
         return [ev for _conds, ev in (self.entries.get(str(entry)) or {}).get("cases", []) if isinstance(ev, int) and ev > 0]
@@ -208,7 +253,7 @@ class Events:
             if int(m) not in self.seed.owned:
                 continue
             for r in d.get("rooms", []):
-                for kind, x, y, entry, *_rest in r.get("triggers", []):
+                for kind, x, y, entry in answered(self.seed, r):
                     out.setdefault(entry, []).append(f"{kind} ({x},{y}) of SNES map {m} in {r['name']}")
         for cid, it in (self.seed.pkg.get("item_events") or {}).items():
             out.setdefault(it["entry"], []).append(f"item content {cid}")

@@ -168,6 +168,7 @@ namespace PrKit
         // what one game's build adds to the port hosts: that game's folder fills these in (Ff4, Ff5, Ff6: PortHosts.cs)
         partial void RegisterGameAi();
         partial void RegisterGameEngine();
+        partial void RegisterGameRewards();     // PortRewards.Install
         partial void StartGameHosts();
 
         // the kit's port hosts, only when an installed mod's data has a port package (PortData): off for every other plugin
@@ -198,6 +199,7 @@ namespace PrKit
             try { Engine.SnesEnginePort.Start(Harmony); }
             catch (Exception e) { Kit.Error($"[snesengine] host: {e}"); }
             StartGameHosts();
+            StartPortRules();
             return error;
         }
 
@@ -230,6 +232,19 @@ namespace PrKit
             }
             catch (Exception e) { Kit.Error($"[snesengine] host: {e}"); }
             StartGameHosts();
+            StartPortRules();
+        }
+
+        // the battle rules a port may ask for in its combat.json, each only when it does (PortRule)
+        void StartPortRules()
+        {
+            try
+            {
+                RegisterGameRewards();
+                PortRewards.Start(Harmony);
+                PortEncounters.Start(Harmony);
+            }
+            catch (Exception e) { Kit.Error($"[port] rules: {e}"); }
         }
 #endif
 
@@ -268,6 +283,8 @@ namespace PrKit
         {
             try { BugReport.OnGUI(); }
             catch (Exception e) { Hooks.WarnOnce("bug report gui", e); }
+            try { FieldTimers.OnGUI(); }
+            catch (Exception e) { Hooks.WarnOnce("field timers gui", e); }
             foreach (var f in features)
             {
                 if (!f.Enabled) continue;

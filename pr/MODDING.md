@@ -445,7 +445,7 @@ port gets it):
   inns.
 - The case word (1A0-1AF, later on 2026-12-09, was T-Edition's dialect): a call to the ROM's facing
   routine (found by its bytes, `facing_routines`) and tests of 1B0-1B3 → `BranchByPlayerDirection`;
-  the party loads (DE-E4) → `BranchByCharacter` / `BranchByLeader`; word set/add/sub/compare on the
+  the party loads (DE-E4) and the roster bits (2E0 + c recruited, 2F0 + c available) → `BranchByCharacter` / `BranchByLeader`; word set/add/sub/compare on the
   shared counters (`WORD_VARIABLES`) → `Calc` / `Branch` on their ScenarioVariable; BE switches after
   either. 1B5 (cleared by the map load; scenes guard a once-a-visit run with it) reads as clear, like
   the other walk-in bits (`STATIC_ENGINE_BITS`, a review note: the PR entity may run again in the
@@ -465,6 +465,20 @@ port gets it):
   the plugin calls `FieldTimers.Update()` each frame and `FieldTimers.OnGUI()` (the countdown).
   T-Edition uses it since 2026-12-09 (TedTimers.cs removed): its translator writes the `KIT:` calls, and
   TedPlugin still sends `TED:timer_start/_reset/_left` from older builds to the same timers.
+- Conditions (2026-12-24): C0-C7 jump when any of their terms holds, C8-CF when all of them do (`snes_events.matches_any`;
+  the engine's C0/B2C8 and C0/B32D). The kit had them the other way round, and guards of two or more terms with it.
+- Who is in the parties (2026-12-24): a run of 3F, and 3C → `SysCall "KIT:party <PR character>:<party> ..."` /
+  `"KIT:party_order ..."` (`party_command`). `PrKit/Ff6/FieldParty.cs` answers them: `FieldParty.EnableEventCommands(harmony,
+  active)`. The active party never empties, also across a warp: the old members stay until the first new one arrives.
+  Harness: `kitparty [<character>:<party> ...]`. `PrKit/Ff6/EventCommands.cs` turns on every `KIT:` command of FF VI's
+  translated events in one call.
+- An actor the room hasn't loaded (2026-12-24, FF IV, V, VI): `PrKit/Events/MissingActors.cs`, `MissingActors.Enable(harmony,
+  active)`. The PR's script waits for good on a puppet whose entity isn't there; it is left out instead.
+- Story bits no walked event sets (or none clears) have one value for the whole game (`Program.constant_bit`), so a test of
+  one is decided when the scene is translated.
+- Poses, speeds, diagonals, jumps, sounds that loop, volumes, statuses and HP per character, the mosaic, battle bits
+  nothing tests: translated (2026-12-24). A command the PR has no form for keeps its stub with the reason
+  (`NO_PR_FORM`, and `left(ins, why)` at the place that decides).
 - A mod's dialogue: `index_dialog_hook(<port_checks>/<Mod>_dialogue.json)` gives its own dialogues'
   keys and choice keys, and the PR's keys for a dialogue the index doesn't list (the porter wrote the
   mod's text onto the PR's own lines).
@@ -934,7 +948,9 @@ writer.monster_rows)` (monster.csv / monster_asset.csv). `apply_table(rgba, {rgb
 **3. Serve, live** (`PrKit/ArtSwap.cs`): `ArtSwap.Install(harmony)` once, `ArtSwap.Load(folder)` whenever the
 art changes (a seed applied, a costume put on; null: none). `art.json`: `sprites` {address: {png, rect
 (top-down px), pivot, ppu, border, preload}} (in ResourceManager's completeAssetDic when the game checks the
-address, or at Load for ones it already holds; the game's own put back when no longer served), `atlases`
+address or goes through its group's keys, as a battle does for a character's frames, or at Load for ones it already
+holds; the game's own put back when no longer served; a rect of a bigger PNG gets a texture of its own, since the
+battle's renderer draws a sprite's whole texture), `atlases`
 {atlas name: {frame: ...}} (a field SpriteAtlas: GetSprite/GetSprites/spriteCount answer from it; characters
 already on the map change when it reloads) and `keys` {group: {key: address}} the game lacks (added to
 AssetBundlePathMatch, as Magicite adds its own). Its CheckCompleteAsset postfix runs after Magicite's.
@@ -1024,6 +1040,19 @@ by (tile camera - field camera), and the PR's tile/water meshes get `forceRender
 No ROM: `snes_art/maps.bin` (SnesArt.Tests writes it beside the sprites; gzip of the decoded inputs, each shared
 graphics block once: ~1 MB) gives the same maps, checked against the same fingerprint. Not done: tile and palette
 animation, the SNES's event tile edits (doors, entrance changes), BG3, the world maps (Mode 7).
+
+### A battle effect's look, a battle entry, a Rage's weapon (`PrKit/EffectLooks.cs`, `PrKit/Ff6`)
+
+- **Effect looks** (FF IV, V, VI: `EffectLooks.Install(harmony, looks, pngFolder)`): a battle_effect_asset row drawn
+  another way. The mod's data names the effect's particle layers and gives each a colour, a size, a PNG or `hide`, and
+  can add layers of another effect. Timing, place and sound stay the game's, and rows that share the prefab keep
+  their look. Harness: `effectlooks` lists the layers of the last effect built.
+- **SNES battle animations** (FF VI: `tools/ff6_battle_anim.py`): `BattleAnims(rom).sprites(animation, palette)` cuts an
+  animation's sprites out of a ROM (for those PNGs), `.entries(slots)` reads the table of battle-start motions.
+- **Battle entries** (FF VI: `BattleEntryMotions.Apply(harmony, whose, active)`): a character comes into battle with
+  another's motion; `whose(character status id)` says with which.
+- **Rage with the weapon in hand** (FF VI: `RageOwnWeapon.Apply(harmony, active)`): the game gives a raging fighter the
+  raged monster's weapon and motion; with this they keep the look, sound, motion and hit of the one they hold.
 
 ### SNES music player: a mod's SNES songs in place of the game's tracks (`PrKit/Snes`, `tools/snes_songs.py`)
 
@@ -1293,7 +1322,9 @@ The ring, the CSV and the zip's file plan are tested offline (`PrKit.Tests`: `Le
 - Screenshots, still headless: `kit.py run <game> --harness --graphics` (BNW: `probe_headless.ps1
   -Graphics`) keeps a graphics device with no window; `shot <file.png> [width [height]] [layers]`
   draws the frame from the game's cameras (a windowless run draws nothing by itself) and writes a
-  PNG, `layers` each off-screen layer too (field, UI); `shotinfo` lists the cameras and canvases.
+  PNG, `layers` each off-screen layer too (field, UI); `shotinfo` lists the cameras and canvases. Something quick (a
+  casting motion, a battle entry): `film <count> <every> <sheet.png> [width] [when <regex>]` puts a picture each few
+  frames on one sheet, starting at the battle log line that matches; `film` alone says when it's written.
   A mod adds its own: `Harness.Register("jobs", args => "...", "jobs: each character's job")`; a
   handler that returns null is called again each frame until it answers (waiting for a battle, a map).
 - Story-state fixtures (FF6, 2026-11-28: `tools/story_layers.py`, `PrKit/Ff6/HarnessStory.cs`): a scene past

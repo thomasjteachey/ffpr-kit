@@ -104,7 +104,7 @@ def hooks(mod_data, van_data, banks, tables=(), mapper=None):
 def load_classes(path):
     """A mod's classification file: {"mod", "match": [globs of port/mod names], "hooks": {address: row}} where a row
     is {"status": "ported", "by": "<port file>#<json key>" (or a list; the port must ship a non-empty value),
-    "what"} or {"status": "not ported", "what", "reason"}."""
+    "what", "proof" (what showed it works, if anything did)} or {"status": "not ported", "what", "reason"}."""
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
