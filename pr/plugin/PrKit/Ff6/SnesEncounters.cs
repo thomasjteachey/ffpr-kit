@@ -330,9 +330,9 @@ namespace PrKit.Ff6
                 step.World = g;
                 step.Zone = zone;
                 LastStep = step;
-                int wc = Mod?.RateCode(step) ?? 0;
-                where = $"map {mapId} zone {zone} set {step.Set} ground {step.Foot} code {wc}{relics}";
-                return R.Rate(true, wc, bangle, moogle);
+                int rateCode = Mod?.RateCode(step) ?? 0;
+                where = $"map {mapId} zone {zone} set {step.Set} ground {step.Foot} code {rateCode}{relics}";
+                return R.Rate(true, rateCode, bangle, moogle);
             }
             LastStep = step;
             int code = Mod?.RateCode(step) ?? 0;
