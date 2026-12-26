@@ -609,7 +609,7 @@ namespace PrKit.Events
                         return false;
                     default:
                         // back on the field and its scripts settled
-                        if (Object.FindObjectOfType<FieldMap>()?.fieldController == null || MapScripts.Busy) return frame > 1800;
+                        if (FieldMaps.Controller == null || MapScripts.Busy) return frame > 1800;
                         w.Value = lost ? 1 : 0;
                         return true;
                 }
@@ -639,7 +639,7 @@ namespace PrKit.Events
                 if (name == "facing")
                 {
                     if (WalkFacing >= 0) return WalkFacing;     // a walker case says which way the party faces
-                    var pl = Object.FindObjectOfType<FieldMap>()?.fieldController?.player;
+                    var pl = FieldMaps.Controller?.player;
                     if (pl == null) return null;
                     var v = pl.GetNormalizedDirectionVector();
                     if (Mathf.Abs(v.x) > Mathf.Abs(v.y)) return v.x > 0 ? 1 : 3;
@@ -647,7 +647,7 @@ namespace PrKit.Events
                 }
                 if (name == "riding")
                 {
-                    var fc = Object.FindObjectOfType<FieldMap>()?.fieldController;
+                    var fc = FieldMaps.Controller;
                     if (fc?.player == null) return null;
                     // the controller's current transportation stays the last one ridden: the player's move state says
                     // whether it is ridden now
