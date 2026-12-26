@@ -1528,6 +1528,11 @@ def _main(profile):
     if encounters.map_rows:   # rooms where the mod adds random battles: their map.csv rows hold the set given them
         import snes_rooms
         snes_rooms.add_rows(OUT, "map", list(encounters.map_rows.values()))
+    # opt-in, after the chests' and merchants' entity files and the encounters' map rows: exits and event
+    # tiles the mod deleted or rewired, its Warp maps (profile dropped_exits / dropped_triggers /
+    # retargeted_exits / warp_flags; tools/port_exits.py)
+    import port_exits
+    port_exits.port(OUT, log, profile)
     import port_monster_ext   # monsters/formations past the US tables (a profile's grown ones: a mod); else nothing
     for name, ids in port_monster_ext.port(van, mod, tables, encounters, messages, OUT, log, profile).items():
         changed.setdefault(name, set()).update(ids)
