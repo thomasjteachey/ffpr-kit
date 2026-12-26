@@ -12,6 +12,9 @@ A script (sc_*.json) is a list of commands ("Mnemonics") with labels; jumps name
 Everything else is an effect, kept as (command, integer operands, text operands). The walk is over-approximate on
 purpose: it follows every way a script can go that the flags don't rule out, so "can't" is a sure answer and "can" may
 need the story state it doesn't model (party, items, the player's choice).
+
+    python -m audit.prscript weights ff5 [extract]      (from tools/) -> data/ff5_script_weights.json: {script: "reward" | "scene"},
+                                              every script of the game's that a port may have to keep from starting
 """
 import os
 from functools import lru_cache
@@ -111,6 +114,63 @@ class Result:
 
     def lines(self):
         return len(self.of(*LINES))
+
+
+SCENE_LINES = 4       # lines: from here a script that sets story flags is a scene, not a remark
+
+
+def weight(r):
+    """What a script would do to a player who meets it by surprise: "reward" (it gives or takes something, changes the
+    party or starts a fight), "scene" (it plays a scene and marks it seen), "remark" (a line or a flag), or None (a
+    door, a switch's animation, nothing). r: a Result, or None."""
+    if r is None or not (r.progress() or r.shows()):
+        return None
+    if r.heavy():
+        return "reward"
+    if r.lines() >= SCENE_LINES and r.sets():
+        return "scene"
+    return "remark" if r.lines() or r.sets() else None
+
+
+# commands of a script that only shows the room change: objects hide, slide or play an animation, flags remember it
+SHOWS = {"Nop", "Wait", "PlaySE", "StopSE", "Shake", "CueAnim", "PlayAnim", "ExecPuppet", "Hide", "Show", "Calc", "Lerp", "LookAt",
+         "SetPos", "SetFlag", "ResetFlag", "ColorFade", "Flash", "FadeIn", "FadeOut", "ChangeScript", "Encount"}
+
+
+def _moves_party(ms):
+    """Whether a script's commands walk the player's own figure (or one the script doesn't name), not only the room's
+    objects: a puppet block (SetPuppet [slot, entity, first command]) of a party entity (below 0), or no block."""
+    blocks = {i[2]: i[1] for m in ms if m.get("mnemonic") == "SetPuppet" and len(i := (m["operands"].get("iValues") or [])) > 2}
+    for at, m in enumerate(ms):
+        if m.get("mnemonic") in ("Move", "MoveTo"):
+            first = max((b for b in blocks if b <= at), default=None)
+            if first is None or blocks[first] <= 0:
+                return True
+    return False
+
+
+def shows(scripts, name):
+    """The remaster's side of an SNES event that changes a room's tiles (a wall opens, a switch turns): whether the
+    script does nothing but show the room change, its fight apart. -> None (it does more, or changes nothing), else the
+    script its fight goes on to ("" without a fight). The party must not move in it: the SNES event moves it."""
+    r = scripts.run(name)
+    if any(_moves_party(scripts.doc(n) or []) for n in r.scripts):
+        return None
+    if r.syscalls() or r.names() - SHOWS - {"Move", "MoveTo"} or not r.names() & {"CueAnim", "Hide"} or r.missing:
+        return None
+    after = {(m["operands"].get("sValues") or [""])[0] for m in scripts.doc(name) or [] if m.get("mnemonic") == "Encount"}
+    return None if len(after) > 1 or after == {""} or (r.of("Encount") and not after) else next(iter(after), "")
+
+
+class GameFiles:
+    """The game's own files as Scripts reads a seed, no port laid over them."""
+
+    def __init__(self, van):
+        self.van, self.roots = van, []
+
+    @staticmethod
+    def is_ours(_path):
+        return False
 
 
 class Scripts:
@@ -235,3 +295,42 @@ class Scripts:
                         break                      # the map changes: the script ends there
                 at += 1
         return res
+
+
+def weights(van):
+    """({script name: "reward" | "scene"} of the game's own scripts (weight, from any story state), by name; the names
+    among them that go by a story flag)."""
+    sc = Scripts(GameFiles(van))
+    runs = {n: sc.run(n) for n in sorted(sc._all())}
+    out = {n: w for n, w in ((n, weight(r)) for n, r in runs.items()) if w in ("reward", "scene")}
+    return out, [n for n in out if runs[n].reads]
+
+
+def main(argv):
+    import json
+    from prkit import games
+    if len(argv) not in (2, 3) or argv[0] != "weights":
+        raise SystemExit(__doc__)
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "data", f"{argv[1]}_script_weights.json")
+    van = argv[2] if len(argv) > 2 else games.get(argv[1]).vanilla
+    scripts, by_flags = weights(van)
+    if not scripts:
+        raise SystemExit(f"no scripts in {van}: name the game's extract (weights {argv[1]} <folder>)")
+    game = Scripts(GameFiles(van))
+    walls = {n: a for n in sorted(game._all()) if (a := shows(game, n)) is not None}
+    doc = {"_about": "What each of the remaster's own field scripts does to a player who meets it where a mod has its "
+                     "own events: \"reward\" (gives or takes something, changes the party, starts a fight) or \"scene\" "
+                     "(lines and story flags). Written by tools/audit/prscript.py; read by the porter (the package's "
+                     "\"cut\"). \"by_flags\": the ones that go by a story flag, which no port sets as the remaster "
+                     "does (NativeScripts.flag_driven). \"shows\": the ones that only show a change of the room (a "
+                     "wall opens), with the script their fight goes on to (NativeScripts.room_changes).",
+           "scripts": scripts, "by_flags": by_flags, "shows": walls}
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(doc, f, indent=0, ensure_ascii=False)
+        f.write("\n")
+    print(f"{len(doc['scripts'])} scripts -> {os.path.normpath(path)}")
+
+
+if __name__ == "__main__":
+    import sys
+    main(sys.argv[1:])

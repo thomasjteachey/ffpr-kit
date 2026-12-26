@@ -34,6 +34,8 @@ static class Program
         Test("monster images: files, keys, marker", MonsterImagesWrite);
         Test("monster images: slot-form color tables", MonsterImagesSlots);
         Test("FF V's SNES ATB rules (OriginalAtbRules)", Ff5AtbRules);
+        Test("FF V: what stays on after a job or ability change (ReequipRules)", Ff5ReequipRules);
+        Test("world map travel speeds (WorldTravelRules)", WorldTravelFactors);
         Test("SNES Suplex: the monsters it misses", SuplexRules);
         Test("SNES party commands: assignments, an emptied party, the shown order", PartyPlans);
         Test("SNES ATB: fill rates, waits, Jump's air time", AtbRules);
@@ -42,6 +44,12 @@ static class Program
         Test("SNES ATB: a mod's Speed Balance, Quickfill, time held for actions", AtbOwn);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
+        Test("event package: a room's cut objects and moved parts", EventPackageRooms);
+        Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
+        Test("event VM: an offer, a table by who is fit, amounts, words, a trigger's own writes", EventVmCommands);
+        Test("event package: what the party must ride for a step trigger", EventPackageRiding);
+        Test("event package: a battle group's second formation", EventPackageRareBattle);
+        Test("event package: the SNES map a door leads to, by its cell and the story", EventPackageLeadsTo);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
@@ -53,6 +61,8 @@ static class Program
         Test("recorded sounds: once, endless, stopped", RecordedVoices);
         Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Test("SNES AI extra lives: a counter script run ahead at 0 HP", ExtraLives);
+        Test("a port's reward rules: multiplied, capped, absent", PortRewardRules);
+        Test("seed options: a typed value's spelling", FlagSpelling);
         Test("battle ledger: the ring keeps the newest rows", LedgerChecks.Ring);
         Test("battle ledger: CSV cells, columns and notes", LedgerChecks.Csv);
         Test("bug report: zip names, the file plan, a log's tail", LedgerChecks.BundlePlan);
@@ -60,6 +70,35 @@ static class Program
         Test("battle ledger and bug report: config keys, no game needed to bind", LedgerChecks.Config);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
+    }
+
+    static void PortRewardRules()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(
+            "{\"experience\": {\"times\": 4, \"max\": 65535}, \"ability_points\": {\"times\": 2}, \"bad\": 3}");
+        var experience = RewardScale.Read(doc.RootElement, "experience");
+        Eq(400, experience.Value.Of(100), "four times");
+        Eq(65535, experience.Value.Of(40000), "no more than the counter holds");
+        Eq(65535, experience.Value.Of(int.MaxValue), "no overflow on the way");
+        Eq(0, experience.Value.Of(-5), "a negative total is none");
+        Eq(600, RewardScale.Read(doc.RootElement, "ability_points").Value.Of(300), "no cap named: none");
+        Eq(false, RewardScale.Read(doc.RootElement, "bad").HasValue, "not a rule");
+        Eq(false, RewardScale.Read(doc.RootElement, "gil").HasValue, "none named");
+        Eq(false, RewardScale.Read(default, "experience").HasValue, "no rules at all");
+    }
+
+    static void FlagSpelling()
+    {
+        var set = PrKit.Seeds.FlagSet.Load("{\"style\": \"colon\", \"flags\": {\"who\": {\"type\": \"str\"}, "
+            + "\"boss\": {\"type\": \"str\", \"choices\": [\"Random\", \"BigOne\"]}, "
+            + "\"rate\": {\"type\": \"int\", \"min\": 1, \"max\": 9, \"special\": \"random\"}, \"fast\": {\"type\": \"bool\"}}, "
+            + "\"sections\": [{\"title\": \"All\", \"rows\": [{\"kind\": \"flag\", \"flag\": \"who\"}, {\"kind\": \"flag\", \"flag\": \"boss\"}, "
+            + "{\"kind\": \"flag\", \"flag\": \"rate\"}, {\"kind\": \"flag\", \"flag\": \"fast\"}]}]}");
+        var values = new PrKit.Seeds.FlagValues(set);
+        values.Parse("fast rate:RANDOM boss:bigone who:LeNa other:X");
+        Eq("who:LeNa boss:BigOne rate:random fast other:X", values.Serialize(), "choices as listed, text as typed");
+        values.Parse("\"who:Le Na\"");
+        Eq("\"who:Le Na\"", values.Serialize(), "text with a space is quoted");
     }
 
     static void SnesMorphSelectors()
@@ -355,6 +394,185 @@ static class Program
         Eq(177, PrKit.Ff6.SnesSuplexRules.VanillaWithCopies.Length, "regulars + copies");
         Eq(true, PrKit.Ff6.SnesSuplexRules.Misses(suplex, 500, new HashSet<int>(PrKit.Ff6.SnesSuplexRules.VanillaWithCopies)),
            "Suplex misses a flagged monster's Coliseum copy");
+    }
+
+    // the porter's room rows (tools/snes_event_common.py FrontEnd.maps): "cut" and "parts"
+    static void EventPackageRooms()
+    {
+        const string json = @"{""code"":"""",""entries"":{},""maps"":{""315"":{""tiles"":[],""npcs"":[],""rooms"":[
+            {""id"":7,""name"":""Map_30230"",""dx"":-32,""dy"":52,""copy"":false,""entities"":{},""triggers"":[[""tile"",46,42,9,-1,-1,8]],
+             ""cut"":[5,6],""shows"":{""8"":[""sc_wall"",[1327,1628]]},""parts"":[[-32,52,32,0,63,63],[0,0,0,0,31,63]]},
+            {""id"":8,""name"":""Map_1"",""dx"":2,""dy"":-3,""copy"":false,""entities"":{},""triggers"":[]}]}}}";
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var rooms = PrKit.Events.SnesEventPackage.Parse(doc.RootElement).Maps[315].PrRooms;
+        void Cell(PrKit.Events.SnesEventPackage.PrRoom r, int x, int y, int px, int py)
+        {
+            var got = r.Cell(x, y);
+            if (got.X != px || got.Y != py) throw new Exception($"SNES ({x},{y}): want ({px},{py}), got ({got.X},{got.Y})");
+        }
+        Cell(rooms[0], 46, 42, 14, 94);     // the bridge's south half, drawn below the north
+        Cell(rooms[0], 15, 46, 15, 46);     // the north half
+        Cell(rooms[1], 10, 10, 12, 7);      // one part: the row's own offset
+        foreach (var (px, py, x, y) in new[] { (14, 94, 46, 42), (15, 46, 15, 46) })
+            if (rooms[0].SnesCell(px, py) != (x, y)) throw new Exception($"PR ({px},{py}): got {rooms[0].SnesCell(px, py)}");
+        if (rooms[1].SnesCell(12, 7) != (10, 10)) throw new Exception("one part backwards");
+        if (rooms[0].Shows[8].Script != "sc_wall" || !rooms[0].Shows[8].Events.SetEquals(new[] { 1327, 1628 }) || rooms[1].Shows.Count != 0)
+            throw new Exception("the scripts that show a room change");
+        if (!rooms[0].Cut.SetEquals(new[] { 5, 6 }) || rooms[1].Cut.Count != 0) throw new Exception("cut objects");
+    }
+
+    sealed class QuietHost : PrKit.Events.ISnesEventHost
+    {
+        public PrKit.Events.SnesEventWait Run(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => null;
+        public int CaseWord(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => 0;
+    }
+
+    // a dialect's step_clears and load_clears (FF V's rows, as tools/ff5_events.py writes them): an event's own party
+    // step and its warp clear what the SNES clears there, and a bit set after them stays for the player's next step
+    static void EventPackageRareBattle()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "events": [], "entries": {}, "packs": {"12": {"formation": 449, "party": 450, "rare": {"formation": 450, "party": 451, "odds": 64}},
+                       "13": {"formation": 7, "party": 8}, "14": {"formation": 9, "party": null}}}
+            """);
+        var packs = PrKit.Events.SnesEventPackage.Parse(doc.RootElement).Packs;
+        var rng = new Random(5);
+        int rare = 0;
+        for (int i = 0; i < 4000; i++)
+        {
+            int party = packs[12].Choose(rng);
+            if (party == 451) rare++; else Eq("450", party.ToString(), "the first formation's party");
+        }
+        Eq("True", (rare > 850 && rare < 1150).ToString(), "one time in four: " + rare);
+        Eq("8 -1", $"{packs[13].Choose(rng)} {packs[14].Choose(rng)}", "one formation; no PR party");
+    }
+
+    static void EventPackageLeadsTo()
+    {
+        // map 73: a door to 72, one to 76, a trigger over a door (the event of entry 9 warps to 76 or 80), one to itself
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "events": [], "entries": {"9": {"cases": [[[[43, 1]], 5], [[], 6]]}}, "maps": {},
+             "exits": {"73": [[33, 57, 72], [20, 20, 76], [40, 10, -1, 9], [40, 10, 72], [50, 50, 73]], "5": [156, 190]},
+             "lands": {"5": [79, 76], "6": [80]}}
+            """);
+        var p = PrKit.Events.SnesEventPackage.Parse(doc.RootElement);
+        string To(int from, (int, int)? at, int ev, params int[] among) =>
+            string.Join(",", p.LeadsTo(from, at, among, _ => ev).OrderBy(m => m));
+        Eq("72", To(73, (33, 56), 0, 72, 76, 80), "the door beside the cell");
+        Eq("76", To(73, (20, 20), 0, 72, 76, 80), "the other door");
+        Eq("76", To(73, (40, 10), 5, 72, 76, 80), "the trigger comes before the exit: the event's room among these");
+        Eq("80", To(73, (40, 10), 6, 72, 76, 80), "the same door at another point of the story");
+        Eq("72", To(73, (40, 10), 0, 72, 76, 80), "no event: the exit");
+        Eq("73", To(73, (50, 50), 0, 72, 73), "a door back into the map itself");
+        Eq("72,73,76,80", To(73, (1, 1), 0, 72, 73, 76, 80, 90), "no door there: every way out, and the map itself");
+        Eq("72,76", To(73, null, 0, 72, 76), "the cell unknown");
+        Eq("156", To(5, (0, 0), 0, 156, 210), "a package with maps only");
+        Eq("", To(1, null, 0, 72), "no way known");
+    }
+
+    static void EventVmOwnClears()
+    {
+        const string rows = @"""queue"":{""first"":-1,""last"":-1,""party_first"":32,""camera"":-1,""npc_first"":0},
+            ""byte_actions"":{""first"":0,""last"":111,""obj_shift"":8,""action_mask"":255,""obj_add"":32,
+                ""tables"":{""default"":[[],[""move"",0,1],[""move"",1,1],[""move"",2,1],[""move"",3,1],[""pose"",5]]}},
+            ""ops"":{""A4"":{""name"":""bit_hi_set"",""flow"":""next"",""cls"":"""",""prim"":""event_bit"",""size"":2,""args"":[[""bit"",""b"",{""add"":256}]]},
+                ""E1"":{""name"":""map_cut"",""flow"":""next"",""cls"":"""",""prim"":""warp"",""size"":6,
+                    ""args"":[[""map"",""w"",{""mask"":1023}],[""x"",""b"",{""at"":3,""mask"":63}],[""y"",""b"",{""at"":4}]]},
+                ""FF"":{""name"":""end"",""flow"":""end"",""cls"":"""",""prim"":""return"",""size"":1,""args"":[]}}}";
+        // set 1FC 1FD 1F1 188; the party: a pose, a step up; set 1FD; warp to map 40 (7,8); set 1FC; end
+        const string package = @"{""code"":""pPyk/aTxpIgMAaT94SgABwgApPz/"",""entries"":{},""maps"":{}}";
+        List<string> Run(string clears)
+        {
+            using var dd = System.Text.Json.JsonDocument.Parse(@"{""game"":""t"",""bit_count"":1536," + clears + rows);
+            using var pd = System.Text.Json.JsonDocument.Parse(package);
+            var dialect = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+            var state = new PrKit.Events.SnesEventState(dialect.BitCount, dialect.WordCount);
+            var vm = new PrKit.Events.SnesEventVm(dialect, PrKit.Events.SnesEventPackage.Parse(pd.RootElement), state, new QuietHost());
+            vm.Start(0);
+            for (int i = 0; i < 100 && vm.Running; i++) vm.Tick();
+            if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
+            var bits = vm.Trace.Lines.Where(l => l.StartsWith("bit ")).Select(l => l.Substring(4)).ToList();
+            bits.Add(string.Join(",", new[] { 0x188, 0x1F1, 0x1FC, 0x1FD }.Where(state.Bit).Select(b => b.ToString("X3"))));
+            return bits;
+        }
+        Eq("+1FC +1FD +1F1 +188 -1FC -1FD +1FD -1F1 -1FD +1FC 188,1FC",
+           string.Join(" ", Run(@"""step_clears"":[508,509],""load_clears"":[497,509],")), "FF V's clears");
+        // a game with none (FF IV, FF VI): every bit stays as the event left it
+        Eq("+1FC +1FD +1F1 +188 188,1F1,1FC,1FD", string.Join(" ", Run("")), "no clears");
+    }
+
+    // a host that answers quantities from a table and records what it was asked to do
+    sealed class TableHost : PrKit.Events.ISnesEventHost, PrKit.Events.ISnesEventQuantities
+    {
+        public readonly Dictionary<string, int> Values = new Dictionary<string, int>();
+        public PrKit.Events.SnesEventWait Run(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins)
+        {
+            if (ins.Prim == "gil") Values["gil"] += (ins.Name.EndsWith("remove") ? -1 : 1) * ins.Arg("gil");
+            return null;
+        }
+        public int CaseWord(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => 0;
+        public int? Quantity(PrKit.Events.SnesEventVm vm, string name) => Values.TryGetValue(name, out int v) ? v : null;
+    }
+
+    static void EventVmCommands()
+    {
+        const string dialect = """
+            {"game": "t", "bit_count": 256, "word_count": 1, "ops": {
+              "A2": {"name": "bit_set", "prim": "event_bit", "size": 2, "args": [["bit", "b"]]},
+              "AD": {"name": "inn", "prim": "offer", "size": 2, "args": [["price", "b"]]},
+              "AF": {"name": "gil_add", "prim": "gil", "size": 2, "args": [["gil", "b", {"mask": 127, "mul": 10, "mul_if": [128, 1000]}]]},
+              "B1": {"name": "party_gfx", "prim": "word", "size": 2, "args": [["word", "b", {"at": 0, "mask": 0}], ["value", "b"]]},
+              "E7": {"name": "by_fit", "prim": "fit_skip", "size": 1, "stride": 2, "fit": [[1, 1], [2, 2], [3, 4], [5, 4]], "args": []},
+              "FF": {"name": "end", "prim": "return", "size": 1, "args": []}}}
+            """;
+        List<string> Run(string code, int at, Dictionary<string, int> values, int[] answers, string more = "")
+        {
+            using var dd = System.Text.Json.JsonDocument.Parse(dialect);
+            using var pd = System.Text.Json.JsonDocument.Parse(
+                "{\"code\": \"" + Convert.ToBase64String(Convert.FromHexString(code)) + "\", \"events\": [0, 0]" + more + "}");
+            var d = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+            var host = new TableHost();
+            foreach (var kv in values) host.Values[kv.Key] = kv.Value;
+            var vm = new PrKit.Events.SnesEventVm(d, PrKit.Events.SnesEventPackage.Parse(pd.RootElement),
+                                                  new PrKit.Events.SnesEventState(d.BitCount, d.WordCount), host);
+            foreach (int a in answers) vm.Answers.Enqueue(a);
+            vm.Start(at);
+            for (int i = 0; i < 100 && vm.Running; i++) vm.Tick();
+            if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
+            return vm.Trace.Lines.Where(l => !l.StartsWith("start ") && !l.StartsWith("compare ")).Append("gil=" + (host.Values.TryGetValue("gil", out int g) ? g : 0)).ToList();
+        }
+        string Text(List<string> l) => string.Join(", ", l);
+        const string inn = ", \"pr_ops\": {\"0\": {\"ops\": [], \"offer\": {\"price\": 40, \"ask\": 13, \"paid\": 14, \"poor\": 15}}}";
+        var rich = new Dictionary<string, int> { ["gil"] = 40 };
+        Eq("line 13, choice 0 of 2, line 14, gil -40, bit +007, end return, gil=0", Text(Run("AD01A207FF", 0, rich, new[] { 0 }, inn)), "an inn: yes");
+        Eq("line 13, choice 1 of 2, end answer 1, gil=40", Text(Run("AD01A207FF", 0, rich, new[] { 1 }, inn)), "an inn: no ends the event");
+        Eq("line 13, choice 0 of 2, line 15, end 39 gil of 40, gil=39",
+           Text(Run("AD01A207FF", 0, new Dictionary<string, int> { ["gil"] = 39 }, new[] { 0 }, inn)), "an inn: too little gil ends it");
+        Eq("line 13, choice 0 of 2, line 14, bit +007, end return, gil=40",
+           Text(Run("AD01A207FF", 0, rich, new[] { 0 }, inn.Replace("15}", "15, \"free\": true}"))), "an offer the event charges for itself");
+        Eq("gil +500, gil +2000, end return, gil=2500", Text(Run("AF32AF82FF", 0, new Dictionary<string, int> { ["gil"] = 0 }, Array.Empty<int>())),
+           "an amount in tens, or in thousands with its high bit");
+        // a table of (set a bit, ...) by the fit members: characters 3 and 5 share a bit
+        string Fit(params int[] who) => Text(Run("E7" + "A201" + "A202" + "A203" + "A204" + "FF", 0, who.ToDictionary(c => "fit:" + c, _ => 1), Array.Empty<int>()));
+        Eq("fit 1, bit +001, bit +002, bit +003, bit +004, end return, gil=0", Fit(1), "one member fit: the first entry");
+        Eq("fit 4, bit +004, end return, gil=0", Fit(5), "the character who shares a bit");
+        Eq("fit 3, bit +003, bit +004, end return, gil=0", Fit(1, 2), "two members");
+        Eq("fit 0, bit +001, bit +002, bit +003, bit +004, end return, gil=0", Fit(), "nobody: the first entry");
+        // a trigger whose case writes a bit and asks for the word another command keeps
+        const string trigger = ", \"entries\": {\"500\": {\"cases\": [[[[\"word:0\", \"==\", [8]]], 0], [[[5, 0]], 1]], \"sets\": [[], [[9, 1]]]}}";
+        Eq("entry 0001F4 case 1 -> event 1, bit +009, word 0 8, end return, gil=0", Text(Run("B108FF", 500, new Dictionary<string, int>(), Array.Empty<int>(), trigger)),
+           "a trigger's own writes; a word kept");
+    }
+
+    static void EventPackageRiding()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "step_riding": {"maps": [0, 1], "riding": [0, 2, 3], "cells": [[0, 170, 88, [14, 15]]]}}
+            """);
+        var p = PrKit.Events.SnesEventPackage.Parse(doc.RootElement);
+        Eq("True False True False True True",
+           $"{p.Answers(0, 5, 5, 0)} {p.Answers(0, 5, 5, 14)} {p.Answers(0, 170, 88, 14)} {p.Answers(1, 170, 88, 14)} {p.Answers(7, 1, 1, 14)} {p.HasRidingRule(0)}",
+           "on foot; a flying ship; its own cell; not another map's; a map with no rule");
     }
 
     static void GameNames()
@@ -942,6 +1160,41 @@ static class Program
         calls = 0;
         RunClock(60, 0, Re | St, null, (c, k) => { calls++; return k; });
         Eq(0, calls, "no StepKind while stopped");
+    }
+
+    static void Ff5ReequipRules()
+    {
+        Eq(true, PrKit.Ff5.ReequipRules.PutsOnTheBest(true, true), "Optimal after a job change");
+        Eq(false, PrKit.Ff5.ReequipRules.PutsOnTheBest(true, false), "Optimal after an ability change: kept");
+        Eq(false, PrKit.Ff5.ReequipRules.PutsOnTheBest(false, true), "Keep after a job change");
+        Eq(true, PrKit.Ff5.ReequipRules.Fits(true, true, false), "the job wears it");
+        Eq(true, PrKit.Ff5.ReequipRules.Fits(true, false, true), "an ability (Equip Swords) lets the job wear it");
+        Eq(false, PrKit.Ff5.ReequipRules.Fits(true, false, false), "neither does");
+        Eq(false, PrKit.Ff5.ReequipRules.Fits(false, true, true), "a second weapon without Dual-Wield");
+        Eq(true, PrKit.Ff5.ReequipRules.Asks(true, 1), "the box before something comes off");
+        Eq(false, PrKit.Ff5.ReequipRules.Asks(true, 0), "no box when all stays");
+        Eq(false, PrKit.Ff5.ReequipRules.Asks(false, 0), "nor where the game has none");
+    }
+
+    static void WorldTravelFactors()
+    {
+        var none = new PrKit.WorldTravelRules();
+        for (int state = 0; state <= 7; state++)
+            foreach (bool held in new[] { false, true })
+                Near(1, none.Factor(state, held, false), 1e-6, $"no rules: the game's own speed (state {state})");
+        var r = new PrKit.WorldTravelRules { FootRun = 2, Vehicle = 3, VehicleSlow = 0.5f, AirshipSlow = 0.25f };
+        Near(1, r.Factor(PrKit.WorldTravelRules.Walk, false, false), 1e-6, "walking");
+        Near(2, r.Factor(PrKit.WorldTravelRules.Walk, true, false), 1e-6, "the button runs");
+        Near(2, r.Factor(PrKit.WorldTravelRules.Walk, false, true), 1e-6, "Default Speed: Run");
+        Near(1, r.Factor(PrKit.WorldTravelRules.Walk, true, true), 1e-6, "... and the button walks");
+        Near(1, r.Factor(PrKit.WorldTravelRules.Run, true, false), 1e-6, "the run state has its own speed");
+        foreach (int v in new[] { PrKit.WorldTravelRules.Airship, PrKit.WorldTravelRules.Ship, PrKit.WorldTravelRules.LowFlying, PrKit.WorldTravelRules.Chocobo })
+        {
+            Near(3, r.Factor(v, false, true), 1e-6, $"vehicle {v}: Default Speed doesn't matter");
+            Near(v == PrKit.WorldTravelRules.Airship ? 0.25 : 0.5, r.Factor(v, true, false), 1e-6, $"vehicle {v}: slow while held");
+        }
+        Near(1, r.Factor(6, true, true), 1e-6, "a sliding floor stays");
+        Near(1, r.Factor(7, true, true), 1e-6, "a speed of its own stays");
     }
 
     // FF V's SNES ATB (PrKit/Ff5/OriginalAtbRules.cs): the SNES's wait 120 - Agility + Weight / 8, turned into the PR's

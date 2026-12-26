@@ -26,9 +26,18 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 - `SnesSteal` supplies the calculator's original outcome and the target's loot slots. Return a `StealOutcome` to override the hit and slot, or return null to keep the original. The optional observer sees both engine and overridden successes.
 - `SnesRecruitLevels` supplies the recruit, first-join flag, party average, and the engine's expected target. Return null for the engine's correction, zero to keep the current level, or a higher target to use the engine's EXP and growth calculation. `Raise` is also available for applying a level floor to a saved character.
 - `SnesCharacterJoin` calls a mod's callback after `JoinCharacter` finishes and the owned character exists. Use it for post-join ability, name, or save-flag reconciliation; without a callback, the game is unchanged.
-- `SnesBattleRewards` can adjust the collected EXP and wallet gil, alter EXP before distribution, and inspect the actual result after distribution. A policy that enables `SeparateMagicPoints` can provide different values for Morph, Esper learning, and the result screen. The game object's original value is restored when the calculation exits.
+- `SnesBattleRewards` puts a reward policy on FF6's result builder through the shared `BattleResultHooks` (see Battle rewards below). A policy that enables `SeparateMagicPoints` can provide different values for Morph, Esper learning, and the result screen.
 - `SnesCommandWeapons.Apply` follows a seed and restores the original Runic and Bushido lists when it is cleared. A fixed table can call `Replace` with its expected contents to leave unfamiliar lists alone.
 - `SnesVeldtReturn` observes the script local after the game chooses the Veldt return mode. A pre-join callback can return an interpreter result to handle the rejoin or null to let the game run it.
+
+### Battle rewards and a port's own battle rules
+
+- `BattleResultHooks.Apply<TResult, TStatus>(harmony, mod)` takes a game's result builder and one `BattleRewardMod`. It can adjust the collected EXP and wallet gil, alter EXP and ability points before distribution, and inspect the actual result after it. The game objects' original values are restored when the calculation exits. `PrKit.Ff5.BattleRewards` and `PrKit.Ff6.SnesBattleRewards` name each game's classes.
+- `PortRule` starts a rule an installed port names in its `combat.json`: one plugin a process, and nothing is hooked when no port names it. `PortRewards` (`"rewards"`: EXP and ability points so many times over, up to a cap; harness `rewards`), `PortEncounters` (`"encounters": "every_step"`) and `PortStart` (`"battle_speed"`, a new game's setting) read theirs with `CombatRules.PortSetting`. A porter writes them from `SnesPort.combat_settings`.
+
+### Seeds with their own saves
+
+- `SeedLibrary.SavesPerSeed` gives each seed its own save list. A mod that takes seeds in itself, so that one can be waiting for a restart, sets `Playing` to the seed the running game has: the list follows that one. `UnrecordedSaves` says which seed the saves from before the lists belong to.
 
 ### Event and battle time hooks
 
@@ -206,6 +215,12 @@ FF6 keys some equipment and item effects on IDs in code. `ItemTables.Remap(harmo
 Do not patch a method that takes a struct such as `KeyValuePair<EquipSlotType, OwnedItemData>` by value. Il2CppInterop's native-to-managed trampoline throws a `NullReferenceException` on every call, including the game's own calls.
 
 The highest-priority claim on a table owns it, and equal priorities keep registration order. Other claims report `Yielded`. Every write is checked against the native contents read before the first write, so a new owner never has to match an earlier owner's values. `Release` hands the table to the next claim or restores the native contents, and a released constant's hook abstains. `State` returns one claim's state and `Report` lists every claim. Source-built copies share one engine through an AppDomain command delegate that passes only BCL and Harmony types. A reader hook that fails to install reports `Failed` and leaves the game's own check in place.
+
+### FF6 HP-based amounts
+
+`SnesHpAmountCap.Apply(harmony, on, log)` keeps an attack or heal worth a unit's HP (functions 32-34: Pearl Wind, Exploder, Life) at 9999 at most, as on the SNES. The native functions have no cap, so a monster with more HP than that could take or give all of it at once. It hooks `BaseValueFixedHPFunction.Calc`, before the `BattleCalcs` sites.
+
+`SnesUndeadAbsorb.Apply(harmony, on, log)` lets a monster's heal on an undead monster that absorbs the heal's element heal it. The SNES flips heal and damage twice there. The game's `IsReverseRecovery` skips the undead flip between monsters, so only the absorb flip is left and the heal hurts. Heals cast by the party already get both.
 
 ### FF6 battle calculator policies
 

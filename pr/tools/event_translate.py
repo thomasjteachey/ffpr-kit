@@ -956,7 +956,7 @@ class Translator:
     # runtime command that unequips one character (8D outside an all-14 run): PrKit's KIT:unequip
     # (plugin/PrKit/Ff6/FieldEquip.cs; FieldEquip.Enable); None: a stub
     unequip_command = "KIT:unequip"
-    # field timers (A0 / A1): PrKit's KIT:timer_start / KIT:timer_reset (plugin/PrKit/Ff6/FieldTimers.cs;
+    # field timers (A0 / A1): PrKit's KIT:timer_start / KIT:timer_reset (plugin/PrKit/FieldTimers.cs;
     # FieldTimers.Enable plus its Update / OnGUI each frame); None: stubs
     timer_command = "KIT:timer"
     # who is in the parties (3F, 3C, and the choice made in a party menu): PrKit's KIT:party / KIT:party_order, and a

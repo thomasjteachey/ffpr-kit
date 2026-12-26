@@ -274,7 +274,7 @@ namespace PrKit
 
         public static bool Lists => ListFolder != null;
 
-        static string CurrentList()
+        public static string CurrentList()
         {
             if (listOverride != null) return listOverride;
             if (ListFolder == null) return null;
