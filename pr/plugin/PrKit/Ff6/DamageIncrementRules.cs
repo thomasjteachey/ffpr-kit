@@ -27,5 +27,14 @@ namespace PrKit.Ff6
             }
             return Solo(sum) / game;
         }
+
+        // The Valiant Knife. The game adds 1.2 times the HP its wielder has lost once the hit has its roll and its
+        // bonuses; the SNES adds the HP itself to the base hit, so the roll (224-255 / 256) and the bonuses count for it
+        // too. value: the game's damage; bonuses: the factor it multiplied in; roll: 0-31. -> the damage as on the SNES
+        public static int LostHp(int value, int lost, double bonuses, int roll)
+        {
+            int hit = value - (int)(lost * 1.2);
+            return lost <= 0 || hit <= 0 ? value : hit + (int)(lost * bonuses * (224 + roll) / 256);
+        }
     }
 }

@@ -234,6 +234,8 @@ The highest-priority claim on a table owns it, and equal priorities keep registr
 
 `TwoHandGrip.Apply(harmony, on, attack)` (FF6) replaces the doubled attack of a weapon held in both hands. A mod whose grip gives another attack passes a function of the plain one. A mod whose grip raises the damage instead passes nothing and compares `TwoHandGrip.Reads` before and after the hit is worked out. `Gripping(character)` is the game's own answer.
 
+`HawkEyeRoll.Off(harmony, when)` (FF6) stops the game's roll for the Hawk-eye weapons (one Fight in two at x1.5, or x3 on a floating target), for a mod whose thrown weapons have another bonus. `DamageIncrementRules.LostHp` turns the game's Valiant Knife (1.2 times the lost HP, added last) into the SNES's (the lost HP, added first).
+
 `SnesDice.Apply(harmony, on)` (FF6) rolls the Dice weapons as the SNES does: two dice from one random number, so 5 and 6 come up less often, and the face counted again only when three dice match (the game also does it for a pair). `Faces` holds the last roll for a mod whose damage for them differs.
 
 ### FF6 HP-based amounts

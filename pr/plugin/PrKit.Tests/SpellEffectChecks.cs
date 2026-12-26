@@ -98,6 +98,9 @@ static class SpellEffectChecks
         Eq(3.0, 2.0 * 2 * DamageIncrementRules.Factor(0, 2, 2), "a jump with a spear and a critical hit");
         Eq(1.5, DamageIncrementRules.Factor(1), "one step the game does not apply");
         Eq(2.5, 1.5 * DamageIncrementRules.Factor(2, 1), "Berserk under a grip of two steps");
+        Eq(4132 + 4999 * 255 / 256, DamageIncrementRules.LostHp(4132 + 5998, 4999, 1, 31), "lost HP counts once, with the hit's roll");
+        Eq(8264 + 2 * 4999 * 224 / 256, DamageIncrementRules.LostHp(8264 + 5998, 4999, 2, 0), "a critical hit doubles it");
+        Eq(4132, DamageIncrementRules.LostHp(4132, 0, 1, 5), "no HP lost");
     }
 
     public static void Dice()
