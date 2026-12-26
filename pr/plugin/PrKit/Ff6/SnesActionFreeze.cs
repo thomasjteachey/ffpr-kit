@@ -12,7 +12,7 @@ namespace PrKit.Ff6
     // whose SNES rules keep time running through actions, as vanilla FF6 does).
     // The PR's FF6 update (BattleProgressATBFF6.Update) runs through actions (the engine's shared
     // BattleProgressATB.Update, which FF6 overrides, would stop for them), so the hooks are on what it calls,
-    // as a mod's Pause (BattleOptionsPlugin/PauseAtb.cs, released, the same hooks) found them:
+    // as an add-on's Pause (its PauseAtb.cs, released, the same hooks) found them:
     //  * the gauge: BattleProgressATBFF6.ATBCalc answers 0 (a postfix that runs last, after every mod's rate);
     //  * the chant: BattleProgressATB.UpdateChantTime skipped;
     //  * the status timers: BattleConditionController.Update skipped (Regen/Sap/Poison ticks, Stop, Sleep,

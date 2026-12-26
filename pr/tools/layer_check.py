@@ -289,8 +289,9 @@ def kit_findings(files, levels):
 
 def mod_findings(files, config, kit_files, levels):
     me = config["mod"]
-    pin = json.loads(files["kit.json"]).get("path") if "kit.json" in files else None
-    vendored = ("plugin/PrKit/",) if pin else ()       # a copy kept equal to the pin by that repository's own check
+    pin = json.loads(files["kit.json"]) if "kit.json" in files else {}
+    # copies that repository's own check keeps equal to the pinned kit: the C#, and the tools the pin lists
+    vendored = (("plugin/PrKit/",) if pin.get("path") else ()) + tuple(pin.get("tools", {}))
     own = {p: t for p, t in files.items() if not p.startswith(vendored + tuple(config.get("generated", ())))}
     kit_tools = tools_of(p for p in kit_files if p.startswith("pr/tools/"))
     yield from check_imports(own, tools_of(own) | kit_tools | set(config.get("upstream_modules", ())), levels, me)
