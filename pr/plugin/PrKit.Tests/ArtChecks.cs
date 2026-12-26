@@ -66,6 +66,10 @@ static class ArtChecks
         var rooms = RoomGrades.Read(@"{ ""grades"": { ""176"": ""AAA"" }, ""rooms"": {
             ""471"": { ""map"": ""Map_30670"", ""grade"": ""176"" }, ""473"": { ""map"": ""Map_30680"", ""grade"": ""176"" } } }");
         Is(rooms.Count == 2 && rooms[0] == (471, "Map_30670", "AAA") && rooms[1] == (473, "Map_30680", "AAA"), "rooms share a grade by name");
+        const string bySheet = @"{ ""grades"": { ""cave"": ""BBB"" }, ""sheets"": { ""map024"": ""cave"", ""map024_pal_anim"": """" } }";
+        var sheets = RoomGrades.Sheets(bySheet);
+        Is(sheets.Count == 2 && sheets[0] == ("map024", "cave", "BBB") && sheets[1] == ("map024_pal_anim", "", null), "a sheet's grade, and one that keeps the game's");
+        Is(RoomGrades.Read(bySheet).Count == 0 && RoomGrades.Sheets(@"{ ""rooms"": {} }").Count == 0, "a file of rooms or of sheets alone");
     }
 
     public static void Weapons()

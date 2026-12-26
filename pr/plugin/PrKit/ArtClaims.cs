@@ -45,6 +45,7 @@ namespace PrKit
             return at < 0 || end <= at + Chara.Length ? address : address.Substring(0, end);
         }
 
+        // a field character's, or a map's tile sheet (RoomColors' `sheets`)
         public static string OfAtlas(string atlas) => "atlas:" + atlas;
 
         // a map's tiles, where the mod gives them colors of its own (RoomColors)

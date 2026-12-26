@@ -12,7 +12,7 @@ picture is read or written.
     colors.backdrop(18, text)       a battle background's (E7/0150, 96 bytes each)
     colors.attacks({7: rules})      attack and weapon palettes (D2/6000, 16 bytes each): {number: palette_swap.Swap}
     colors.scene(43)                the battle_background_asset row of a SNES battle background (None: none)
-    colors.write(path)              the file of MapColors.cs, BackdropLooks.cs, EffectLooks.cs and WeaponLooks.cs
+    colors.write(path)              the file of RoomColors.cs, BackdropLooks.cs, EffectLooks.cs and WeaponLooks.cs
 
 Which palette is whose comes from pr/data/ff6_palette_use.json (numbers only; `python ff6_palettes.py build` makes it
 from a vanilla ROM and the remaster's tables, `check` compares), so a player's generator needs neither.

@@ -17,7 +17,7 @@ namespace PrKit.Ff6
     // colour over its lifetime, and the calls that read or set that curve aren't in the game's assemblies.
     public static class TitleDemoColors
     {
-        static readonly SceneColors colors = new SceneColors("[title demo]");
+        static readonly SceneColors colors = new SceneColors("title demo");
         static readonly string[] BoltColors = { "_GradientBlackColor", "_GradientWhiteColor", "_AlphaEdgeColor" };
         static ColorGrade change;
         static bool installed;

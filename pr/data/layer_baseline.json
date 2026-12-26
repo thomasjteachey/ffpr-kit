@@ -6,14 +6,6 @@
  "known": [
   {
    "rule": "import",
-   "reason": "The kit's dialogue writer and song reader still need Brave New World's and Beyond Chaos' modules. T-Edition's branch game-dialog moves both parts into the kit.",
-   "where": {
-    "pr/tools/rom_dialog.py -> bnw_dialog": 1,
-    "pr/tools/snes_music.py -> bc_entrances": 1
-   }
-  },
-  {
-   "rule": "import",
    "reason": "owners.py, the table of who runs which test, is only in the workshop.",
    "where": {
     "pr/tools/test_batch.py -> owners": 1
@@ -32,7 +24,7 @@
    "reason": "A shared hook names a game's classes. SnesEventRunner, SnesEventPrHost and Harness wait for the open Career Day branches (then as FeatureHost: each game's folder fills in its part, PortHosts.cs). RandomEncounterFrequency looks for FF VI's step counter in plugins built with an older kit, by its name.",
    "where": {
     "pr/plugin/PrKit/Events/SnesEventPrHost.cs -> Ff5": 1,
-    "pr/plugin/PrKit/Events/SnesEventRunner.cs -> Ff6": 3,
+    "pr/plugin/PrKit/Events/SnesEventRunner.cs -> Ff6": 1,
     "pr/plugin/PrKit/Harness.cs -> Ff6": 4,
     "pr/plugin/PrKit/RandomEncounterFrequency.cs -> Ff6": 2
    }
@@ -146,10 +138,9 @@
     "pr/tools/audit/native.py": 2,
     "pr/tools/event_translate.py": 1,
     "pr/tools/ff5_events.py": 1,
-    "pr/tools/rom_dialog.py": 1,
     "pr/tools/snes_event_common.py": 1,
     "pr/tools/snes_events.py": 1,
-    "pr/tools/snes_music.py": 3
+    "pr/tools/snes_music.py": 1
    }
   },
   {
@@ -187,9 +178,8 @@
    "rule": "kit-names-mod",
    "reason": "A note in a data file says which mod a value came from or is for.",
    "where": {
-    "pr/data/dialog_map_corrections.json": 1,
     "pr/data/snes_chest_areas.json": 1,
-    "pr/data/snes_event_overrides.json": 2,
+    "pr/data/snes_event_overrides.json": 1,
     "pr/data/snes_native_flags.json": 1
    }
   },

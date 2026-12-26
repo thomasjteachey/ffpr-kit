@@ -3,7 +3,7 @@ using UnityEngine;
 namespace PrKit
 {
     // One of the game's sprites as pixels, and a sprite made from pixels that stands where the game's does. The game's
-    // sheets aren't readable, so they are drawn to a target and read back (BattleBackdropTextures.Pixels).
+    // sheets aren't readable, so they are drawn to a target and read back (PaintedTextures.Pixels).
     public static class SpritePixels
     {
         // RGBA rows from the bottom, of the part of its sheet the sprite shows
@@ -13,7 +13,7 @@ namespace PrKit
             var r = game.packed ? game.textureRect : game.rect;     // in an atlas, `rect` is the place on the lost original
             width = (int)r.width;
             height = (int)r.height;
-            var all = BattleBackdropTextures.Pixels(sheet);
+            var all = PaintedTextures.Pixels(sheet);
             var raw = new byte[4 * width * height];
             for (int y = 0; y < height; y++)
                 for (int x = 0; x < width; x++)

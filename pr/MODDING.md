@@ -376,7 +376,7 @@ it out), and `python tools/mod_maps.py MOD.sfc [--json report.json] [--build OUT
   (`map_extra`). A whole new room on a vanilla slot is drawn over the PR map's area, and that map's own doors and
   arrivals stay where the PR had them.
 
-### A mod's rooms in other colors (FF6: `tools/snes_room_colors.py`; `PrKit/RoomColors.cs`)
+### A mod's rooms in other colors (FF6: `tools/snes_room_colors.py`, `tools/ff6_palettes.py`; `PrKit/RoomColors.cs`)
 
 An SNES map names one of the ROM's palettes, so a mod makes a snowfield of a green field, or a blue palace of a brown
 castle, without drawing a tile. The remaster's tiles are painted, one atlas for all rooms of a group.
@@ -405,7 +405,10 @@ castle, without drawing a tile. The remaster's tiles are painted, one atlas for 
   atlases are repainted in place on the GPU (`PrKit/PaintedTextures.cs`) while the party is in such a room, and put back
   in the next. No picture ships. An add-on with room art of its own leaves a room to the mod while
   `ArtClaims.By(ArtClaims.OfRoom(map))` names one.
-- Harness: `roomcolors` (the room's state, how many atlases are repainted).
+- By tile sheet instead (`sheets` in the same file; `tools/ff6_palettes.py` writes it): every map that draws with a sheet
+  takes its change, with the sheet's animated colors, the pictures behind and before the map and the water's color. For a
+  mod or a seed that changes the palettes themselves; `Install` again with each seed's file, null for the game's colors.
+- Harness: `roomcolors` (the room's or the sheet's state, how many textures are repainted).
 
 ### A mod's new BG3 layers (FF6: `tools/snes_bg3_overlay.py`, PrKit `Events/RoomOverlays`)
 

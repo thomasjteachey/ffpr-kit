@@ -7,25 +7,33 @@ namespace PrKit
 {
     // The game's own textures with other pixels, in place on the GPU (Graphics.CopyTexture), so that everything cut from
     // them (sprites, animation frames, map tiles) shows the new ones where it is. The game's pixels are kept and go back
-    // on. One of these for each thing that paints: battle backgrounds (BattleBackdropTextures), a room's tiles (RoomColors).
+    // on. One of these for each thing that paints: battle backgrounds (BattleBackdropTextures), a map's tiles
+    // (RoomColors), a scene on screen (SceneColors), a scene's sprite sheets (SheetArt).
     public sealed class PaintedTextures
     {
+        readonly string tag;
         // the game's texture -> its own pixels (a GPU copy) and what it shows now
         readonly Dictionary<IntPtr, (Texture2D Game, Texture2D Kept, string Shows)> kept =
             new Dictionary<IntPtr, (Texture2D, Texture2D, string)>();
+        readonly HashSet<string> warned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // `tag`: what the log calls the user
+        public PaintedTextures(string tag) { this.tag = tag; }
 
         public int Count => kept.Count;
 
         // What `game` shows from now on, by a name for it (asked for `pixels` only when it shows something else): they get
-        // the game's own pixels, bottom row first, to change or replace.
-        public void Paint(Texture2D game, string shows, Func<Func<Color32[]>, Color32[]> pixels)
+        // the game's own pixels, bottom row first, to change or replace, and may answer null: it stays as it is. False when
+        // it isn't shown: no pixels, or a texture that can't be painted (compressed), which is said once.
+        public bool Paint(Texture2D game, string shows, Func<Func<Color32[]>, Color32[]> pixels)
         {
             bool had = kept.TryGetValue(game.Pointer, out var was);
-            if (had && was.Shows == shows) return;
+            if (had && was.Shows == shows) return true;
             Texture2D made = null, copy = null;
             try
             {
                 var px = pixels(() => Pixels(had ? was.Kept : game));
+                if (px == null) return false;
                 // the same format as the game's (CopyTexture copies raw texels) and one level, as the game's are
                 made = new Texture2D(game.width, game.height, game.format, false) { name = game.name };
                 made.SetPixels32(px);
@@ -38,12 +46,32 @@ namespace PrKit
                 Graphics.CopyTexture(made, 0, 0, game, 0, 0);
                 kept[game.Pointer] = (game, had ? was.Kept : copy, shows);
                 copy = null;
+                return true;
+            }
+            catch (Exception e)
+            {
+                Warn(shows, $"{game.name}: {e.Message}");
+                return false;
             }
             finally
             {
                 if (made != null) Object.Destroy(made);
                 if (copy != null) Object.Destroy(copy);
             }
+        }
+
+        // the game's own pixels in a grade's colors. `marks`: see Repaint
+        public bool Paint(Texture2D game, string shows, ColorGrade colors, bool marks = false) => Paint(game, shows, own =>
+        {
+            var px = own();
+            Repaint(px, colors, marks);
+            return px;
+        });
+
+        // said once for each `about`
+        public void Warn(string about, string what)
+        {
+            if (warned.Add(about)) Kit.Warn($"[{tag}] {what}");
         }
 
         // one texture as the game has it again (false: it was)
@@ -100,15 +128,16 @@ namespace PrKit
             }
         }
 
-        // `px` in a grade's colors, in place
-        public static void Repaint(Color32[] px, ColorGrade colors)
+        // `px` in a grade's colors, in place. A map's tiles hold marks too, colors whose parts are all none or full: the
+        // shader puts the animated color of that number there, so with `marks` they stay.
+        public static void Repaint(Color32[] px, ColorGrade colors, bool marks = false)
         {
             Color32 from = default, to = default;
             bool any = false;
             for (int i = 0; i < px.Length; i++)
             {
                 var p = px[i];
-                if (p.a == 0) continue;
+                if (p.a == 0 || (marks && p.r is 0 or 255 && p.g is 0 or 255 && p.b is 0 or 255)) continue;
                 if (!any || p.r != from.r || p.g != from.g || p.b != from.b)
                 {
                     var c = colors.Map(p.r, p.g, p.b);
