@@ -572,7 +572,7 @@ namespace PrKit
             if (!commands.ContainsKey("snesev")) Events.SnesEventRunner.Register();
 #endif
             Add("enemyhp", EnemyHp, "enemyhp <hp> [unique]: set the battle's enemies' HP (one by its unique id), so a real hit finishes them");
-            Add("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras " +
+            Register("shot", Shot, "shot <file.png> [width [height]] [layers]: the game's picture to a PNG, drawn from its cameras, and a plugin's own screen over it " +
                 "('layers': each off-screen layer too) (a windowless run with graphics: probe_headless.ps1 -Graphics)");
             Add("shotinfo", _ => ShotInfo(), "shotinfo: the screen, every camera (target, viewport), image showing a texture and root canvas (mode, camera): what shot draws");
             Add("quit", _ => { TestRun.Quit("harness: quit"); return "quitting"; }, "quit: end the run");
@@ -1489,17 +1489,66 @@ namespace PrKit
         //      (_MainGameTex + _OverlayTex) and the frame around it;
         //   3. canvases drawn straight to the screen, on top, through a camera of our own that sees
         //      only their layers (far from the map, so no world object gets in);
-        //   4. scaled to the size asked for (a width alone keeps the screen's shape), then the PNG.
+        //   4. a plugin's own screen (IMGUI, on no camera or canvas) if one is open: its next pass draws over the picture (Gui);
+        //   5. scaled to the size asked for (a width alone keeps the screen's shape), then the PNG.
         // 'layers' also writes each layer as <name>_layer<i>_<layer>.png (with its alpha).
         // The user, 2026-11-20: "use the PC to take screenshots" (of a mod's dialogue; never the desktop),
         // then "finish the screenshot command; we'll need that for later".
-        static string Shot(string[] a)
+        sealed class Picture
+        {
+            public RenderTexture Rt;
+            public List<RenderTexture> Layers;
+            public int LayerCams, ScreenCams, Canvases;
+            public bool Page;           // a plugin's screen drew over it
+        }
+        static Picture picture;         // the one being made: it may wait a frame for an IMGUI pass
+        static int guiFrame = -10;
+
+        // A plugin screen's OnGUI goes through here, so that "shot" shows the screen too.
+        public static void Gui(Action draw)
+        {
+            draw();
+            if (!Active || Event.current == null || Event.current.type != EventType.Repaint) return;
+            guiFrame = Time.frameCount;
+            if (picture == null || picture.Page) return;
+            picture.Page = true;
+            var was = RenderTexture.active;
+            RenderTexture.active = picture.Rt;
+            try { draw(); }
+            finally { RenderTexture.active = was; }
+        }
+
+        static string Shot(string[] a, int tick)
         {
             if (a.Length < 1) return "error: shot <file.png> [width [height]] [layers]";
-            string path = a[0];
-            bool layers = a.Skip(1).Any(x => x.Equals("layers", StringComparison.OrdinalIgnoreCase));
+            string said;
+            try
+            {
+                if (tick == 0)
+                {
+                    Drop();
+                    picture = Compose();
+                }
+                bool pageOpen = Time.frameCount - guiFrame <= 2;
+                if (picture != null && !picture.Page && pageOpen && tick < 120) return null;
+                said = picture == null ? "error: shot: no picture" : WriteShot(a, picture);
+            }
+            catch (Exception e) { said = $"error: {e.GetType().Name}: {e.Message}"; }
+            Drop();
+            return said;
+        }
+
+        static void Drop()
+        {
+            if (picture != null) Free(ref picture.Rt);
+            picture = null;
+        }
+
+        static Picture Compose()
+        {
             int sw = Math.Max(16, Screen.width), sh = Math.Max(16, Screen.height);
             var rt = new RenderTexture(sw, sh, 24);
+            bool done = false;
             var restore = new List<(Canvas canvas, RenderMode mode, Camera cam, float plane)>();
             GameObject temp = null;
             try
@@ -1577,41 +1626,48 @@ namespace PrKit
                     ui.Render();
                     ui.targetTexture = null;
                 }
-                // 4. the PNG (and the layers)
-                var nums = a.Skip(1).Where(x => int.TryParse(x, out _)).Select(int.Parse).ToList();
-                int ow = nums.Count > 0 ? Math.Max(16, nums[0]) : sw;
-                int oh = nums.Count > 1 ? Math.Max(16, nums[1]) : (int)Math.Round((double)ow * sh / sw);
-                var outRt = rt;
-                if (ow != sw || oh != sh)
-                {
-                    outRt = new RenderTexture(ow, oh, 0);
-                    Graphics.Blit(rt, outRt);
-                }
-                File.WriteAllBytes(path, Png(outRt, out bool blank));
-                if (outRt != rt) Free(ref outRt);
-                var notes = new List<string>();
-                if (layers)
-                {
-                    string stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", Path.GetFileNameWithoutExtension(path));
-                    for (int i = 0; i < layerRts.Count; i++)
-                    {
-                        string lp = $"{stem}_layer{i}_{layerRts[i].name}.png";
-                        File.WriteAllBytes(lp, Png(layerRts[i], out _, alpha: true));
-                        notes.Add(Path.GetFileName(lp));
-                    }
-                }
-                return $"shot {path}: {ow}x{oh} from {sw}x{sh}{(blank ? " (one colour: a fade, or nothing drawn)" : "")}; {offCams} layer cameras into " +
-                       $"{layerRts.Count} layers, {screenCams} screen cameras, {overlayCanvases.Count} screen canvases" +
-                       (notes.Count > 0 ? "; " + string.Join(", ", notes) : "");
+                done = true;
+                return new Picture { Rt = rt, Layers = layerRts, LayerCams = offCams, ScreenCams = screenCams, Canvases = overlayCanvases.Count };
             }
-            catch (Exception e) { return $"error: {e.GetType().Name}: {e.Message}"; }
             finally
             {
                 foreach (var (cv, mode, cam, plane) in restore)
                     if (cv != null) { cv.renderMode = mode; cv.worldCamera = cam; cv.planeDistance = plane; }
                 if (temp != null) Object.Destroy(temp);
-                Free(ref rt);
+                if (!done) Free(ref rt);
             }
+        }
+
+        // the PNG (and the layers)
+        static string WriteShot(string[] a, Picture p)
+        {
+            string path = a[0];
+            int sw = p.Rt.width, sh = p.Rt.height;
+            var nums = a.Skip(1).Where(x => int.TryParse(x, out _)).Select(int.Parse).ToList();
+            int ow = nums.Count > 0 ? Math.Max(16, nums[0]) : sw;
+            int oh = nums.Count > 1 ? Math.Max(16, nums[1]) : (int)Math.Round((double)ow * sh / sw);
+            var outRt = p.Rt;
+            if (ow != sw || oh != sh)
+            {
+                outRt = new RenderTexture(ow, oh, 0);
+                Graphics.Blit(p.Rt, outRt);
+            }
+            File.WriteAllBytes(path, Png(outRt, out bool blank));
+            if (outRt != p.Rt) Free(ref outRt);
+            var notes = new List<string>();
+            if (a.Skip(1).Any(x => x.Equals("layers", StringComparison.OrdinalIgnoreCase)))
+            {
+                string stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", Path.GetFileNameWithoutExtension(path));
+                for (int i = 0; i < p.Layers.Count; i++)
+                {
+                    string lp = $"{stem}_layer{i}_{p.Layers[i].name}.png";
+                    File.WriteAllBytes(lp, Png(p.Layers[i], out _, alpha: true));
+                    notes.Add(Path.GetFileName(lp));
+                }
+            }
+            return $"shot {path}: {ow}x{oh} from {sw}x{sh}{(blank ? " (one colour: a fade, or nothing drawn)" : "")}; {p.LayerCams} layer cameras into " +
+                   $"{p.Layers.Count} layers, {p.ScreenCams} screen cameras, {p.Canvases} screen canvases{(p.Page ? ", a plugin's screen" : "")}" +
+                   (notes.Count > 0 ? "; " + string.Join(", ", notes) : "");
         }
 
         static void Clear(RenderTexture t)

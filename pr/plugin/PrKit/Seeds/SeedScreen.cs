@@ -1002,7 +1002,9 @@ namespace PrKit.Seeds
 
         GUIStyle LeftValue() => leftValue ??= Style(18, new Color(1f, 0.88f, 0.45f), TextAnchor.MiddleLeft);
 
-        public void Draw()
+        public void Draw() => Harness.Gui(DrawScreen);      // a test run's picture shows the screen too
+
+        void DrawScreen()
         {
             var e = Event.current;
             if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.F7 && editing == null)
