@@ -37,8 +37,7 @@ import sys
 
 import snes_event_common as C
 
-from . import compare, native
-from . import snes_ff5 as snes
+from . import compare
 from .events import Events, answered
 from .model import finding
 
