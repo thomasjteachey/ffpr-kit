@@ -307,6 +307,7 @@ namespace PrKit.Events
             if (Busy) { Kit.Info($"[snesev] the event at {Vm.Pc:X6} ends with its game"); Vm.Stop("its game ended"); }
             finishing = false;
             Vm = null;
+            if (Host.EndScript() is { } ended) Kit.Info("[snesev] its script too: " + ended);
             Host.Reset();
         }
 

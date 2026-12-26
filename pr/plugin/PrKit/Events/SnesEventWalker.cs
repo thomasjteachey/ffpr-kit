@@ -77,7 +77,8 @@ namespace PrKit.Events
         static float since, limit, started;
         static bool inFight, stuckSaid;
         static int dead, heldFights;
-        static float fightSince;
+        static float fightSince, namingSince;
+        const float NamingPatience = 15f;       // seconds a case's own steps have to type a name
 
         // a battle that knocking the monsters out doesn't end: its battle script holds it (a fight the story decides,
         // like one the party is meant to lose). Every script is ended, then the monsters: the game judges a battle
@@ -229,6 +230,7 @@ namespace PrKit.Events
         static string Busy()
         {
             if (Harness.InBattle && !Harness.StaleBattle()) return "a battle";
+            if (NamingWindow.IsOpen) return "the window that names a character";
             if (SnesEventRunner.Busy) return "the VM's event";
             if (ScriptRuns()) return "script " + (Integrator.Instance?.scriptName ?? "?");
             var fb = Harness.FieldBusy();
@@ -440,6 +442,15 @@ namespace PrKit.Events
                 else Harness.EndFight();
             }
             if (busy != null && frames % 12 == 0 && phase != Phase.Warp) Harness.HoldKey("action", 2);
+            // the window that names a character takes no action key before a name is entered: the case's own steps may type
+            // one (`naming NAME`); else the offered name is taken. Left open, it would hold every case after this one.
+            if (!NamingWindow.IsOpen) namingSince = now;
+            else if (now - namingSince > NamingPatience)
+            {
+                namingSince = now;
+                if (NamingWindow.TakeOffered()) lines.Add("named as offered");
+                Harness.HoldKey("action", 2);
+            }
             if (phase >= Phase.Act)
             {
                 string name = MapScripts.MainCoreAlive(Integrator.Instance) ? Integrator.Instance.scriptName : null;
