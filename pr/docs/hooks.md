@@ -39,6 +39,17 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 
 - `SeedLibrary.SavesPerSeed` gives each seed its own save list. A mod that takes seeds in itself, so that one can be waiting for a restart, sets `Playing` to the seed the running game has: the list follows that one. `UnrecordedSaves` says which seed the saves from before the lists belong to.
 
+### Seed runs: timer, LiveSplit, tracker, race, summary, soft reset, practice
+
+`PrKit/Seeds` has what a runner wants from a seed mod; the mod says what counts, when the run is over and what practice mode offers.
+
+- `RunTimer` keeps one load-free clock per seed in the seed's folder. Set its fields once (`Kinds` and `Done`: what counts and what is done right now; `SplitChoices`, `EndName`), then `Init(config)` and `Update(onTitle)` every frame. Tell it a New Game with `LeftTitle`, or give it `TitleMenuEntry.Chosen` and call `WatchTitle`. Call `Finish(end, at)` when the game is over: `end` for a mod with several endings (`EndNames`), `at` when the last fight was won earlier than now. `Done` returns null while the game can't say yet; a new game's first answer is what the seed starts with.
+- `RunRace` and `RunFile` compare a run with a friend's finished run of the same seed: your n-th split with their n-th, finish with finish. A run file (`.run.json`) holds the seed, options, hash and times, and no names or rewards. It comes from another player, so `RunFile.Read` checks its size, shape, counts, lengths and numbers before anything is used, and `Refuse` says why a run can't be raced.
+- `RunTracker` writes `tracker.json` and serves it on this computer with an overlay page; the mod adds its part in `Fill`. Leave out what the player can't know yet, such as an untaken check's reward.
+- `SoftReset` (`AtTitle`: end what the mod still had running), `RunPractice` (warps and fights that wait for the field) and `RunPages` (the Track pages; `RaceSeedRows` for the seed of the day and week). `SeedScreen.Timer` draws the clock and the gap in the corner.
+- `RunClock`, `RunRace`, `LiveSplitClient` and `TrackerServer` don't need the game: `PrKit.Tests/RunChecks.cs` runs them. `RunHarness` registers `seedrun`, which drives all of it in a test run without touching the player's settings or files.
+- `SnesEventRunner.EventBegan` names each event a hosted port begins or calls, for a mod that has to know an ending when it starts.
+
 ### Event and battle time hooks
 
 - `EventSystemCalls.RegisterNamespace` dispatches custom script calls such as `MYMOD:command`, passing the command suffix to the handler. Return the interpreter's result, including its wait code. `RegisterExact` also supports native instructions. Return null to observe the call and let the game run it.
