@@ -218,6 +218,10 @@ three things:
    `snes_maps` pairs, lookalikes left out) get the redrawn cells in place (`snes_rooms.patch_map`). Doors,
    arrivals and chests are as in T-Edition, with chest flags 300-1023 (the PR's own use 0-272). The report
    is `mods/<Mod>/mod_maps.json`, and its ids are kept from port to port.
+4. **Levels.** A PR room can have up to three levels, each with its own walls and objects, and an object only answers
+   a party on its own level. `tools/room_levels.py MOD_FOLDER VANILLA_FOLDER` walks every room from its arrivals and lists the
+   objects a mod added on a level the party isn't on there (`--place` moves them). A port calls `room_levels.place`
+   as the last step of its merge, after every tool that adds objects. In the untouched FF VI it reports 6 of 3,217 objects.
 
 `tools/ted_maps.py`'s Builder is now a subclass. T-Edition's rules stay there: its rooms that replace
 vanilla rooms, the gallery, the Shrine, Falcon and Ultima fixes, other workstreams' doors, its location
