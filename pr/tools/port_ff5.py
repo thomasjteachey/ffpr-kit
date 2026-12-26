@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ff5_idmap as M5  # noqa: E402
 import ff5snes as F5  # noqa: E402
 import pr_chests as PC  # noqa: E402
+import pr_script  # noqa: E402
 from prkit import gdcache  # noqa: E402
 from snes_basedata import fact  # noqa: E402
 from snes_port import PR_ROOT, SnesPort, a_an, clean, pr_plain, readable, with_icon  # noqa: E402
@@ -88,10 +89,7 @@ def _norm(s):
 
 def script_op(name, i=(), s=(), comment="", r=()):
     """One PR script command (a Mnemonics row)."""
-    iv, sv = list(i) + [0] * (8 - len(i)), list(s) + [""] * (8 - len(s))
-    rv = list(r) + [0] * (8 - len(r))
-    return {"label": "", "mnemonic": name, "operands": {"iValues": iv, "rValues": rv, "sValues": sv},
-            "type": 1, "comment": comment}
+    return pr_script.op(name, i, s, r, comment=comment)
 
 
 
@@ -267,7 +265,7 @@ class Port(SnesPort):
         out = {i for kind, stock in self.mod.shops() if kind & 7 for i in stock}
         out |= {c.value for c in self.mod.chests(self.chest_codes) if c.kind == "item"}
         for s in self.mod_rewards()["slots"]:
-            kind, value = self.reward_of(*(self.mod.data[(s["address"] & 0x3FFFFF) + k] for k in (0, 1)))
+            kind, value = self.slot_reward(s)
             if kind == "item":
                 out.add(value)
         return out | {i for m in self.mod.monsters() for i in m.items if i}
@@ -778,7 +776,6 @@ class Port(SnesPort):
         script and its after-battle one (which opens the chest by its entity_id), fighting parties, listed in
         script.csv and the room's package. Returns the new script id and the chest's entity_id (a plain chest
         may have none, 0: it gets the room's next free one, fresh {room: next})."""
-        import pr_script
         tpl = os.path.join(self.gd.root, "map_20071", "Assets", "GameAssets", "Serial", "Res", "Map", "Map_20071",
                            "Map_20071_1", self.BOX_TEMPLATE)
         with open(tpl + ".json", encoding="utf-8") as fh:
@@ -825,15 +822,12 @@ class Port(SnesPort):
         """The kit's SysCall that teaches every owned character an ability (by its content id; a list: a progressive
         reward's chain, of which the kit teaches the first the party lacks)."""
         content = ">".join(map(str, content)) if isinstance(content, (list, tuple)) else content
-        iv, sv = [0] * 8, [f"{LEARN} {content}"] + [""] * 7
-        return {"label": "", "mnemonic": "SysCall", "operands": {"iValues": iv, "rValues": [0] * 8, "sValues": sv},
-                "type": 1, "comment": ""}
+        return script_op("SysCall", s=[f"{LEARN} {content}"])
 
     def time_up_scenes(self, pkg):
         """A room's own script that ends one of the package's timers (EV.TIME_UP) ends as the SNES event does, with a game
         over: the remaster lets the party that ran out of time on Odin go on."""
         import ff5_events as EV
-        import pr_script
         names = {o["operands"]["sValues"][0] for row in pkg["pr_ops"].values() for o in row["ops"] if o["mnemonic"] == "SetTimer"}
         for room in sorted({r["name"] for m in pkg["owned"] for r in pkg["maps"].get(str(m), {}).get("rooms", [])}):
             for name in sorted(names):
@@ -851,7 +845,6 @@ class Port(SnesPort):
         """New room scripts for PR chest entity e (docs[0] the one the chest runs): their TreasureBox opens it by its
         entity_id (a plain chest may have none, 0: it gets the room's next free one, fresh {room: next}); written
         beside the room, listed in its package and in script.csv. Returns docs[0]'s script id and the entity_id."""
-        import pr_script
         with open(e["file"], encoding="utf-8") as fh:
             entity = PC.entity_props(json.load(fh), e["obj"], PC.is_chest).get("entity_id", 0)
         room = os.path.dirname(e["file"])
@@ -892,6 +885,27 @@ class Port(SnesPort):
         if t < 8:
             return "gil", v * F5.POW10[t]
         return None, v
+
+    def slot_reward(self, slot):
+        """What a reward slot (mod_rewards) gives in this ROM -> (kind, id): its (type, id) pair at its address."""
+        at = slot["address"] & 0x3FFFFF
+        return self.reward_of(self.mod.data[at], self.mod.data[at + 1])
+
+    def seed_report(self):
+        """What the audits read of a port that ran (kit tools/audit: port_report.json beside it): the report, each reward
+        slot's address, events and reward, each key item's flags."""
+        import ff5_events as EV
+        rw, slots = self.mod_rewards(), []
+        for s in rw["slots"]:
+            at = s["address"] & 0x3FFFFF
+            kind, value = self.slot_reward(s)
+            slots.append({"n": s["n"], "address": s["address"], "events": s.get("events", []),
+                          "original": s.get("original"), "type": self.mod.data[at], "id": self.mod.data[at + 1],
+                          "kind": kind, "value": value,
+                          "chain": self.chain_of(kind, value) if kind in self.progression else None})
+        keys = {str(k): {"name": d.get("name"), "bits": EV.ram_bits(*d["bit"]) if d.get("bit") else []}
+                for k, d in rw["key_items"].items()}
+        return {"report": self.report, "slots": slots, "key_items": keys}
 
     def key_item_content(self, k):
         """The PR content for a mod's key item k (its data's name): the PR's own key item of that name (RPGe names
@@ -1172,8 +1186,7 @@ class Port(SnesPort):
         """The gil lines a mod's reward slots can show, written before the tables are (the event package, which shows
         them, is written after)."""
         for r in self.mod_rewards()["slots"]:
-            a = r["address"] & 0x3FFFFF
-            kind, value = self.reward_of(self.mod.data[a], self.mod.data[a + 1])
+            kind, value = self.slot_reward(r)
             if kind == "gil" and value:
                 self.gil_line(value)
 
@@ -1241,8 +1254,7 @@ class Port(SnesPort):
         edits, chests, n, skipped = {}, {}, 0, []
         for s in slots:
             o = s.get("original")
-            t, v = self.mod.data[s["address"] & 0x3FFFFF], self.mod.data[(s["address"] & 0x3FFFFF) + 1]
-            kind, value = self.reward_of(t, v)
+            kind, value = self.slot_reward(s)
             if o and "kind" in o and (kind, value) == (o["kind"], o["id"]) and kind not in self.progression:
                 continue                                   # the vanilla reward
             what = f"reward slot {s['n']} (event {s['events'][0]}): {kind} {value}"
@@ -1387,8 +1399,7 @@ class Port(SnesPort):
             elif op == 0xAC and b:
                 new = self.reward_command("spell", b[0], progressive=False)
             elif op == reward_code and b and b[0] in slots:
-                a = slots[b[0]]["address"] & 0x3FFFFF
-                kind, value = self.reward_of(mod[a], mod[a + 1])
+                kind, value = self.slot_reward(slots[b[0]])
                 last["reward"] = (kind, value)
                 if (kind, value) == NO_REWARD:
                     return {"ops": []}         # an empty slot: the command gives nothing
@@ -1522,8 +1533,7 @@ class Port(SnesPort):
         # checks: each reward slot and what the seed put there
         checks = []
         for sl in rw["slots"]:
-            a = sl["address"] & 0x3FFFFF
-            kind, value = self.reward_of(mod[a], mod[a + 1])
+            kind, value = self.slot_reward(sl)
             done, name_key, text = None, None, kind or "?"
             if kind in ("ability", "spell") and kind in self.progression:
                 cs = self.reward_contents(kind, value)

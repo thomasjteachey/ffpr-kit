@@ -779,7 +779,7 @@ def walk(profile, evidence_path, workshop, machine, image_of, cache, only=None, 
         # the port under the name its files carry (a Magicite folder's name is the port's)
         # (and a mark of this checkout: another checkout's walk of the same port can be in the same machine's queue)
         name = f"walk-{port.name}-{hashlib.sha256(os.path.abspath(work).lower().encode()).hexdigest()[:4]}"
-        dest = os.path.join(work, "ports", port.name, "CdAudit")
+        dest = os.path.join(work, "ports", port.name, profile.port_name)
         shutil.rmtree(os.path.dirname(dest), ignore_errors=True)
         shutil.copytree(port.port, dest)
         doc = batch(name, dest, dll or "DLL", todo, bits, per_launch,

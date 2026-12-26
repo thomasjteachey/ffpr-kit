@@ -95,9 +95,6 @@ class Port:
                 return p
         return os.path.join(self.van, *rel)
 
-    def from_port(self, *rel):
-        return any(os.path.exists(os.path.join(root, *rel)) for root in self.roots)
-
     def rel(self, path):
         """A file's path inside the game's layout (from whichever root holds it), with forward slashes."""
         a = os.path.abspath(path)
