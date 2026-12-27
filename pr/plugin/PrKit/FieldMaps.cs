@@ -62,8 +62,17 @@ namespace PrKit
 
         public static Last.Map.FieldController Controller => Current?.fieldController;
 
-        internal static SubSceneManagerMainGame.State? MainGameState =>
-            Last.Management.SceneManager.Instance?.GetCurrentSubSceneManager()?.TryCast<SubSceneManagerMainGame>()?.GetCurrentState();
+        static SubSceneManagerMainGame MainGameManager =>
+            Last.Management.SceneManager.Instance?.GetCurrentSubSceneManager()?.TryCast<SubSceneManagerMainGame>();
+
+        internal static SubSceneManagerMainGame.State? MainGameState => MainGameManager?.GetCurrentState();
+
+        // A window of the remaster's own (a shop) leaves the field in its Event state, for the script that opened it to end:
+        // the game's script runner then goes back to Player. A script played without that runner asks for it here.
+        internal static void EndEventState()
+        {
+            if (MainGameState == SubSceneManagerMainGame.State.Event) MainGameManager.ChangeState(SubSceneManagerMainGame.State.Player);
+        }
 
         // The field can stay active while the map controller's resources are being exchanged.
         // Wait out those states before exposing the map to callers that use its coordinates.
