@@ -11,6 +11,7 @@ namespace PrKit.Events
         public byte[] Bits;
         public ushort[] Words;
         public readonly byte[] BattleBits = new byte[32];   // 256 battle bits (B7-B9)
+        public (int SnesMap, int X, int Y)? Left;           // the world map the party last left, and the spot (WorldReturn)
 
         public SnesEventState(int bitCount = 0x800, int wordCount = 32)
         {
@@ -53,25 +54,27 @@ namespace PrKit.Events
             for (int i = 0; i + 1 < hex.Length && i / 2 < Bits.Length; i += 2) Bits[i / 2] = Convert.ToByte(hex.Substring(i, 2), 16);
         }
 
-        // the whole state as one string (bits, words, battle bits), for the mod's save
+        // the whole state as one string (bits, words, battle bits, the world spot if any), for the mod's save
         public string Serialize()
         {
             var w = new StringBuilder();
             foreach (var x in Words) w.Append(x.ToString("x4"));
             var bb = new StringBuilder();
             foreach (var x in BattleBits) bb.Append(x.ToString("x2"));
-            return $"v1;{BitsHex()};{w};{bb}";
+            return $"v1;{BitsHex()};{w};{bb}" + (Left is { } l ? $";{l.SnesMap},{l.X},{l.Y}" : "");
         }
 
         public bool Deserialize(string s)
         {
             var parts = (s ?? "").Split(';');
-            if (parts.Length != 4 || parts[0] != "v1") return false;
+            if (parts.Length is not (4 or 5) || parts[0] != "v1") return false;
             LoadBitsHex(parts[1]);
             Array.Clear(Words, 0, Words.Length);
             for (int i = 0; i + 3 < parts[2].Length && i / 4 < Words.Length; i += 4) Words[i / 4] = Convert.ToUInt16(parts[2].Substring(i, 4), 16);
             Array.Clear(BattleBits, 0, BattleBits.Length);
             for (int i = 0; i + 1 < parts[3].Length && i / 2 < BattleBits.Length; i += 2) BattleBits[i / 2] = Convert.ToByte(parts[3].Substring(i, 2), 16);
+            var at = parts.Length > 4 ? parts[4].Split(',') : Array.Empty<string>();
+            Left = at.Length == 3 && int.TryParse(at[0], out int m) && int.TryParse(at[1], out int x) && int.TryParse(at[2], out int y) ? (m, x, y) : null;
             return true;
         }
     }
