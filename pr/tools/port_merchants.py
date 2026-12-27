@@ -1,4 +1,4 @@
-"""Merchants a mod adds where the PR has none (for example a Doma Castle merchant in the World of Ruin,
+"""Merchants a mod adds where the PR has none (for example a merchant in Cyan's dream of Doma Castle,
 SNES shop 86 sold by an NPC the mod put on map 126; vanilla's shop 86 is unused).
 
 The PR opens every shop from a script through its own SysCall ("ショップを開く:<town>...", one game
@@ -13,8 +13,9 @@ new shop needs:
     group's package.json: a map loads only the scripts listed there, MapModel.GetScript), and
     asset keys for the new script and the changed entity and package files (keys/<mod>_npcs.json
     beside port_chests' keys/<mod>_chests.json).
-Placement comes from the profile (added_merchants): the PR's rooms aren't the SNES ones (the mod's
-Doma spot sits behind a wall in the PR's room).
+Placement comes from the profile (added_merchants): the PR room and cell of the SNES spot (snes_maps.to_pr). A
+merchant behind a counter names the counter's cells ("counter"): the SNES talks across a tile whose properties'
+low three bits are all set, and the PR across a wall with a RelayInteraction object on it, as in its own shops.
 """
 import copy
 import json
@@ -28,6 +29,7 @@ SHOPS = 0x047AC0      # SNES shops: 9 bytes each (type, 8 items)
 TEMPLATE_MAP = ("map_20361", "Map_20361", "Map_20361_24")   # South Figaro WoR's item shop
 TEMPLATE_SCRIPT = "sc_npc_20361_24_1"
 TEMPLATE_OBJ = 7
+TEMPLATE_RELAY = 4    # a counter cell of that shop (RelayInteraction)
 SCRIPT_IDS = 9900     # new scripts: 9901 up (script.csv's own ids end at 9029)
 ITEMS_TITLE = "MSG_SYSTEM_433"   # product_group mes_id_name "Items"
 
@@ -42,13 +44,18 @@ def map_dir(root, group, folder, sub):
 
 
 def template_npc():
+    """The PR shopkeeper new NPCs are copies of."""
+    return template_object(TEMPLATE_OBJ)
+
+
+def template_object(obj_id):
     path = os.path.join(map_dir(P.VANILLA, *TEMPLATE_MAP), "entity_default.json")
     doc = json.load(open(path, encoding="utf-8"))
     for layer in doc["layers"]:
         for o in layer.get("objects") or []:
-            if o["id"] == TEMPLATE_OBJ:
+            if o["id"] == obj_id:
                 return o
-    raise KeyError("the template shopkeeper is gone")
+    raise KeyError(f"the template shop's object {obj_id} is gone")
 
 
 def template_script():
@@ -129,6 +136,10 @@ def port(van, mod, tables, out_dir, log, profile):
         set_prop(npc, "asset_id", m.get("asset_id", 29))
         set_prop(npc, "direction", m.get("direction", 4))
         layer["objects"].append(npc)
+        for x, y in m.get("counter", ()):
+            relay = copy.deepcopy(template_object(TEMPLATE_RELAY))
+            relay.update(id=layer["objects"][-1]["id"] + 1, x=16 * x, y=16 * (y + 1))
+            layer["objects"].append(relay)
         with open(ent, "w", encoding="utf-8") as fh:
             json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
         import pr_script as S
