@@ -5,6 +5,8 @@ missing only when neither has it.
             over to (ChangeScript, the script after a map change, a fight or a timer) that no file holds; a line
             (Msg) whose key has no text in any message file; a fight whose party has no row in monster_party.csv
   object    an object of a room file the port wrote: a script id with no row in script.csv, a line key with no text
+  gear      a character who starts with something a slot doesn't take (a relic as a hat): the game leaves the
+            character without that slot, and its own lookups throw in the first fight
   dialog    an event-VM port: a line the mod's reachable events or its people show that the package gives no text, or
             gives a PR line that has none
   wording   a text the port ships that is the base translation's wording (snes_wording.py's index of it), which no
@@ -137,11 +139,38 @@ def run(port):
                 if key and isinstance(key, str) and key not in texts:
                     out.append(finding(AUDIT, "object", f"{short(path)}:e{eid}:line", "medium",
                                        f"{rel(path)} object {eid} ({o.get('name', '')}): the line {key} has no text"))
+    out += gear(port)
     if port.pkg:
         out += commands(port)
         out += dialog(port, texts)
         out += wording(port)
         out += audio(port)
+    return out
+
+
+def gear(port):
+    """A slot takes the kinds (weapon or armor row, its parts_group_id) the game's own characters start with there;
+    the two hands take the same."""
+    contents, theirs = port.table("content"), port.table("content", game=True)
+    rows = {"2": port.table("weapon"), "3": port.table("armor")}
+    game = {"2": port.table("weapon", game=True), "3": port.table("armor", game=True)}
+
+    def kind(cid, content, tables):
+        c = content.get(int(cid or 0))
+        row = c and tables.get(c["type_id"], {}).get(int(c["type_value"]))
+        return (c["type_id"], row.get("parts_group_id")) if row else None
+    chars, slots = port.table("character_status", game=True), range(1, 7)
+    if not chars or "content_id1" not in next(iter(chars.values())):
+        return []
+    takes = {k: {kind(r[f"content_id{k}"], theirs, game) for r in chars.values()} for k in slots}
+    takes[1] = takes[2] = takes[1] | takes[2]
+    out = []
+    for cid, r in port.table("character_status").items():
+        for k in slots:
+            item = r[f"content_id{k}"]
+            if kind(item, contents, rows) not in takes[k]:
+                out.append(finding(AUDIT, "gear", f"{cid}:{k}", "high",
+                                   f"character_status {cid} starts with content {item} in slot {k}, which doesn't take it"))
     return out
 
 

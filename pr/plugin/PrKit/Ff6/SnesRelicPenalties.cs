@@ -37,6 +37,9 @@ namespace PrKit.Ff6
         public string Name = "";
         public bool Offering = true;               // x0.5 on every physical hit by a character (else the PR's Attack-only)
         public GenjiRule Genji = GenjiRule.SnesBug;
+        // who carries each effect, when a mod's weapons do too (the SNES's flags come from every worn item: $11D8 bits
+        // 0 and 4); null: the game's own accessory lists
+        public Func<OwnedCharacterData, bool> OfferingWorn, GenjiWorn;
         public Func<bool> Enabled = () => true;
     }
 
@@ -114,9 +117,9 @@ namespace PrKit.Ff6
             offeringIds ??= Ids(0);
             genjiIds ??= Ids(1);
             double f = 1.0;
-            if (mod.Offering && ((TestForce & 1) != 0 || Wears(c, offeringIds))) { f *= 0.5; why += "Offering x0.5 "; }
+            if (mod.Offering && ((TestForce & 1) != 0 || (mod.OfferingWorn?.Invoke(c) ?? Wears(c, offeringIds)))) { f *= 0.5; why += "Offering x0.5 "; }
             bool genji = mod.Genji == GenjiRule.SnesBug || (mod.Genji == GenjiRule.SnesBugPlainFight && plainFight);
-            if (genji && ((TestForce & 2) != 0 || Wears(c, genjiIds)) && !TwoWeapons(c)) { f *= 0.75; why += "Genji Glove -25% "; }
+            if (genji && ((TestForce & 2) != 0 || (mod.GenjiWorn?.Invoke(c) ?? Wears(c, genjiIds))) && !TwoWeapons(c)) { f *= 0.75; why += "Genji Glove -25% "; }
             return f;
         }
 

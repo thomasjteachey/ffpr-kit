@@ -19,7 +19,7 @@ namespace PrKit.Ff6
             enabled = true;
             SysCalls.Register(h, Unequip, (args, mc) => args.Length == 1 && int.TryParse(args[0], out int who) ? Run(Unequip, who) : 0, isActive);
             SysCalls.Register(h, Optimize, (args, mc) => args.Length == 1 && int.TryParse(args[0], out int who) ? Run(Optimize, who) : 0, isActive);
-            Harness.Register("kitequip", Probe, "kitequip <PR character id> [unequip|optimize]: the character's equipment (content id per slot 1-6), " +
+            Harness.Register("kitequip", Probe, "kitequip <PR character id> [unequip|optimize]: the character's equipment (content id per slot 1-6, 'missing': a slot the character doesn't have, which stops the game's own lookups), " +
                 "after running KIT:unequip / KIT:optimize on it when asked");
         }
 
@@ -43,7 +43,7 @@ namespace PrKit.Ff6
             for (int k = 1; k <= 6; k++)
             {
                 var key = (global::Last.Defaine.EquipSlotType)k;
-                slots.Add(eq != null && eq.ContainsKey(key) && eq[key] != null ? eq[key].ContentId.ToString() : "-");
+                slots.Add(eq == null || !eq.ContainsKey(key) ? "missing" : eq[key] != null ? eq[key].ContentId.ToString() : "-");
             }
             return $"kitequip {who}{(a.Length > 1 ? " after " + a[1] : "")}: {c.Name} slots {string.Join(" ", slots)}";
         }

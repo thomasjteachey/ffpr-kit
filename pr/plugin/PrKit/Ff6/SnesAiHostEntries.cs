@@ -550,7 +550,8 @@ namespace PrKit.Ff6
         // CombatIneffective (669) goes too: the PR keeps Ifrit and Shiva at it all fight (its routine ends the
         // battle, the win check skips them), so the game never killed them at 0 HP: Ifrit's "I sense a kindred
         // spirit..." / FB 02 left him standing at 0 HP and the battle went on (the user, 2026-11-29)
-        static readonly int[] HideConditions = { 416, 625, 669, 673, 675 };
+        const int CombatIneffective = 669;
+        static readonly int[] HideConditions = { 416, 625, CombatIneffective, 673, 675 };
 
         static void StartShows(Fight f)
         {

@@ -180,7 +180,7 @@ namespace PrKit.Ff6
                 // that join later on their first visit
                 for (int i = 0; i < slots.Length; i++)
                     if (slots[i] != null && !clocks.ContainsKey(slots[i].Pointer))
-                        clocks[slots[i].Pointer] = new SnesStatusClock(rng.Next(256));
+                        clocks[slots[i].Pointer] = new SnesStatusClock(rng.Next(256), InBattle(slots[i]) ? Read(slots[i]) : null);
                 float dt = Mathf.Min(Time.deltaTime, 0.25f);
                 BattleTime += dt;
                 round.Advance(dt, visit);
@@ -216,6 +216,9 @@ namespace PrKit.Ff6
             }
             return s;
         }
+
+        static bool InBattle(BattleUnitData u) =>
+            u.BattleUnitDataInfo?.Parameter is { } p && !Last.Systems.ConditionUtility.IsOutBattle(p);
 
         static void Visit(int slot)
         {
