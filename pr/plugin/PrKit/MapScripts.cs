@@ -91,6 +91,18 @@ namespace PrKit
             return true;
         }
 
+        // Ends every running script (Integrator.ExitAll) and drops a reserved one: the name of the one that ran, or null.
+        // Not for a script whose battle goes on (it waits for the battle).
+        public static string EndAll()
+        {
+            var i = Integrator.Instance;
+            if (i == null) return null;
+            string ran = MainCoreAlive(i) ? i.scriptName ?? "?" : null;
+            if (ran != null) i.ExitAll();
+            CancelReserved();
+            return ran;
+        }
+
         // Starts one of the current map's scripts as a talk event does. With the battle events' callbacks
         // (a no-op set) the interpreter clears its busy state when the script ends, so the game's own scripts
         // that follow aren't refused ("Interpreter is busy"). cancelReserved: drop a script reserved for the
