@@ -970,6 +970,26 @@ class OwnClearsTest(unittest.TestCase):
         self.assertFalse(EV.quiet_on_arrival([[392, 1], [0x1F1, 0]]))
 
 
+class LeftToTheGameTest(unittest.TestCase):
+    """ff5_events.left_to_the_game: which of the original game's own triggers the port still answers itself"""
+
+    def test_a_line_that_must_be_heard(self):
+        """NPC entries 100 and 101 both say line 7, in map 5; a room of it has an object for 101 only"""
+        import ff5_events as EV
+        vanilla = {5: [["npc", 1, 1, 100], ["npc", 2, 2, 101], ["npc", 3, 3, 102]], 6: [["tile", 4, 4, 200]]}
+        maps = {"5": {"rooms": [{"triggers": []}, {"triggers": [["npc", 2, 2, 101, 0, 0, 15]]}]}}
+        entries = {"100": {"npc_list": [7, 8]}, "101": {"npc_list": [7]}, "102": {"npc_list": [9]}, "200": {}}
+        rows = {m: {tuple(r) for r in rs} for m, rs in vanilla.items()}
+        self.assertEqual(EV.left_to_the_game(vanilla, maps, entries), rows)
+        got = EV.left_to_the_game(vanilla, maps, entries, must_hear=[7])
+        self.assertEqual(got, {5: rows[5] - {("npc", 1, 1, 100)}, 6: rows[6]})
+
+    def test_a_cell_the_party_lands_on(self):
+        import ff5_events as EV
+        got = EV.left_to_the_game({6: [["tile", 4, 4, 200], ["npc", 4, 4, 201], ["tile", 5, 4, 202]]}, {}, {}, {6: {(4, 4)}, 7: {(1, 1)}})
+        self.assertEqual(got, {6: {("npc", 4, 4, 201), ("tile", 5, 4, 202)}, 7: set()})
+
+
 class TrackTest(unittest.TestCase):
     """What the Track menu knows of a port's reward slots (tools/ff5_track.py), on a small package of our own."""
 
@@ -1012,6 +1032,38 @@ class TrackTest(unittest.TestCase):
         got, facts = self.marks(events, copies=[2])
         self.assertEqual((got, facts.copies), ({5: [[0x10, 1]]}, [7]))      # where event 2's reward command is
         self.assertEqual(self.marks(events)[1].copies, [])
+
+    def test_where_an_event_is_run_and_in_which_worlds(self):
+        """map 10 (a door from World 1) starts event 1, which calls 2; map 11 is behind it and starts 2 itself; map 12 is
+        World 3's; no door leads to 13, only event 3's warp from 12"""
+        import ff5_track as TR
+        from ff5_events import dialect
+        row = next(op for op, r in dialect({0xDE: "reward"})["ops"].items() if r["prim"] == "call")
+        call = lambda e: row + (e).to_bytes(2, "little").hex().upper()  # noqa: E731
+        maps = {str(m): {"npcs": [], "tiles": []} for m in (0, 1, 2, 10, 11, 12, 13)}
+        maps["10"]["npcs"] = [[1, 5, 5, 100]]
+        maps["11"]["tiles"] = [[5, 5, 200]]
+        maps["12"]["rooms"] = [{"triggers": [[0, 1, 1, 300]]}]
+        doors = {"0": [[9, 9, 10, 0]], "10": [[1, 1, 11, 0], [2, 2, 0, 0]], "11": [[1, 1, 10, 0]], "2": [[4, 4, 12, 0]]}
+        pkg, dl = self.package({1: call(2) + "FF", 2: "DE05FF", 3: "A210FF"}, maps=maps, exits=doors,
+                               entries={"100": {"cases": [[[], 1]]}, "200": {"cases": [[[], 2]]}, "300": {"cases": [[[], 3]]}})
+        pkg["warps"] = {str(pkg["events"][3]): [77, 1, 13]}
+        facts = TR.Facts(pkg, dl)
+        self.assertEqual(facts.calls(1), {1, 2})
+        self.assertEqual(facts.sites(), {1: [10], 2: [11, 10], 3: [12]})     # the map that starts it itself first
+        self.assertEqual({m: w for m, w in facts.worlds().items() if m >= 10}, {10: {1}, 11: {1}, 12: {3}, 13: {3}})
+
+    def test_whose_rule_a_slot_goes_by(self):
+        import ff5_track as TR
+        boss, free = {"needs": [4], "world": 2}, {"needs": [], "world": 1}
+        rules = {"checks": {96: boss, 97: free}, "behind": {3: 97}}
+        of_event = {50: {96}, 51: {97}}
+        self.assertEqual(TR.rule_of(96, [50], rules, of_event), boss)
+        self.assertEqual(TR.rule_of(3, [9], rules, of_event), free)
+        self.assertEqual(TR.rule_of(7, [50], rules, of_event), boss)            # given by the same event
+        self.assertIsNone(TR.rule_of(7, [50, 60], rules, of_event))             # and by one no rule speaks of
+        self.assertIsNone(TR.rule_of(7, [], rules, of_event))
+        self.assertIsNone(TR.rule_of(7, [50], {}, {}))
 
 
 class UnusedGearTest(unittest.TestCase):

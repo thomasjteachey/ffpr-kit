@@ -178,6 +178,9 @@ namespace PrKit.Seeds
             if (modeName == "" && Defs.Modes.Count > 0) modeName = Defs.Modes[0].Name;
         }
 
+        // a seed made here is the game's now (Poll; not one brought back from the list)
+        protected virtual void SeedMade(SeedInfo s) { }
+
         // the current seed's own settings into the fields (a mod reads more of it, e.g. its mode)
         protected virtual void OnActiveSeed(SeedInfo s) { }
 
@@ -187,6 +190,7 @@ namespace PrKit.Seeds
             noteUntil = Time.unscaledTime + seconds;
             Kit.Info($"{Tag} " + text);
         }
+        protected string LastSaid => note ?? "";
 
         public static bool TitleScene()
         {
@@ -545,6 +549,7 @@ namespace PrKit.Seeds
             var err = Lib.Apply(s);
             Lib.Prune();
             Say(err == null ? AppliedText(s, true) : "Couldn't apply the seed: " + err, 12);
+            if (err == null) SeedMade(s);
         }
 
         protected List<Row> FlagRows(Section sec)
@@ -677,6 +682,12 @@ namespace PrKit.Seeds
 
         // --- text editing -----------------------------------------------------------------
 
+        // a mod's own text fields (StartEdit with a name of its own): what the editor calls it, or null for the screen's own;
+        // whether its letters stay hidden; what was typed
+        protected virtual string EditTitle(string what) => null;
+        protected virtual bool EditHidden(string what) => false;
+        protected virtual void Edited(string what, string text) { }
+
         protected void StartEdit(string what, string text)
         {
             editing = what;
@@ -687,7 +698,8 @@ namespace PrKit.Seeds
         {
             var what = editing;
             editing = null;
-            if (what == "seed") seedText = new string(editBuffer.Trim().Where(SeedChar).ToArray());
+            if (EditTitle(what) != null) Edited(what, editBuffer);
+            else if (what == "seed") seedText = new string(editBuffer.Trim().Where(SeedChar).ToArray());
             else if (what == "flags") { values.Parse(editBuffer); presetName = ""; Say($"{values.Count} flags set."); }
             else if (Defs.Flags.TryGetValue(what, out var d)) { values.SetText(d, editBuffer); presetName = ""; }
         }
@@ -713,7 +725,7 @@ namespace PrKit.Seeds
         // --- drawing (OnGUI) --------------------------------------------------------------
 
         const float VW = 1280, VH = 720;
-        GUIStyle sBg, sPanel, sSel, sText, sValue, sDim, sTitle, sHelp, sPage, sPageSel, sPageDim, sClick, sHeader, sEdit, sEditBox, sSelDim, leftValue;
+        GUIStyle sBg, sPanel, sSel, sText, sValue, sDim, sDimValue, sTitle, sHelp, sPage, sPageSel, sPageDim, sClick, sHeader, sEdit, sEditBox, sSelDim, leftValue;
         GUIContent content;
 
         static Texture2D Solid(Color c)
@@ -803,6 +815,7 @@ namespace PrKit.Seeds
             sText = Style(22, Color.white);
             sValue = Style(22, new Color(1f, 0.89f, 0.5f), TextAnchor.MiddleRight);
             sDim = Style(22, new Color(0.56f, 0.6f, 0.72f));
+            sDimValue = Style(22, new Color(0.56f, 0.6f, 0.72f), TextAnchor.MiddleRight);
             sHeader = Style(19, new Color(0.62f, 0.82f, 1f));
             sTitle = Style(30, Color.white);
             sHelp = Style(18, new Color(0.88f, 0.9f, 0.97f), TextAnchor.UpperLeft, true);
@@ -943,8 +956,9 @@ namespace PrKit.Seeds
                 if (i == cursor) GUI.Box(R(rect), C(""), onPages ? sSelDim : sSel);
                 float ix = rx + 12 + row.Indent * 28;
                 if (row.Header) { Label(ix, y, rw - 24, rh, row.Label, sHeader); continue; }
-                Label(ix, y, 560 - row.Indent * 28, rh, row.Label, row.Disabled ? sDim : sText);
-                if (row.Value != "") Label(rx + 420, y, rw - 432, rh, row.Value, row.Disabled ? sDim : sValue);
+                // a row with no value has the whole line for its words
+                Label(ix, y, (row.Value == "" ? rw - 24 : 560) - row.Indent * 28, rh, row.Label, row.Disabled ? sDim : sText);
+                if (row.Value != "") Label(rx + 420, y, rw - 432, rh, row.Value, row.Disabled ? sDimValue : sValue);
                 if (Click(rect.x, rect.y, rect.width, rect.height))
                 {
                     if (cursor == i && !row.Disabled)
@@ -983,9 +997,9 @@ namespace PrKit.Seeds
             float ex = (w - 1000) / 2, ey = (h - 170) / 2;
             GUI.Box(R(ex - 6, ey - 6, 1012, 182), C(""), sSel);
             GUI.Box(R(ex, ey, 1000, 170), C(""), sPanel);
-            var what = editing == "seed" ? "Seed" : editing == "flags" ? "Flags" : Defs.Flags.TryGetValue(editing, out var d) ? $"{d.Label} ({d.Code ?? d.Flag})" : editing;
+            var what = EditTitle(editing) is { } own ? own : editing == "seed" ? "Seed" : editing == "flags" ? "Flags" : Defs.Flags.TryGetValue(editing, out var d) ? $"{d.Label} ({d.Code ?? d.Flag})" : editing;
             Label(ex + 16, ey + 8, 960, 30, what, sHeader);
-            var shown = editBuffer;
+            var shown = EditHidden(editing) ? new string('*', editBuffer.Length) : editBuffer;
             if (shown.Length > 80) shown = "..." + shown.Substring(shown.Length - 77);
             bool caret = ((int)(Time.unscaledTime * 2)) % 2 == 0;
             GUI.Box(R(ex + 16, ey + 46, 968, 44), C(""), sEditBox);
