@@ -44,6 +44,10 @@ static class Program
         Test("SNES ATB: a mod's Speed Balance, Quickfill, time held for actions", AtbOwn);
         Test("SNES status clock on a fake clock: steps, Regen, Poison, Haste", StatusClockTimes);
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
+        Test("Track: an untaken check shows its neutral name, never its reward", TrackChecks.Hidden);
+        Test("Track: taken by the record, by a story bit, or not known", TrackChecks.Taken);
+        Test("Track: the record's text, and a save without one", TrackChecks.RecordText);
+        Test("Track: the reward command tells the record", TrackChecks.RewardCommand);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
         Test("event VM: an offer, a table by who is fit, amounts, words, a trigger's own writes", EventVmCommands);

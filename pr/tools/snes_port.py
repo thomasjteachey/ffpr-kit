@@ -79,6 +79,7 @@ class SnesPort:
     #   "rewards": {"experience": {"times", "max"}, "ability_points": {"times", "max"}}   PrKit/PortRewards
     #   "encounters": "every_step"                                                         PrKit/PortEncounters
     #   "battle_speed": 0-4 (the Config menu's, 0 slowest), for a new game                 PrKit/Events/PortStart
+    #   "jobs": "one_each" (FF V: four fighters leave the menu with four jobs)             PrKit/Ff5/OneEachJobs
     combat_settings = None
 
 
