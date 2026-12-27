@@ -445,8 +445,12 @@ only the parry graphic): 1 steal THIEFS_KNIFE, 3 X-Kill ASSASIN_WEAPON + conditi
 function 23). 2 Atma, 7 MP crit, A Valiant, C heal, E Ogre Nix are id lists in code.
 BNW's meanings (`profiles.BraveNewWorld.weapon_specials`): 3 = x2 humans + 50% Net, 5 =
 x2 humans + ignore Defense, 6 = 50% Net, B = Windslash, E = 50% Aero replacing the swing,
-F = undead slayer (plugin todo). Conditions no SNES bit explains (the PR's condition 64
-on Guardian/SwordBreaker/Falchion/Murasame) stay only where BNW kept the same weapon.
+F = undead slayer (plugin todo). Conditions no SNES bit explains stay only where the mod kept
+the same weapon, but for the PR's own parry (`GEAR_PARRY`, condition 64 `EquipmentEvasion`, on
+Guardian/SwordBreaker/Falchion/Murasame), which no port keeps: it cancels 25% of the physical
+attacks that already hit, an ally's Healing Shiv too. The SNES has no such roll. A weapon's
+Evade counts in the hit roll (C2/220D), and byte 27's low nibble only picks the picture of a
+miss (C2/23BF). Worlds Collide, Beyond Chaos, T-Edition and BNW don't add one (read 2026-12-26).
 
 Weapon spell procs (`tools/port_procs.py`): the spell is data after all, in the
 `battleextradata` group (`battle_extra_data.json`): `add_ability_weapon`
