@@ -9,7 +9,7 @@ namespace PrKit
     // PR product group. The PR's own scripts open each shop through a named SysCall ("ショップを開く:<place>"), one game
     // method per shop that calls SystemCall.Current.OpenShopCommon(group, isFirstClock); this command calls that opener
     // with the group from the line. It returns 1 while the shop is open (the script engine repeats the call) and 0 once
-    // it is closed. A plugin opts in once: FieldShops.Enable(harmony, () => modActive). The engines with that opener
+    // it is closed and the field is back. A plugin opts in once: FieldShops.Enable(harmony, () => modActive). The engines with that opener
     // (FF V and FF VI's) build it; FF IV's has none.
     //
     // TestNoShops (harness `kitshops off`): a headless run can't close the PR's shop, so a test that only checks a
@@ -34,6 +34,16 @@ namespace PrKit
             }, "kitshops on|off: off = KIT:shop logs '[kit shop] N reached' and goes on without opening it (a headless run can't close a shop)");
         }
 
+        // The shop counts as closed some frames before the game goes from its Shop state back to Event. A script that ended in
+        // between would have its field back (Player), and then lose it to that Event for good.
+        static float leaving;
+        static bool Leaving()
+        {
+            if (leaving == 0) leaving = UnityEngine.Time.realtimeSinceStartup;
+            return FieldMaps.MainGameState == global::Last.Management.SubSceneManagerMainGame.State.Shop &&
+                UnityEngine.Time.realtimeSinceStartup - leaving < 10;
+        }
+
         static int Open(string[] args, global::Last.Interpreter.MainCore mc)
         {
             if (args.Length != 1 || !int.TryParse(args[0], out int group) || mc == null) return 0;
@@ -47,9 +57,10 @@ namespace PrKit
             if (first)
             {
                 Opened++;
+                leaving = 0;
                 Hooks.NoteOnce("kit-shop-" + group, () => $"[kit shop] {group} opened");
             }
-            return result;
+            return result != 0 || Leaving() ? 1 : 0;
         }
     }
 }
