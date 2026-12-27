@@ -715,6 +715,30 @@ SHOP_LIST, SHOP_AWARD, SHOP_PRICE = 0xC2F12B, 0xC2F012, 0xC2F2BF   # the shop me
 ABILITY_SHOP = 0xC0             # the kind byte of a shop that sells abilities and jobs
 
 
+def _shop_price_tables(rom):
+    """(a magic shop's price table, an ability shop's) as the mod's hook on the shop menu's price read has them: the
+    LDA long,X each way of its CMP #$C0C0 / BEQ (the kind byte, read as a word) comes to. (None, None) with no hook."""
+    at = _long_hook(rom, SHOP_PRICE)
+    if at is None:
+        return None, None
+
+    def table(ins):
+        return next((i.value for i in ins if i.mn == "LDA" and i.mode == D.LONGX), None)
+    ins = _walk(rom, at, limit=40, m8=False, x8=False, stop_at_return=False)
+    for k, (a, b) in enumerate(zip(ins, ins[1:])):
+        if a.mn == "CMP" and a.mode == D.IMM_M and a.value == ABILITY_SHOP * 0x101 and b.mn == "BEQ":
+            return (table([i for i in ins[k + 2:] if i.addr < b.target]),
+                    table(_walk(rom, b.target, limit=8, m8=False, x8=False, stop_at_return=False)))
+    return None, None
+
+
+@fact
+def spell_prices(mod, van):
+    """The address of the mod's own price table for magic shops (two bytes per spell id, FF V's price code), or None:
+    its spells cost what vanilla's table says."""
+    return _shop_price_tables(_rom(mod))[0]
+
+
 @fact
 def ability_shops(mod, van):
     """{"types", "prices", "jobs_from", "hooks"} when a mod's shops sell abilities and jobs (hooks on the shop menu's
@@ -729,16 +753,7 @@ def ability_shops(mod, van):
     types = [t for t in range(8) if mod[k + t] == ABILITY_SHOP and van[k + t] != ABILITY_SHOP]
     if not types:
         return {}
-    prices = None
-    at = _long_hook(rom, SHOP_PRICE)
-    if at is not None:
-        ins = _walk(rom, at, limit=40, m8=False, x8=False, stop_at_return=False)
-        for a, b in zip(ins, ins[1:]):
-            if a.mn == "CMP" and a.mode == D.IMM_M and a.value == ABILITY_SHOP * 0x101 and b.mn == "BEQ":
-                for i in _walk(rom, b.target, limit=8, m8=False, x8=False, stop_at_return=False):
-                    if i.mn == "LDA" and i.mode == D.LONGX:
-                        prices = i.value
-                        break
+    prices = _shop_price_tables(rom)[1]
     jobs_from = None
     at = _long_hook(rom, SHOP_AWARD)
     if at is not None:
