@@ -80,7 +80,7 @@ class Table(unittest.TestCase):
 
     @unittest.skipUnless(os.path.isdir(os.path.join(P.VANILLA, "master")), "no PR extract (pr/vanilla)")
     def test_known(self):
-        self.assertEqual(SM.to_pr(126, 55, 5), ("Map_20451_2", 55, 8))
+        self.assertEqual(SM.to_pr(126, 55, 5), ("Map_30851_2", 55, 8))
         self.assertEqual(SM.pr_maps(0)[0].pr, "Map_10010")
 
     @unittest.skipUnless(os.path.isdir(os.path.join(P.VANILLA, "master")), "no PR extract (pr/vanilla)")
@@ -142,6 +142,49 @@ class Table(unittest.TestCase):
             self.assertLessEqual(own | others, {mt.pr for mt in SM.pr_maps(m)})
             self.assertEqual({r[0] for r in SM.own_rooms(m, [(r, 1) for r in sorted(own | others)])}, own)
             self.assertEqual(SM.own_rooms(m, [(r, 1) for r in sorted(others)]), [(r, 1) for r in sorted(others)])   # nowhere else
+
+    def test_cyans_dream(self):
+        """SNES maps 125/126 are Cyan's dream of Doma Castle: their rooms are the PR's dream (Map_3085x), and the castle's
+        maps have the castle's in both worlds. The copies are the same to the tiles, the chests and the doors: until
+        2026-12-26 the dream had the World of Ruin castle's rooms, by hand (snes_pr_maps_overrides.json) and by the chests."""
+        with open(SM.DATA_FILE, encoding="utf-8") as f:
+            doc = json.load(f)["maps"]
+        rooms = lambda place, n: {f"Map_{place}1_{k}" for k in n}
+        inside, side = (1, 2, 3, 4, 5, 7, 8), (6,)
+        own = {125: {"Map_30850"}, 126: rooms("3085", inside + side),
+               121: {"Map_20100", "Map_20450"}, 285: {"Map_20100", "Map_20450"},
+               123: rooms("2010", inside) | rooms("2045", inside), 124: rooms("2010", side) | rooms("2045", side)}
+        for m, want in own.items():
+            self.assertEqual({e["pr"] for e in doc[str(m)] if not e["lookalike"]}, want, f"SNES map {m}")
+            self.assertLessEqual({e["pr"] for e in doc[str(m)] if e["how"] in SM.STRUCTURAL}, want, f"SNES map {m}")
+        by_hand = {(m, pr) for m, pr, *_ in SM.overrides()}
+        self.assertIn((126, "Map_30851_2"), by_hand)
+        self.assertEqual({(m, pr) for m, pr in by_hand if m in own and pr not in own[m]}, set())
+
+    def test_the_dream_is_reached_by_its_events_alone(self):
+        """What says which copy is whose: no door of another map leads to 125/126, and the only event that brings the party
+        there from outside is the dream's own (after its train, map 319)."""
+        import snes_events as E
+        rom = us_rom()
+        doors = {m for m in range(SM.MAPS - 1) for e in SM.exits(rom, m) if e["dest"] in (125, 126)}
+        self.assertEqual(doors, {125, 126})
+        prog = E.Program(E.load("us")).walk_all()
+        warps = [off for (off, _), ins in prog.code.items() if ins.args.get("map") in (125, 126)]
+        self.assertTrue(warps)
+        self.assertEqual({m for off in warps for m in prog.maps_of[off]}, {126, 319})
+
+    @unittest.skipUnless(os.path.isdir(os.path.join(P.VANILLA, "master")), "no PR extract (pr/vanilla)")
+    def test_the_door_pass_keeps_twins_apart(self):
+        """grow_doors follows doors from any pair: the dream's doors are the castle's, tile for tile, so a pair by tiles
+        alone gave each copy the other's rooms."""
+        import port_chests as C
+        self.assertTrue(C.twins_room(126, "Map_20451_2") and C.twins_room(125, "Map_20450") and C.twins_room(123, "Map_30851_2"))
+        self.assertFalse(C.twins_room(126, "Map_30851_2") or C.twins_room(123, "Map_20451_2") or C.twins_room(75, "Map_30851_2"))
+        found = SM.grow_doors(us_rom(), {123: {"Map_20451_1": (3, 0)}, 126: {"Map_20451_1": (3, 0), "Map_30851_1": (3, 0)}})
+        got = {m: {g["pr"] for g in found if g["snes"] == m} for m in (123, 126)}
+        self.assertIn("Map_20451_2", got[123])
+        self.assertIn("Map_30851_2", got[126])
+        self.assertEqual({pr for m in got for pr in got[m] if C.twins_room(m, pr)}, set())
 
     def test_world_tag(self):
         self.assertEqual(SM.world_tag({"WoB"}, {"WoR"}), ("both", True))

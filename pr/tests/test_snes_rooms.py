@@ -54,6 +54,19 @@ def differing_atlases():
     return {n for n, v in seen.items() if len(v) > 1}
 
 
+@unittest.skipUnless(os.path.isdir(os.path.join(P.VANILLA, "master")), "no PR extract (pr/vanilla)")
+class Groups(unittest.TestCase):
+    def test_the_dream_is_nobodys_castle(self):
+        """A mod's room drawn like Doma Castle goes to the castle's group, however many cells Cyan's dream of it shows: the
+        dream's rooms bring their own area name, step count and sepia look."""
+        import port_chests as C
+        import snes_rooms as R
+        counts = {"map_30851": 3716, "map_20101": 3538, "map_20451": 3539, "map_20421": 833}
+        self.assertEqual(R.groups_by_cells(counts), ["map_20451", "map_20101", "map_20421", "map_30851"])
+        dream = {name for name, area in ((r["map_name"], r["area_id"]) for r in P.Table("map")) if area == C.TWIN_AREAS[126]}
+        self.assertEqual({R.group_of(name) for name in dream}, R.COPY_GROUPS)
+
+
 @unittest.skipUnless(HAVE, "needs pr/vanilla and the vanilla ROM")
 class TilesCache(unittest.TestCase):
     def run_once(self, cache, **env):

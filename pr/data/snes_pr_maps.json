@@ -12391,58 +12391,6 @@
     "lookalike": false
    },
    {
-    "pr": "Map_30851_7",
-    "pr_id": 535,
-    "dx": 0,
-    "dy": 0,
-    "how": "door",
-    "share": 0.905,
-    "share_pr": 0.907,
-    "coverage": 1.0,
-    "bits": 610,
-    "entities": [
-     3,
-     3
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     24
-    ],
-    "world": "both",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_30851_5",
-    "pr_id": 538,
-    "dx": 0,
-    "dy": 0,
-    "how": "door",
-    "share": 0.893,
-    "share_pr": 0.875,
-    "coverage": 1.0,
-    "bits": 477,
-    "entities": [
-     3,
-     3
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     0.909,
-     22
-    ],
-    "world": "both",
-    "cross": false,
-    "lookalike": false
-   },
-   {
     "pr": "Map_30851_1",
     "pr_id": 532,
     "dx": 3,
@@ -12466,7 +12414,7 @@
     ],
     "world": "both",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    },
    {
     "pr": "Map_30851_3",
@@ -12492,7 +12440,7 @@
     ],
     "world": "both",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    },
    {
     "pr": "Map_30851_8",
@@ -12518,7 +12466,7 @@
     ],
     "world": "both",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    },
    {
     "pr": "Map_30851_2",
@@ -12544,7 +12492,7 @@
     ],
     "world": "both",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    },
    {
     "pr": "Map_30851_4",
@@ -12648,7 +12596,7 @@
     ],
     "world": "both",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    }
   ],
   "124": [
@@ -12754,7 +12702,7 @@
     ],
     "world": "both",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    },
    {
     "pr": "Map_20451_1",
@@ -12858,7 +12806,7 @@
     ],
     "world": "both",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    },
    {
     "pr": "Map_30851_6",
@@ -12884,42 +12832,16 @@
     ],
     "world": "both",
     "cross": false,
-    "lookalike": false
+    "lookalike": true
    }
   ],
   "125": [
-   {
-    "pr": "Map_20450",
-    "pr_id": 296,
-    "dx": 0,
-    "dy": 0,
-    "how": "exits",
-    "share": 0.882,
-    "share_pr": 0.604,
-    "coverage": 1.0,
-    "bits": 17314,
-    "entities": [
-     4,
-     14
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     0.984,
-     758
-    ],
-    "world": "WoR",
-    "cross": false,
-    "lookalike": false
-   },
    {
     "pr": "Map_30850",
     "pr_id": 534,
     "dx": 0,
     "dy": 0,
-    "how": "door-in",
+    "how": "exits",
     "share": 0.882,
     "share_pr": 0.604,
     "coverage": 1.0,
@@ -12943,479 +12865,11 @@
   ],
   "126": [
    {
-    "pr": "Map_20451_1",
-    "pr_id": 297,
-    "dx": 3,
-    "dy": 0,
-    "how": "exits",
-    "share": 0.913,
-    "share_pr": 0.886,
-    "coverage": 0.889,
-    "bits": 2461,
-    "entities": [
-     6,
-     7
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     167
-    ],
-    "world": "WoR",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20451_3",
-    "pr_id": 299,
-    "dx": 0,
-    "dy": 0,
-    "how": "chests",
-    "share": 0.886,
-    "share_pr": 0.925,
-    "coverage": 1.0,
-    "bits": 1320,
-    "entities": [
-     3,
-     3
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     0.987,
-     78
-    ],
-    "world": "WoR",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20451_8",
-    "pr_id": 304,
-    "dx": 0,
-    "dy": 3,
-    "how": "exits",
-    "share": 0.902,
-    "share_pr": 0.851,
-    "coverage": 0.885,
-    "bits": 1168,
-    "entities": [
-     1,
-     17
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     90
-    ],
-    "world": "WoR",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20451_2",
-    "pr_id": 298,
-    "dx": 0,
-    "dy": 3,
-    "how": "manual",
-    "share": 0.905,
-    "share_pr": 0.889,
-    "coverage": 0.85,
-    "bits": 1162,
-    "entities": [
-     5,
-     5
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     70
-    ],
-    "world": "WoR",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20451_4",
-    "pr_id": 300,
-    "dx": 3,
-    "dy": 3,
-    "how": "exits",
-    "share": 0.957,
-    "share_pr": 0.77,
-    "coverage": 0.74,
-    "bits": 1098,
-    "entities": [
-     1,
-     6
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     69
-    ],
-    "world": "WoR",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20451_6",
-    "pr_id": 302,
-    "dx": 0,
-    "dy": 0,
-    "how": "exits",
-    "share": 0.91,
-    "share_pr": 0.92,
-    "coverage": 1.0,
-    "bits": 1040,
-    "entities": [
-     3,
-     6
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     0.982,
-     55
-    ],
-    "world": "WoR",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20451_7",
-    "pr_id": 303,
-    "dx": 0,
-    "dy": 0,
-    "how": "exits",
-    "share": 0.905,
-    "share_pr": 0.907,
-    "coverage": 1.0,
-    "bits": 610,
-    "entities": [
-     2,
-     2
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     24
-    ],
-    "world": "WoR",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20451_5",
-    "pr_id": 301,
-    "dx": 0,
-    "dy": 0,
-    "how": "chests",
-    "share": 0.893,
-    "share_pr": 0.875,
-    "coverage": 1.0,
-    "bits": 477,
-    "entities": [
-     3,
-     3
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     0.909,
-     22
-    ],
-    "world": "WoR",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20101_1",
-    "pr_id": 76,
-    "dx": 3,
-    "dy": 0,
-    "how": "door-in",
-    "share": 0.913,
-    "share_pr": 0.884,
-    "coverage": 0.889,
-    "bits": 2461,
-    "entities": [
-     6,
-     7
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     167
-    ],
-    "world": "WoB",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20101_3",
-    "pr_id": 78,
-    "dx": 0,
-    "dy": 0,
-    "how": "door",
-    "share": 0.867,
-    "share_pr": 0.925,
-    "coverage": 1.0,
-    "bits": 1292,
-    "entities": [
-     3,
-     3
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     0.987,
-     78
-    ],
-    "world": "WoB",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20101_8",
-    "pr_id": 83,
-    "dx": 0,
-    "dy": 3,
-    "how": "door",
-    "share": 0.902,
-    "share_pr": 0.851,
-    "coverage": 0.885,
-    "bits": 1168,
-    "entities": [
-     1,
-     17
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     90
-    ],
-    "world": "WoB",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20101_2",
-    "pr_id": 77,
-    "dx": 0,
-    "dy": 3,
-    "how": "door-in",
-    "share": 0.905,
-    "share_pr": 0.889,
-    "coverage": 0.85,
-    "bits": 1162,
-    "entities": [
-     5,
-     5
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     70
-    ],
-    "world": "WoB",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20101_4",
-    "pr_id": 79,
-    "dx": 3,
-    "dy": 3,
-    "how": "door-in",
-    "share": 0.947,
-    "share_pr": 0.907,
-    "coverage": 0.74,
-    "bits": 1087,
-    "entities": [
-     1,
-     6
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     69
-    ],
-    "world": "WoB",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_30851_4",
-    "pr_id": 530,
-    "dx": 3,
-    "dy": 3,
-    "how": "door-in",
-    "share": 0.947,
-    "share_pr": 0.907,
-    "coverage": 0.74,
-    "bits": 1087,
-    "entities": [
-     1,
-     6
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     69
-    ],
-    "world": null,
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20101_6",
-    "pr_id": 81,
-    "dx": 0,
-    "dy": 0,
-    "how": "door-in",
-    "share": 0.91,
-    "share_pr": 0.92,
-    "coverage": 1.0,
-    "bits": 1040,
-    "entities": [
-     3,
-     6
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     0.982,
-     55
-    ],
-    "world": "WoB",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_30851_7",
-    "pr_id": 535,
-    "dx": 0,
-    "dy": 0,
-    "how": "door-in",
-    "share": 0.905,
-    "share_pr": 0.907,
-    "coverage": 1.0,
-    "bits": 610,
-    "entities": [
-     2,
-     2
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     24
-    ],
-    "world": null,
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_20101_7",
-    "pr_id": 82,
-    "dx": 0,
-    "dy": 0,
-    "how": "door",
-    "share": 0.905,
-    "share_pr": 0.907,
-    "coverage": 1.0,
-    "bits": 610,
-    "entities": [
-     2,
-     2
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     1.0,
-     24
-    ],
-    "world": "WoB",
-    "cross": false,
-    "lookalike": false
-   },
-   {
-    "pr": "Map_30851_5",
-    "pr_id": 538,
-    "dx": 0,
-    "dy": 0,
-    "how": "door",
-    "share": 0.893,
-    "share_pr": 0.875,
-    "coverage": 1.0,
-    "bits": 477,
-    "entities": [
-     3,
-     3
-    ],
-    "size": [
-     64,
-     64
-    ],
-    "walk": [
-     0.909,
-     22
-    ],
-    "world": null,
-    "cross": false,
-    "lookalike": false
-   },
-   {
     "pr": "Map_30851_1",
     "pr_id": 532,
     "dx": 3,
     "dy": 0,
-    "how": "tiles",
+    "how": "exits",
     "share": 0.913,
     "share_pr": 0.882,
     "coverage": 0.889,
@@ -13441,7 +12895,7 @@
     "pr_id": 533,
     "dx": 0,
     "dy": 0,
-    "how": "tiles",
+    "how": "exits",
     "share": 0.867,
     "share_pr": 0.925,
     "coverage": 1.0,
@@ -13467,7 +12921,7 @@
     "pr_id": 537,
     "dx": 0,
     "dy": 3,
-    "how": "tiles",
+    "how": "exits",
     "share": 0.941,
     "share_pr": 0.675,
     "coverage": 0.885,
@@ -13493,7 +12947,7 @@
     "pr_id": 531,
     "dx": 0,
     "dy": 3,
-    "how": "tiles",
+    "how": "manual",
     "share": 0.905,
     "share_pr": 0.889,
     "coverage": 0.85,
@@ -13515,11 +12969,37 @@
     "lookalike": false
    },
    {
+    "pr": "Map_30851_4",
+    "pr_id": 530,
+    "dx": 3,
+    "dy": 3,
+    "how": "exits",
+    "share": 0.947,
+    "share_pr": 0.907,
+    "coverage": 0.74,
+    "bits": 1087,
+    "entities": [
+     1,
+     6
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     1.0,
+     69
+    ],
+    "world": null,
+    "cross": false,
+    "lookalike": false
+   },
+   {
     "pr": "Map_30851_6",
     "pr_id": 536,
     "dx": 0,
     "dy": 0,
-    "how": "tiles",
+    "how": "exits",
     "share": 0.91,
     "share_pr": 0.92,
     "coverage": 1.0,
@@ -13539,6 +13019,318 @@
     "world": null,
     "cross": false,
     "lookalike": false
+   },
+   {
+    "pr": "Map_30851_7",
+    "pr_id": 535,
+    "dx": 0,
+    "dy": 0,
+    "how": "exits",
+    "share": 0.905,
+    "share_pr": 0.907,
+    "coverage": 1.0,
+    "bits": 610,
+    "entities": [
+     2,
+     2
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     1.0,
+     24
+    ],
+    "world": null,
+    "cross": false,
+    "lookalike": false
+   },
+   {
+    "pr": "Map_30851_5",
+    "pr_id": 538,
+    "dx": 0,
+    "dy": 0,
+    "how": "exits",
+    "share": 0.893,
+    "share_pr": 0.875,
+    "coverage": 1.0,
+    "bits": 477,
+    "entities": [
+     3,
+     3
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     0.909,
+     22
+    ],
+    "world": null,
+    "cross": false,
+    "lookalike": false
+   },
+   {
+    "pr": "Map_20101_1",
+    "pr_id": 76,
+    "dx": 3,
+    "dy": 0,
+    "how": "tiles",
+    "share": 0.913,
+    "share_pr": 0.884,
+    "coverage": 0.889,
+    "bits": 2461,
+    "entities": [
+     6,
+     7
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     1.0,
+     167
+    ],
+    "world": "WoB",
+    "cross": false,
+    "lookalike": true
+   },
+   {
+    "pr": "Map_20451_1",
+    "pr_id": 297,
+    "dx": 3,
+    "dy": 0,
+    "how": "tiles",
+    "share": 0.913,
+    "share_pr": 0.886,
+    "coverage": 0.889,
+    "bits": 2461,
+    "entities": [
+     6,
+     7
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     1.0,
+     167
+    ],
+    "world": "WoR",
+    "cross": false,
+    "lookalike": true
+   },
+   {
+    "pr": "Map_20451_3",
+    "pr_id": 299,
+    "dx": 0,
+    "dy": 0,
+    "how": "tiles",
+    "share": 0.886,
+    "share_pr": 0.925,
+    "coverage": 1.0,
+    "bits": 1320,
+    "entities": [
+     3,
+     3
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     0.987,
+     78
+    ],
+    "world": "WoR",
+    "cross": false,
+    "lookalike": true
+   },
+   {
+    "pr": "Map_20101_3",
+    "pr_id": 78,
+    "dx": 0,
+    "dy": 0,
+    "how": "tiles",
+    "share": 0.867,
+    "share_pr": 0.925,
+    "coverage": 1.0,
+    "bits": 1292,
+    "entities": [
+     3,
+     3
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     0.987,
+     78
+    ],
+    "world": "WoB",
+    "cross": false,
+    "lookalike": true
+   },
+   {
+    "pr": "Map_20101_8",
+    "pr_id": 83,
+    "dx": 0,
+    "dy": 3,
+    "how": "tiles",
+    "share": 0.902,
+    "share_pr": 0.851,
+    "coverage": 0.885,
+    "bits": 1168,
+    "entities": [
+     1,
+     17
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     1.0,
+     90
+    ],
+    "world": "WoB",
+    "cross": false,
+    "lookalike": true
+   },
+   {
+    "pr": "Map_20451_8",
+    "pr_id": 304,
+    "dx": 0,
+    "dy": 3,
+    "how": "tiles",
+    "share": 0.902,
+    "share_pr": 0.851,
+    "coverage": 0.885,
+    "bits": 1168,
+    "entities": [
+     1,
+     17
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     1.0,
+     90
+    ],
+    "world": "WoR",
+    "cross": false,
+    "lookalike": true
+   },
+   {
+    "pr": "Map_20101_2",
+    "pr_id": 77,
+    "dx": 0,
+    "dy": 3,
+    "how": "tiles",
+    "share": 0.905,
+    "share_pr": 0.889,
+    "coverage": 0.85,
+    "bits": 1162,
+    "entities": [
+     5,
+     5
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     1.0,
+     70
+    ],
+    "world": "WoB",
+    "cross": false,
+    "lookalike": true
+   },
+   {
+    "pr": "Map_20451_2",
+    "pr_id": 298,
+    "dx": 0,
+    "dy": 3,
+    "how": "tiles",
+    "share": 0.905,
+    "share_pr": 0.889,
+    "coverage": 0.85,
+    "bits": 1162,
+    "entities": [
+     5,
+     5
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     1.0,
+     70
+    ],
+    "world": "WoR",
+    "cross": false,
+    "lookalike": true
+   },
+   {
+    "pr": "Map_20101_6",
+    "pr_id": 81,
+    "dx": 0,
+    "dy": 0,
+    "how": "tiles",
+    "share": 0.91,
+    "share_pr": 0.92,
+    "coverage": 1.0,
+    "bits": 1040,
+    "entities": [
+     3,
+     6
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     0.982,
+     55
+    ],
+    "world": "WoB",
+    "cross": false,
+    "lookalike": true
+   },
+   {
+    "pr": "Map_20451_6",
+    "pr_id": 302,
+    "dx": 0,
+    "dy": 0,
+    "how": "tiles",
+    "share": 0.91,
+    "share_pr": 0.92,
+    "coverage": 1.0,
+    "bits": 1040,
+    "entities": [
+     3,
+     6
+    ],
+    "size": [
+     64,
+     64
+    ],
+    "walk": [
+     0.982,
+     55
+    ],
+    "world": "WoR",
+    "cross": false,
+    "lookalike": true
    }
   ],
   "127": [
@@ -20872,7 +20664,7 @@
     ],
     "world": "WoR",
     "cross": false,
-    "lookalike": true
+    "lookalike": false
    },
    {
     "pr": "Map_30850",
