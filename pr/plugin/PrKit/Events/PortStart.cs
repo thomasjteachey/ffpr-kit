@@ -18,6 +18,7 @@ namespace PrKit.Events
     public static class PortStart
     {
         static bool patched, pending;
+        public static bool Pending => pending;   // a New Game's start event hasn't begun yet
         static bool startsWithHiddenPlayer;
         static readonly FieldRenderMask playerMask = new FieldRenderMask(MaskPlayer);
         static float chosenAt;
