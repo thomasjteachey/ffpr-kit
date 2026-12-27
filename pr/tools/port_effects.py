@@ -76,6 +76,11 @@ def weapon_mblock(nibble):
 # relic bits the PR expresses as wear conditions (armor and weapons): Sniper Sight, Black
 # Belt counter, True Knight cover, SOS Shell, SOS Safe (checked against vanilla armor)
 CONDITION_BITS = {(11, 4): 49, (12, 1): 48, (12, 6): 29, (13, 0): 46, (13, 1): 47}
+# The PR's own parry on Main Gauche, Swordbreaker, Falchion and Murasame (condition 64, EquipmentEvasion): 25% of the
+# physical attacks that already hit are canceled, an ally's Healing Shiv too. The SNES has no such roll: a weapon's Evade
+# counts in the hit roll (C2/220D), and the low nibble of its byte 27 only picks the picture of a miss (C2/23BF). No
+# mod's weapon keeps it.
+GEAR_PARRY = 64
 TRUSTED_COLS = ("wear_function_group_id", "wear_condition_group_id", "process_prog",
                 "additional_condition_group_id", "effective_species", "evasion_rate")
 
@@ -265,9 +270,9 @@ class EffectPorter:
             vt = self.weapon_target(iv.raw, VANILLA_SPECIALS)
             have = self.actual(self.vweapon[wid])
             bt = self.weapon_target(ib.raw, self.specials, count=True)
-            # conditions no SNES bit explains (the PR's own, e.g. Murasame's condition 64)
-            # stay with the same weapon; a different mod weapon in that slot doesn't get them
-            extra = have["wear_condition_group_id"] - vt["wear_condition_group_id"]
+            # conditions no SNES bit explains (the PR's own) stay with the same weapon, but for its parry; a different
+            # mod weapon in that slot doesn't get them
+            extra = have["wear_condition_group_id"] - vt["wear_condition_group_id"] - {GEAR_PARRY}
             if iv.name.strip() != ib.name.strip():
                 extra = frozenset()
             if vt["wear_condition_group_id"] <= have["wear_condition_group_id"]:

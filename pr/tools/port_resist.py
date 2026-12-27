@@ -180,7 +180,8 @@ class ResistPorter:
     def wear(self, table, rid, iv, ib):
         """An armor or weapon row's wear conditions from the mod's bytes 8 and 25: their statuses (worn()),
         the relic conditions port_effects ports (CONDITION_BITS) and, for the same item, what the PR's own
-        row has beyond the SNES bits (the Moogle Suit's 105; the Cursed Ring's Doom is its own 75, not 14).
+        row has beyond the SNES bits (the Moogle Suit's 105; the Cursed Ring's Doom is its own 75, not 14), but for
+        its weapon parry (port_effects.GEAR_PARRY).
         Statuses worn() can't say are counted. True if the row changed."""
         import port_effects as E
         v, b = iv.raw, ib.raw
@@ -196,7 +197,7 @@ class ResistPorter:
                 self.vanilla[table] = P.Table(table)
             vrow = self.vanilla[table].rows.get(rid)
             have = self.cg.members(int(vrow["wear_condition_group_id"])) if vrow else frozenset()
-            want = (want - (worn(v) - have)) | (have - worn(v) - relic(v))
+            want = (want - (worn(v) - have)) | (have - worn(v) - relic(v) - {(E.GEAR_PARRY, "1")})
         if want == self.cg.members(int(self.tables[table][rid]["wear_condition_group_id"])):
             return False
         self.setv(table, rid, "wear_condition_group_id", self.cg.find_or_create(want))

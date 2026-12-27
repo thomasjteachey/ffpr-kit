@@ -89,6 +89,36 @@ class EvadeMBlock(unittest.TestCase):
                 self.assertEqual(ep.weapon_target(it.raw, E.VANILLA_SPECIALS)["evasion_rate"], str(it.evade))
 
 
+@unittest.skipUnless(os.path.exists(P.VANILLA_ROM) and HAVE_TABLES, "no US ROM / PR tables")
+class GearParry(unittest.TestCase):
+    """The PR's own parry (condition 64) on four weapons: the SNES has no such roll, so no port keeps it, and nothing
+    else about the weapons changes (bug: Celes's Falchion canceled a quarter of Locke's Healing Shiv heals)."""
+
+    def test_only_these_weapons_have_it(self):
+        self.assertEqual(P.Table("condition")[E.GEAR_PARRY]["condition_type"], "629")
+        groups = {r["group_id"] for r in P.Table("condition_group") if r["condition_id"] == str(E.GEAR_PARRY)}
+        have = {(t, i) for t in ("weapon", "armor") for i, r in P.Table(t).rows.items() if r["wear_condition_group_id"] in groups}
+        self.assertEqual(have, {("weapon", i) for i in (4, 9, 23, 49)})
+
+    def test_the_port_drops_it(self):
+        van, tables = S.Rom(P.VANILLA_ROM), {n: P.Table(n) for n in ("weapon", "armor")}
+        ep = E.EffectPorter(van, van, tables, lambda m: None)
+        ep.port()
+        for t in ("weapon", "armor"):
+            for i, r in P.Table(t).rows.items():
+                want = dict(r, wear_condition_group_id="0") if t == "weapon" and i in (4, 9, 23, 49) else r
+                self.assertEqual(tables[t].rows[i], want, (t, i))
+
+    def test_worn_statuses_do_not_bring_it_back(self):
+        # a mod's Falchion that also wears Regen (byte 8 bit 1): that status alone
+        van, tables = S.Rom(P.VANILLA_ROM), {n: P.Table(n) for n in ("weapon", "armor")}
+        rp = R.ResistPorter(van, van, tables, lambda m: None)
+        iv = next(it for it in S.items(van) if M.item(it.id) == ("weapon", 23))
+        ib = S.Item(iv.id, iv.name, iv.raw[:8] + bytes([2]) + iv.raw[9:])
+        self.assertTrue(rp.wear("weapon", 23, iv, ib))
+        self.assertEqual(rp.cg.members(int(tables["weapon"][23]["wear_condition_group_id"])), R.worn(ib.raw))
+
+
 class WornStatuses(unittest.TestCase):
     """Bytes 8 and 25: statuses equipment puts on its wearer (bug: byte 25 and weapons were never read,
     byte 8's Slow was missing)."""
