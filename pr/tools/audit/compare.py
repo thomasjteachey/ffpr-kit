@@ -9,10 +9,12 @@ Compared, as what is left afterwards:
   gil        the party's gil, where neither side fought (a fight's spoils differ)
   rewards    each reward slot the port's run reached (the mod's reward command), as the porter read the seed's table
              (port_report.json), against what the SNES party really received: an independent check of that reading
-  items      items given by the game's own item command
+  left-*     what lasts past the event (left.py): who is in the party, the vehicle it rides and where the others stand,
+             the timer that runs, whether the party or a person of the map is hidden, a picture left black or tinted
 
-A difference is a finding: the port's VM would leave the story somewhere the SNES doesn't. Commands the VM has no
-primitive for show up here as exactly that (a party change, a job, a vehicle: the flags or the party differ).
+A difference is a finding: the port's VM would leave the story somewhere the SNES doesn't. A command the VM has no
+primitive for is named beside a flag difference (STORY_GAPS); what it leaves undone is a finding of its own (left-*).
+lasting.py reads the same states for what the player can walk away with.
 
 SNES records are kept in build/audit/snes/ under the event's bytes (with every event it calls), so a seed costs the
 emulator only for events no earlier seed had, and a rerun costs nothing.
@@ -23,7 +25,7 @@ import subprocess
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 
-from . import snes_ff5 as snes
+from . import lasting, left, snes_ff5 as snes
 from .events import Events, answered
 from .model import finding
 
@@ -52,17 +54,26 @@ def jobs(seed):
 
 # --- the SNES side ---------------------------------------------------------------------------------------------------
 
-_ROM = None
+_BASE = None
+
+
+def _start(image, *pieces):
+    """A worker: the ROM image, and the title played once (its state is kept for every event)."""
+    global _BASE
+    with open(image, "rb") as f:
+        _BASE = snes.Base(f.read(), *pieces)
+    snes.boot(_BASE)
 
 
 def _worker(args):
-    global _ROM
-    folder, vanilla, image, event, m, x, y = args
-    if _ROM is None or _ROM.seed.dir != folder:
-        from .model import Port
-        with open(image, "rb") as f:
-            _ROM = snes.Rom(Port(folder, vanilla), f.read())
-    return event, snes.record(_ROM, event, m, x, y)
+    event, m, x, y = args
+    return event, snes.record(_BASE, event, m, x, y)
+
+
+def record_path(cache, key):
+    """A record's file: the layout's version is in the name, so a checkout with an older recorder keeps its own files in
+    a shared folder, and this one never reads a record that lacks what it compares."""
+    return os.path.join(cache, f"{key}.v{snes.VERSION}.json")
 
 
 def snes_records(seed, image, todo, cache, workers=None, say=print):
@@ -72,24 +83,28 @@ def snes_records(seed, image, todo, cache, workers=None, say=print):
     ev = Events(seed)
     with open(image, "rb") as f:
         rom = snes.Rom(seed, f.read())
-    paths = {e: os.path.join(cache, f"{snes.event_key(seed, e, m)}.json") for e, (m, _x, _y, _w) in todo.items()}
-    out, need = {}, []
+    paths = {e: record_path(cache, snes.event_key(seed, e, m)) for e, (m, _x, _y, _w) in todo.items()}
+    out, need = {}, {}
     for e, path in paths.items():
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
                 out[e] = json.load(f)
         else:
-            need.append(e)
+            need.setdefault(path, e)          # (two events with the same bytes on one map: one record)
     if need:
-        workers = workers or max(1, min(8, (os.cpu_count() or 4) // 2))
+        workers = min(len(need), workers or max(1, min(8, (os.cpu_count() or 4) // 2)))
         say(f"snes: {len(need)} event(s) to record ({len(out)} kept), {workers} at a time")
-        args = [(seed.dir, seed.van, image, e, *todo[e][:3]) for e in need]
-        with ProcessPoolExecutor(max_workers=workers) as ex:
-            for e, rec in ex.map(_worker, args, chunksize=4):
+        b = rom.base()
+        with ProcessPoolExecutor(max_workers=workers, initializer=_start,
+                                 initargs=(image, b.ptr, b.intro, b.free, b.marker)) as ex:
+            for e, rec in ex.map(_worker, [(e, *todo[e][:3]) for e in need.values()], chunksize=4):
                 rec["event"], rec["calls"] = e, sorted(ev.calls(e))
-                with open(paths[e], "w", encoding="utf-8", newline="\n") as f:
+                part = f"{paths[e]}.{os.getpid()}"
+                with open(part, "w", encoding="utf-8", newline="\n") as f:
                     json.dump(rec, f)
-                out[e] = rec
+                os.replace(part, paths[e])    # (whole or not there: other checkouts read this folder too)
+                for other in (x for x in paths if paths[x] == paths[e]):
+                    out[other] = dict(rec, event=other)
     return out, rom.marker
 
 
@@ -254,6 +269,32 @@ def differences(seed, e, rec, vm, slots):
     return out
 
 
+def acts_of(vm):
+    """What lasts of a VM run (vmrun's acts), or None: it didn't finish, or the run kept none."""
+    return None if vm.get("error") or vm.get("running") else vm.get("acts")
+
+
+def port_states(rec, vm, facts):
+    """(the state the event started from, the one the port's run leaves), or None without a kept RAM or a finished run."""
+    ram, acts = rec.get("ram") or {}, acts_of(vm)
+    if "start" not in ram or acts is None:
+        return None
+    start = snes.state(ram["start"])
+    start["map"] = rec["map"]
+    start["people"] = {k: v for k, v in start["people"].items() if k in facts.slots(rec["map"])}
+    return start, left.play(start, acts, facts)
+
+
+def left_behind(seed, rec, states, facts):
+    """[(rule, severity, text)]: what the event leaves otherwise than flags, maps and rewards (left.py). states: its
+    port_states. An SNES run that didn't finish has nothing to compare."""
+    if states is None or "stuck" in rec["trace"] or "end" not in rec["ram"]:
+        return []
+    ids = {int(k): i for k, i in (seed.pkg.get("loads_as") or {}).items()}
+    a, b = ({**st, "map": ids.get(st["map"], st["map"])} for st in (snes.state(rec["ram"]["end"]), states[1]))
+    return [(f"left-{kind}", severity, text) for kind, severity, text in left.compare(a, b, facts, rec["frames"])]
+
+
 def run(seed, image, work=None, workers=None, say=print, cache=None):
     """image: the path of the port's SNES ROM (a randomizer's: its base with this seed written in). cache: where the
     SNES records are kept (default <work>/snes); a record's name is a digest of everything it depends on, so one
@@ -261,19 +302,29 @@ def run(seed, image, work=None, workers=None, say=print, cache=None):
     work = work or os.path.join(os.path.dirname(os.path.dirname(seed.dir)))
     todo = jobs(seed)
     records, marker = snes_records(seed, image, todo, cache or os.path.join(work, "snes"), workers, say)
-    vms = vm_records(seed, todo, records, marker, work)
-    slots = {s["n"]: s for s in seed.report.get("slots", [])}
     ev = Events(seed)
-    out = []
+    # the items' events too (nothing on a map starts them): the port's side, for the ways out with a lasting state
+    first = next(iter(sorted(todo)), None)
+    by_item = {e: (*todo[first][:3], "an item") for it in (seed.pkg.get("item_events") or {}).values()
+               for e in ev.entry_events(it["entry"]) if e not in todo and first}
+    vms = vm_records(seed, {**todo, **by_item}, {**records, **{e: records[first] for e in by_item}}, marker, work)
+    slots = {s["n"]: s for s in seed.report.get("slots", [])}
+    with open(image, "rb") as f:
+        facts = snes.Facts(seed, f.read())
+    out, states = [], {}
     for e, (m, x, y, why) in sorted(todo.items()):
         if e not in vms:
             out.append(finding(AUDIT, "unrecorded", f"event:{snes.event_key(seed, e, m)}", "info",
                                f"event {e} ({why}): the SNES run never reached it", event=e))
             continue
         records[e]["map"] = m
-        for rule, sev, text in differences(seed, e, records[e], vms[e], slots):
+        if (both := port_states(records[e], vms[e], facts)) is not None:
+            states[e] = both
+        for rule, sev, text in differences(seed, e, records[e], vms[e], slots) + \
+                left_behind(seed, records[e], states.get(e), facts):
             out.append(finding(AUDIT, rule, f"event:{snes.event_key(seed, e, m)}", sev,
                                f"event {e} ({why}; {ev.effects(e).summary()}): {text}",
                                event=e, snes_map=m, snes=records[e]["trace"][:40],
                                port=[t for t in vms[e]["trace"] if not t.startswith(("sound", "song", "start"))][:40]))
-    return out
+    runs = {e: acts for e, vm in vms.items() if (acts := acts_of(vm)) is not None}
+    return out + lasting.run(seed, facts, runs, states, key=lambda e: snes.event_key(seed, e, todo[e][0]))
