@@ -657,11 +657,25 @@ def trigger_object(px, py, eid, script_id, name):
             "properties": [{"name": k, "type": types[type(v)], "value": v} for k, v in vals.items()]}
 
 
-def examine_object(px, py, eid, script_id, name, underfoot=False, doorway=False):
+def answering_side(facing):
+    """The accept_action_direction bit of a PR object (1 its upper side, 2 right, 4 lower, 8 left) for a party that
+    faces it looking `facing` (event_translate.action_facings: 0 up, 1 right, 2 down, 3 left)."""
+    return 1 << (facing + 2) % 4
+
+
+def answers(spot, facings, at, props):
+    """Whether the PR object of `props` on tile `at` answers a party on tile `spot` that looks one of `facings`: it is
+    underfoot, or the next tile that way and open to be examined from this side."""
+    return tuple(at) == tuple(spot) or any(
+        (spot[0] + T.FACING_STEP[f][0], spot[1] + T.FACING_STEP[f][1]) == tuple(at)
+        and props.get("accept_action_direction", 15) & answering_side(f) for f in facings)
+
+
+def examine_object(px, py, eid, script_id, name, underfoot=False, doorway=False, sides=15):
     """A PR thing to examine (object_type 5) at PR tile (px, py) running `script_id`: something the party faces, from
-    any side (the script asks for the direction itself), or with `underfoot` a spot of the floor they stand on.
+    any of `sides` (answering_side's bits), or with `underfoot` a spot of the floor they stand on.
     With `doorway` the party can walk onto it once the wall there opens: the ground alone blocks it until then."""
-    vals = {"accept_action_direction": 0 if underfoot else 15, "action_id": 2 if script_id else 0, "affected": True, "asset_id": 0,
+    vals = {"accept_action_direction": 0 if underfoot else sides, "action_id": 2 if script_id else 0, "affected": True, "asset_id": 0,
             "birdview_puppet": False, "collision": not (underfoot or doorway), "confirm_landing": False, "direction": 0, "entity_id": eid,
             "flight_altitude_ratio": 1, "front": False, "gimmick": underfoot, "interactive_icon_h_offset": 0,
             "interactive_icon_type": 4, "interactive_icon_v_offset": -4 if underfoot else 0, "link_object_id": 0, "message_key": "",
@@ -680,8 +694,10 @@ def tile_object(prog, entry, x, y, px, py, eid, script_id, name, mode="field", d
     spot = T.examined_spot(prog, entry, x, y, mode)
     if spot is None:
         return trigger_object(px, py, eid, script_id, name)
+    # (one side only: another thing can stand on the same tile, as a gravestone read from its other side)
+    sides = sum(answering_side(f) for f in T.action_facings(prog, entry, mode)) if spot != (x, y) else 15
     return examine_object(px + spot[0] - x, py + spot[1] - y, eid, script_id, name, underfoot=spot == (x, y),
-                          doorway=spot in doors)
+                          doorway=spot in doors, sides=sides)
 
 
 def visibility_ops(t, items, always=(), untied_shown=True):

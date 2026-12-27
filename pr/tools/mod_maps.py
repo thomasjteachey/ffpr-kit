@@ -1142,9 +1142,11 @@ class Builder:
         self._write(out_maps, into, shots)
 
     def map_row(self, m, r):
-        """A new room's map.csv fields."""
+        """A new room's map.csv fields. Its host room's Warp permission (moving_availability) says nothing about it: the
+        SNES map's does (its properties' byte 1, bit 1)."""
         rec = self.recs[m]
-        row = {"monster_set_id": rec.get("monster_set_id", 0), "map_title": rec.get("title") or "None"}
+        row = {"monster_set_id": rec.get("monster_set_id", 0), "map_title": rec.get("title") or "None",
+               "moving_availability": int(bool(bytes.fromhex(rec["properties"])[1] & 2))}
         if rec.get("bgm_id") is not None:
             row["bgm_id"] = rec["bgm_id"]
         return row

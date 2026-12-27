@@ -10,11 +10,13 @@ import os
 import sys
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 import ff6snes as S  # noqa: E402
 import idmap as M  # noqa: E402
+import port  # noqa: E402
 import port_effects as E  # noqa: E402
 import port_resist as R  # noqa: E402
 import port_spells as PS  # noqa: E402
@@ -216,6 +218,20 @@ class NaturalLearners(unittest.TestCase):
         log = []
         self.assertEqual(self.learners(rom, log.append), {"terra": 0, "celes": 6})
         self.assertIn("vanilla's learners kept", log[0])
+
+    def test_command_for_a_natural_caster(self):
+        # Magic (7) goes before Items (3); not twice, not for who has no Magic on the SNES, not over a full list
+        rows = {M.character(who): {"id": str(M.character(who)), **{f"command_id{k}": str(c) for k, c in enumerate(cmds, 1)}}
+                for who, cmds in {1: [1, 5, 3, 0, 0, 0], 2: [1, 7, 3, 0, 0, 0], 3: [1, 3, 0, 0, 0, 0],
+                                  4: [1, 5, 8, 9, 10, 3], 5: [1, 5, 3, 0, 0, 0]}.items()}
+        snes = [types.SimpleNamespace(id=who, commands=[0, 5, 2, 1]) for who in (1, 2, 4, 5)]
+        snes.append(types.SimpleNamespace(id=3, commands=[0, 255, 255, 1]))
+        with mock.patch.object(port.S, "characters", return_value=snes):
+            changed = port.natural_commands(None, {"character_status": types.SimpleNamespace(rows=rows)}, {1, 2, 3, 4})
+        got = {who: [int(rows[M.character(who)][f"command_id{k}"]) for k in range(1, 7)] for who in range(1, 6)}
+        self.assertEqual(got, {1: [1, 5, 7, 3, 0, 0], 2: [1, 7, 3, 0, 0, 0], 3: [1, 3, 0, 0, 0, 0],
+                               4: [1, 5, 8, 9, 10, 3], 5: [1, 5, 3, 0, 0, 0]})
+        self.assertTrue(changed)
 
     @unittest.skipUnless(os.path.exists(P.VANILLA_ROM), "no US ROM")
     def test_real_roms(self):

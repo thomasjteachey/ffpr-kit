@@ -108,6 +108,26 @@ def pr_commands(snes, vanilla_pr, unknown):
     return (out + [0] * 6)[:6]
 
 
+def natural_commands(mod, tables, naturals):
+    """Magic in the command list of whoever learns it by level. The SNES gives everybody the command and hides it from
+    who knows no spell; the remaster's rows have it for Terra and Celes only, and anyone else gets it with an esper. So a
+    character a mod teaches natural magic had spells and nothing to cast them with. -> the changed rows."""
+    cs, commands, changed = tables["character_status"], {c.id: c.commands for c in S.characters(mod)}, set()
+    for who in sorted(naturals):
+        row = cs.rows.get(M.character(who))
+        if row is None or 2 not in commands.get(who, ()):
+            continue
+        cmds = [int(row[f"command_id{k}"]) for k in range(1, 7)]
+        used = [c for c in cmds if c]
+        if 7 in used or len(used) == 6:
+            continue
+        used.insert(used.index(3) if 3 in used else len(used), 7)       # before Items
+        for k, cid in enumerate((used + [0] * 6)[:6], 1):
+            setv(row, f"command_id{k}", cid, changed)
+        log(f"  character {who} learns magic by level: Magic in the command list {used}")
+    return changed
+
+
 def port_characters(van, mod, tables, messages=None):
     cs = tables["character_status"]
     changed = set()
@@ -1333,7 +1353,9 @@ def _main(profile):
 
     sp = PS.SpellPorter(van, mod, tables, messages, log, profile)
     sp.port()
-    PS.LearningPorter(van, mod, sp, log).port()
+    learning = PS.LearningPorter(van, mod, sp, log)
+    learning.port()
+    changed["character_status"] |= natural_commands(mod, tables, learning.naturals)
     port_item_text(van, mod, messages)
     if getattr(PROFILE, "character_names", False):   # opt-in: the mod's character names (port_names.py)
         import port_names
