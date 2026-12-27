@@ -68,6 +68,26 @@ class AbilityCopies(unittest.TestCase):
         self.assertEqual(PS.sync_ability_copies(ab, lambda *_: None, van)["ability"], set())
 
 
+class Lores(unittest.TestCase):
+    LORE = {"type_id": "504", "ability_group_id": "5", "ability_wait": "5"}
+    SKILL = {"type_id": "13", "ability_group_id": "0", "ability_wait": "0"}
+
+    def place(self, new, own, slot, slots=PS.VANILLA_LORE_SLOTS):
+        new = dict(new)
+        PS.lore_row(new, own, slot, slots, "5")
+        return new
+
+    def test_a_lore_named_like_a_monsters_skill_stays_one(self):
+        self.assertEqual(self.place(self.SKILL, self.LORE, 141), self.LORE)
+
+    def test_a_skill_on_a_lores_look_is_none(self):
+        self.assertEqual(self.place(self.LORE, self.SKILL, 180), dict(self.LORE, type_id="13", ability_group_id="0"))
+
+    def test_a_slot_the_mod_took_out_of_the_list(self):
+        self.assertEqual(self.place(self.LORE, self.LORE, 155, range(139, 151)),
+                         dict(self.LORE, type_id="13", ability_group_id="0"))
+
+
 @unittest.skipUnless(HAVE_DATA, "needs the PR's tables in vanilla/")
 class VanillaCopies(unittest.TestCase):
     def test_bushido_extra_hits(self):

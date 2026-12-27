@@ -323,6 +323,14 @@ class Scripts(unittest.TestCase):
         t = NS(battle_party=lambda pack, which=0: (None, {1: (9, 9), 2: (9, 8), 3: (9, None)}[pack][which]))
         self.assertEqual([T.Translator.battle_parties(t, pack) for pack in (1, 2, 3)], [[9], [9, 9, 9, 8], [9]])
 
+    def test_the_banquets_rewards_begin_at_their_score(self):
+        tests = {at: S.op("Branch", i=[2, number, 32], s=["ScenarioVariable", "≦", "imm"]) for at, number in N.ONE_OFF["sc_e_0506"].items()}
+        scene = {"Mnemonics": [tests.get(k) or S.op("Nop") for k in range(33)]}
+        with mock.patch.object(S, "load", lambda name: scene):
+            got = N.Natives().script("sc_e_0506")["Mnemonics"]
+        self.assertEqual([got[at]["operands"]["iValues"][1] for at in tests], [49, 66, 76, 89])
+        self.assertEqual(scene["Mnemonics"][26]["operands"]["iValues"][1], 90)      # (the game's own copy stays)
+
     def test_a_removed_command_leaves_its_place(self):
         natives = N.Natives()
         natives.scripts["sc_e_1"] = script(flag(1), flag(2))

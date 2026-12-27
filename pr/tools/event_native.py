@@ -54,6 +54,9 @@ STORY_FLAGS = ("ScenarioFlag", "TreasureFlag")
 UNSEEN = {"bg": 0, "mapflags": 0x800}   # arguments the PR has no use for: a battle's background, a warp's "show its name"
 # the PR's SysCalls a story goes on by; the others are staging, sound or the machine's own
 STORY_CALLS = (T.JOIN, T.LEAVE, T.NAMING, T.RESERVE, "パーティ編成", "全員の装備を外す", "控えメンバーの装備を外す")
+# The emperor's banquet: the SNES rewards a score of 50, 67, 77 and 90 or more, and so say the PR script's own comments,
+# but its tests leave at the number itself too (Branch jumps on "≦"): one point more was needed for each.
+ONE_OFF = {"sc_e_0506": {9: 50, 14: 67, 19: 77, 26: 90}}
 
 
 class CannotPlace(Exception):
@@ -1201,6 +1204,11 @@ class Natives:
     def script(self, name):
         if name not in self.scripts:
             self.scripts[name] = copy.deepcopy(S.load(name))
+            for at, number in ONE_OFF.get(name, {}).items():
+                m = self.scripts[name]["Mnemonics"][at]
+                if m["mnemonic"] != "Branch" or m["operands"]["iValues"][1] != number or "≦" not in m["operands"]["sValues"]:
+                    raise ValueError(f"{name}[{at}]: not the test against {number} it was")
+                m["operands"]["iValues"][1] = number - 1
         return self.scripts[name]
 
     def clash(self, plan):

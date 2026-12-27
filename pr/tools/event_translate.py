@@ -27,8 +27,8 @@ Translation (`Translator`): one PR script from an SNES entry point, in pr_script
   * maps (6A/6B): snes_maps.to_pr (SNES map + tile -> PR map + tile) -> ChangeMap with a PR
     arrival point, or SysCall stubs when the place has no PR map yet (a mod's maps file, later);
   * objects (00-34 queues, 41/42 show/hide): puppets (SetPuppet/ExecPuppet) whose actions are
-    Move/LookAt/SetPos/Wait/Show/Hide; a queue without the wait bit is an asynchronous Call
-    (Call [t, 1]) and the next obj_wait a FinishPuppet;
+    Move/LookAt/SetPos/Wait/Show/Hide; a queue without the wait bit runs beside the scene
+    (moves_together) and the next obj_wait is a FinishPuppet;
   * waits, fades, shakes, flashes, songs, sounds;
   * NPC show bits (untied) -> Show/Hide of the NPC's PR entity; tile changes (73/74) -> CueAnim on a
     TileAnimRegion, nothing (the PR map shows it), or the mod's `tiles_command`; a warp to the event's
@@ -675,6 +675,128 @@ def end_sounds(ops, loop=False, quiet=False, noise=False, low=False):
     return out
 
 
+# ops a scene can run while its people still walk; before any other the walks are waited for
+BESIDE_MOVES = {"Nop", "Wait", "Msg", "MsgClose", "MsgFinishWait", "ExecMsg", "Tag", "SetGilTag", "Select", "Jump", "Return",
+                "PlaySE", "StopSE", "PlayEnvSe", "StopEnvSe", "PlayBGM", "StopBGM", "PauseBGM", "ReplayBgm", "SetVolume",
+                "WaitBgmTiming", "SyncBGM", "SyncSE", "Flash", "ColorFade", "FadeIn", "FadeOut", "Shake", "BackdropColor",
+                "SetFlag", "ResetFlag", "Calc", "VariableAssign", "SetRandomValue", "GetItem", "RemoveItem", "RemoveGil"}
+PUPPET_TRACKS = 32          # Last.Interpreter.Integrator.kPuppetCoreNum
+
+
+def beside_moves(o):
+    n = o["mnemonic"]
+    if n == "SysCall":
+        return o["operands"]["sValues"][0].startswith("SNES:") or \
+            o["operands"]["sValues"][0].startswith("KIT:") and not o["operands"]["sValues"][0].startswith("KIT:party")
+    return n in BESIDE_MOVES or n.startswith("Branch")
+
+
+def same_actor(a, b):
+    """Whether two PR entity ids can be one person: the same id, or a party slot (-1001..) and a character (-1..)."""
+    return a == b or a < 0 and b < 0 and (a <= PARTY_SLOT) != (b <= PARTY_SLOT)
+
+
+def moves_together(segs):
+    """`segs` ([(label, ops)] with jumps as "@label") with the walks the SNES doesn't wait for running beside the scene.
+    The PR's switch for that is ExecPuppet's first operand (Call's second one does nothing): all its own such blocks have
+    both. A walk has a track, and SetPuppet on one still in use fails, so every person of the script gets a track of their
+    own, and a FinishPuppet goes before the next order to somebody who may still walk (the SNES waits for them too) and
+    before whatever a scene can't do beside a walk: a battle, a map, its end."""
+    ops = [o for _, block in segs for o in block]
+    at = {}
+    for n, o in enumerate(ops):
+        if o["mnemonic"] == "Nop" and o["label"]:
+            at.setdefault(o["label"], n)
+    def goes(o):                # the ops it can jump to
+        return [at[v[1:]] for v in o["operands"]["iValues"] if isinstance(v, str) and v[1:] in at]
+    def block(n):               # (its SetPuppets, its ExecPuppet) of the puppet block at op n, or None
+        people = []
+        for o in ops[n:]:
+            if o["mnemonic"] == "SetPuppet":
+                people.append(o)
+            elif o["mnemonic"] == "ExecPuppet":
+                return people, o
+            elif o["mnemonic"] != "Nop":
+                return None
+    calls, alone = {}, {}       # call op -> its puppet block; block -> whether nobody waits for it
+    for n, o in enumerate(ops):
+        found = block(goes(o)[0]) if o["mnemonic"] == "Call" and goes(o) else None
+        if found:
+            calls[n] = found
+            loose = (o["operands"]["iValues"] + [0, 0])[1] == 1
+            alone[id(found[1])] = alone.get(id(found[1]), True) and loose
+    if not any(alone.values()):
+        return segs
+    track = {}
+    for people, run in calls.values():
+        taken = set()
+        for o in people:
+            t = track.setdefault(o["operands"]["iValues"][1], len(track) % PUPPET_TRACKS)
+            while t in taken:
+                t = (t + 1) % PUPPET_TRACKS
+            taken.add(t)
+            o["operands"]["iValues"][0] = t
+        run["operands"]["iValues"][:1] = [int(alone[id(run)])]
+
+    def inside(n):              # the Returns of the subroutine at op n
+        seen, todo, out = set(), [n], []
+        while todo:
+            k = todo.pop()
+            if k in seen or k >= len(ops):
+                continue
+            seen.add(k)
+            m = ops[k]["mnemonic"]
+            if m == "Return":
+                out.append(k)
+            elif m != "Exit":
+                todo += ([] if m in ("Call", "SetPuppet") else goes(ops[k])) + ([] if m == "Jump" else [k + 1])
+        return out
+    back = collections.defaultdict(set)
+    for n, o in enumerate(ops):
+        if o["mnemonic"] == "Call" and n not in calls and goes(o):
+            for r in inside(goes(o)[0]):
+                back[r].add(n + 1)
+    # who may still walk when an op runs: every way there taken together, until nothing changes
+    walking, waits = [None] * (len(ops) + 1), set()
+    todo = [sum(len(part) for _, part in segs[:k]) for k, (_, part) in enumerate(segs) if part]
+    for n in todo:
+        walking[n] = frozenset()
+    while todo:
+        n = todo.pop()
+        if n >= len(ops):
+            continue
+        o, now = ops[n], walking[n]
+        m = o["mnemonic"]
+        people = [tuple(p["operands"]["iValues"][:2]) for p in calls[n][0]] if n in calls else []
+        if now and (any(t == u or same_actor(e, f) for t, e in people for u, f in now) if n in calls else
+                    m not in ("Call", "SetPuppet", "ExecPuppet", "FinishPuppet") and not beside_moves(o)):
+            waits.add(n)
+        if n in waits or m == "FinishPuppet":
+            now = frozenset()
+        if n in calls:
+            now, onward = now | frozenset(people) if alone[id(calls[n][1])] else frozenset(), [n + 1]
+        elif m == "Return":
+            onward = sorted(back[n])
+        elif m == "Call":
+            onward = goes(o) or [n + 1]
+        else:
+            onward = ([] if m == "SetPuppet" else goes(o)) + ([] if m in ("Jump", "Exit") else [n + 1])
+        for k in onward:
+            if walking[k] is None or not now <= walking[k]:
+                walking[k] = now | (walking[k] or frozenset())
+                todo.append(k)
+    out, n = [], 0
+    for label, part in segs:
+        new = []
+        for o in part:
+            if n in waits:
+                new.append(op("FinishPuppet", comment="who still walks arrives first"))
+            new.append(o)
+            n += 1
+        out.append((label, new))
+    return out
+
+
 class FlagAlloc:
     """PR flags for SNES bits vanilla's PR has no tie for (a mod's new story bits, NPC bits on its
     own maps): handed out in order from a free range and kept in a JSON file, so a bit keeps its
@@ -1182,6 +1304,7 @@ class Translator:
                 "low": any(_low_sounds(o) for o in every)}
         if any(undo.values()):
             segs = [(label, end_sounds(block, **undo)) for label, block in segs]
+        segs = moves_together(segs)
         for label, block in segs:
             sc["Segments"].append({"Label": label, "EntryPoint": len(ops), "Count": len(block)})
             ops.extend(block)
@@ -2084,7 +2207,8 @@ class Translator:
         return [op("SysCall", s=[LEAVE + PR_NAMES[c]], comment=f"SNES bit {bit:03X} cleared")]
 
     def puppet_ops(self, entities, bodies, wait=True):
-        """A puppet block (SetPuppet per entity, ExecPuppet, Return) as a segment; -> the Call."""
+        """A puppet block (SetPuppet per entity, ExecPuppet, Return) as a segment; -> the Call (without `wait`, marked for
+        moves_together)."""
         self.puppet_n += 1
         name = f"Puppet_{self.puppet_n:04d}"
         block = [lab(name, kind=2)]
@@ -2211,8 +2335,12 @@ class Translator:
             name = self.still(obj, st.pose) if st.slide is True and isinstance(st.pose, int) else None
             return [name] if name else []
 
+        looks = self.looks(obj)
+
         def glide(tile, seconds, height=0, anim=None):
-            body.append(op("Lerp", i=[*tile, 0], r=[round(seconds, 3), height], s=anim or [], kind=2))
+            # (a Lerp with an animation the sprite lacks throws, and its track never ends: a spark has only Default)
+            shown = [a for a in anim or [] if a in looks or any(a == x["name"] for x in self.extra_anims)]
+            body.append(op("Lerp", i=[*tile, 0], r=[round(seconds, 3), height], s=shown, kind=2))
 
         def hop(kind):
             """A jump on the spot."""
