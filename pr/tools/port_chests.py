@@ -127,12 +127,15 @@ DUPLICATES = {70, 71, 97, 98, 99, 100, 101, 102, 103, 203, 284, 285}
 # the same spots); the PR keeps them in its one Thamasa (Map_20270), matched to 343's
 MOVED_MAPS = {340: 343, 344: 343}
 # Doma Castle, the one place the SNES keeps twice with the same chests (one event bit, one spot, the same vanilla
-# contents) that the PR keeps apart too: which copy is whose, by the PR's area. By the doors, SNES 123 is the castle in
+# contents) and the same doors that the PR keeps apart too: which copy is whose, by the PR's area. By the doors, SNES 123 is the castle in
 # both worlds (the world maps enter 285, whose doors lead there) with its side room on 124, and 125/126 are Cyan's dream
 # (no way in or out but its events); the PR's castles are Map_20101 (World of Balance) and Map_20451 (World of Ruin),
 # its dream is Map_30851. Layout can't tell the copies apart: until 2026-12-26 the World of Ruin's castle had the
 # dream's chests and the dream had the castle's (a mod that changes only map 123's: vanilla's items in the World of Ruin)
-TWIN_AREAS = {123: "18", 124: "18", 126: "19"}   # area.csv: 18 Doma Castle, 19 Dreamscape - Doma Castle
+# (snes_maps' pairs follow the same rule: its table gave map 126 the World of Ruin's rooms). 120, 121 and 285 are the
+# castle from outside (its poisoning, each world's), 125 the dream's outside.
+TWIN_AREAS = {**dict.fromkeys((120, 121, 123, 124, 285), "18"),     # area.csv: 18 Doma Castle, 19 Dreamscape - Doma Castle
+              **dict.fromkeys((125, 126), "19")}
 # a twin map's chest with no way to it: map 123 also holds the side room, but its door leads to 124's
 TWIN_UNREACHED = {(123, 33, 34)}
 _area_ids = None
@@ -153,12 +156,24 @@ def pr_areas_of(area):
 _pr_areas = None
 
 
-def pr_area(file):
-    """The PR map's area (map.csv area_id) of a map file (…/Map_20011_11/entity_default.json)."""
+def map_area(name):
+    """A PR map's area (map.csv area_id) by its name (Map_20011_11)."""
     global _pr_areas
     if _pr_areas is None:
         _pr_areas = {r["map_name"]: r["area_id"] for r in P.Table("map")}
-    return _pr_areas.get(os.path.basename(os.path.dirname(file)))
+    return _pr_areas.get(name)
+
+
+def pr_area(file):
+    """The PR map's area (map.csv area_id) of a map file (…/Map_20011_11/entity_default.json)."""
+    return map_area(os.path.basename(os.path.dirname(file)))
+
+
+def twins_room(snes_map, pr_map):
+    """Whether the PR room is the other copy's of a place both games keep twice (TWIN_AREAS): Cyan's dream of Doma for the
+    castle's maps, the castle for the dream's."""
+    area = TWIN_AREAS.get(snes_map)
+    return area is not None and map_area(pr_map) in set(TWIN_AREAS.values()) - {area}
 
 
 # the message a chest shows when opened (system text T0001_*): the PR picks it by the chest's
