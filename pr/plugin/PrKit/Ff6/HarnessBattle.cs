@@ -46,6 +46,7 @@ namespace PrKit.Ff6
             Harness.Register("battleitem", BattleItem, "battleitem open [command]|pick <content>|target <unit>: drive the native Item menu callbacks (open 14: Tools)");
             // the AI host's test kill (a mod's own AI fight tests may have the same): every enemy dies the game's way, so a scripted story
             // fight the kit's enemyhp 1 can't finish (an invincible part, a flee script) still ends (story_bosses.py)
+            HarnessHits.Register();   // hits on: each hit's inputs in the log
             HarnessSwdTech.Register();   // swdtech <1-8>: a Bushido technique's charge against the mod's SNES
             Harness.Register("endfight", _ => SnesAiHost.KillAllForTest("endfight"), "endfight: every enemy left dies the game's way");
             Harness.Register("bodies", _ => SnesAiHost.BodiesForTest(), "bodies: each monster's sprite as drawn: renderers, fade, material alpha/dissolve/tint, position");

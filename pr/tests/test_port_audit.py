@@ -109,6 +109,20 @@ class Lint(Tmp):
         keys = [f["key"] for f in lint.run(model.Port(self.port, self.van))]
         self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0003.json:3:party"])
 
+    def test_a_character_starts_with_what_each_slot_takes(self):
+        def char(cid, *items):
+            return dict({"id": cid}, **{f"content_id{k}": c for k, c in enumerate(items, 1)})
+        self.table(self.van, "content", [{"id": c, "type_id": t, "type_value": v} for c, t, v in
+                                         ((93, 2, 1), (94, 2, 2), (201, 3, 5), (198, 3, 2), (199, 3, 3), (217, 3, 21), (200, 3, 4))])
+        self.table(self.van, "weapon", [{"id": 1, "parts_group_id": 1}, {"id": 2, "parts_group_id": 1}])
+        self.table(self.van, "armor", [{"id": r, "parts_group_id": g} for r, g in ((5, 2), (2, 3), (3, 4), (21, 4), (4, 5))])
+        self.table(self.van, "character_status", [char(1, 94, 201, 198, 199, 200, 200), char(7, 93, 93, 198, 217, 200, 200)])
+        self.table(self.port, "character_status", [char(1, 201, 94, 198, 199, 200, 200)])    # a shield in the other hand
+        self.assertEqual([], lint.run(model.Port(self.port, self.van)))
+        self.table(self.port, "armor", [{"id": 21, "parts_group_id": 5}])                    # the hat's row is a relic now
+        keys = [f["key"] for f in lint.run(model.Port(self.port, self.van))]
+        self.assertEqual(keys, ["lint/gear/7:4"])
+
     def test_what_the_games_own_copy_names_too_is_the_games_business(self):
         script(self.van, "Map_1_1", "sc_e_0002", [op("Msg", s=["THEIRS"]), op("Exit")])
         script(self.port, "Map_1_1", "sc_e_0002", [op("Msg", s=["THEIRS"]), op("Msg", s=["OURS"]), op("Exit")])

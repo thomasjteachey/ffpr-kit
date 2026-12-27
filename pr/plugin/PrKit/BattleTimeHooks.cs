@@ -59,8 +59,8 @@ namespace PrKit
             int gauges = PatchGauge(h, ff6);
             if (sharedProgress)
             {
+                // BattleProgressATB.ATBCalc is abstract (no code in any game): FF0's and FF6's overrides do the counting
                 gauges += PatchGauge(h, Hooks.TypeByName("Last.Battle.BattleProgressATBFF0"));
-                gauges += PatchGauge(h, typeof(BattleProgressATB));
             }
             bool chants = Hooks.Patch(h, AccessTools.Method(typeof(BattleProgressATB), "UpdateChantTime"), typeof(BattleTimeHooks),
                                       prefix: nameof(ChantPrefix), priority: chantPriority);

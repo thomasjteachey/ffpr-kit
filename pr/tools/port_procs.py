@@ -195,14 +195,17 @@ class ProcPorter:
         """(profile.metamorph_monsters: a mod, which re-rolls each monster's metamorph) every monster whose
         metamorph byte the mod changed (SNES monster byte 17: the set in its low 5 bits, the miss rate in its top 3;
         rate 7 = never) gets its set's items and the rate's weight: weight_id = rate + 1 (the PR's weights 100, 75,
-        50, 25, 12.5, 6.25, 3.13 % = the SNES's 99 ... 3 %). A monster the mod left keeps the PR's own entry."""
+        50, 25, 12.5, 6.25, 3.13 % = the SNES's 99 ... 3 %). A monster the mod left keeps the PR's own entry; its new
+        monsters past 384 (port_monster_ext) get one of their own."""
+        import ff6snes as S
         import idmap as M
         lists = extra.get("monster_exchange_item") or []
         by_id = {e["monster_id"]: e for e in lists}
         changed = 0
-        for i in range(384):
+        first, size, count = S.extended(self.mod, "monsters") or (0, 0, 0)
+        for i in range(max(384, count)):
             at = self.MONSTERS + self.MONSTER_SIZE * i + self.MORPH_BYTE
-            v, b = self.van.data[at], self.mod.data[at]
+            v, b = (self.van.data[at], self.mod.data[at]) if i < 384 else (None, self.mod.data[first + size * i + self.MORPH_BYTE])
             if v == b:
                 continue
             rate, g, mid = b >> 5, b & 0x1F, M.monster(i)

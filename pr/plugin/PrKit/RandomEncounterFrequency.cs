@@ -86,6 +86,7 @@ namespace PrKit
             if (!snesCounter)
             {
                 var rateHere = AccessTools.Method(provider, "RateHere");
+                // hook-audit: FF VI port's own counter, found by reflection (provider is null in other games)
                 snesCounter = rateHere?.ReturnType == typeof(int) && Hooks.Patch(owner, rateHere,
                     typeof(RandomEncounterFrequency), postfix: nameof(LegacyRate));
             }
@@ -94,6 +95,7 @@ namespace PrKit
             {
                 var rules = provider.Assembly.GetType("PrKit.Ff6.SnesEncounterRules");
                 var advance = AccessTools.Method(rules ?? provider, "Advance");
+                // hook-audit: FF VI port's own counter, found by reflection (provider is null in other games)
                 Hooks.Patch(owner, advance, typeof(RandomEncounterFrequency), postfix: nameof(EveryStepBattle));
             }
             return snesCounter;
