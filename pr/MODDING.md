@@ -1112,6 +1112,7 @@ animation, the SNES's event tile edits (doors, entrance changes), BG3, the world
   can add layers of another effect. Timing, place and sound stay the game's, and rows that share the prefab keep
   their look. Harness: `effectlooks` lists the layers of the last effect built.
   A layer's `ramp` (`tools/color_grade.py`) gives its picture a palette's colors by how light each pixel is.
+  `reactions` with `hide` leaves out what the effect does to its target, such as `DamageColor`, the flash of a hit.
 - **Spells and attacks in a mod's colors** (FF VI: `tools/port_attack_looks.py`, `attack_looks` in a profile): each of the
   mod's attacks takes the effect of the original attack it is animated as, in ramps of its own palettes where they
   differ; `likes` and `layers` in the profile settle what the tables can't. To see one: `tools/snes_attack_film.py`
