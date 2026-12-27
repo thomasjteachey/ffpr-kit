@@ -33,6 +33,15 @@ class DeployError(Exception):
     pass
 
 
+def no_deck():
+    """Why this PC never pushes to a Steam Deck ("" when it may): the text of ~/.prkit/no-deck-installs."""
+    try:
+        with open(os.path.join(os.path.expanduser("~"), ".prkit", "no-deck-installs"), encoding="utf-8") as f:
+            return f.read().strip() or "no-deck-installs is set"
+    except OSError:
+        return ""
+
+
 def msys_path(path):
     """D:\\x\\y -> /d/x/y: the form Git Bash's tar and redirections read without surprises
     (tar takes "D:/..." for a remote host:path)."""
@@ -198,6 +207,8 @@ class Deployer:
         return "\n".join(lines) + "\n"
 
     def install_deck(self, full=False):
+        if no_deck() and not self.dry:
+            raise DeployError(no_deck())
         if not self.m.has_plugin and not self.m.magicite:
             return
         installed = (os.path.isdir(os.path.join(self.g.plugins_dir, self.m.name))
@@ -223,6 +234,11 @@ class Deployer:
 
 def deploy(mod_id, pc=True, deck=True, full=False, build=True, dry_run=False, out=print):
     m = mods.get(mod_id)
+    if deck and no_deck():
+        out(f"[deploy] {no_deck()}")
+        if not pc:
+            return 1
+        deck = False
     if m.deploy:
         cmd = list(m.deploy) + (["--pc"] if pc and not deck else []) + (["--deck"] if deck and not pc else []) + (["--full"] if full else [])
         if cmd and cmd[0] == "bash":
