@@ -65,6 +65,9 @@
     <!-- the SNES music player (namespace PrKit.Snes: the S-DSP and FF6's sound driver re-implemented,
          song packs, a waveOut stream), opt-in: <PrKitSnes>true</PrKitSnes> -->
     <Compile Include="$(PrKitDir)Snes\*.cs" Condition="'$(PrKitSnes)' == 'true'" />
+    <!-- multiworld rooms (namespace PrKit.Multiworld: the Archipelago client, room links, a session's checks, items and
+         goal; game-free), opt-in: <PrKitMultiworld>true</PrKitMultiworld> -->
+    <Compile Include="$(PrKitDir)Multiworld\*.cs" Condition="'$(PrKitMultiworld)' == 'true'" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Core.dll" Private="false" />
