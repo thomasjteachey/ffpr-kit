@@ -50,8 +50,12 @@ As a mod repository's `kit/` submodule, the tools work on that repository's `pr/
 builds and output): `prdata.ROOT`, `prkit.PR` and `deploy.sh` find it themselves
 (`FF6PR_ROOT` overrides), and the mod's own tools put the kit on their path (`kitpath.py`).
 
-Needs Windows, the game with BepInEx 6 (IL2CPP) and Magicite, .NET 6 SDK, Python 3.12, and the
+Needs Windows, the game with BepInEx 6 (IL2CPP) and Magicite, the .NET 9 SDK, Python 3.12, and the
 US v1.0 SNES ROM for the porter (never shipped).
+
+The plugins run on .NET 6 (BepInEx's runtime), but their source is C# 12, so the .NET 6 and 7 SDKs can't
+build them. The .NET 8 SDK is the oldest that can; `kit.py api` (`TypeDump`) needs 9. The .NET 10 SDK and
+newer don't work yet: they default to C# 14, where `Reverse()` on an array returns nothing.
 
 ## Credits
 
