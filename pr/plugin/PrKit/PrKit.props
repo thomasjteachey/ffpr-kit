@@ -26,7 +26,9 @@
     <!-- the SNES port hosts (event VM, monster AI, battle engine, port rules): the SNES-era games' builds -->
     <DefineConstants Condition="'$(PrGame)' == 'ff4' or '$(PrGame)' == 'ff5' or '$(PrGame)' == 'ff6'">$(DefineConstants);PRKIT_PORTS</DefineConstants>
     <TargetFramework>net6.0</TargetFramework>
-    <LangVersion>latest</LangVersion>
+    <!-- a fixed C# version, so every .NET SDK from 8 on compiles the same language: "latest" is C# 14 on the .NET 10 SDK,
+         which doesn't compile this source for net6.0 (Reverse() on an array returns nothing there) -->
+    <LangVersion>12</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
