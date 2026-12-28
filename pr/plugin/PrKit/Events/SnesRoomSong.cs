@@ -134,12 +134,39 @@ namespace PrKit.Events
             wanted = current; tries = 0;
         }
 
+        // A landing on the same map need not load a room or start a BGM (in particular,
+        // when the world has only ambient sound). Restore its music once control returns.
+        static int ridingRevision = -1;
+        static void Landed()
+        {
+            var p = SnesEventRunner.Package;
+            if (p == null || p.WorldSongs.Count == 0 || FieldMaps.Active is not { } field) return;
+            if (ridingRevision != field.Revision) ridingRevision = -1;
+            if (SnesEventRunner.Busy || MapScripts.Busy || SnesEventRunner.Host?.Quantity(null, "riding") is not int ride) return;
+            if (ride != 0) { ridingRevision = field.Revision; return; }
+            if (ridingRevision < 0) return;
+            ridingRevision = -1;
+            if (GoesOn || SnesEventRunner.State == null) return;
+            foreach (var c in p.Candidates(field.MapId))
+                if (p.WorldSongs.TryGetValue(c.SnesMap, out var w))
+                {
+                    int song = SnesEventRunner.State.Bit(w.Bit) ? w.With : w.Without;
+                    if (!p.Songs.TryGetValue(song, out int bgm)) return;
+                    p.Ambience.TryGetValue(song, out int place);
+                    Place(place);
+                    current = wanted = bgm;
+                    tries = 0;
+                    return;
+                }
+        }
+
         // each frame on the field
         public static void Update()
         {
-            if (wanted < 0) return;
             try
             {
+                Landed();
+                if (wanted < 0) return;
                 var audio = AudioManager.Instance;
                 if (audio == null) return;
                 int plays = Plays(audio);

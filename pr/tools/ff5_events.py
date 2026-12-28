@@ -1174,6 +1174,40 @@ def timer_ops(op, b, events, mn, unchanged=lambda e: True):
                                   comment=f"SNES {op:02X}: {seconds} s")]
 
 
+def fleet_landings(maps, owned):
+    """The Hiryuu can land anywhere on Xezat's ships. The remaster gives each landing
+    its own entity in a story layer embedded in the world package. All run the one
+    SNES trigger. Leave passage overhead and the PR's other vehicle actions alone."""
+    world = maps.get("1")
+    if not world or 1 not in owned:
+        return
+    entry = next((e for x, y, e in world["tiles"] if (x, y) == (178, 163)), None)
+    if entry is None:
+        return
+    for room in world["rooms"]:
+        if room["name"] != "Map_10020":
+            continue
+        path = os.path.join(os.path.dirname(room_dir(room["name"])), "package.json")
+        with open(path, encoding="utf-8-sig") as f:
+            package = json.load(f)
+        area = next(a for a in package["map"] if a["name"] == room["name"])
+        layer = next(a for a in area["entity"] if a["name"] == "ev_e_0372")
+        if layer.get("inline"):
+            doc = json.loads(base64.b64decode(layer["inline"]))
+        else:
+            with open(os.path.join(room_dir(room["name"]), "ev_e_0372.json"), encoding="utf-8-sig") as f:
+                doc = json.load(f)
+        claimed = {t[6] for t in room["triggers"]}
+        for group in doc["layers"]:
+            for obj in group.get("objects", []):
+                props = {p["name"]: p["value"] for p in obj.get("properties", [])}
+                eid = props.get("entity_id", 0)
+                if (eid > 0 and eid not in claimed and props.get("object_type") == 21
+                        and str(VEHICLES[3]) in str(props.get("target_transportation_ids", "")).split(",")):
+                    room["triggers"].append(["tile", 178, 163, entry, -1, -1, eid])
+                    claimed.add(eid)
+
+
 def step_riding(rom):
     """Which transportation the world maps' event triggers answer (the package's "step_riding"): on foot, on a chocobo
     and in the ship (C0/061E: $0ADC 0, 1 or 5 while the map's number is below 3), and the cells the mod's own code opens
@@ -1513,6 +1547,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     if vrom is not None:
         tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed, must_hear))
         tally["people_gone"] = NS.left_behind(rom, vrom, maps, owned)
+    fleet_landings(maps, owned)
     tally["room_changes"] = NS.room_changes(rom, maps, owned, entries)
     tally["gates"] = NS.gates(rom, maps, owned, entries)
     tally["doors"] = NS.doors(rom, maps, owned)

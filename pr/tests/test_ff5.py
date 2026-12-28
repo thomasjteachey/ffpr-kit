@@ -1055,6 +1055,30 @@ class FieldCommandsTest(unittest.TestCase):
         got = EV.FE.body(body, 0, EV.dialect())
         self.assertEqual(len(got), 1 + 4 * 15)
 
+    def test_fleet_landings(self):
+        import base64
+        import tempfile
+        from unittest.mock import patch
+        import ff5_events as EV
+
+        def obj(eid, kind=21, ride="4"):
+            props = {"object_type": kind, "entity_id": eid, "target_transportation_ids": ride}
+            return {"properties": [{"name": k, "value": v} for k, v in props.items()]}
+
+        room = {"name": "Map_10020", "triggers": []}
+        world = {"tiles": [[178, 163, 77]], "rooms": [room]}
+        doc = {"layers": [{"objects": [obj(1), obj(2, 5), obj(3, ride="6")]}, {"objects": [obj(4)]}]}
+        layer = {"name": "ev_e_0372", "inline": base64.b64encode(json.dumps(doc).encode()).decode()}
+        with tempfile.TemporaryDirectory() as root, patch.object(EV, "room_dir", lambda name: os.path.join(root, name)):
+            with open(os.path.join(root, "package.json"), "w", encoding="utf-8") as f:
+                json.dump({"map": [{"name": room["name"], "entity": [layer]}]}, f)
+            EV.fleet_landings({"1": world}, set())
+            self.assertEqual(room["triggers"], [])
+            EV.fleet_landings({"1": world}, {1})
+            self.assertEqual(room["triggers"], [["tile", 178, 163, 77, -1, -1, e] for e in (1, 4)])
+        self.assertIn([0, 104, 489], EV.native_flags())
+        self.assertIn([0, 115, 491], EV.native_flags())
+
     def test_step_riding(self):
         import ff5_events as EV
         from types import SimpleNamespace
@@ -1790,6 +1814,7 @@ class SongMapTest(unittest.TestCase):
         self.assertEqual(songs[0x0D], 4)            # Lenna's Theme: the PR's "Reina's Theme" (scene votes)
         self.assertEqual((songs[0x10], songs[0x30]), (24, 28))      # what the scenes play, whatever fans call them
         self.assertEqual(songs[0x11], SM.SILENCE)
+        self.assertEqual((songs[0x46], SM.AMBIENCE[0x46]), (SM.SILENCE, 110))
         self.assertTrue(all(songs[k] == SM.SILENCE for k in SM.AMBIENCE))       # no music under a place's own sound
         for picked, got in ((SM.SONGS, songs), (SM.SOUNDS, sounds)):
             self.assertEqual({k: got.get(k) for k in picked}, picked)   # the data file is the tool's current output
