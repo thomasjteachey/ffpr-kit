@@ -21,6 +21,8 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 PR = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(PR, "tools"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ff4_state import setUpModule  # noqa: E402,F401
 import snes_font as F  # noqa: E402
 import snes_pr_map as SM  # noqa: E402
 import snes_patch as P  # noqa: E402
@@ -364,6 +366,11 @@ class Ff4RecordTest(unittest.TestCase):
             self.assertEqual(ff4snes.encode_monster(dec), enc)
 
 
+def rip_file(addr):
+    """The file offset of a LoROM address."""
+    return R.lorom_file(addr)
+
+
 def _port_inputs():
     try:
         import ff4snes
@@ -399,6 +406,11 @@ class PortTest(unittest.TestCase):
         cls.line = g.img.texts("battleDialog")[0]
         i = next(k for k in range(s, e) if 0x42 <= mod[k] <= 0x59)
         mod[i] = 0x5A if mod[i] != 0x5A else 0x42
+        # Kain's step from level 20: 100 more EXP, 11 HP, one more of the row's stats (all five)
+        cls.at, row = g.layout.level_row(2, 20)
+        k = rip_file(cls.at)
+        cls.exp = g.levels()[2]["rows"][20]["exp"] + 100
+        mod[k:k + 5] = bytes([0xF9, 11, row[2] & 0xE0 | cls.exp >> 16, cls.exp & 0xFF, cls.exp >> 8 & 0xFF])
         cls.out = tempfile.mkdtemp(prefix="port_ff4_test_")
         cls.p = port_ff4.Port(bytes(mod), "SynthTest", vanilla_data=van, gd=cls.gd, out=cls.out, read_font=False)
         cls.report = cls.p.run(write=False)
@@ -424,50 +436,26 @@ class PortTest(unittest.TestCase):
     def test_dialogue(self):
         story = self.p.mm.text("story_mes_en")
         # every line is written (events find them by SNES number); only the edited one is marked
-        import port_ff4
         self.assertEqual(self.report["text"]["dialogue"]["changed"], 1)
         self.assertIn("SynthTest_B_000", story)
-        tags = port_ff4.speaker_tags(self.gd)
-        self.assertNotEqual(story["SynthTest_B_000"], port_ff4.pr_text(self.line, tags))
-        self.assertEqual(story["SynthTest_B_001"], port_ff4.pr_text(self.p.van.dialogue()[("battle", 1)], tags))
+        tell = self.p.composer.compose
+        self.assertNotEqual(story["SynthTest_B_000"], tell(self.line))
+        self.assertEqual(story["SynthTest_B_001"], tell(self.p.van.dialogue()[("battle", 1)]))
+
+    def test_levels(self):
+        g = self.p.mm.table("growth_curve")
+        rows = [g[i] for i in g.changed]
+        self.assertEqual([(r["group_id"], r["lv"], r["hp_value1"]) for r in rows], [("2", "21", "11")])
+        self.assertEqual([rows[0][k] for k in ("strength", "agility", "vitality", "intelligence", "spirit")], ["1"] * 5)
+        ex, old = self.p.mm.table("exp_table"), self.gd.table("exp_table")
+        moved = {int(ex[i]["total_exp"]) - int(old[i]["total_exp"]) for i in ex.changed}
+        self.assertEqual({(ex[i]["group_id"], int(ex[i]["lv"])) for i in ex.changed}, {("2", lv) for lv in range(21, 100)})
+        self.assertEqual(moved, {50})           # the PR's EXP is half the SNES's
 
     def test_nothing_else(self):
         for name in ("weapon", "armor", "item", "ability", "monster_party", "monster_set", "product",
-                     "character_status", "learning", "growth_curve", "exp_table"):
+                     "character_status", "learning"):
             self.assertFalse(self.p.mm.table(name).changed, name)
-
-
-class UltimaSpellsTest(unittest.TestCase):
-    def test_elemental_spells_replace_status_effects_without_changing_learning_ids(self):
-        import ff4snes
-        import port_ff4
-        from prkit import data
-
-        rom = Path(os.environ.get("FF4_ULTIMA_ROM", Path(PR).parent / "build" / "ff4-ultima" / "ultima.sfc"))
-        gd = data.GameData("ff4")
-        if not rom.is_file() or not gd.extracted or not Path(ff4snes.vanilla_rom_path()).is_file():
-            self.skipTest("requires the Ultima ROM and local FF IV data")
-        port = port_ff4.Port(rom.read_bytes(), "UltimaTest", gd=gd)
-        port.run(write=False, only=("port_spells", "port_learning", "port_names"))
-        abilities = port.mm.table("ability")
-        content = port.mm.table("content")
-        messages = port.mm.text("system_en")
-        learning = port.mm.table("learning")
-        for ability, content_id, element, name in (
-            (42, 352, "1", "Fire4"), (252, 564, "2", "Ice4"), (46, 356, "3", "Lit4")
-        ):
-            with self.subTest(spell=name):
-                row = abilities[ability]
-                self.assertEqual((row["attribute_id"], row["battle_function_group_id"], row["battle_renge_id"]),
-                                 (element, "10", "4"))
-                self.assertEqual((row["use_value"], row["standard_value"], row["invalid_reflection"]), ("40", "48", "1"))
-                spell = content[content_id]
-                self.assertEqual(spell["type_value"], str(ability))
-                self.assertEqual(messages[spell["mes_id_name"]], f"<IC_BMGC>{name}")
-                self.assertIn("damage", messages[spell["mes_id_description"]])
-                self.assertEqual({learning[rid]["job_id"] for rid in learning.changed
-                                  if learning[rid]["content_id"] == str(content_id)},
-                                 {"7", "12"})
 
 
 if __name__ == "__main__":

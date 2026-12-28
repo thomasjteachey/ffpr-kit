@@ -153,7 +153,8 @@ def port_characters(van, mod, tables, messages=None):
     hp_b, mp_b = mod.b(GROWTH_HP, 98), mod.b(GROWTH_MP, 98)
     # A seed may start every character at one level (C0/9FC6, the immediate of its level init) with no
     # variation (it zeroes the level factors); the PR's start them at 1-3
-    start_level = mod.data[0x9FC6] if seed_rules.now().start_level and 1 <= mod.data[0x9FC6] <= 99 else None
+    seed = seed_rules.now()
+    start_level = seed.first_level or (mod.data[0x9FC6] if seed.start_level and 1 <= mod.data[0x9FC6] <= 99 else None)
     exp_at = {int(r["lv"]): int(r["total_exp"]) for r in P.Table("exp_table") if r["group_id"] == "1"}
     # profile.guest_stats: the guests' own numbers and gear too (SNES 16-27, PR rows 17-28: vanilla's rows hold the
     # SNES's values, but for the second Ghost's)
@@ -1520,7 +1521,7 @@ def _main(profile):
         changed.setdefault(name, set()).update(ids)
     import port_dances
     if getattr(profile, "dance_descriptions", False):
-        log(f"dances: {port_dances.describe_steps(mod, messages)} dance descriptions list their steps")
+        log(f"dances: {port_dances.describe_steps(mod, messages, tables)} dance descriptions list their steps")
     if hasattr(profile, "rage_descriptions") or getattr(profile, "rage_second_attack", False):
         # each Rage's two attacks in its description (after port_rages: the fallback reads its rows);
         # rage_second_attack: only the second, a special with what it does (a mod's Rage menu)

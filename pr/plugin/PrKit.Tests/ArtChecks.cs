@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.IO.Compression;
 using PrKit;
 
@@ -113,6 +114,27 @@ static class ArtChecks
         Is(at(drawn, 1, 1) == "00000000" && at(drawn, 1, 0) == "102030FF" && at(drawn, 2, 1) == "808080FF", "0 clears, . keeps");
         Is(!all.Changes(all.Looks[9], "Default_00"), "a sprite with no drawing of the mod's is the game's");
         Is(all.Effects[9400].Contains("#FF1A00") && all.Trails[95] == 12 && all.Looks[9].Sprite == "Default_01", "hit colors, trails, the blade shown");
+
+        // a thrown weapon's sheet: a 2x1 and a 1x1 picture in cells of 2
+        var sheet = WeaponPictures.SideBySide(new (byte[], int, int)[] { (new byte[] { 1, 1, 1, 255, 2, 2, 2, 255 }, 2, 1), (new byte[] { 3, 3, 3, 255 }, 1, 1) }, 2);
+        Is(sheet.Length == 32 && sheet[0] == 1 && sheet[4] == 2 && sheet[8] == 3 && sheet[12] == 0 && sheet[16] == 0, "two pictures side by side");
+    }
+
+    // a world of 2 x 2 cells that grew to 4 x 2, and one where a cell changed: the picture, rows from the bottom
+    public static void Worlds()
+    {
+        var maps = WorldPlan.Read("{\"maps\":{\"1\":\"a\",\"7\":\"a\",\"2\":\"b\",\"3\":\"none\"},\"pictures\":{\"a\":{\"was\":[2,2],\"is\":[2,2],\"runs\":[[0,0,1,1,1,0]]}," +
+                                      "\"b\":{\"was\":[2,2],\"is\":[4,2],\"runs\":[[0,2,2,0,0,1],[1,2,2,1,0,0]]}}}");
+        Is(maps.Count == 3 && ReferenceEquals(maps[1], maps[7]) && string.Join(",", maps[1].Source) == "3,1,2,3", "a cell of its own: " + string.Join(",", maps[1].Source));
+        Is(string.Join(",", maps[2].Source) == "0,1,0,1,2,3,2,2", "runs that move and that stay: " + string.Join(",", maps[2].Source));
+        // 4 x 4 pixels, 2 a cell, numbered from the top left
+        int[] Top(int[] from) => from.Select(p => (3 - p / 4) * 4 + p % 4).ToArray();
+        var one = Top(maps[1].Points(4, 4));
+        Is(string.Join(",", one[12..16]) == "10,11,2,3" && string.Join(",", one[0..4]) == "12,13,14,15", $"the changed cell shows the other: {string.Join(",", one)}");
+        var two = Top(maps[2].Points(4, 4));
+        int[] At(int x, int y) => two[(((3 - y) * 4 + x) * 9)..(((3 - y) * 4 + x) * 9 + 9)];
+        Is(two.Length == 144 && At(0, 0).All(p => p % 4 < 2 && p / 4 == 0) && At(3, 1).All(p => p % 4 >= 2 && p / 4 == 1) && At(3, 3).All(p => p % 4 < 2 && p / 4 == 3)
+           && At(0, 0).Distinct().Count() == 2, "at half the width: " + string.Join(",", At(0, 0)) + " " + string.Join(",", At(3, 3)));
     }
 
     public static void Ramps()
@@ -131,6 +153,11 @@ static class ArtChecks
         Is(EffectLook.Named(layers, "sword_01") == "swords" && EffectLook.Named(layers, "sword_big1") == "big", "the longest start");
         layers.Remove("*");
         Is(EffectLook.Named(layers, "smoke") == null, "no look for the others");
+
+        var creature = new EffectLook.LayerLook { Frames = new Dictionary<string, string> { ["MN_1"] = "one.png", ["*"] = "two.png" } };
+        Is(EffectLook.Frame(creature, "MN_1") == "one.png" && EffectLook.Frame(creature, "MN_2") == "two.png", "a creature's frames");
+        Is(EffectLook.Frame(new EffectLook.LayerLook { Hide = true }, "MN_1") == "" && EffectLook.Frame(new EffectLook.LayerLook(), "MN_1") == null,
+            "a hidden creature, the game's own");
     }
 
     static string Pack(int n, Func<int, int, int, (int, int, int)> color)

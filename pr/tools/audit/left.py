@@ -11,21 +11,24 @@ A state is a dict of KINDS; None for a kind means "can't be told on this side", 
   hidden     the party isn't drawn
   people     {NPC slot of the map: drawn}
   dark       the picture is black once its fade is over
+  stands     the cell the party stands on (a game whose reader tells it: one whose events walk the party by single steps)
   tint       a colour stays added to it or taken from it
 
 The SNES's state is read from the game's RAM (the game's reader: snes_ff5.state). The port's is played: play() starts
 from what the SNES started with and takes the offline VM's acts (vmrun) one by one, each PR command read by the game's
 `facts` (snes_ff5.Facts). What the engine does by itself is written down here once, for every game:
 
-  a warp        draws the new map with its people as their switches say, lit; the party stays on what it rode unless PR ops
+  a warp        draws the new map with its people as their switches say, lit (unless the game's facts say a load leaves the
+                picture as it was, KEEPS_PICTURE); the party stays on what it rode unless PR ops
                 take it off (the package's "ride_off"), and the warp's own put it on what it arrives on
   a switch      an event's write to a person's switch shows or hides them at once (SnesEventPrHost.Mirror); the SNES reads
                 the switches when a map loads, so the two differ until the party leaves the room: said, not counted
   an action     that shows or hides a person holds until the room loads again, in both (SnesEventRouter.SentOff, staged)
 """
-KINDS = ("party", "riding", "vehicles", "timer", "hidden", "people", "dark", "tint")
+KINDS = ("party", "riding", "vehicles", "timer", "hidden", "people", "dark", "tint", "stands")
 SEVERITY = {"party": "high", "riding": "high", "vehicles": "high", "timer": "high", "hidden": "high", "dark": "high",
-            "people": "medium", "tint": "medium"}
+            "people": "medium", "tint": "medium", "stands": "medium"}
+STEPS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 PLAYER = -1001              # the PR scripts' own entity for the party
 TICKS = 2                   # a timer's first frames, counted one way or the other
 
@@ -35,25 +38,38 @@ def play(start, acts, facts):
     switch, not an action, showed or hid them last. "left_out": the commands the port has nothing for. "over": the
     remaster's own script took the game over (an ending), so nothing is left to compare."""
     st = {k: dict(v) if isinstance(v, dict) else v for k, v in start.items()}
+    told = {k for k, v in start.items() if v is not None}           # (the kinds the game's reader can tell)
     st.update(switched=set(), left_out=set(), over=False)
     puppet = None
     for act in acts:
         what, args = act[0], act[2:]
         if what == "warp":
-            m, _x, _y, _vehicle, people = args
-            st.update(map=m, dark=False, tint=False, people=facts.people(m, people), switched=set())
+            m, x, y, _vehicle, people = args
+            st.update(map=m, stands=(x, y) if x >= 0 else None, people=facts.people(m, people), switched=set())
+            if not getattr(facts, "KEEPS_PICTURE", False):
+                st.update(dark=False, tint=False)
+        elif what == "move":
+            if facts.is_party(args[0]) and st.get("stands"):
+                (x, y), (dx, dy) = st["stands"], STEPS[args[1]]
+                st["stands"] = (x + dx * args[2] & 0xFF, y + dy * args[2] & 0xFF)     # (a byte each, on the SNES)
         elif what in ("show", "hide"):
             if facts.is_party(args[0]):
                 st["hidden"] = what == "hide"
-            elif args[0] in st["people"]:
+            elif args[0] in (st["people"] or ()):
                 st["people"][args[0]] = what == "show"
                 st["switched"].discard(args[0])
         elif what == "person":
-            if args[0] in st["people"]:
+            if args[0] in (st["people"] or ()):
                 st["people"][args[0]] = bool(args[1])
                 st["switched"].add(args[0])
         elif what == "fade":
             st["dark"] = args[0] == "out"
+        elif what == "ride":
+            facts.ride(st, facts.row[args[0]])
+        elif what == "scene":
+            facts.scene(st, *args)
+        elif what == "bit" and hasattr(facts, "bit"):
+            facts.bit(st, *args)
         elif what == "none":
             st["left_out"].add(args[0])
         elif what == "ends":
@@ -69,7 +85,9 @@ def play(start, acts, facts):
                 st["dark"] = name == "FadeOut"
             else:
                 facts.op(st, name, i, s, r)
-    return st
+        elif what == "tint":
+            st["tint"] = bool(args[0])
+    return {k: v if k in told or k not in KINDS else None for k, v in st.items()}
 
 
 def compare(snes, port, facts, frames=0):
@@ -104,6 +122,9 @@ def compare(snes, port, facts, frames=0):
         elif kind == "riding" and not facts.rides(snes["map"]):
             out.append((kind, "low", f"{facts.differ(kind, a, b)} (in this room nothing shows it: the party walks; it would "
                                      "matter where the party leaves for a world map by an exit)"))
+        elif kind == "stands":
+            if snes["map"] == port["map"]:
+                out.append((kind, severity, f"the party stands at {a} on the SNES, at {b} in the port"))
         elif kind == "dark" and a and (then := facts.goes_on(snes["map"], *snes["cell"])) and all(map(facts.lights, then)):
             out.append((kind, "info", f"{facts.differ(kind, a, b)} (the trigger it lands on goes on with the scene and fades "
                                       f"in: event {', '.join(map(str, then[:4]))}{' ...' * (len(then) > 4)})"))

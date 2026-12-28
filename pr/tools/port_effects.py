@@ -452,6 +452,8 @@ def port_rages(van, mod, tables, log, odds=(67, 33)):
 
     changed, skipped = set(), Counter()
     odds_only = 0
+    # the PR's ability of an attack the mod gave one of its own (idmap.LIKE_ABILITY): in the rows that stay, too
+    moved = {str(a): str(M.spell(slot)) for slot, a in M.LIKE_ABILITY.items() if slot in M.SPELL_OVERRIDES}
     for e in range(LAST_RAGE + 1):
         v, b = van.data[RAGES + 2 * e:RAGES + 2 * e + 2], mod.data[RAGES + 2 * e:RAGES + 2 * e + 2]
         if v == b:
@@ -473,7 +475,7 @@ def port_rages(van, mod, tables, log, odds=(67, 33)):
             plan.update(zip(rest, split(odds[1], [int(arg[r]["invocation_rate"]) for r in rest])))
             for rid, rate in plan.items():
                 row = arg[rid]
-                new = dict(row, invocation_rate=str(rate))
+                new = dict(row, invocation_rate=str(rate), ability_id=moved.get(row["ability_id"], row["ability_id"]))
                 if new != row:
                     arg.rows[rid] = new
                     changed.add(rid)

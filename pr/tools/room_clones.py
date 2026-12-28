@@ -4,14 +4,16 @@ A SNES mod that builds a dungeon out of the game's rooms does two things: it cop
 doesn't use, with doors of its own, and it points a room's doors somewhere else. Cloner does both on the Pixel
 Remaster's own rooms, which it reads from the player's copy of the game:
 
-  c = Cloner(vanilla, mod, {new SNES map: the SNES map it copies}, rewired={SNES map: None or {(x, y), ...}})
+  c = Cloner(vanilla, mod, {new SNES map: the SNES map it copies}, rewired={SNES map: None or {(x, y), ...}},
+             people={SNES map: [room_people.Person(...)]})
   c.rooms          the PR rooms to make, planned: ids, names, source rooms (own_rooms() hands them to the porter)
   c.write(out)     their files and the changed files of rewired rooms under out/<map group>/..., with their key lists
   c.map_rows, c.script_rows, c.door_rows (script.csv), c.boxes, c.problems, c.report()     what the caller adds to the
                    seed or the mod
 
 What a copy keeps: the tiles, collision, layer changes, animated tiles, lights and camera bounds. What it doesn't:
-people, events, save points and anything else that runs a script, as a copied SNES map has none. Its doors are the
+people, events, save points and anything else that runs a script, as a copied SNES map has none; those the mod puts
+there are its `people` (room_people.py). Its doors are the
 ones the mod's table has for the new map; its chests are the mod's, on the source room's treasure flag where the mod
 kept the event bit (one of the two chests can be opened) and on a new flag where it didn't.
 
@@ -25,6 +27,7 @@ generator without a ROM can run it.
 """
 import collections
 import copy
+import itertools
 import json
 import os
 import sys
@@ -36,11 +39,13 @@ import moved_doors as MD  # noqa: E402
 import pr_script as PS  # noqa: E402
 import prdata as P  # noqa: E402
 import room_doors as D  # noqa: E402
+import room_people as RP  # noqa: E402
 import snes_maps as SM  # noqa: E402
 import snes_rooms as R  # noqa: E402
 from prkit import room_walk as W  # noqa: E402
 from moved_doors import BESIDE, MINIMAP_ICON, OPEN_TRIGGER, STAIRS  # noqa: E402
 from room_doors import apart, leads, shorts  # noqa: E402
+from snes_songs import FF6_SONG_PR_BGM  # noqa: E402
 
 TILE_ANIMATION, ANIM_ENTITY, EFFECT = 1, 10, 11
 CHEST, IGNORE_ROUTE, MAP_RANGE, ANIMATION_KEY_AREA = 7, 22, 27, 29
@@ -58,15 +63,17 @@ def map_props(rom, m):
 
 def settings(vanilla, rom, m):
     """What a map's SNES settings say in a map.csv row: its song (the PR's for it, from the game's own maps with that
-    song; "0", the song that plays goes on, where none has it) and whether one can warp out. Not in the settings: the
-    area name on the menu and in saves (area_id), which the caller takes from a room of the same place."""
+    song, else the piece itself; "0", the song that plays goes on, for the few the PR has only as a sound) and whether
+    one can warp out. Not in the settings: the area name on the menu and in saves (area_id), which the caller takes from
+    a room of the same place."""
     songs = collections.Counter()
     rows = {r["map_name"]: r for r in reversed(list(P.Table("map")))}
     for other in D.index():
         if map_props(vanilla, other)[SONG] == map_props(rom, m)[SONG]:
             songs.update(rows[r["pr"]]["bgm_id"] for r in D.own_rooms(other))
     warp = "1" if map_props(rom, m)[FLAGS] & WARP else "0"
-    return {"bgm_id": songs.most_common(1)[0][0] if songs else "0", "moving_availability": warp, "floor": warp}
+    song = songs.most_common(1)[0][0] if songs else str(FF6_SONG_PR_BGM.get(map_props(rom, m)[SONG], 0))
+    return {"bgm_id": song, "moving_availability": warp, "floor": warp}
 
 
 def battles(row, monster_set):
@@ -105,21 +112,27 @@ class Copy:
 
 class Cloner:
     def __init__(self, vanilla, mod, copies, rewired=None, groups=None, map_row=None, log=print, rules=None,
-                 first_map=MM.FIRST_MAP_ID, first_script=MM.FIRST_SCRIPT_ID, first_flag=MM.CHEST_FLAGS[0]):
-        """vanilla, mod: SNES images (bytes). copies: {new SNES map: the map it copies}. rewired: {SNES map: the
-        spots of the entrances the mod changed, or None: every one that differs}. groups: {new SNES map: lists of
-        entrance spots one can walk between}, when the caller knows them (a room is then chosen that holds them all).
-        map_row: a function (Copy) -> {column: value} for map.csv, over the source room's row. rules: what the mod says
-        about its doors beside its entrance table (moved_doors.Rules)."""
+                 first_map=MM.FIRST_MAP_ID, first_script=MM.FIRST_SCRIPT_ID, chest_flags=MM.CHEST_FLAGS, people=None,
+                 no_saves=()):
+        """vanilla, mod: SNES images (bytes). copies: {SNES map number: the game's own map it copies}: a number the game
+        doesn't use, one it does (a dungeon that takes the place of the whole game), or the map's own (the room remade with
+        nothing but its walls, chests and the mod's doors; the game's stays as it is). A copy of a copy: root() first.
+        rewired: {SNES map: the spots of the entrances the mod changed, or None: every one that differs}. groups: {SNES map
+        copied to: lists of entrance spots one can walk between}, when the caller knows them (a room is then chosen that
+        holds them all). map_row: a function (Copy) -> {column: value} for map.csv, over the source room's row. rules: what
+        the mod says about its doors beside its entrance table (moved_doors.Rules). chest_flags: (first, last) of the
+        treasure flags for the chests the mod gave an event bit of their own. people: {SNES map: [room_people.Person]}, who
+        the mod put in a room, a copy or the game's own. no_saves: the game's own maps whose save points it took away."""
         self.vanilla, self.mod, self.log = vanilla, mod, log
-        self.copies = {m: root(copies, m) for m in copies if copies[m] != m}
+        self.copies = dict(copies)
         self.rewired = {m: w for m, w in (rewired or {}).items() if m not in self.copies}
         # a room the PR left out (its door goes straight on to the next one): made from the lookalike it does have
-        self.copies.update({m: m for m in self.rewired if not D.own_rooms(m) and D.index().get(m)})
+        absent = {m for m in self.rewired if not D.own_rooms(m) and D.index().get(m)}
+        self.copies.update({m: m for m in absent})
         for m in self.copies:
             self.rewired.pop(m, None)
         self.map_row = map_row or (lambda c: {})
-        self.next_flag, self.flags = first_flag, {}      # {event bit: the new treasure flag}
+        self.chest_flags, self.next_flag, self.flags = chest_flags, chest_flags[0], {}     # {event bit: the new treasure flag}
         self.problems, self.boxes = [], {}               # boxes: {PR map id: {treasure flag: event battle pack}}
         self.files, self.docs = SM.pr_tilemaps(), {}     # docs: {(room, file): a vanilla room's JSON being changed}
         self.ids = {r["map_name"]: int(r["id"]) for r in reversed(list(P.Table("map")))}     # a name's first row
@@ -127,20 +140,21 @@ class Cloner:
         self._walked, self._spots, self._objects, self._van_flags = {}, {}, {}, None
         self.added = collections.defaultdict(list)       # {PR room: PointIn objects to add to it}
         self.rooms = []
+        game = {int(r["id"]) for r in P.Table("map")}
+        self._map_ids = (i for i in itertools.count(first_map) if i not in game)
+        self._script_ids = itertools.count(first_script)
         for new in sorted(self.copies):
-            self._plan(new, (groups or {}).get(new), first_map, first_script)
+            self._plan(new, (groups or {}).get(new))
         self.of = collections.defaultdict(list)
         for c in self.rooms:
             self.of[c.snes].append(c)
-        left_out = {t.pr for m, source in self.copies.items() if m == source for t in SM.pr_maps(m) if not t.lookalike}
+        left_out = {t.pr for m in absent for t in SM.pr_maps(m) if not t.lookalike}
         self.freed = {m: r["pr"] for m in D.index() if m not in self.copies for r in D.own_rooms(m) if r["pr"] in left_out}
         self.doors = MD.MovedDoors(self, rules)
-        taken = {int(r["id"]) for r in P.Table("map")} & {c.map_id for c in self.rooms}
-        if taken:
-            raise ValueError(f"room copies would overwrite the game's map ids {sorted(taken)}")
+        self.people = RP.People(self, people, no_saves)
 
     # --- planning -------------------------------------------------------------------------------------------------
-    def _plan(self, new, groups, first_map, first_script):
+    def _plan(self, new, groups):
         source = self.copies[new]
         at = {}
         for e in shorts(self.vanilla, source):
@@ -158,17 +172,43 @@ class Cloner:
         by_room = {}
         for i in sorted(mine):
             if i in chosen:
-                by_room.setdefault(chosen[i]["pr"], (chosen[i], {}))[1][i] = mine[i]
+                r = chosen[i]              # one PR room may be two parts of the SNES map, each in a place of its own
+                by_room.setdefault((r["pr"], r["dx"], r["dy"]), (r, {}))[1][i] = mine[i]
             elif not self._twin(mine[i], mine, chosen):
                 self.problems.append(f"copy {new} of {source}: no PR door for the entrance at {mine[i]['tiles'][0]}")
-        for pr in sorted(by_room):
-            entry, exits = by_room[pr]
-            n = len(self.rooms)
+        for (pr, *_), (entry, exits) in sorted(by_room.items(), key=lambda t: t[0]):
             folder = pr if pr.count("_") == 1 else pr.rsplit("_", 1)[0]
             k = sum(c.name.rsplit("_", 1)[0] == folder for c in self.rooms)
-            c = Copy(new, source, entry, first_map + n, first_script + n, f"{folder}_{NAME_FROM + k}")
+            c = Copy(new, source, self._levelled(entry, exits), next(self._map_ids), next(self._script_ids),
+                     f"{folder}_{NAME_FROM + k}")
             c.exits = exits
             self.rooms.append(c)
+
+    def _levelled(self, entry, exits):
+        """A room's entry in the index, for a copy: a door that only a story layer has may be on a floor of its own, with
+        layer changes of the story's leading there. A copy has neither, so such a door and where one lands coming out of
+        it are at the same spot of the floor one walks on from the other doors."""
+        room, doors = self._room(entry["pr"]), dict(entry["doors"])
+        lands = [i for i in exits if "in" in doors[str(i)] or "land" in doors[str(i)]]
+        for i in lands:
+            rec, others = doors[str(i)], [j for j in lands if j != i]
+            if "story" not in rec or "at" in rec or not others:
+                continue
+            n, x, y = rec.get("spot") or self._door_cell(entry["pr"], rec)
+            (_, *point), = self.landing_cells(entry, [i])
+            floor = room.reach(self.landing_cells(entry, others))
+            beside = {m for m, *at in floor if abs(at[0] - x) + abs(at[1] - y) <= 1}
+            level = next((m for m in sorted(beside) if (m, *point) in floor), None)
+            if n not in beside and level is not None:
+                facing = rec["land"][3] if "land" in rec else self._facing(room, rec["in"])
+                doors[str(i)] = {"spot": [level, x, y], "land": [level, *point, facing]}
+        return dict(entry, doors=doors)
+
+    @staticmethod
+    def _facing(room, point):
+        """Which way (SNES) one looks having come in at a PointIn."""
+        way = next(p.get("direction") for _, _, p in room.of_type(W.POINT_IN) if p.get("object_id") == point)
+        return next((k for k, v in MM.DIRECTION.items() if v == way), 2)
 
     @staticmethod
     def _twin(e, others, have):
@@ -292,6 +332,7 @@ class Cloner:
         sets = monster_sets or {}
         for c in self.rooms:
             self._write_copy(c, sets.get(c.map_id))
+            self.people.in_copy(c)
         if monster_sets is not None:
             for r in P.Table("map"):
                 if r["map_name"] in self.freed.values() and int(r["monster_set_id"]) != sets.get(int(r["id"]), 0):
@@ -300,6 +341,7 @@ class Cloner:
         for pr in sorted(self.added):
             if self.added[pr]:
                 self._add(self.doc(pr, out=out), self.added[pr])
+        self.people.in_game()
         for (pr, fname), doc in sorted(self.docs.items()):
             self._save(pr, fname, doc)
         self.written |= self.doors.write_scripts(out)
@@ -408,8 +450,8 @@ class Cloner:
                 if k["bit"] not in self.flags:
                     self.flags[k["bit"]] = self.next_flag
                     self.next_flag += 1
-                    if self.next_flag > MM.CHEST_FLAGS[1] + 1:
-                        raise ValueError(f"more chests than the new treasure flags {MM.CHEST_FLAGS}")
+                    if self.next_flag > self.chest_flags[1] + 1:
+                        raise ValueError(f"more chests than the new treasure flags {self.chest_flags}")
                 flag = self.flags[k["bit"]]
             if k["type"] == "monster":
                 self.boxes.setdefault(c.map_id, {})[flag] = k["contents"]
@@ -447,7 +489,7 @@ class Cloner:
                 "rewired": {str(m): {f"{x},{y}": to and list(to) for (x, y), to in sorted(ch.items())}
                             for m, ch in sorted(self.changes.items())},
                 "boxes": {str(m): {str(f): p for f, p in b.items()} for m, b in sorted(self.boxes.items())},
-                "chest_flags": {str(b): f for b, f in sorted(self.flags.items())},
+                "chest_flags": {str(b): f for b, f in sorted(self.flags.items())}, "people": self.people.placed,
                 "scripts": {str(sid): p for sid, p in sorted(self.doors.paths.items())}, "problems": self.problems}
 
 
@@ -512,7 +554,7 @@ def world(files=None, rooms=(), within=None, scripts=None, doors=False):
         if sid not in known:
             name = sid if sid in own else C.script_name(sid) or ""
             known[sid] = [t for t in PS.journeys(name, read=read) if within is None or within(names.get(t[0], ""))] \
-                if name in own or not doors or name in door_scripts else []
+                if name and (name in own or not doors or name in door_scripts) else []       # "": a person's of the mod's
         return known[sid] if story is None else [(*w, story) for w in known[sid]]
     in_layers, door_scripts = collections.defaultdict(set), set()
     for rs in D.index().values() if doors else ():

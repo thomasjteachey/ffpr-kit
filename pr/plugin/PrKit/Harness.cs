@@ -553,11 +553,18 @@ namespace PrKit
             HarnessHookTime.Register();
             HarnessSounds.Register();
             HarnessUnityErrors.Register();
+            HarnessTaskTree.Register();
+#if PRKIT_PORTS
+            HarnessSaves.Register();
+#endif
 #if FF4_BUILD || FF5_BUILD || FF6_BUILD
             HarnessAtb.Register();
             HarnessFixture.Register();
             HarnessFights.Register();
             WeaponProcProbe.Register();
+#endif
+#if FF4_BUILD || FF5_BUILD
+            BattleProbes.Register();   // (an FF VI plugin asks for them: Ff6.HarnessBattle)
 #endif
             Add("autobattle", a => a.Length > 0 && a[0] == "off" ? AutoBattleOff() : AutoBattle(), "autobattle [off]: this battle in Active mode on " +
                 "auto battle (a headless battle in Wait mode waits for party menus nobody answers); the monsters keep their HP. off: the " +
@@ -1056,6 +1063,9 @@ namespace PrKit
                 var mg = mainGame != null && mainGame.gameObject.activeInHierarchy ? mainGame : mainGame = Object.FindObjectOfType<MainGame>();
                 return mg == null ? (SubSceneManagerMainGame.State?)null : mg.CurrentState<SubSceneManagerMainGame.State>();
             }
+            // the title still has the main game while a save loads: no field state yet, and nothing to warn about (a won fight
+            // failed a merge train on this warning, 2026-12-28)
+            catch (Exception e) when (e.Message.Contains("SubSceneManagerTitle")) { return null; }
             catch (Exception e) { Hooks.WarnOnce("harness-field-state", e); return null; }
         }
 

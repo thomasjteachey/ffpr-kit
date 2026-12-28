@@ -147,6 +147,8 @@ namespace PrKit.Events
             SnesEventRunner.Update();
             PortStart.Update();
             RoomBackdrops.Update();
+            FieldTint.Tick();
+            TaughtSpells.Tick();
         }
 
         static void Finish(Task<(SnesEventDialect Dialect, SnesEventPackage Package, string DialectPath)> t)
@@ -169,6 +171,7 @@ namespace PrKit.Events
             }
             SnesEventRunner.Install(dialect, package);
             SnesEventRouter.Enable(harmony);
+            SaveMarks.Apply(harmony, package);
             if (package.Start != null) PortStart.Enable(harmony);   // the port's own New Game start
             State = $"hosting {Path.GetFileName(Folder)} in {Kit.ModName}: {package.Name}, {package.Code.Length} code bytes, " +
                     $"{package.Dialog.Count} lines, {package.Owned.Count} owned SNES maps; {Path.GetFileName(dialectPath)}; " +

@@ -12,6 +12,9 @@ import ff5snes as F5
 import snes_rip as R
 
 _LIST = []
+# tables the port reads that the asset list has no name for: the monsters' scripts (pointers, then the scripts, up to the
+# monster pictures' outlines)
+UNNAMED = ((F5.MONSTER_AI_PTRS, 0x10D004),)
 
 
 def assets():
@@ -30,7 +33,7 @@ def whole_assets(offsets, van):
     """the offsets, plus the whole of every asset one of them falls in: another seed reads other records of the same tables
     (chests, monsters, items), never other tables"""
     rl = F5.Game(van).rl
-    spans = []
+    spans = list(UNNAMED)
     for group in (rl.data, rl.text):
         for name in group:
             try:

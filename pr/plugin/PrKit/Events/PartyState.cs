@@ -60,6 +60,15 @@ namespace PrKit.Events
             }
         }
 
+        // whether a member has a condition (ConditionType)
+        public static bool Has(OwnedCharacterData m, int condition)
+        {
+            if (m?.Parameter?.CurrentConditionList is { } list)
+                foreach (var c in list)
+                    if (c != null && c.ConditionType == condition) return true;
+            return false;
+        }
+
         public static bool InParty(int character) => Members().Any(m => m.characterStatusId == character);
 
         // These characters' HP (or MP) back to its most, those in the party
@@ -72,7 +81,31 @@ namespace PrKit.Events
             }
         }
 
+        // All there is of an item, from the bag and from whoever wears it: how many went
+        public static int TakeAll(int content)
+        {
+            var gear = new OwnedCharacterClient();
+            foreach (var m in Members())
+                for (var slot = EquipSlotType.Slot1; slot <= EquipSlotType.Slot6; slot++)
+                    if (m.EquipmentData is { } worn && worn.ContainsKey(slot) && !gear.IsEmptySlot(m, slot) && worn[slot]?.ContentId == content)
+                        gear.RemoveEquipOfTargetSlot(m.Id, slot);
+            int have = UserDataManager.Instance()?.SearchOwnedItem(content)?.Count ?? 0;
+            if (have > 0) new OwnedItemClient().RemoveOwnedItem(content, have);
+            return have;
+        }
+
         public static string Name(int character) => Character(character)?.Name;
+
+        // a script's way to give characters a name: "KIT:rename <character>,<character>... <name>"
+        public const string RenameCommand = "KIT:rename";
+        public static void EnableRename(HarmonyLib.Harmony h, System.Func<bool> active) =>
+            SysCalls.Register(h, RenameCommand, (args, mc) =>
+            {
+                if (args.Length > 1 && (mc == null || mc.IsFirstClock()))
+                    foreach (string who in args[0].Split(','))
+                        if (int.TryParse(who, out int id)) Rename(id, string.Join(" ", args, 1, args.Length - 1));
+                return 0;
+            }, active);
 
         public static void Rename(int character, string name)
         {

@@ -498,8 +498,8 @@ def map_sets(mod, tables, encounters, map_packs, looks, changed, log):
             pf[p] = f
     have = {}
     for sid, r in sorted(ms.rows.items()):
-        ps = [int(r[f"monster_set{k}"] or 0) for k in range(1, 5)]
-        if all(p in pf for p in ps):
+        ps = [p for k in range(1, 17) if (p := int(r[f"monster_set{k}"] or 0))]
+        if len(ps) >= 4 and all(p in pf for p in ps):
             have.setdefault((tuple(sorted(pf[p] for p in ps)), mp.rows[ps[0]]["battle_background_asset_id"]), sid)
     odds = R.party_odds(mod)["map"]
     template = dict(P.Table("monster_party")[1], **RANDOM_PARTY,
@@ -511,7 +511,8 @@ def map_sets(mod, tables, encounters, map_packs, looks, changed, log):
             empty.append(m)          # an empty formation: no random battles there (as the encounter porter)
             continue
         bg = looks.bg.get(b & 0x7F) or looks.default_bg
-        key = (tuple(sorted(forms)), bg)
+        draws = E.pack_draws(mod, p, odds)
+        key = (tuple(sorted(f for f, _ in draws)), bg)
         sid = have.get(key)
         if sid is None:
             sid = SET_BASE + 1 + len(made)
@@ -520,10 +521,10 @@ def map_sets(mod, tables, encounters, map_packs, looks, changed, log):
             row = {c: "0" for c in ms.columns}
             row["id"] = str(sid)
             look = dict(template, battle_background_asset_id=bg)
-            for k, f in enumerate(forms, 1):
+            for k, (f, rate) in enumerate(draws, 1):
                 pid = encounters.party_for(f, look)
                 changed["monster_party"].add(pid)
-                row[f"monster_set{k}"], row[f"monster_set{k}_rate"] = str(pid), str(odds[k - 1])
+                row[f"monster_set{k}"], row[f"monster_set{k}_rate"] = str(pid), str(rate)
             ms.rows[sid] = row
             changed["monster_set"].add(sid)
             have[key] = sid

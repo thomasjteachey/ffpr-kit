@@ -27,6 +27,7 @@ mod moved (the same event bit, its old spot empty in the mod) is its old spot's 
 import glob
 import json
 import os
+import shutil
 from collections import Counter, defaultdict
 
 import ff6snes as S
@@ -385,6 +386,32 @@ def fill_empty(script_rel, gifts, out_dir, tables=None, changed=None, *, quiet_e
     with open(dest, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(sc, ensure_ascii=False, separators=(",", ":")))
     return True
+
+
+def box_in_script(script_rel, party, root):
+    """A seed's monster box in a scripted chest (empty_chests): no chest opens there, so the plugin's hook on opening one
+    (ChestBattles) never sees it, and the chest's own script fights `party` once it has set its flag. The line is a box's in
+    place of "Empty!", or after what the script gives (a MERGED pick-up holding another chest's contents too). Changes
+    the seed's copy under `root` (made from the PR's if the port left it alone). Returns the script's name."""
+    import pr_script as S
+    path = os.path.join(root, *script_rel.replace("\\", "/").split("/"))
+    if not os.path.exists(path):
+        fill_empty(script_rel, [], root)           # a pick-up the port kept: the box holds a monster, not its item
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        shutil.copyfile(os.path.join(P.VANILLA, *script_rel.replace("\\", "/").split("/")), path)
+    with open(path, encoding="utf-8") as fh:
+        sc = json.load(fh)
+    ms = sc["Mnemonics"]
+    empty = [m for m in ms if m["mnemonic"] == "Msg" and m["operands"]["sValues"][0] == EMPTY_LINE]
+    for m in empty:
+        m["operands"]["sValues"][0] = MSG_MONSTER
+    flag = next(i for i, m in enumerate(ms) if m["mnemonic"] == "SetFlag" and m["operands"]["sValues"][0].startswith("TreasureFlag"))
+    end = next(i for i in range(flag, len(ms)) if ms[i]["mnemonic"] == "Exit")
+    S.hook(sc, end, "kit_box", ([] if empty else [S.op("Msg", s=[MSG_MONSTER])]) + [S.op("EncountBoss", i=[party])])
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(sc, ensure_ascii=False, separators=(",", ":")))
+    return os.path.splitext(os.path.basename(path))[0]
 
 
 def match(vanilla):

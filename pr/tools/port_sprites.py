@@ -51,6 +51,7 @@ import zlib
 
 import ff6snes as S
 import prdata as P
+from art_folder import THUMB, scaled, thumb_group  # noqa: F401
 
 INFO, GFX = 0x127000, 0x297000  # D2/7000 graphics entries (5 bytes), E9/7000 tiles
 N = 384
@@ -328,11 +329,6 @@ def pr_textures(group, game=None):
 # The bestiary's habitat map shows each monster as a 226x226 Thumbnail in a group of its own,
 # mt_<group>_<asset> (LibraryResourceLoader: the monster's "{group}_{asset}" with "mn_" -> "mt_"):
 # the monster's art at 3x, centered (big ones on a crop of the PR's choosing), in the art's colors.
-THUMB = 226
-
-
-def thumb_group(key):
-    return "mt_" + key.lower()[3:]
 
 
 def recolor_thumb(src, key, table):
@@ -348,21 +344,6 @@ def art_thumb(key, w, h, rgba, top=10, right=10):
     x = (THUMB - 3 * w) // 2 if 3 * w <= THUMB else THUMB - right - 3 * w
     y = (THUMB - 3 * h) // 2 if 3 * h <= THUMB else top
     return {"group": thumb_group(key), "x": x, "y": y, "scale": 3, "sha1": sha1(scaled(w, h, rgba, x, y, 3))}
-
-
-def scaled(w, h, rgba, x0, y0, k, size=THUMB):
-    """rgba (w x h) at k times its size with its top left at (x0, y0) on a clear size x size image."""
-    out = bytearray(size * size * 4)
-    for y in range(size):
-        sy = (y - y0) // k
-        if not 0 <= sy < h or y - y0 < 0:
-            continue
-        for x in range(size):
-            sx = (x - x0) // k
-            if 0 <= sx < w and x - x0 >= 0:
-                a = 4 * (sy * w + sx)
-                out[4 * (y * size + x):4 * (y * size + x) + 4] = rgba[a:a + 4]
-    return bytes(out)
 
 
 def final_tiers_image(profile, log):

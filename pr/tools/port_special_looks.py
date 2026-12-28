@@ -24,7 +24,8 @@ import os
 import color_grade
 import ff6snes as S
 import prdata as P
-from port_weapon_looks import Record, Weapons, _hue_distance
+from port_weapon_looks import Record, Weapons
+from weapon_drawings import hue_distance
 
 MONSTERS, RECORDS = 0x0F37C0, 0x2CE6E8
 EFFECT_ROWS = 9600       # the first new battle_effect_asset row (weapons' 9400-9499, attacks' 9500-9599)
@@ -97,7 +98,7 @@ class Looks:
         def far(n):
             record = self.van.record(n)
             return (not self.same_palette(look, record), record.last != look.last or record.flags != look.flags,
-                    _hue_distance(self.van.main_color(record.hit_palette), color), n)
+                    hue_distance(self.van.main_color(record.hit_palette), color), n)
         number = min(numbers, key=far)
         if self.same_palette(look, self.van.record(number)):
             return self.assets[number]

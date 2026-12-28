@@ -26,20 +26,29 @@ namespace PrKit.Events
         public int[] Statuses = Array.Empty<int>();   // status: the PR condition of each bit of the mask, lowest first (0: none)
         public int Bits;              // cond: how many bit words
         public bool Any;              // cond: any of them (else all)
+        public int NoAfter = -1, NoFrom;   // ask: "no" goes on past the next byte of this value, looked for NoFrom bytes after the command
+        // the values of the command's operand byte after which the screen is black, or lit (a scene of the game's own that ends
+        // with a fade): the next fade toggle goes by it
+        public int[] LeavesDark = Array.Empty<int>(), LeavesLit = Array.Empty<int>();
+        public bool LostEnds;         // skip_if: the event ends here when its last battle was lost
         public override string ToString() => $"{Code:X2} {Name}";
     }
 
     // How one operand is read when it isn't simply the next byte(s): a set byte and bit field, a constant added, bits of
     // other bytes that add to it, and adjustments by the map the script runs on (a game whose maps come in banks numbers
     // its battles, NPCs and map texts per bank). All optional; a dialect row's third element: {"at", "mask", "shift",
-    // "mul", "mul_if": [mask, factor] (another factor when the operand has that bit), "add", "plus": [[at, mask, add]], "map_bank": [first map, add], "map_shift": n (adds map << n), "npc_list": true
+    // "mul", "mul_if": [mask, factor] (another factor when the operand has that bit), "add", "plus": [[at, mask, add]], "map_bank": [first map, add, a map past it that has none], "map_set": [name, add] (on the maps of
+    // the package's map_sets[name]; SnesEventVm.InSet), "means": {"value": number} (a value with a meaning of its own, taken as it is), "map_shift": n (adds map << n), "whole_if": [at, first] (all of the byte when the one at `at` is `first` or more), "npc_list": true
     // (the byte indexes the talking NPC's own list, SnesEventVm.NpcList)}.
     public sealed class SnesEventArg
     {
-        public int At = -1, Mask = -1, Shift, Add, MapBankFirst = -1, MapBankAdd, MapShift = -1, Mul = 1;
+        public int At = -1, Mask = -1, Shift, Add, MapBankFirst = -1, MapBankAdd, MapBankNot = -1, MapShift = -1, Mul = 1;
         public int MulIfMask, MulIf = 1;
         public int Signed;      // a field this many bits wide, two's complement (a relative step: 4 bits, -8..7)
         public bool NpcList;
+        public string MapSet; public int MapSetAdd;
+        public int WholeAt = -1, WholeFrom;
+        public Dictionary<int, int> Means;
         public (int At, int Mask, int Add)[] Plus = Array.Empty<(int, int, int)>();
 
         public static SnesEventArg Parse(JsonElement o)
@@ -48,7 +57,11 @@ namespace PrKit.Events
             var a = new SnesEventArg { At = I(o, "at", -1), Mask = I(o, "mask", -1), Shift = I(o, "shift", 0), Add = I(o, "add", 0), MapShift = I(o, "map_shift", -1), Mul = I(o, "mul", 1), Signed = I(o, "signed", 0) };
             a.NpcList = o.TryGetProperty("npc_list", out var nl) && nl.ValueKind == JsonValueKind.True;
             if (o.TryGetProperty("mul_if", out var mi) && mi.ValueKind == JsonValueKind.Array) { a.MulIfMask = mi[0].GetInt32(); a.MulIf = mi[1].GetInt32(); }
-            if (o.TryGetProperty("map_bank", out var mb) && mb.ValueKind == JsonValueKind.Array) { a.MapBankFirst = mb[0].GetInt32(); a.MapBankAdd = mb[1].GetInt32(); }
+            if (o.TryGetProperty("map_bank", out var mb) && mb.ValueKind == JsonValueKind.Array) { a.MapBankFirst = mb[0].GetInt32(); a.MapBankAdd = mb[1].GetInt32(); if (mb.GetArrayLength() > 2) a.MapBankNot = mb[2].GetInt32(); }
+            if (o.TryGetProperty("map_set", out var ms) && ms.ValueKind == JsonValueKind.Array) { a.MapSet = ms[0].GetString(); a.MapSetAdd = ms[1].GetInt32(); }
+            if (o.TryGetProperty("whole_if", out var wh) && wh.ValueKind == JsonValueKind.Array) { a.WholeAt = wh[0].GetInt32(); a.WholeFrom = wh[1].GetInt32(); }
+            if (o.TryGetProperty("means", out var me) && me.ValueKind == JsonValueKind.Object)
+                a.Means = me.EnumerateObject().ToDictionary(x => int.Parse(x.Name), x => x.Value.GetInt32());
             if (o.TryGetProperty("plus", out var pl) && pl.ValueKind == JsonValueKind.Array)
             {
                 var l = new List<(int, int, int)>();
@@ -108,9 +121,39 @@ namespace PrKit.Events
         // The view goes where the party's object goes, shown or hidden, in a scene too (no object of its own moves it).
         public bool ViewFollows;
 
+        // Object queues the script doesn't wait for go on beside what comes next, as on the SNES ("queues_beside"). Off: each is
+        // waited for, as in every release so far; a game's scenes want a look in the game before theirs is turned on.
+        public bool QueuesBeside;
+
         public bool IsQueue(int op) => op >= QueueFirst && op <= QueueLast;
         // one of the party's own objects (its figure on the field, or a party slot)
         public bool IsParty(int obj) => PartyFirst >= 0 && obj >= PartyFirst && obj < PartyFirst + 4;
+
+        // Maps that keep the map before them for "map_set" operands (a world map whose room properties stay the last room's)
+        public int[] MapSetKeeps = Array.Empty<int>();
+
+        // An event whose warp left the party on a step trigger's cell starts that trigger's event. True ("trigger_rearms"):
+        // not when a step trigger started the event itself: the game's triggers wait until the party has walked off the last
+        // one (a talk's event is followed by the trigger it warps to all the same).
+        public bool TriggerRearms;
+        // who was talked to looks the way they did before, once their event is over ("talk_turns_back")
+        public bool TalkTurnsBack;
+
+        // The game reads the NPC switches only when a map loads ("npc_switches_at_load"): one an event sets or clears changes
+        // nobody on the map the party is on; the event shows and hides them itself.
+        public bool NpcSwitchesAtLoad;
+
+        // The party's figure an event hid stays hidden on the maps it warps to, until it shows it ("party_stays_hidden").
+        public bool PartyStaysHidden;
+        // An event plays in the game's own Event state, as the remaster's do: no minimap, button guide or talk bubble
+        // ("event_state").
+        public bool EventState;
+        // How long what a map object does lasts, in frames ("actors"; 0: the remaster's own times): a step or turn of an NPC of
+        // the slowest pace (each pace above halves it), a step of the party, and one while an event has it hurry. The looks
+        // of the poses, by their facing's number: an animation of the figure's, and which moment of it.
+        public int ActorFrames, PartyFrames, PartyFast;
+        public readonly Dictionary<int, (string Key, float Frame)> Poses = new Dictionary<int, (string, float)>();
+        public bool EventKeepsSong;         // a room an event's warp loads doesn't start its own song: the one that plays goes on
 
         // A map that loads plays its own song (the package's Room.Song) unless this bit is set: the one that plays goes on.
         public int KeepSongBit = -1;
@@ -119,6 +162,9 @@ namespace PrKit.Events
         {
             return o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : fallback;
         }
+
+        static int[] Ints(JsonElement o, string key) =>
+            o.TryGetProperty(key, out var v) ? v.EnumerateArray().Select(x => x.GetInt32()).ToArray() : Array.Empty<int>();
 
         public static SnesEventDialect Parse(JsonElement e)
         {
@@ -137,8 +183,16 @@ namespace PrKit.Events
                 KeepSongBit = Int(e, "keep_song_bit", -1),
                 CellAfterEvent = Int(e, "cell_after_event", 0) != 0,
                 ViewFollows = Int(e, "view_follows_party", 0) != 0,
+                QueuesBeside = Int(e, "queues_beside", 0) != 0,
             };
             if (e.TryGetProperty("frame_rate", out var fr) && fr.ValueKind == JsonValueKind.Number) d.FrameRate = fr.GetDouble();
+            if (e.TryGetProperty("map_set_keeps", out var mk)) d.MapSetKeeps = mk.EnumerateArray().Select(v => v.GetInt32()).ToArray();
+            d.NpcSwitchesAtLoad = e.TryGetProperty("npc_switches_at_load", out var sw) && sw.ValueKind == JsonValueKind.True;
+            d.EventKeepsSong = e.TryGetProperty("event_keeps_song", out var ks) && ks.ValueKind == JsonValueKind.True;
+            d.EventState = e.TryGetProperty("event_state", out var es) && es.ValueKind == JsonValueKind.True;
+            d.PartyStaysHidden = e.TryGetProperty("party_stays_hidden", out var ph) && ph.ValueKind == JsonValueKind.True;
+            d.TriggerRearms = e.TryGetProperty("trigger_rearms", out var ta) && ta.ValueKind == JsonValueKind.True;
+            d.TalkTurnsBack = e.TryGetProperty("talk_turns_back", out var tb) && tb.ValueKind == JsonValueKind.True;
             if (e.TryGetProperty("step_clears", out var sc)) d.StepClears = sc.EnumerateArray().Select(v => v.GetInt32()).ToArray();
             if (e.TryGetProperty("load_clears", out var lc)) d.LoadClears = lc.EnumerateArray().Select(v => v.GetInt32()).ToArray();
             if (e.TryGetProperty("queue", out var q))
@@ -176,6 +230,10 @@ namespace PrKit.Events
                     Bits = Int(o, "bits", 0),
                     Stride = Int(o, "stride", 0),
                     Any = o.TryGetProperty("any", out var any) && any.ValueKind == JsonValueKind.True,
+                    NoAfter = Int(o, "no_after", -1),
+                    NoFrom = Int(o, "no_from", 0),
+                    LeavesDark = Ints(o, "leaves_dark"), LeavesLit = Ints(o, "leaves_lit"),
+                    LostEnds = o.TryGetProperty("lost_ends", out var le) && le.ValueKind == JsonValueKind.True,
                 };
                 if (o.TryGetProperty("characters", out var who)) op.Characters = who.EnumerateArray().Select(x => x.EnumerateArray().Select(v => v.GetInt32()).ToArray()).ToArray();
                 if (o.TryGetProperty("statuses", out var states)) op.Statuses = states.EnumerateArray().Select(v => v.GetInt32()).ToArray();
@@ -219,6 +277,12 @@ namespace PrKit.Events
                         }
                         b.Tables[t.Name == "default" ? -1 : int.Parse(t.Name)] = rows.ToArray();
                     }
+            }
+            if (e.TryGetProperty("actors", out var ac))
+            {
+                d.ActorFrames = Int(ac, "npc", 0); d.PartyFrames = Int(ac, "party", 0); d.PartyFast = Int(ac, "party_fast", d.PartyFrames);
+                if (ac.TryGetProperty("poses", out var poses))
+                    foreach (var p in poses.EnumerateObject()) d.Poses[int.Parse(p.Name)] = (p.Value[0].GetString(), p.Value[1].GetSingle());
             }
             if (e.TryGetProperty("operand_actions", out var oa))
             {

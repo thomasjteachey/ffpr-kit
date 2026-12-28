@@ -15,9 +15,11 @@ namespace PrKit
     //     group's atlas name, so its `atlases` entry under that name (the mod's frames) answers GetSprite for the
     //     copy only: the vanilla NPC that shares the frame names keeps its own atlas.
     // A frame the mod doesn't give is `like`'s own, in the colors of "grade" when there is one (ColorGrade's text): a mod
-    // that recolors one of the game's figures ships that table, never the picture.
+    // that recolors one of the game's figures ships that table, never the picture. A frame under "pieces" is put together from
+    // parts of `like`'s frame of the same name (a tower taller than the game's from its own floors): again no picture ships.
     // art.json: {"new_groups": {group: {"like": an existing NPC group, "atlas": name (default: group in capitals),
-    //                                   "grade": text}},
+    //                                   "grade": text, "pieces": {frame: {"size": [w, h],
+    //                                   "parts": [[x, y, w, h, to x, to y], ...]}}}},        (pixels from the top left)
     //            "atlases": {that atlas name: {frame: {png, rect, pivot}}}, ...} and the mod's mapobject rows point
     //            at the group. Game-free here (PrKit.Tests); ArtSwap does the game side.
     public static class ArtNewGroups
@@ -26,6 +28,35 @@ namespace PrKit
         {
             public string Name, Like, Atlas;
             public ColorGrade Grade;
+            public Dictionary<string, Pieces> Frames = new Dictionary<string, Pieces>(StringComparer.Ordinal);
+        }
+
+        public sealed class Pieces
+        {
+            public int Width, Height;
+            public int[][] Parts;       // x, y, width, height in the game's frame, x, y in this one, from the top left
+
+            // the frame made of parts of the game's (RGBA rows from the bottom, both); a later part covers an earlier one
+            public byte[] Assemble(byte[] game, int width, int height)
+            {
+                var made = new byte[4 * Width * Height];
+                foreach (var p in Parts)
+                    for (int y = 0; y < p[3]; y++)
+                        for (int x = 0; x < p[2]; x++)
+                        {
+                            int fx = p[0] + x, fy = p[1] + y, tx = p[4] + x, ty = p[5] + y;
+                            if (fx < 0 || fy < 0 || fx >= width || fy >= height || tx < 0 || ty < 0 || tx >= Width || ty >= Height) continue;
+                            Array.Copy(game, 4 * ((height - 1 - fy) * width + fx), made, 4 * ((Height - 1 - ty) * Width + tx), 4);
+                        }
+                return made;
+            }
+        }
+
+        static int[] Ints(JsonElement row)
+        {
+            var out_ = new int[row.GetArrayLength()];
+            for (int i = 0; i < out_.Length; i++) out_[i] = row[i].GetInt32();
+            return out_;
         }
 
         // the "new_groups" object of an art.json root (none: empty)
@@ -41,7 +72,16 @@ namespace PrKit
                     ? a.GetString() : p.Name.ToUpperInvariant();
                 var grade = p.Value.TryGetProperty("grade", out var c) && c.ValueKind == JsonValueKind.String
                     ? ColorGrade.Parse(c.GetString()) : null;
-                out_.Add(new Group { Name = p.Name, Like = like.GetString(), Atlas = atlas, Grade = grade });
+                var g = new Group { Name = p.Name, Like = like.GetString(), Atlas = atlas, Grade = grade };
+                if (p.Value.TryGetProperty("pieces", out var frames) && frames.ValueKind == JsonValueKind.Object)
+                    foreach (var f in frames.EnumerateObject())
+                    {
+                        var size = Ints(f.Value.GetProperty("size"));
+                        var parts = new List<int[]>();
+                        foreach (var row in f.Value.GetProperty("parts").EnumerateArray()) parts.Add(Ints(row));
+                        g.Frames[f.Name] = new Pieces { Width = size[0], Height = size[1], Parts = parts.ToArray() };
+                    }
+                out_.Add(g);
             }
             return out_;
         }

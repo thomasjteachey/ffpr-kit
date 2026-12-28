@@ -19,8 +19,7 @@ namespace PrKit.Ff6
             enabled = true;
             SysCalls.Register(h, Unequip, (args, mc) => args.Length == 1 && int.TryParse(args[0], out int who) ? Run(Unequip, who) : 0, isActive);
             SysCalls.Register(h, Optimize, (args, mc) => args.Length == 1 && int.TryParse(args[0], out int who) ? Run(Optimize, who) : 0, isActive);
-            Harness.Register("kitequip", Probe, "kitequip <PR character id> [unequip|optimize]: the character's equipment (content id per slot 1-6, 'missing': a slot the character doesn't have, which stops the game's own lookups), " +
-                "after running KIT:unequip / KIT:optimize on it when asked");
+            RegisterHarness();
         }
 
         static global::Last.Data.User.OwnedCharacterData Character(int who)
@@ -31,6 +30,10 @@ namespace PrKit.Ff6
                     if (x?.characterStatusId == who) return x;
             return null;
         }
+
+        // a mod whose equipment a test reads calls this itself when it doesn't use the commands
+        public static void RegisterHarness() => Harness.Register("kitequip", Probe, "kitequip <PR character id> [unequip|optimize]: the character's " +
+            "equipment (content id per slot 1-6, 'missing': a slot the character doesn't have, which stops the game's own lookups), after running KIT:unequip / KIT:optimize on it when asked");
 
         static string Probe(string[] a)
         {

@@ -8,8 +8,8 @@ a vanilla map it recolors stays the remaster's room, so all would show the game'
   recolored(...)        the vanilla maps a mod shows in another palette
   pictures(...)         what each of the remaster's stacks of tiles is on the SNES
   blocks(...)           a room's cells three ways: the remaster's picture, that SNES picture, the mod's
-  fitted(...)           the colors to move, [(the remaster's, the room's, how many blocks show it)], or none
-  write(path, rooms)    {"grades": {name: <ColorGrade>}, "rooms": {PR map id: {"map": PR map, "grade": name}}}
+  fitted(...)           the colors to move, [(the remaster's, the room's, how many blocks show it)], or none (room_grades)
+  write(path, rooms)    {"grades": {name: <ColorGrade>}, "rooms": {PR map id: {"map": PR map, "grade": name}}} (room_grades)
 
 The remaster painted some rooms in colors of its own (a purple cave yellow), so the change of the SNES palette can't be
 put on its picture: a color moves to the mod's, with the light and shade the remaster gave it. Where the mod's cell is
@@ -18,7 +18,6 @@ in the colors those tiles have on the SNES anyway, the remaster's stay. mod_maps
     python tools/snes_room_colors.py MOD.sfc        the vanilla maps a mod shows in other colors
 """
 import collections
-import json
 import os
 import sys
 
@@ -27,14 +26,9 @@ sys.path.insert(0, HERE)
 import color_grade  # noqa: E402
 import snes_maps as SM  # noqa: E402
 import snes_rooms as R  # noqa: E402
+from room_grades import NEAR, SHOWS, fitted, write  # noqa: E402,F401
 
-SHOWS = 3.0     # the room's mean change (CIE Lab distance over its pixels) that is worth repainting
-BIN, MOST = 8, 256      # colors this near in RGB are one; and the most a grade is made from
-NEAR = 3.0              # its color_grade softness: a wall and a floor of one brown can become two colors
-DARK = 24               # a color this dark is the void around a room: it isn't counted, and becomes the mod's as it is
-BETTER = 0.75           # a grade must bring the room's colors this much nearer (their distance after / before)
 FLAT = 0.25             # a cell this much less rough than the tile there on the SNES is another drawing
-VOID = 8                # and this dark, nothing is drawn there
 
 
 def sets(rom, m, t):
@@ -119,55 +113,6 @@ def blocks(cells, group, dx, dy, bg1, bg2, look, known):
                 was.append(known[stack])
                 now.append(sig)
     return tuple(np.array(v, float).reshape(-1, 3) for v in (at, was, now))
-
-
-def fitted(rooms):
-    """The rooms of one place (blocks() of each) in the mod's colors: (pairs with how many blocks show them, the colors'
-    mean distance to go before, after); no pairs when it shows the game's, or a grade doesn't bring them nearer."""
-    import numpy as np
-    own, was, now = (np.concatenate(v) for v in zip(*rooms))
-    room = (own.max(1) >= VOID) | (now.max(1) < DARK)       # not the void the SNES fills up with some tile
-    own, was, now = own[room], was[room], now[room]
-    seen = (own.max(1) >= DARK) & (now.max(1) >= DARK)
-    if not seen.any():
-        return [], 0.0, 0.0
-    lab, old, new = (color_grade.to_lab(v) for v in (own, was, now))
-    far = np.sqrt(((old - new) ** 2).sum(1))
-    if far[seen].mean() < SHOWS:
-        return [], 0.0, 0.0
-    light = np.clip(new[:, 0] + lab[:, 0] - old[:, 0], 0, 100)      # what the remaster drew darker stays darker
-    pale = np.clip(light / np.maximum(new[:, 0], 1), 0, 1)
-    aim = color_grade.from_lab(np.column_stack([light, new[:, 1] * pale, new[:, 2] * pale])).astype(float)
-    aim = np.where((now.max(1) < DARK)[:, None], now, aim)
-    aim = np.where((far >= SHOWS)[:, None], aim, own)
-    bins = collections.defaultdict(list)
-    for i, k in enumerate(map(tuple, (own // BIN).astype(int))):
-        bins[k].append(i)
-    pairs = [tuple(tuple(int(round(c)) for c in side[at].mean(0)) for side in (own, aim)) + (len(at),)
-             for at in sorted(bins.values(), key=len, reverse=True)[:MOST]]
-    goal = color_grade.to_lab(aim[seen])
-    before = float(np.sqrt(((lab[seen] - goal) ** 2).sum(1)).mean())
-    after = float(np.sqrt(((color_grade.to_lab(color_grade.move(own[seen], pairs, NEAR)) - goal) ** 2).sum(1)).mean())
-    return (pairs if after <= BETTER * before else []), before, after
-
-
-def write(path, rooms):
-    """rooms: [(PR map id, PR map, name, pairs, softness)]; the rooms of one name share its grade. Without rooms no file
-    is left."""
-    if not rooms:
-        if os.path.exists(path):
-            os.remove(path)
-        return
-    grades = {}
-    for _, _, name, pairs, soft in rooms:
-        if name not in grades:
-            grades[name] = color_grade.pack(color_grade.table(pairs, soft=soft))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump({"_doc": "rooms that are the game's in the mod's colors (PrKit/RoomColors.cs): the colors' change "
-                           "(PrKit/ColorGrade.cs) by the SNES map, and each PR map's",
-                   "grades": grades,
-                   "rooms": {str(i): {"map": pr, "grade": name} for i, pr, name, *_ in sorted(rooms)}}, f, indent=1)
 
 
 def recolored(mod, t, vanilla, vt=None, maps=range(416)):

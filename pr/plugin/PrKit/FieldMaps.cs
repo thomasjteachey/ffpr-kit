@@ -89,6 +89,30 @@ namespace PrKit
             if (MainGameState == SubSceneManagerMainGame.State.Event) MainGameManager.ChangeState(SubSceneManagerMainGame.State.Player);
         }
 
+        // The field in the state the game's own events play in (no minimap, button guide or talk bubble, no input to the map),
+        // from the player's; false when it isn't the player's now.
+        internal static bool BeginEventState()
+        {
+            if (MainGameState != SubSceneManagerMainGame.State.Player || Active == null) return false;
+            MainGameManager.ChangeState(SubSceneManagerMainGame.State.Event);
+            return true;
+        }
+
+        // Leaving the player's state stops everyone where they are, in the middle of a step too, until the state is back: a step
+        // someone is taking ends, and nobody starts one of their own. -> whether anyone was on the way
+        internal static bool LetStepsEnd()
+        {
+            if (Controller?.entityList is not { } all) return false;
+            bool any = false;
+            foreach (var e in all)
+            {
+                if (e == null || !e.IsMoving) continue;
+                e.ResumeMove();
+                any = true;
+            }
+            return any;
+        }
+
         // The field can stay active while the map controller's resources are being exchanged.
         // Wait out those states before exposing the map to callers that use its coordinates.
         public static ActiveField? Active

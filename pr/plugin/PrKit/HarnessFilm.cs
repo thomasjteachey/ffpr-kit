@@ -42,7 +42,7 @@ namespace PrKit
             filmWidth = 320;
             if (head.Length > 3 && !int.TryParse(head[3], out filmWidth)) return "error: film: the width is a number";
             FilmEnd();
-            filmLeft = Math.Clamp(count, 1, 120);
+            filmLeft = Math.Clamp(count, 1, 240);
             filmEvery = Math.Max(1, every);
             filmPath = head[2];
             filmCue = cue < 0 ? null : new Regex(string.Join(" ", a.Skip(cue + 1)));

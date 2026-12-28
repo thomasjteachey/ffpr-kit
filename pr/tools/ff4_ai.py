@@ -31,6 +31,14 @@ AI_PATH = "Assets/GameAssets/Serial/Res/Battle/MonsterAI"
 AI_DIR = os.path.join(E.GAME_DIR, "monster_ai", *AI_PATH.split("/"))
 MASTER = os.path.join(E.GAME_DIR, "master", "Assets", "GameAssets", "Serial", "Data", "Master")
 NOTHING, FIGHT = 226, 1                    # the PR AIs' idle act (Mist Dragon's mist turns) and the plain attack
+FLEE = 114                                 # the monsters' own retreat (attack 92): who uses it is gone
+# the number of a boss's other picture (F0) -> the PR ability that shows it, from the vanilla scripts of both: the Mist Dragon as mist
+# and back, the octopus with an arm less each time, Cagnazzo in the water and in his shell, Barbariccia's whirl, Rubicante's cape,
+# Odin's raised sword, Leviathan under water, Asura's faces. The attack after which the SNES's animation puts the usual one back.
+PICTURES = {0x00: 219, 0x01: 218, **{5 + k: 235 + k for k in range(7)}, 0x0D: 282, 0x10: 337, 0x11: 336, 0x12: 291, 0x13: 290, 0x14: 292,
+            0x15: 317, 0x16: 318, 0x28: 330, 0x2B: 364, 0x2D: 368, 0x2E: 367, 0x35: 377, 0x36: 376, 0x37: 378, 0x74: 317}
+PICTURES_AFTER = {0xA5: 366}
+COMMANDS = {0xC5: 165, 0xC6: 166, 0xCE: 178}      # SNES battle commands a script gives: Dark, Jump, Kick
 # the shim takes the place of a script asset no vanilla monster uses: FF IV PR finds a monster's script through its
 # AI group's key catalog, and an added key isn't in it (the battle waits for the script for good)
 SHIM_ID, SHIM_NAME = 900, "sc_ai_008_dummy"
@@ -88,25 +96,50 @@ def attacks_of(t, script, moon=False):
 def pr_scripts():
     """{PR monster id: set of abilities its vanilla PR AI acts with}."""
     import csv
-    names = {r["id"]: r["script_name"] for r in csv.DictReader(open(os.path.join(MASTER, "monster_ai_script.csv"), encoding="utf-8"))}
+
+    def rows(table):
+        with open(os.path.join(MASTER, table + ".csv"), encoding="utf-8") as f:
+            return list(csv.DictReader(f))
+    names = {r["id"]: r["script_name"] for r in rows("monster_ai_script")}
     out = {}
-    for r in csv.DictReader(open(os.path.join(MASTER, "monster.csv"), encoding="utf-8")):
+    for r in rows("monster"):
         fn = os.path.join(AI_DIR, names.get(r["script_id"], "") + ".json")
         if not os.path.exists(fn):
             continue
         acts = set()
-        for m in json.load(open(fn, encoding="utf-8"))["Mnemonics"]:
+        with open(fn, encoding="utf-8") as f:
+            script = json.load(f)
+        for m in script["Mnemonics"]:
             if m["mnemonic"] in ("Act", "CounterAct", "CounterActByForAiTypeId", "CounterActByHit", "ActForTarget"):
                 acts.update((m.get("operands") or {}).get("iValues") or [])
         out[int(r["id"])] = acts
     return out
 
 
+def users(game, monsters):
+    """{(SNES attack, PR ability): (monsters that use both, their share of the monsters that use either)} over vanilla's
+    monsters ({SNES monster: PR monster}): the SNES scripts beside the PR's own AI scripts."""
+    t, prs = tables(game.data, game.data), pr_scripts()
+    snes, pr = collections.defaultdict(set), collections.defaultdict(set)
+    for m in game.monsters():
+        pid = monsters.get(m.id)
+        if not prs.get(pid):
+            continue
+        for a in attacks_of(t, m.props["script"]) | attacks_of(t, m.props["counter"]):
+            if a < 0xC0:
+                snes[a].add(pid)
+        for a in prs[pid]:
+            pr[a].add(pid)
+    return {(a, b): (len(s & u), len(s & u) / len(s | u)) for a, s in snes.items() for b, u in pr.items() if s & u}
+
+
 def abilities(van=None, idm=None, verbose=False):
     """{SNES attack: PR ability}: the id map's spells, then votes from the vanilla PR AI scripts."""
     import ff4_idmap as M4
     idm = idm or M4.load()
-    van = van or open(F4.vanilla_rom_path(), "rb").read()
+    if van is None:
+        with open(F4.vanilla_rom_path(), "rb") as f:
+            van = f.read()
     t = tables(van, van)
     out = {k: v for k, v in idm.spells.items()}
     prs = pr_scripts()
@@ -138,9 +171,11 @@ def shim():
     """The PR script every SNES-run monster gets: one turn row and one counter row, each naming only the idle act
     (the PR's own pick if the host stands aside). The host knows its monsters by id (the package's ties), so the rows
     carry no marker. Checked in game (tools/ff4_vm_check.py --battle 3): this shape runs; a loop that jumps straight
-    back to SyncAI, or an extra ExecMsg row, hung the battle."""
+    back to SyncAI hung the battle. ExecMsg, with these operands, stands after SyncAI in every script of the game that
+    has an act with a line (all 47): it shows the line filed with the act and clears IsViewMes. Without it SyncAI is
+    let through again and again in one frame, and the game hangs at the first line."""
     # the shape of the game's own scripts (sc_ai_019_Toadgre's main loop): the jump goes back to the Nop before SyncAI
-    rows = [("Nop", None, None, None), ("SyncAI", [7], None, None),
+    rows = [("Nop", None, None, None), ("SyncAI", [8], None, None), ("ExecMsg", [2, 0], [3], None),
             ("StartTable", [0], None, None), ("Act", [NOTHING], None, None),
             ("CounterAct", [NOTHING], None, None), ("EndTable", None, None, None),
             ("JumpBattleAI", [0], None, None), ("Nop", None, None, None), ("Exit", None, None, None)]
@@ -162,13 +197,33 @@ def shim():
             "Mnemonics": mn}
 
 
-def package(mod, van, idm, line_key, chars=None):
-    """(snes_ai.json dict, PR monster ids whose SNES AI the mod changed)."""
+def more(game, rows, species):
+    """What the scripts need beside their own tables: the attacks' records, the numbers they give a monster, the songs, the
+    kinds of creature, and how easily each monster runs from a stronger party (its defence rate; a boss never does)."""
+    import ff4_battle as FB
+    import ff4_song_map as SM
+    return {
+        "targeting": bytes(r[0] for r in FB.attack_records(game.data, game.rip)).hex(),
+        "stats": [bytes((r["multiplier"], r["percent"], r["base"])).hex() for r in game.img.read("monsterAttackDefense")],
+        "songs": {str(s): bgm for s, bgm in sorted(SM.load()[0].items())},
+        "species": {str(bit): s for bit, s in sorted((species or {}).items())},
+        "flees": {str(row): m.defense[1] for m in game.monsters() for row in rows(m.id) if not m.props["boss"] and m.defense[1]},
+        "flee": FLEE, "commands": {str(c): a for c, a in COMMANDS.items()},
+    }
+
+
+def package(mod, van, idm, line_key, chars=None, port=None, species=None):
+    """(snes_ai.json dict, PR monster ids whose SNES AI the mod changed). port: the porter, whose rows for the mod's own monsters
+    and attacks count before the id map's; species: {creature bit: PR species}."""
+    import ff4_battle as FB
+    import ff4_helpers as HE
     t, vt = tables(mod, van), tables(van, van)
-    mm, vm = F4.Game(mod).monsters(), F4.Game(van).monsters()
+    game = F4.Game(mod)
+    mm, vm = game.monsters(), F4.Game(van).monsters()
     changed, monsters = [], {}
+    row_of = port.monster_row if port else idm.monster
     for m, v in zip(mm, vm):
-        pid = idm.monster(m.id)
+        pid = row_of(m.id)
         if pid is None:
             continue
         s, c = m.props["script"], m.props["counter"]
@@ -182,31 +237,47 @@ def package(mod, van, idm, line_key, chars=None):
                     cs = tt["cond_scripts"][rows[k]]
                     parts.append(cs)
                     parts += [tt["conds"][x] for x in cs[:-1] if x < len(tt["conds"])]
-                if rows[k + 1] < len(tt["actions"]):
-                    parts.append(tt["actions"][rows[k + 1]])
+                parts += [tt[name][rows[k + 1]] for name in ("actions", "actions_moon") if rows[k + 1] < len(tt[name])]
             return b"|".join(parts)
         if body(t, s) != body(vt, v.props["script"]) or body(t, c) != body(vt, v.props["counter"]) or t["cond_hp"] != vt["cond_hp"]:
             changed.append(pid)
+        egg = getattr(port, "eggs", {}).get(m.id)            # the same monster, met in its egg
+        if egg:
+            monsters[str(egg)] = monsters[str(pid)]
+            changed += [egg] * (pid in changed)
     ab = abilities(van, idm)
+    if port:
+        ab.update({slot: port.spell_row(slot) for slot in range(0xC0) if port.spell_row(slot)})
+    ab.update(HE.abilities(FB.attack_records(game.data, game.rip), ab, port))
     dialect = {
         "scripts": [r.hex() for r in t["scripts"]], "cond_scripts": [r.hex() for r in t["cond_scripts"]],
         "conds": [r.hex() for r in t["conds"]], "cond_hp": [int.from_bytes(r, "little") for r in t["cond_hp"]],
         "actions": [r.hex() for r in t["actions"]], "actions_moon": [r.hex() for r in t["actions_moon"]],
         "monsters": monsters, "abilities": {str(k): v for k, v in sorted(ab.items())},
+        "scenes": sorted(HE.SHOWS), "scene_over": HE.GONE,
         "nothing": NOTHING, "fight": FIGHT, "status": dict(STATUS),
         "lines": {str(n): line_key(n) for n in range(256)},
         "characters": {str(k): v for k, v in (chars or {}).items()},
-        "run": changed,
+        "run": changed, "pictures": {str(n): a for n, a in PICTURES.items()},
+        "pictures_after": {str(attack): a for attack, a in PICTURES_AFTER.items()}, **more(game, lambda i: [r for r in (row_of(i), getattr(port, "eggs", {}).get(i)) if r], species),
     }
     return {"version": 1, "game": "ff4", "dialect": dialect}, changed
 
 
-def port(mod, van, idm, mm, name, log=print):
+def members(porter):
+    """{member number: PR character}: whom a script means by a character (the low five bits of their record's first byte,
+    which a member who comes back has anew: Kain is 2, then 15; ff4_party)."""
+    return porter.party_members().characters() if porter is not None else {}
+
+
+def port(mod, van, idm, mm, name, log=print, porter=None):
     """The AI step of port_ff4 (before the Magicite folder is written): the shim script and its master row, the changed
     monsters on it. Returns the snes_ai.json dict (written beside the port after: port_ff4.run)."""
+    import ff4_battle as FB
     import port_ff4 as PF
     pkg, changed = package(mod, van, idm, lambda n: PF.dialogue_key(name, ("battle", n)),
-                           chars={idm.character(k): k + 1 for k in range(F4.CHAR_COUNT) if idm.character(k) is not None})
+                           chars=members(porter),
+                           port=porter, species=porter and FB.species_of_bits(porter))
     pkg["dialect"]["moon_maps"] = moon_maps()
     mm.asset("monster_ai", f"{AI_PATH}/{SHIM_NAME}.json",
              json.dumps(shim(), ensure_ascii=False, separators=(",", ":")), key=SHIM_NAME)   # compact, as the game's
@@ -223,7 +294,7 @@ def port(mod, van, idm, mm, name, log=print):
 
 
 def moon_maps():
-    """PR map ids where FF IV's battles read the moon action table (Cave Bahamut, the Lunar Subterrane and Core:
+    """The remaster's own rooms (a mod's have other numbers: port_ff4.write_ai) where FF IV's battles read the moon action table (Cave Bahamut, the Lunar Subterrane and Core:
     SNES maps 256 + 0x5A-0x5C, 0x67-0x7E)."""
     al = E.alignment()
     snes = list(range(256 + 0x5A, 256 + 0x5D)) + list(range(256 + 0x67, 256 + 0x7F))

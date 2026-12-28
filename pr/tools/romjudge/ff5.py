@@ -27,6 +27,7 @@ from .run import Job, Rom, locate, place
 PLACES = {                                   # {what: the plain game's place in the ROM}
     "start": 0x024CE0, "started": 0x025872,  # a battle begins; its main loop: everything is loaded
     "turn": 0x0248BD,                        # a fighter's turn ($47: who)
+    "blow": 0x0264B2,                        # before each strike: its fighters and its numbers are in place
     "struck": 0x02654D,                      # after each strike: the damage and healing about to be taken
     "random": 0x02007C, "percent": 0x0202A2,  # a number from X to A; one from 0 to 99
     "hit": 0x027E12, "hit physical": 0x027E23,   # the hit rolls: they only count misses
@@ -107,6 +108,7 @@ class Unit:
     absorb: int = None
     kind: int = None         # creature types, the ROM's bits (1 undead .. 128 human)
     states: tuple = ()       # names of STATES
+    exact: tuple = ()        # (name of AT, number): what the fighter has in the end, over everything above
 
 
 @dataclass(frozen=True)
@@ -215,13 +217,14 @@ class Game:
         return [self._fighter(u)[0] for u in units]
 
     # --- running ---------------------------------------------------------------------------------------------------
-    def _run(self, jobs, data=None, **how):
+    def _run(self, jobs, data=None, hits=True, **how):
+        """hits: every hit roll answers yes (else it is rolled, with the job's `say`)."""
         fd, path = tempfile.mkstemp(suffix=".sfc")
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data or self.data)
             stubs = {self._long("pictures"): "rtsl", self._long("sound"): "rtsl", self._code("random"): "span", self._code("percent"): "say",
-                     self._code("hit"): "rts", self._code("hit physical"): "rts"}
+                     **({self._code("hit"): "rts", self._code("hit physical"): "rts"} if hits else {})}
             return Rom(path, "hirom", stubs=stubs, ram={0: self._battle} if self._battle else {}).run(jobs, **how)
         finally:
             os.unlink(path)
@@ -310,6 +313,8 @@ class Game:
         for s in u.states:
             at, bit = STATES[s]
             f[at] |= bit
+        for n, v in u.exact:
+            f[AT[n]:AT[n] + (2 if n in WIDE else 1)] = v.to_bytes(2 if n in WIDE else 1, "little")
         return bytes(f), gear
 
     def _side(self, u, monsters, parts):

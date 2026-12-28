@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 
 namespace PrKit.Events
@@ -11,6 +12,10 @@ namespace PrKit.Events
         public byte[] Bits;
         public ushort[] Words;
         public readonly byte[] BattleBits = new byte[32];   // 256 battle bits (B7-B9)
+        public int PropsMap = -1;                           // the last map the party was on that has properties of its own (not saved)
+        // The objects of the map the party is on (their numbers in the dialect) an event has shown (true) or hidden, and, where
+        // the game reads the NPC switches as a map loads, those whose switch it changed: as they stand. Not saved.
+        public readonly Dictionary<int, bool> OnMap = new Dictionary<int, bool>();
         public (int SnesMap, int X, int Y)? Left;           // the world map the party last left, and the spot (WorldReturn)
 
         public SnesEventState(int bitCount = 0x800, int wordCount = 32)
@@ -38,6 +43,15 @@ namespace PrKit.Events
             if (on) BattleBits[b / 8] |= (byte)(1 << (b % 8));
             else BattleBits[b / 8] &= (byte)~(1 << (b % 8));
             return true;
+        }
+
+        // whether an object of the map stands on it: as an event left it, else by its switch (below 0: always there)
+        public bool Stands(int obj, int showBit) => OnMap.TryGetValue(obj, out bool on) ? on : showBit < 0 || Bit(showBit);
+
+        // the party is on this map; keeps: the maps that go by the properties of the one before them (a dialect's map_set_keeps)
+        public void Entered(int map, int[] keeps)
+        {
+            if (map >= 0 && Array.IndexOf(keeps, map) < 0) PropsMap = map;
         }
 
         // hex of the bit bytes (the SNES's 7E/1E80.. as the test tools read them)

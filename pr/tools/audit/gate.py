@@ -58,6 +58,7 @@ class Profile:
               applied to them (the walker's: walker.after), or None
     port_name the mod name `make` ports under: the walker installs a port under it (its files carry it)
     party     the game's party module (party_ff5): the start states of the walker's `--starts`, or None
+    build     the mod's own player build, when the walker plays in that and not in the host build (walker.Build), or None
     """
 
     def __init__(self, name, tool, root, seeds, make, open, audits, depends=(), jobs=4):
@@ -67,6 +68,7 @@ class Profile:
         self.after = None
         self.port_name = "Audit"
         self.party = None
+        self.build = None
         self.work = os.path.join(self.root, "build", "audit")
         self.seed_dir = os.path.join(self.work, "seeds")
         self.baseline = os.path.join(self.root, "data", "audit", "baseline.json")
@@ -356,6 +358,8 @@ def main(profile, argv=None):
     ap.add_argument("--limit", type=int, default=40)
     ap.add_argument("--severity")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")        # (the remaster names its objects in Japanese)
     if a.cmd == "seeds":
         for d in seeds(profile, a.only, a.force):
             print(d)

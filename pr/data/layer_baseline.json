@@ -39,7 +39,6 @@
    "rule": "game-type",
    "reason": "One game's engine routines or sound driver kept in a shared folder, or its type named in a shared hook. The offline engine tests compile both games' routines together, so a move must split those tests too.",
    "where": {
-    "pr/plugin/PrKit/BattleActCreation.cs -> Serial.FF6": 1,
     "pr/plugin/PrKit/Engine/SnesEnginePrimitivesFf4.cs -> Ff4": 1,
     "pr/plugin/PrKit/Engine/SnesEnginePrimitivesFf6.cs -> Ff6": 1,
     "pr/plugin/PrKit/Snes/Ff6Driver.cs -> Ff6": 1

@@ -10,13 +10,14 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import zipfile
 from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), "tools")
 sys.path.insert(0, TOOLS)
-from audit import checks, columns, gate, lint, model, party_ff5, prscript, walker  # noqa: E402
+from audit import checks, columns, compare, gate, lint, model, party_ff5, prscript, walker  # noqa: E402
 from audit import snes_ff5  # noqa: E402
 
 SERIAL = ("Assets", "GameAssets", "Serial")
@@ -569,6 +570,8 @@ class Walker(Gate):
                          ({251: 1}, {0x1A2: 1}, 1, 131, ["sc_e_0070"]))
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, got["c0007"], {}, set())[0], "confirmed")
         self.assertEqual(walker.judge(None, {"kind": "live", "events": []}, ["absent", "seconds 1.0"], {}, set())[0], "harmless")
+        # a door whose script left something standing in it
+        self.assertIn("stays shut", walker.game_shape(["routed map 385: step", "stuck the door at 14,3 stays shut: something stands on 23,11"])["stuck"])
         # a trigger nothing of the port's answered isn't shown to work, even when its event would leave nothing
         self.assertEqual(walker.judge(None, {"kind": "routed", "events": [7], "snes_map": 1}, ["absent"], {7: {}}, set())[0], "confirmed")
 
@@ -878,7 +881,7 @@ class RoomWays(unittest.TestCase):
         class Seed:
             owned, events = {5, 6, 9}, [0] * 6
             pkg = {"start": {"event": 1}, "item_events": {},
-                   "maps": {"5": {"rooms": [{"id": 50, "name": "A", "dx": 1, "dy": 0, "doors": {"8": [[], ["sc_way", 80, 1, 40, 40]]},
+                   "maps": {"5": {"rooms": [{"id": 50, "name": "A", "dx": 1, "dy": 0, "scripted_doors": {"8": [[], ["sc_way", 80, 1, 40, 40]]},
                                              "triggers": [["tile", 30, 31, 400, -1, -1, 7], ["tile", 40, 41, 400, -1, -1, 8],
                                                           ["tile", 50, 51, 200, -1, -1, 9]]}],
                                   "tiles": [[3, 3, 100]], "npcs": [[0, 7, 7, 200, 0x201], [1, 8, 8, 300, 0x202]]},
@@ -1274,6 +1277,8 @@ class UnpairedRoom(unittest.TestCase):
             place = staticmethod(lambda m: f"SNES map {m}")
             rooms = staticmethod(lambda: {1: "Alone", 2: "Unpaired"})
             snes_maps_of = staticmethod(lambda: {"Alone": [(7, {"dx": 0, "dy": 0})]})
+            doors = [{"type": 3, "props": {"map_id": 2}}]
+            room_objects = classmethod(lambda cls, room: cls.doors if room == "Alone" else [])
         o = {"layer": "ev_a", "type": 2, "name": "fight", "x": 3, "y": 4, "props": {"entity_id": 9, "script_id": 5}}
         script = NS(reads=set(), ported=False, sets=lambda: [], summary=lambda: "starts battle 1", effects=[])
         rooms = NS(room=lambda room: (None, [o], []), run_object=lambda room, obj: script, names={5: "sc"})
@@ -1281,6 +1286,11 @@ class UnpairedRoom(unittest.TestCase):
             got, _sets = native.live(Seed, rooms)
         self.assertEqual([f["key"] for f in got], ["native/live-reward/Unpaired:ev_a:e9"])
         self.assertIn("No SNES map is known to be this room", got[0]["text"])
+        self.assertEqual(got[0]["severity"], "high")
+        Seed.doors = []
+        with mock.patch.object(native, "weight", lambda r: r and "reward"):
+            got, _sets = native.live(Seed, rooms)
+        self.assertEqual(got[0]["severity"], "info", "nothing leads into it")
 
 
 class LoadsAs(unittest.TestCase):
@@ -1594,6 +1604,30 @@ class StartCases(Tmp):
         self.assertEqual(runs[0]["requests"][0]["steps"][-2:], [walker.STRONG, "snesev walk base"])
         plain = walker.batch("n", "port", "dll", [self.case(0, kind="look")], {})["runs"]
         self.assertEqual(plain[0]["requests"][0]["steps"], walker.START)
+
+    def test_a_mod_s_own_build_is_walked_as_a_player_gets_it(self):
+        build = walker.Build("mod.zip", "ff4", ["newgame", "snesev walk base"])
+        run, = walker.batch("n", "port", "dll", [self.case(0, kind="routed")], {}, build=build)["runs"]
+        self.assertEqual((run["game"], run["requests"][0]["steps"]), ("ff4", build.start))
+        self.assertFalse({"setup", "undo", "reqfile", "set"} & set(run))       # (nothing is put in over it)
+        runs = walker.batch("n", "port", "dll", [self.case(0), dict(self.case(1), ends=True), dict(self.case(2), ends=True)], {},
+                            build=build)["runs"]
+        self.assertEqual([len(r["requests"]) for r in runs], [3, 2], "a case that ends the game is the last of its launch")
+        write(self.port, "event_vm.json", '{"game": "ff4"}')
+        path = os.path.join(self.tmp, "mod.zip")
+        for package, fails in ((None, True), ("{}", True), ('{"game": "ff4"}', False)):
+            with zipfile.ZipFile(path, "w") as z:
+                if package is not None:
+                    z.writestr("Mod/event_vm.json", package)
+            port = SimpleNamespace(port=self.port)
+            if fails:
+                self.assertRaises(SystemExit, walker.holds, path, port)
+            else:
+                walker.holds(path, port)
+
+    def test_a_play_s_flags_go_with_its_case(self):
+        play, = walker.case_plays({"events": [7], "answers": [1], "gil": 5, "bits": [[3, 1]]}).values()
+        self.assertEqual(play, compare.Play(7, (1,), 5, bits=((3, 1),)))
 
     def test_an_event_that_goes_on_into_another_is_judged_by_both(self):
         first = {"trace": ["battle", "bit +1B7", "map 403 45 34"], "map": 413, "event": 1387, "start_bits": "00", "party": [5], "down": []}

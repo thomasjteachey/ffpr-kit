@@ -211,10 +211,33 @@ def game_pids(game=None):
 
 
 def pid_alive(pid):
+    """a process with this id runs. Asked of Windows itself: tasklist, which this read until 2026-12-27, printed nothing
+    for a moment that night, every holder of a test machine counted as dead, and three lanes were given to the next in
+    line while their games ran (one was closed by the new holder's install)"""
     if not pid:
         return False
-    out = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
-    return any(len(r) > 1 and r[1].strip() == str(int(pid)) for r in csv.reader(out.splitlines()))
+    if os.name != "nt":
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            pass
+        return True
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ctypes.get_last_error() != 87     # 87: no such process; anything else (5, access denied): it's there
+    try:
+        code = wintypes.DWORD()
+        return not k.GetExitCodeProcess(h, ctypes.byref(code)) or code.value == 259   # 259: still running
+    finally:
+        k.CloseHandle(h)
 
 
 def pid_started(pid):

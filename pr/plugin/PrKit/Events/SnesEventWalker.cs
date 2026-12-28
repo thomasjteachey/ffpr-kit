@@ -60,6 +60,7 @@ namespace PrKit.Events
     //   battle                     once per fight started
     //   script NAME                each script of the remaster's seen running
     //   stuck <where>              it didn't end in its time: ended by the walker
+    //   ends at the title          the event ended the game: no case after it runs in the same launch
     //   near e<entity>/<type>@x,y [hidden] ...   the objects within 2 cells of `near`
     //   here N owned|unowned       the SNES map the room it ended in stands for, and whether the VM runs its triggers
     public static class SnesEventWalker
@@ -97,10 +98,10 @@ namespace PrKit.Events
         static List<int> party, down = new List<int>();
         static int leader;
         static bool keep;
-        static bool inFight, stuckSaid, ownFights;
+        static bool inFight, stuckSaid, ownFights, steppedOff;
         public static bool OwnFights => ownFights && phase != Phase.Idle && phase != Phase.Done;
         static int dead, heldFights;
-        static float fightSince, namingSince;
+        static float fightSince, namingSince, failing;
         const float NamingPatience = 15f;       // seconds a case's own steps have to type a name
 
         // a battle that knocking the monsters out doesn't end: its battle script holds it (a fight the story decides,
@@ -287,6 +288,7 @@ namespace PrKit.Events
         {
             if (Harness.InBattle && !Harness.StaleBattle()) return "a battle";
             if (NamingWindow.IsOpen) return "the window that names a character";
+            if (NamingWindow.ListIsOpen) return "Namingway's window";
             if (SnesEventRunner.Busy) return "the VM's event";
             if (ScriptRuns()) return "script " + (Integrator.Instance?.scriptName ?? "?");
             var fb = Harness.FieldBusy();
@@ -347,6 +349,7 @@ namespace PrKit.Events
                         bitsHex = null; limit = 60f; near = stand = null; purse = 0; walkHold = 8; SnesEventRunner.Draws.Clear(); ownFights = false; SnesEventRouter.HoldNext = true;
                         party = null; down = new List<int>(); leader = 0; keep = false;
                         setBits.Clear();
+                        SnesEventPrHost.Faults.Clear();
                         SnesEventPrHost.WalkFacing = -1;
             heldFights = Harness.InBattle && !Harness.StaleBattle() ? heldFights + 1 : 0;
                         foreach (var x in a.Skip(7))
@@ -374,7 +377,7 @@ namespace PrKit.Events
                             }
                         }
                         lines.Clear(); scripts.Clear();
-                        fights = 0; inFight = false; stuckSaid = false; result = ""; dead = 0;
+                        fights = 0; inFight = false; stuckSaid = steppedOff = false; result = ""; dead = 0;
                         Harness.SkipMessages = true;
                         started = Time.realtimeSinceStartup;
                         Go(Phase.Settle);
@@ -510,6 +513,7 @@ namespace PrKit.Events
             if (before != null) Differ(before, after, lines);
             for (int i = 0; i < fights; i++) lines.Add("battle");
             foreach (var s in scripts) lines.Add("script " + s);
+            foreach (var s in SnesEventPrHost.Faults) lines.Add("stuck " + s);
             if (near != null) lines.Add(Objects(near.Value));
             // which SNES map the room it ended in stands for (the router's choice: its triggers are that map's)
             var here = SnesEventRouter.Current();
@@ -527,13 +531,33 @@ namespace PrKit.Events
         public static void Update()
         {
             if (phase == Phase.Idle || phase == Phase.Done) return;
-            try { Step(); }
+            try
+            {
+                if (frames % 30 == 0 && AtTitle()) return;
+                Step();
+                failing = 0;
+            }
             catch (Exception e)
             {
+                // an event that ends the game takes the field's own windows with it: asking them throws until the title is there
+                if (AtTitle()) return;
+                if (failing == 0) failing = Time.realtimeSinceStartup;
+                if (phase >= Phase.Act && Time.realtimeSinceStartup - failing < 20f) return;
+                failing = 0;
                 result = $"walk error {id} | {e.GetType().Name}: {e.Message} in {phase}";
                 Kit.Warn("[walk] " + e);
                 phase = Phase.Done;
             }
+        }
+
+        // an event that ends the game goes back to the title: done, and the last case of its launch
+        static bool AtTitle()
+        {
+            if (phase < Phase.Act || Harness.Scene() != "title") return false;
+            lines.Add("ends at the title");
+            near = null;
+            Finish();
+            return true;
         }
 
         static void Step()
@@ -556,7 +580,12 @@ namespace PrKit.Events
             if (busy != null && frames % 12 == 0 && phase != Phase.Warp) Harness.HoldKey("action", 2);
             // the window that names a character takes no action key before a name is entered: the case's own steps may type
             // one (`naming NAME`); else the offered name is taken. Left open, it would hold every case after this one.
-            if (!NamingWindow.IsOpen) namingSince = now;
+            // Namingway's own window renames nobody here: seen, then closed
+            if (!NamingWindow.IsOpen && !NamingWindow.ListIsOpen) namingSince = now;
+            else if (NamingWindow.ListIsOpen)
+            {
+                if (now - namingSince > 3f) { namingSince = now; lines.Add("Namingway's window"); NamingWindow.CloseList(); }
+            }
             else if (now - namingSince > NamingPatience)
             {
                 namingSince = now;
@@ -578,6 +607,15 @@ namespace PrKit.Events
                         if (waited > 1f && frames % 30 == 0) End();
                         if (waited < (Dead(busy) ? 3f : 30f)) return;
                         if (!Dead(busy)) lines.Add("unsettled " + busy);      // (a dead scene state: the warp below ends it)
+                    }
+                    // it left the party on a vehicle: off it first, as an event's own warp does (from FF IV's airships a room
+                    // never finishes opening, and no case after that one would run)
+                    if (!steppedOff && SnesEventRunner.Host?.Quantity(null, "riding") is int ridden && ridden > 0
+                        && SnesEventRunner.Package?.RideOff.ContainsKey(ridden) == true)
+                    {
+                        steppedOff = true;
+                        lines.Add($"off vehicle {ridden}: {HarnessFixture.Dismount()}");
+                        return;
                     }
                     Restore();
                     before = target == "enter" ? Take() : null;

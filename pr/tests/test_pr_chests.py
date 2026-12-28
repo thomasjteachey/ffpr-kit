@@ -69,6 +69,65 @@ class FlagOrder(unittest.TestCase):
         self.assertEqual({i: st.claim[i] for i in range(15)}, {i: i + 10 for i in range(15)})
 
 
+class BoxInAScript(unittest.TestCase):
+    """A seed's monster box in a scripted chest (an "Empty!" one, a pick-up): the chest's own script fights it."""
+
+    def setUp(self):
+        import port_chests as C
+        import pr_script as S
+        self.C, self.S = C, S
+        self.van, self.out = (tempfile.TemporaryDirectory() for _ in range(2))
+        self.addCleanup(self.van.cleanup)
+        self.addCleanup(self.out.cleanup)
+        put = mock.patch.object(C.P, "VANILLA", self.van.name)
+        put.start()
+        self.addCleanup(put.stop)
+
+    def script(self, *ops):
+        os.makedirs(os.path.join(self.van.name, "map_1"), exist_ok=True)
+        ms = [self.S.label("Main"), *ops, self.S.op("SetFlag", i=[11], s=["TreasureFlag2"]), self.S.op("Exit")]
+        with open(os.path.join(self.van.name, "map_1", "sc_e_1.json"), "w", encoding="utf-8") as f:
+            json.dump({"Name": "sc_e_1", "Segments": [{"Label": "Main", "EntryPoint": 0, "Count": len(ms)}], "Mnemonics": ms}, f)
+
+    def played(self, script):
+        """What the VM runs, from the start to the Exit (it goes on after a jump's target)."""
+        ms, at, out = script["Mnemonics"], 0, []
+        while True:
+            m = ms[at]
+            name, o = m["mnemonic"], m["operands"]
+            if name == "Jump":
+                at = o["iValues"][0]
+            elif name != "Nop":
+                out.append((name, o["sValues"][0] or o["iValues"][0]))
+            if name == "Exit":
+                return out
+            at += 1
+
+    def box(self):
+        self.assertEqual(self.C.box_in_script("map_1/sc_e_1.json", 77, self.out.name), "sc_e_1")
+        with open(os.path.join(self.out.name, "map_1", "sc_e_1.json"), encoding="utf-8") as f:
+            return self.played(json.load(f))
+
+    PICK_UP = property(lambda self: (self.S.op("Tag", s=["ITEM_N", "TENT"]), self.S.op("Msg", s=[self.C.MSG_ITEM]), self.S.op("GetItem", i=[17, 1])))
+    END = [("SetFlag", "TreasureFlag2"), ("EncountBoss", 77), ("Exit", 0)]
+
+    def test_an_empty_chest(self):
+        self.script(self.S.op("Msg", s=[self.C.EMPTY_LINE]))
+        self.assertEqual(self.box(), [("Msg", self.C.MSG_MONSTER)] + self.END)
+
+    def test_a_pick_up_the_port_left_alone_gives_nothing(self):
+        self.script(*self.PICK_UP)
+        self.assertEqual(self.box(), [("Msg", self.C.MSG_MONSTER)] + self.END)
+
+    def test_a_pick_up_for_two_chests_gives_the_other_ones_item_first(self):
+        self.script(*self.PICK_UP)
+        self.C.fill_empty("map_1/sc_e_1.json", [(33, 1)], self.out.name)
+        played = self.box()
+        self.assertIn(("GetItem", 33), played)
+        self.assertNotIn(("GetItem", 17), played)
+        self.assertEqual(played[-4:], [self.END[0], ("Msg", self.C.MSG_MONSTER), *self.END[1:]])
+
+
 class DeletedChests(unittest.TestCase):
     def test_deleted_not_moved_or_merged(self):
         import port_chests as C

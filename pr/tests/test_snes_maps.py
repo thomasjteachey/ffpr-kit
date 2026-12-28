@@ -18,6 +18,8 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ff4_state import setUpModule  # noqa: E402,F401
 import prdata as P  # noqa: E402
 import snes_maps as SM  # noqa: E402
 import snes_rooms as R  # noqa: E402

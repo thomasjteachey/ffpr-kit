@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using PrKit.Events;
+
+// The commands of an SNES event the game shows as scenes of its own (SnesEventPackage.Ops.Scenes, SnesEventVm's
+// "unsupported" and ISnesEventScenes; the game plays them in SnesEventScenes.cs), and the vehicles by the story.
+static class SceneChecks
+{
+    static void Eq(string want, string got, string what) { if (want != got) throw new Exception($"{what}: {got}, not {want}"); }
+
+    const string Row = "\"ops\":[{\"mnemonic\":\"SetVehicle\",\"operands\":{\"iValues\":[3,1,10,20,2,3],\"rValues\":[],\"sValues\":[]}}]";
+
+    // the host's half without the game: what it is asked for, in order; a scene ends at once
+    sealed class Stage : ISnesEventHost, ISnesEventScenes
+    {
+        public readonly List<string> Did = new List<string>();
+        public bool Back;                                  // the party's room is to be loaded again first
+        public SnesEventWait Run(SnesEventVm vm, SnesEventInstr ins)
+        {
+            Did.Add(ins.Prim == "battle" ? $"battle {ins.Arg("pack")}" : ins.Prim + (ins.Prim == "fade" ? "" : $" {ins.Addr}"));
+            return null;
+        }
+        public int CaseWord(SnesEventVm vm, SnesEventInstr ins) => 0;
+        public SnesEventWait Before(SnesEventVm vm, SnesEventInstr ins)
+        {
+            if (!Back || ins.Prim != "wait") return null;
+            Back = false;
+            Did.Add("back");
+            return new SnesEventWait(() => true);
+        }
+        public SnesEventWait Scene(SnesEventVm vm, SnesEventInstr ins)
+        {
+            if (!vm.Package.TryOps(ins.Addr, -1, out var ops) || ops.For(vm.State) is not { } row || row.Scenes.Count == 0) return null;
+            Did.Add(string.Join("+", row.Scenes.Select(s => s.Script)));
+            Back = row.Scenes[^1].Lands < 0;
+            return new SnesEventWait(() => true) { Value = Back ? 0 : 1 };
+        }
+    }
+
+    static SnesEventDialect Dialect()
+    {
+        using var d = JsonDocument.Parse("{\"game\":\"t\",\"bit_count\":1024,\"word_count\":1,\"ops\":{" +
+            "\"E9\":{\"name\":\"wait\",\"prim\":\"wait\",\"size\":2,\"args\":[[\"frames\",\"b\"]]}," +
+            "\"FD\":{\"name\":\"special\",\"prim\":\"unsupported\",\"size\":2,\"args\":[[\"which\",\"b\"]],\"leaves_dark\":[4,5],\"leaves_lit\":[6]}," +
+            "\"FF\":{\"name\":\"end\",\"prim\":\"return\",\"size\":1,\"args\":[]}}}");
+        return SnesEventDialect.Parse(d.RootElement);
+    }
+
+    static SnesEventPackage Package(string code, string more)
+    {
+        using var p = JsonDocument.Parse("{\"code\":\"" + Convert.ToBase64String(Convert.FromHexString(code)) + "\"," + more + "}");
+        return SnesEventPackage.Parse(p.RootElement);
+    }
+
+    static (Stage Host, bool Dark) Play(string code, string rows, int bit = -1)
+    {
+        var d = Dialect();
+        var state = new SnesEventState(d.BitCount, d.WordCount);
+        if (bit >= 0) state.SetBit(bit, true);
+        var host = new Stage();
+        var vm = new SnesEventVm(d, Package(code, "\"pr_ops\":{" + rows + "}"), state, host) { SnesMap = 5 };
+        vm.Start(0);
+        for (int i = 0; i < 50 && vm.Running; i++) vm.Tick();
+        if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
+        return (host, vm.Dark);
+    }
+
+    public static void Plays()
+    {
+        const string flight = "\"0\":{\"scenes\":[{\"map\":1,\"point\":2,\"script\":\"up\"},{\"map\":3,\"script\":\"over\"}]}";
+        var (host, dark) = Play("FD04E905FF", flight);
+        Eq("up+over,back,wait 2", string.Join(",", host.Did), "the scenes, then the room again for what needs it");
+        Eq("True", dark.ToString(), "a scene that ends black");
+        (host, dark) = Play("FD05FD06E905FF", "\"2\":{\"lit\":true,\"scenes\":[{\"script\":\"a\"}]},\"0\":{\"scenes\":[{\"script\":\"b\"}]}");
+        Eq("b,a,back,wait 4", string.Join(",", host.Did), "one after the other: the room only once");
+        Eq("False", dark.ToString(), "the second ends with the picture on");
+        (host, dark) = Play("FD04E905FF", "\"0\":{\"scenes\":[{\"script\":\"rise\",\"lands\":9}]}");
+        Eq("rise,wait 2", string.Join(",", host.Did), "a scene that leaves the party somewhere: no way back");
+        Eq("False", dark.ToString(), "where the picture is on");
+        (host, _) = Play("FD04E905FF", "\"0\":{\"fight\":236,\"scenes\":[{\"script\":\"after\"}]}");
+        Eq("battle 236,after,back,wait 2", string.Join(",", host.Did), "a fight begins it");
+    }
+
+    public static void ByTheStory()
+    {
+        const string rows = "\"0\":{\"when\":[[700,0]],\"scenes\":[{\"script\":\"there\"}],\"bits\":[[700,1]],\"else\":{\"scenes\":[{\"script\":\"back\"}]}}";
+        Eq("there,back,wait 2", string.Join(",", Play("FD04E905FF", rows).Host.Did), "the row that holds");
+        Eq("back,back,wait 2", string.Join(",", Play("FD04E905FF", rows, 700).Host.Did), "the other one");
+
+        var d = Dialect();
+        var state = new SnesEventState(d.BitCount, d.WordCount);
+        var p = Package("FF", "\"vehicle_rows\":[[3,600,10],[4,601,8],[4,602,9]],\"vehicle_calls\":{\"3\":\"on it\"},\"vehicles_stay\":[6],\"scene_back\":{\"40\":2}," +
+                              "\"pr_ops\":{\"0\":{" + Row + ",\"ride\":4,\"left\":true,\"ahead\":true,\"skip\":true,\"lit\":true}}");
+        if (!p.TryOps(0, -1, out var row) || row.Ride != 4 || !row.Left || !row.Ahead || !row.Skip || !row.Lit || row.Fight != -1) throw new Exception("a row's words");
+        if (p.VehicleCalls[3] != "on it" || !p.VehiclesStay.Contains(6) || p.SceneBack[40] != 2) throw new Exception("the package's words");
+        Eq("3 4", $"{p.Vehicle(state, 3)} {p.Vehicle(state, 4)}", "each as it is at first");
+        Eq("3", p.Meant(state, row.Main[0]).I[0].ToString(), "and in an op");
+        state.SetBit(600, true); state.SetBit(601, true);
+        Eq("10 8", $"{p.Vehicle(state, 3)} {p.Vehicle(state, 4)}", "fitted out");
+        state.SetBit(602, true);
+        Eq("10 9 6", $"{p.Vehicle(state, 3)} {p.Vehicle(state, 4)} {p.Vehicle(state, 6)}", "the last that holds");
+        var op = p.Meant(state, row.Main[0]);
+        Eq("10 10 20, 3 10 20", $"{op.I[0]} {op.I[2]} {op.I[3]}, {row.Main[0].I[0]} {row.Main[0].I[2]} {row.Main[0].I[3]}", "the op of the story, the row as it was");
+    }
+}

@@ -24,6 +24,8 @@
          calculator and target-phase policies. -->
     <Compile Include="..\PrKit\*.cs" />
     <Compile Include="..\PrKit\Snes\RecordedSounds.cs" />
+    <Compile Include="..\PrKit\Snes\BgmRules.cs" />
+    <Compile Include="..\PrKit\Snes\BgmChannels.cs" />
     <Compile Include="..\PrKit\Snes\WaveOutStream.cs" />
     <Compile Include="..\PrKit\Events\*.cs" />
     <Compile Include="..\PrKit\Ai\*.cs" />
@@ -40,6 +42,12 @@
     <!-- FF V's game-free rules (the rest of PrKit/Ff5 needs FF V's game types) -->
     <Compile Include="..\PrKit\Ff5\OriginalAtbRules.cs" />
     <Compile Include="..\PrKit\Ff5\ReequipRules.cs" />
+    <!-- FF IV's: the arithmetic of a blow -->
+    <Compile Include="..\PrKit\Ff4\SnesFightRules.cs" />
+    <Compile Include="..\PrKit\Ff4\SnesSpellRules.cs" />
+    <Compile Include="..\PrKit\Ff4\SnesArmsRules.cs" />
+    <Compile Include="..\PrKit\Ff5\SnesAiFf5.cs" />
+    <Compile Include="..\PrKit\Ff5\SnesBlowFf5.cs" />
     <!-- run here: BepInEx's config/logging and Harmony's types (plain .NET; no patching happens), and
          Il2CppInterop's, which loading the kit's Hooks class needs (its methods' Il2CppObjectBase constraints) -->
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Core.dll" Private="true" />

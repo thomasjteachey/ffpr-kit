@@ -4,6 +4,7 @@ using System.Linq;
 using HarmonyLib;
 using Serial.FF6.Management;
 using Last.Defaine;
+using IconRow = Last.UI.KeyInput.SpecialAbilityCommandImageController;
 
 namespace PrKit.Ff6
 {
@@ -52,8 +53,37 @@ namespace PrKit.Ff6
         {
             if (patched) return;
             patched = true;
+            Hooks.Patch(h, typeof(IconRow), nameof(IconRow.SetImageListByCommandIdList), typeof(SnesBlitzInputs), prefix: nameof(Icons_Prefix));
             if (Hooks.Patch(h, typeof(JobInfomationData), nameof(JobInfomationData.GetSpecialAbilityCommandList), typeof(SnesBlitzInputs), postfix: nameof(List_Postfix)))
                 Kit.Info($"{Tag} Blitz inputs: hooked");
+        }
+
+        // Where an input is shown (the Blitz list, its help, the prompt) the PR has a row of ten icons, enough for its own
+        // longest (Bum Rush: nine and the confirm press). An input past that threw while the battle windows were set up, and
+        // both stayed empty with no order to give (2026-12-27; a randomizer rolls up to ten buttons, eleven with the confirm).
+        // The row gets the icons it lacks first: copies of its last one, the same step apart. Their own Initalize stays
+        // uncalled, as for the row's own icons: it throws, since their key text isn't set.
+        public static int IconsAdded;
+        public static void Icons_Prefix(IconRow __instance, Il2CppSystem.Collections.Generic.List<SpecialAbilityCommandId> commandList)
+        {
+            try
+            {
+                var icons = __instance?.iconsList;
+                if (icons == null || commandList == null || icons.Count == 0) return;
+                while (icons.Count < commandList.Count)
+                {
+                    var last = icons[icons.Count - 1];
+                    var parent = last.transform.parent;
+                    var icon = UnityEngine.Object.Instantiate(last.gameObject, parent).GetComponent<Last.UI.SpecialAbilityCommandImageContent>();
+                    icon.name = $"{last.name} {icons.Count + 1}";
+                    if (icons.Count > 1 && parent.GetComponent<UnityEngine.UI.LayoutGroup>() == null)
+                        icon.transform.localPosition = last.transform.localPosition * 2 - icons[icons.Count - 2].transform.localPosition;
+                    icons.Add(icon);
+                    IconsAdded++;
+                    Hooks.NoteOnce("kit-blitz-icons", () => $"{Tag} Blitz inputs: an input of {commandList.Count} got a longer row of icons");
+                }
+            }
+            catch (Exception e) { Hooks.WarnOnce("kit-blitz-icons", e); }
         }
 
         // the PR's input for each SNES code, from the game's own vanilla lists

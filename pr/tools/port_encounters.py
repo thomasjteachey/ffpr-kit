@@ -2,7 +2,7 @@
 
 PR model (learned from vanilla):
   * monster_party = a formation (vanilla PR party f+1 ~ SNES formation f).
-  * monster_set = a pack: 4 parties at rates 80/80/80/16 (SNES 5/16 x3, 1/16).
+  * monster_set = a pack: 4 parties at rates 80/80/80/16 (SNES 5/16 x3, 1/16), or up to 16 (pack_draws).
   * World map: the PR re-zoned the maps; areas 164-188 (WoB) / 264-297 (WoR)
     each use one set (401-425 / 451-484) that equals one SNES pack. Dungeon maps
     use map.monster_set_id. So PR locations are tied to vanilla packs, not to
@@ -33,12 +33,14 @@ import port_specials as P_SPECIALS   # ROM_BITS: profiles.rom_battle_bits
 import prdata as P
 
 FORMATIONS, PACKS = 0x0F6200, 0x0F4800
+EVENT_PACKS = 0xF5000  # the groups event code names: 2 formations x 2 bytes
 ZONES = {"WoB": 0x0F5400, "WoR": 0x0F5500}  # 64 zones x 4 terrain packs
 MAP_PACKS, MAPS = 0x0F5600, 416
 NEW_PARTY_BASE = 2000
 PLACE_SET_BASE = 3000   # a place's own set (EncounterPorter.make_place_sets): 3001 up (the PR's end at 484, port_monster_ext's 5001 up)
 ROOM_SET_BASE = 4000    # a room of the mod's own (EncounterPorter.room_sets): 4001 up
 ROOM_SETS = {}          # {PR map id: its monster set}: the last port's sets for the mod's own rooms (ff6snes.own_rooms)
+LAST_EVENT_GROUPS = {}  # the last port's event groups with more battles than named (EncounterPorter.event_groups), likewise
 LAST_PLACE_SETS = None  # the last port's place sets (port_encounter_rates.rules writes them for the kit's hook)
 VARIANT_BASE, VARIANT_STRIDE = 4000, 600    # past vanilla's parties (to 3410)
 EXT_FROM, EXT_BASE, EXT_STRIDE = 600, 30000, 1000   # formations 600+ (a mod's grown table): 30000 + 1000 k + f
@@ -291,6 +293,41 @@ def pack(rom, p):
     return [int.from_bytes(d[PACKS + 8 * p + 2 * i:PACKS + 8 * p + 2 * i + 2], "little") & 0x3FF for i in range(4)]
 
 
+SLOT_RATES = (80, 80, 80, 16)   # of 256: UpdateBattleGrpRng's byte against the pack's four entries
+
+
+def spread_formations(rom, f):
+    """The battles a marked entry stands for: its formation and those of the next three that have a monster."""
+    return [f] + [g for g in range(f + 1, f + 4) if formation(rom, g)]
+
+
+def pack_draws(rom, p, odds=SLOT_RATES):
+    """[(formation, rate)] of every battle pack p can give (odds: the four entries', of 256). An entry with bit 15 stands for its formation or one of the
+    next three, each as likely (C2/310F takes the bit off and adds a random 0-3): a pack of such entries gives sixteen
+    battles, which the remaster's monster_set has room for. A next one without a monster isn't fought."""
+    d, out = rom.data, []
+    for i, (f, rate) in enumerate(zip(pack(rom, p), odds)):
+        spread = d[PACKS + 8 * p + 2 * i + 1] & 0x80
+        out.append((spread_formations(rom, f) if spread else [f], rate))
+    if all(len(forms) == 1 for forms, _ in out):
+        return [(forms[0], rate) for forms, rate in out]
+    parts = 12 if any(len(forms) == 3 for forms, _ in out) else 4
+    return [(f, rate * parts // len(forms)) for forms, rate in out for f in forms]
+
+
+def set_draws(row, draws, party):
+    """Put a pack's battles ([(formation, rate)]) into a monster_set row: party(formation) is its party. The rates and
+    the entries past the fourth are written only where the pack or the row has any (four entries: the row's own)."""
+    for k, (f, rate) in enumerate(draws, 1):
+        row[f"monster_set{k}"] = str(party(f))
+    if len(draws) > 4 or int(row.get("monster_set5") or 0):
+        for k in range(1, 17):
+            f_rate = draws[k - 1][1] if k <= len(draws) else 0
+            row[f"monster_set{k}_rate"] = str(f_rate)
+            if k > len(draws):
+                row[f"monster_set{k}"] = "0"
+
+
 MAP_PROPS = 0x2D8F00  # 33 bytes per map; byte 5 bit 7 = random battles enabled
 
 
@@ -511,6 +548,7 @@ class EncounterPorter:
         self.vmp = P.Table("monster_party")
         self.changed = {"monster_party": set(), "monster_set": set()}
         self.map_rows = {}   # {PR map: its map.csv row} where the mod adds battles (gained_maps)
+        self.spread = {}     # {PR set: the mod's pack} where it holds more than four battles (pack_draws)
         self.layouts = {}
         for r in self.vmp:  # vanilla layouts by line-up
             members = party_members(r)
@@ -614,7 +652,11 @@ class EncounterPorter:
         """Mod monster e's picture's opaque box: vanilla_box of the vanilla monster whose picture it is (measured from
         the mod's image, a ROM-free generator's input gave a boss drawn as another monster its own old box: that
         input has the graphics entries, not the pictures), else measured from the mod's image, else vanilla monster
-        e's."""
+        e's. A profile whose seed shows other pictures than the image's says by which box each monster is drawn
+        (ff6snes.extended "monster_boxes", {monster: box}): pictures pivoted to a box (pr_art.pivot) stand by that one."""
+        given = S.extended(self.mod, "monster_boxes")
+        if given is not None:
+            return given.get(e)
         if not hasattr(self, "_boxes"):
             self._boxes, self._sprites = {}, monster_sprites(self.mod)
         if e not in self._boxes:
@@ -764,8 +806,8 @@ class EncounterPorter:
 
     def same_as_vanilla(self, p, q):
         """True when the mod's pack q fights what vanilla's pack p does (the PR's own set needs no change)."""
-        forms = pack(self.mod, q)
-        return forms == pack(self.van, p) and all(formation(self.mod, f) == formation(self.van, f) for f in forms)
+        draws = pack_draws(self.mod, q)
+        return draws == pack_draws(self.van, p) and all(formation(self.mod, f) == formation(self.van, f) for f, _ in draws)
 
     def template(self, sid):
         """The vanilla party whose look (background, music) PR set sid's new parties take: its vanilla first party."""
@@ -775,14 +817,22 @@ class EncounterPorter:
         return self.vmp[int(vrow["monster_set1"])] if int(vrow["monster_set1"]) in self.vmp.rows else next(iter(self.vmp))
 
     def fill(self, sid, srow, q, background=None):
-        """Set row srow's four parties: the mod's pack q with the look of PR set sid's vanilla parties (on another
+        """Set row srow's parties: the mod's pack q with the look of PR set sid's vanilla parties (on another
         background row where the place has one of its own)."""
         template = self.template(sid)
         if background:
             template = dict(template, battle_background_asset_id=background)
-        for k, f in enumerate(pack(self.mod, q), 1):
-            srow[f"monster_set{k}"] = str(self.party_for(f, template))
+        self.give(srow, q, lambda f: self.party_for(f, template))
         self.changed["monster_set"].add(int(srow["id"]))
+
+    def give(self, row, q, party):
+        """The mod's pack q as set row's battles."""
+        draws = pack_draws(self.mod, q)
+        set_draws(row, draws, party)
+        self.spread.pop(int(row["id"]), None)
+        if len(draws) > 4:
+            self.spread[int(row["id"])] = q
+            self.stats["sets with more than four battles"] += 1
 
     def make_place_sets(self, s2p, vloc, bloc, empty):
         """Each place's own set where its PR set doesn't hold the mod's pack there. -> {"world": {world: {zone:
@@ -975,11 +1025,14 @@ class EncounterPorter:
                     if new in P.Table("monster_set").rows:
                         raise ValueError(f"monster set {new} would overwrite one of the game's")
                     row = self.ms.rows[new] = dict(self.ms[sid if sid > 0 else plain], id=str(new))
-                    for k, f in enumerate(pack(self.mod, q), 1):
+
+                    def party(f):
                         music = self.mod.data[FORMATION_AUX + 4 * f + 3] >> 4
                         song = "0" if music & 8 else template["battle_bgm_asset_id"] if sid > 0 else \
                             looks.music.get(music, looks.default_music)
-                        row[f"monster_set{k}"] = str(self.party_for(f, dict(template, battle_bgm_asset_id=song), LOOK + RULES))
+                        return self.party_for(f, dict(template, battle_bgm_asset_id=song), LOOK + RULES)
+
+                    self.give(row, q, party)
                     self.changed["monster_set"].add(new)
                     self.stats["sets for the mod's own rooms"] += 1
                 ROOM_SETS[pr] = made[key]
@@ -1024,8 +1077,40 @@ class EncounterPorter:
         self.place_sets = self.make_place_sets(s2p, vloc, bloc, empty)
         self.room_sets(empty, s2p)
         self.party_odds()
+        self.event_groups()
         self.log(f"encounters: {dict(self.stats)}")
         return self.changed
+
+    def event_groups(self):
+        """{PR party a scene starts: [the parties it may be, each as likely]} for the mod's marked event groups (the
+        same bit 15, on the two formations of a group event code names; vanilla marks none). The PR's scripts name
+        the parties of vanilla's two formations, so each stands for its place in the group, and the kit's
+        SnesEncounters draws when a script starts it. The new parties keep the scene's look and battle script."""
+        global LAST_EVENT_GROUPS
+        LAST_EVENT_GROUPS = out = {}
+        d, parties = self.mod.data, defaultdict(list)
+        for g in range(256):
+            for i in range(2):
+                a = EVENT_PACKS + 4 * g + 2 * i
+                f = int.from_bytes(d[a:a + 2], "little")
+                if f & 0x8000 and f & 0x7FFF < 576:
+                    was = int.from_bytes(self.van.data[a:a + 2], "little") & 0x7FFF
+                    parties[was].append((g, f & 0x7FFF))
+        if not parties:
+            return out
+        for pid, was in sorted(M.party_formation().items()):
+            entries = parties.get(was)
+            if not entries or pid not in self.vmp.rows:
+                continue
+            if len({f for _, f in entries}) > 1:
+                self.log(f"  event groups {[g for g, _ in entries]} hold party {pid}'s fight in more than one way: as the scene names it")
+                continue
+            f, row = entries[0][1], self.mp.rows[pid]
+            same = formation(self.mod, f) == formation(self.van, was)
+            out[pid] = list(dict.fromkeys(pid if g == f and same else self.party_for(g, row, LOOK + RULES)
+                                          for g in spread_formations(self.mod, f)))
+        self.stats["event battles drawn from more than one"] = len(out)
+        return out
 
     def party_odds(self):
         """The mod's odds for a random battle's 4 parties (port_encounter_rates.party_odds: a mod 80/80/48/48 of
@@ -1046,6 +1131,15 @@ class EncounterPorter:
                 continue
             for sid in sorted(sets):
                 row = self.ms.rows.get(sid)
+                if row is not None and (sid in self.spread or int(row.get("monster_set5") or 0)):
+                    # sixteen battles: the mod's odds for the entry each came from (the PR's own row: every fourth)
+                    rates = [r for _, r in pack_draws(self.mod, self.spread[sid], w)] if sid in self.spread else \
+                        [w[k % 4] for k in range(16) if int(row[f"monster_set{k + 1}"])]
+                    for k, rate in enumerate(rates, 1):
+                        row[f"monster_set{k}_rate"] = str(rate)
+                    self.changed["monster_set"].add(sid)
+                    self.stats[f"{kind} sets at the mod's party odds"] += 1
+                    continue
                 if row is None or tuple(int(row[f"monster_set{k}_rate"]) for k in range(1, 5)) != R.VANILLA_ODDS \
                         or not all(int(row[f"monster_set{k}"]) for k in range(1, 5)):
                     continue

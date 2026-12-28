@@ -390,6 +390,7 @@ class SpellPorter:
         self.le = tables.setdefault("learning", P.Table("learning"))
         self.mc = tables.setdefault("message_conclusion", P.Table("message_conclusion"))
         self.templates = {}   # PR ability -> SNES spell id of the vanilla spell its row was built on
+        self.made_like = {}  # ability made for an attack (own_attacks) -> what it is made like, as content.csv has it: (type, id)
         self.messages = messages
         self.content = P.Table("content")
         self.msg = P.messages()
@@ -437,6 +438,8 @@ class SpellPorter:
 
     def template(self, slot, mod_name):
         n = norm(mod_name)
+        if M.spell(slot) in self.made_like and n == norm(self.vsp[slot].name):
+            return slot, True   # the row made for it, not another attack with a like name (a Magitek move)
         for key in (norm(self.profile.spell_aliases.get(slot, "")), n, norm(self.profile.spell_aliases.get(n, "")), norm(ALIASES.get(n, ""))):
             if key and key in self.by_name:
                 return self.by_name[key], True
@@ -913,7 +916,36 @@ class SpellPorter:
         self.changed["ability"].add(k)
         return tslot, matched
 
+    # a tool's columns that decide its attack; the skeans' items and abilities (25-27, 196-198) carry the same values
+    # (not the accuracy: the tools' 255 always hits, while Flash can miss on the SNES)
+    TOOL_COLUMNS = ("system_id", "attribute_id", "standard_value", "renge_id", "battle_renge_id",
+                    "invalid_reflection", "battle_effect_asset_id", "battle_function_group_id")
+    SKEAN = 81   # an item's attack that is also an ability of its own: what a tool's attack is shaped like
+
+    def own_attacks(self):
+        """Rows for the attacks only Edgar's tools make (idmap.TOOL_ATTACKS) and those the PR has as another ability
+        (idmap.LIKE_ABILITY), where the profile gave them ids: the tool's or that ability's own effect and look, on
+        which port() then puts the mod's record like on any vanilla row."""
+        import port_flags
+        items, flag_groups = P.Table("item"), port_flags.FlagGroups({}).index
+        for slot, item in M.TOOL_ATTACKS.items():
+            k = M.spell(slot)
+            if k is None or k in self.vab.rows:
+                continue
+            self.vab.rows[k] = dict(self.vab[M.spell(self.SKEAN)], id=str(k), sort_id=str(k),
+                                    **{c: items[item][c] for c in self.TOOL_COLUMNS})
+            # an item has no content flags: can't miss and the like come from vanilla's record
+            flags = frozenset(f for f, attr, mask, _mode in port_flags.FLAG_BITS if getattr(self.vsp[slot], attr) & mask)
+            self.vab.rows[k]["content_flag_group_id"] = flag_groups[flags]
+            self.made_like[k] = "1", str(item)
+        for slot, ability in M.LIKE_ABILITY.items():
+            k = M.spell(slot)
+            if k not in self.vab.rows:
+                self.vab.rows[k] = dict(self.vab[ability], id=str(k), sort_id=str(k))
+                self.made_like[k] = "4", str(ability)
+
     def port(self):
+        self.own_attacks()
         unmatched = []
         effect_rules.clear()
         lore_slots = getattr(self.profile, "lore_slots", None) or VANILLA_LORE_SLOTS
@@ -974,6 +1006,8 @@ class SpellPorter:
             shown = self.display_name(b.id, name) if renamed else None
             if shown and not self.profile.rename_all:
                 shown = self.in_pr_words(b.id, k, shown)
+                if added and shown is None:
+                    shown = self.pr_name(k)   # the tool's (or that ability's) name, under the new row's own key
             self.set_text(k, M.spell(tslot), shown, self.description(b.id))
         self.describe_unchanged_magitek()
         self.log(f"physical spells: {self.physical_swaps} damage functions switched Magic <-> Physical by the mod's bit")
@@ -1026,7 +1060,7 @@ class SpellPorter:
 
     def add_missing(self, k):
         """New ability row + content row + text keys for a PR id that doesn't exist."""
-        self.ab.rows[k] = dict(next(iter(self.vab)), id=str(k), sort_id=str(k))
+        self.ab.rows[k] = dict(self.vab.rows.get(k) or next(iter(self.vab)), id=str(k), sort_id=str(k))
         self.changed["ability"].add(k)
         cid = max(self.content.rows) + 1
         self.content.rows[cid] = {"id": str(cid), "mes_id_name": f"MSG_{profiles.KEY_TAG}_MAGIC_NAME_{k}", "mes_id_battle": "None",
@@ -1049,6 +1083,9 @@ class SpellPorter:
         return name
 
     def pr_name(self, k):
+        if k in self.made_like:
+            key = next(r["mes_id_name"] for r in self.content if (r["type_id"], r["type_value"]) == self.made_like[k])
+            return P.strip_tags(self.msg.get(key, ""))
         row = self.content_by_ability.get(k)
         if not row or row["mes_id_name"] in ("None", ""):
             return ""

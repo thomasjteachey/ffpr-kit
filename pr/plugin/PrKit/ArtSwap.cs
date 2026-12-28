@@ -673,6 +673,8 @@ namespace PrKit
         static readonly HashSet<string> warnedFor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly List<ArtNewGroups.Group> pendingGroups = new List<ArtNewGroups.Group>();
         static readonly Dictionary<string, ColorGrade> grades = new Dictionary<string, ColorGrade>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, Dictionary<string, ArtNewGroups.Pieces>> pieced =
+            new Dictionary<string, Dictionary<string, ArtNewGroups.Pieces>>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<string, Sprite> repainted = new Dictionary<string, Sprite>(StringComparer.Ordinal);
         static readonly HashSet<string> madeGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static void AddGroup(ArtNewGroups.Group g)
@@ -692,6 +694,7 @@ namespace PrKit
                     newAtlases[plan.NewAtlasAddress] = (plan.LikeAtlasAddress, g.Atlas, g.Like, g.Like.ToUpperInvariant());
                     newGroupNames.Add(g.Name);
                     if (g.Grade != null) grades[g.Atlas] = g.Grade; else grades.Remove(g.Atlas);
+                    if (g.Frames.Count > 0) pieced[g.Atlas] = g.Frames; else pieced.Remove(g.Atlas);
                 }
                 InstallGroupHooks();
             }
@@ -964,18 +967,29 @@ namespace PrKit
             return n != null && atlases.TryGetValue(n, out var m) ? m : null;
         }
 
-        // a frame of the game's in a new group's colors (null: the group has none of its own)
+        // a frame of the game's in a new group's colors, or put together anew from its parts (null: neither)
         static Sprite Repainted(SpriteAtlas atlas, string frame, Sprite game)
         {
-            if (grades.Count == 0 || game == null || atlas == null) return null;
+            if (grades.Count + pieced.Count == 0 || game == null || atlas == null) return null;
             var name = atlas.name;
-            if (name == null || !grades.TryGetValue(name, out var grade)) return null;
+            if (name == null) return null;
+            grades.TryGetValue(name, out var grade);
+            ArtNewGroups.Pieces parts = null;
+            if (pieced.TryGetValue(name, out var frames)) frames.TryGetValue(frame, out parts);
+            if (grade == null && parts == null) return null;
             var key = name + "/" + frame;
             if (!repainted.TryGetValue(key, out var made) || made == null)
             {
                 var px = SpritePixels.Read(game, out int w, out int h);
-                grade.Apply(px);
-                repainted[key] = made = SpritePixels.Make(game, px, w, h, key);
+                int left = 0;
+                if (parts != null)
+                {
+                    px = parts.Assemble(px, w, h);
+                    left = (parts.Width - w) / 2;               // (it stands in the middle of its cells, as the game's does)
+                    (w, h) = (parts.Width, parts.Height);
+                }
+                grade?.Apply(px);
+                repainted[key] = made = SpritePixels.Make(game, px, w, h, key, left);
                 made.name = frame;
             }
             AtlasServed++;
@@ -1027,7 +1041,7 @@ namespace PrKit
                     var m = AtlasOf(__instance);
                     if (sprites == null) return;
                     bool live = liveAtlas?.Invoke(__instance.name ?? "") == true;
-                    if (m == null && !live && grades.Count == 0) return;
+                    if (m == null && !live && grades.Count + pieced.Count == 0) return;
                     int changed = 0;
                     for (int i = 0; i < Math.Min(__result, sprites.Length); i++)
                     {

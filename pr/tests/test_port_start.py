@@ -1,4 +1,6 @@
-"""snes_port.set_start: a port's own New Game start in the remaster's initialize_data rows."""
+"""snes_port: a port's own New Game start in the remaster's initialize_data rows (set_start), and the level of a room its
+added people and arrival points go on (added_npcs, added_points)."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -75,6 +77,41 @@ class Start(unittest.TestCase):
     def test_ff5_names_the_figure(self):
         import ff5_events as E
         self.assertEqual((E.NEW_GAME_GIL, E.NEW_GAME_ITEMS), (0, ()))
+
+
+class Levels(unittest.TestCase):
+    """A room 3 cells wide and 2 high, as Kaipo has its levels: the ground's cells are the left column, the upper's the middle
+    one; the right column is shut on both, (0, 1) open on both."""
+
+    def setUp(self):
+        prop = lambda k, v: {"name": k, "value": v}                                                  # noqa: E731
+        door = {"id": 1, "x": 0, "y": 0, "properties": [prop("object_type", 3)]}
+        point = {"id": 2, "x": 16, "y": 0, "properties": [prop("object_type", 0), prop("object_id", 1), prop("entity_id", 7)]}
+        room = {"entity_default.json": {"layers": [{"name": "GroundObject", "objects": [door]}, {"name": "UpperObject", "objects": [point]},
+                                                   {"name": "MinimapObject", "objects": []}]},
+                "collision.json": {"layers": [{"name": "GroundCollision", "width": 3, "data": [0, 1, 1, 0, 1, 1]},
+                                              {"name": "UpperCollision", "width": 3, "data": [1, 0, 1, 0, 0, 1]}]}}
+        self.port = p = object.__new__(snes_port.SnesPort)
+        p.gd, p._levels, p.log, self.files = NS(root="game"), {}, lambda text: None, {}
+        p.mm = NS(assets={p._group_path("game/" + "/".join(p._room_rel("Map_1_1")) + "/" + fn): (0, json.dumps(d)) for fn, d in room.items()},
+                  asset=lambda group, rel, doc: self.files.update({rel.rsplit("/", 1)[-1]: doc}))
+
+    def on(self):
+        """{layer: [the cells of what was added to it]}"""
+        return {l["name"]: [(o["x"] // 16, o["y"] // 16 - ("gid" in o)) for o in l["objects"] if o["id"] > 2]
+                for l in self.files["entity_default.json"]["layers"]}
+
+    CELLS = [(0, 0), (1, 1), (2, 0), (0, 1)]
+
+    def test_arrival_points(self):
+        self.port.added_points({"9": [{"room": "Map_1_1", "point": 5 + k, "x": x, "y": y} for k, (x, y) in enumerate(self.CELLS)]})
+        # (shut on both, or open on both: the level of the room's first arrival point)
+        self.assertEqual(self.on(), {"GroundObject": [(0, 0)], "UpperObject": [(1, 1), (2, 0), (0, 1)], "MinimapObject": []})
+
+    def test_people(self):
+        self.port.added_npcs({"9": [{"room": "Map_1_1", "entity": 90 + k, "x": x, "y": y, "look": 1, "snes_map": 3, "npc": k, "show_bit": 0}
+                                    for k, (x, y) in enumerate(self.CELLS)]})
+        self.assertEqual(self.on(), {"GroundObject": [(0, 0), (2, 0), (0, 1)], "UpperObject": [(1, 1)], "MinimapObject": []})
 
 
 class SeedSettings(unittest.TestCase):

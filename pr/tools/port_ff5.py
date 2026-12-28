@@ -12,8 +12,8 @@ formations, shops, and item, spell and monster names.
 
 A field's SNES value becomes the PR column's through the conversion vanilla shows
 (snes_pr_map.fit); a field the mod left alone keeps the PR's own value. What it can't place is
-listed in the report (build/port_checks/<Name>_ff5_port.json). Not yet ported: events, maps, AI,
-the battle engine, jobs and abilities, chests (they live in the PR's map scripts).
+listed in the report (build/port_checks/<Name>_ff5_port.json). The monsters' own scripts go beside
+the port's data for the kit's SNES AI host (ff5_ai), which runs them under the SNES battle rules.
 
 Output: pr/mods/<Name>/ (a Magicite folder). Nothing of the ROM is copied except the mod's own data
 and text.
@@ -138,7 +138,8 @@ def script_op(name, i=(), s=(), comment="", r=()):
 
 
 class Port(SnesPort):
-    # FF V ports default to the PR's combat (user, 2026-12-11): no FF V AI or engine dialect yet
+    # FF V ports default to the PR's combat (user, 2026-12-11); under the SNES rules the mod's monster scripts run
+    # (port_ai)
     combat_rules = "pr"
     # and FF V's SNES ATB on it, on by default (user, 2026-12-11: a seed option, on; kit PrKit/Ff5/OriginalAtb)
     snes_atb = "snes"
@@ -883,6 +884,7 @@ class Port(SnesPort):
             self.port_weapon_numbers(name, wid, cid, was, now, used)
             if was["magic sword"] != now["magic sword"]:
                 self.set_group_member("weapon_group", MAGIC_SWORDS, "weapon_id", wid, now["magic sword"])
+        self.spell_copies = {copy: spell for casts in (known, used) for spell, copy in casts.items()}
         self.port_weapon_rules()
 
     def port_weapon_rules(self):
@@ -1343,31 +1345,6 @@ class Port(SnesPort):
                      f"refused on {len(evs[it]['deny_maps'])} maps)")
         self.report["item_events"] = {f"{it:#x}": self.item_event_contents[it] for it in evs}
 
-    def added_npcs(self, added):
-        """The NPC objects the event package adds to host rooms (ff5_events.package hosts): written into each room's
-        entity_default (the port's own copy of it when an earlier stage edited it). They talk through the event VM's
-        router (no PR script); the kit shows them only while the room stands for their SNES map."""
-        import snes_event_common as SC
-        for rows in added.values():
-            rname = rows[0]["room"]
-            f = os.path.join(self.gd.root, *self._room_rel(rname), "entity_default.json")
-            group, rel = self._group_path(f)
-            have = self.mm.assets.get((group, rel))
-            doc = json.loads(have[1]) if have else json.load(open(f, encoding="utf-8"))
-            layer = next(l for l in doc["layers"] if l.get("type") == "objectgroup" or "objects" in l)
-            for r in rows:
-                o = SC.npc_object(r["x"], r["y"], r["entity"], r["look"], 4, 0,
-                                  f"PrKitNpc_{r['snes_map']}_{r['npc']}")
-                scene_actor = r["show_bit"] < 0
-                for prop in o["properties"]:
-                    if prop["name"] == "action_id" and not scene_actor:
-                        prop["value"] = 2      # talks: the router answers it (the SNES NPC's event)
-                    elif prop["name"] == "collision" and scene_actor:
-                        prop["value"] = False
-                layer["objects"] = [x for x in layer.get("objects", []) if x.get("id") != r["entity"]] + [o]
-            self.mm.asset(group, rel, doc)
-            self.log(f"host room {rname}: {len(rows)} NPC objects added")
-
     # own maps (SnesPort.own_map): the PR map id of a room, the PR bgm of an SNES map's song
     def host_room_id(self, room):
         import ff5_events as EV
@@ -1375,49 +1352,6 @@ class Port(SnesPort):
 
     def snes_map_bgm(self, pkg, m):
         return pkg.get("songs", {}).get(str(pkg["maps"].get(str(m), {}).get("song")))
-
-    def added_points(self, added):
-        """The arrival points the event package adds to the rooms (a warp lands on its own cell, facing its way): a copy
-        of the room's first arrival point (PointIn) at each cell, written into entity_default."""
-        for rows in added.values():
-            rname = rows[0]["room"]
-            f = os.path.join(self.gd.root, *self._room_rel(rname), "entity_default.json")
-            group, rel = self._group_path(f)
-            have = self.mm.assets.get((group, rel))
-            doc = json.loads(have[1]) if have else json.load(open(f, encoding="utf-8"))
-            layer, like = None, None
-            for l in doc["layers"]:
-                for o in l.get("objects", []):
-                    if {x["name"]: x["value"] for x in o.get("properties", [])}.get("object_type") == 0:
-                        layer, like = l, o
-                        break
-                if like:
-                    break
-            if like is None:
-                self.log(f"host room {rname}: no arrival point to copy: {len(rows)} points not added")
-                continue
-            top = max([o.get("id", 0) for l in doc["layers"] for o in l.get("objects", [])] + [0])
-            for k, r in enumerate(rows):
-                o = json.loads(json.dumps(like))
-                o["id"] = top + 1 + k
-                o["name"] = f"PrKitPoint_{r['point']}"
-                o["x"] = r["x"] * 16
-                o["y"] = (r["y"] + ("gid" in o)) * 16
-                for prop in o["properties"]:
-                    if prop["name"] == "object_id":
-                        prop["value"] = r["point"]
-                    elif prop["name"] == "entity_id":
-                        prop["value"] = self.ADDED_POINT_ENTITY_FIRST + r["point"]
-                    elif prop["name"] == "direction" and "direction" in r:
-                        prop["value"] = r["direction"]
-                layer["objects"].append(o)
-            self.mm.asset(group, rel, doc)
-            self.log(f"room {rname}: {len(rows)} arrival points added")
-
-    def _room_rel(self, rname):
-        """(group, path parts...) of a PR room's folder in the extracted data."""
-        place = "_".join(rname.split("_")[:2])
-        return (place.lower(), "Assets", "GameAssets", "Serial", "Res", "Map", place, rname)
 
     def mod_rewards(self):
         """The mod's reward command, its slots and key items, read from the mod's code (tools/ff5_mod_code.py: the
@@ -2269,6 +2203,30 @@ class Port(SnesPort):
         self.log(f"dialogue: the mod changed {len(changed)} lines; {len(placed)} PR story keys carry them (scenes "
                  f"outside the {len(owned)} VM-owned maps)")
 
+    def port_ai(self):
+        """The mod's monster scripts for the kit's SNES AI host (ff5_ai): a shim script and snes_ai.json (write_ai). No
+        monster's row names the shim, so under the PR's rules nothing of it plays."""
+        import ff5_ai as FA
+        self.ai_package, kept, lost = FA.port(
+            self.mod, self.van, self.idm, self.mm, elements={a: 1 << b for b, (a, _w) in ELEMENTS.items()},
+            people={k: PEOPLE[r["mes_id_name"]] for k, r in self.gd.table("character_status").rows.items() if r["mes_id_name"] in PEOPLE},
+            items={i: s for s, (kind, i) in self.idm.items.items() if kind == "item"}, log=self.log)
+        self.report["ai"] = {"monsters": len(self.ai_package["dialect"]["scripts"]), "keep the PR's script": kept,
+                             "scripts the mod wrote over (the plain game's run)": self.ai_package.pop("mended"),
+                             "attacks with no PR ability": lost}
+
+    def port_battle(self):
+        """The mod's battle records for the kit's SNES rules (ff5_battle): snes_battle.json (write_battle)."""
+        import ff5_battle as FB
+        self.battle_package = FB.package(self.mod, self.van, self.idm, self.gd, self._extra_van, made=self.spell_copies,
+                                         contents={i: self.content_of_item(i) for i in range(2, 256)},
+                                         special=[a for pair in self.ai_package["dialect"]["special"].values() for a in pair])
+        self.report["battle"] = {k: len(v) for k, v in self.battle_package.items() if isinstance(v, (dict, list))}
+
+    def write_battle(self):
+        import ff5_battle as FB
+        FB.write(self.out, self.battle_package)
+
     def _group_path(self, f):
         rel = os.path.relpath(f, self.gd.root).replace("\\", "/")
         group, path = rel.split("/", 1)
@@ -2276,11 +2234,11 @@ class Port(SnesPort):
 
     STAGES = ("port_levels", "port_items", "port_item_events", "port_spells", "port_monsters", "port_formations", "port_key_items", "port_shops",
               "port_chests", "port_rewards", "port_reward_lines", "port_inn_offers", "port_weapon_effects", "port_names", "port_character_names", "port_dialogue",
-              "write_battle_extra")
-    WRITE_STAGES = ("port_events",)
+              "write_battle_extra", "port_ai", "port_battle")
+    WRITE_STAGES = ("port_events", "write_ai", "write_battle")
     vanilla_rom_path = staticmethod(F5.vanilla_rom_path)
     NO_FONT_HELP = "(FF IV's option; FF V reads names from its tables)"
-    COMBAT_HELP = "default pr: the PR's own"
+    COMBAT_HELP = "default pr: the PR's own; snes: the mod's monster scripts run"
 
     @classmethod
     def cli_args(cls, ap):
@@ -2308,6 +2266,7 @@ def level_exp(rom):
 
 CHARACTER_NAMES = (0x00BEC9, 4, 8)      # C0/BEC9: four names of eight letters, $FF past the end
 CHARACTER_KEYS = ("MSG_CHAR_NAME_02", "MSG_CHAR_NAME_03", "MSG_CHAR_NAME_04", "MSG_CHAR_NAME_05")
+PEOPLE = {"MSG_CHAR_NAME_06": 0, **{k: n for n, k in enumerate(CHARACTER_KEYS, 1)}}     # the SNES's numbers: Bartz first
 
 
 def character_names(rom):

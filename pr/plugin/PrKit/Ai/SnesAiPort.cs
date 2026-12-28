@@ -13,8 +13,9 @@ namespace PrKit.Ai
     //  - A dialect knows one game's SNES AI format (script layout, conditions, targets) and nothing of the PR: it gets
     //    the battle as SnesAiUnits and answers with a plan. Each game's module registers its own (PrKit/Ff4 ...).
     //  - The port's monsters run a shim script in the game's own shape: one Act row (their turn) and one CounterAct
-    //    row (after a hit), each naming only an idle act. The host knows them by monster id (ISnesAiDialect.Runs), so
-    //    the rows carry no marker. Monsters the port didn't change keep the PR's own AI.
+    //    row (after a hit), and a FinalAttackAct row (its fall) where the dialect is an ISnesAiShim, each naming only an
+    //    idle act. The host knows them by monster id (ISnesAiDialect.Runs), so the rows carry no marker. Monsters the
+    //    port didn't change keep the PR's own AI.
     // Harness: `snesai` (state, the last turn and counter).
     public sealed class SnesAiUnit
     {
@@ -35,7 +36,8 @@ namespace PrKit.Ai
     public sealed class SnesAiHit
     {
         public SnesAiUnit Attacker;
-        public int Ability = -1, Item = -1, Command = -1;   // PR ids (Command: the act's PR command id when known)
+        public int Ability = -1, Item = -1, Command = -1;   // PR ids (Command: the game's own command number, set by its dialect)
+        public int[] Elements;      // the PR attributes of the attack and its weapons
         public bool Damaged;
     }
 
@@ -43,16 +45,33 @@ namespace PrKit.Ai
     {
         public int Ability;                     // PR ability id
         public List<SnesAiUnit> Targets;        // null: the PR's own pick
+        public List<string> Lines;              // message keys shown with this act (the plan's Lines go with the first)
         public override string ToString() => Targets == null ? $"{Ability}" : $"{Ability}->{string.Join("+", Targets)}";
+    }
+
+    // something a script changes about its own monster for the rest of the battle: the names are the game module's
+    // (SnesAiPort.Changer)
+    public readonly record struct SnesAiChange(string What, params int[] Values)
+    {
+        public override string ToString() => $"{What} {string.Join(" ", Values)}";
     }
 
     public sealed class SnesAiPlan
     {
         public readonly List<SnesAiAct> Acts = new List<SnesAiAct>();
         public readonly List<string> Lines = new List<string>();   // message keys shown with the first act
+        public readonly List<SnesAiChange> Changes = new List<SnesAiChange>();   // done when the act is chosen
+        public int Song = -1;                                      // PR bgm id the battle goes on with (0: silence)
+        public bool Again;                                         // the unit's next turn comes as soon as this act is over
         public string Trace = "";
-        public override string ToString() => $"{Trace} => {(Acts.Count == 0 ? "nothing" : string.Join(", ", Acts))}" +
-                                             (Lines.Count > 0 ? $" [{string.Join(" ", Lines)}]" : "");
+        public IEnumerable<string> LinesOf(int act) => (act == 0 ? Lines : Enumerable.Empty<string>()).Concat(Acts[act].Lines ?? Enumerable.Empty<string>());
+        public override string ToString()
+        {
+            var said = Lines.Concat(Acts.SelectMany(a => a.Lines ?? Enumerable.Empty<string>())).ToList();
+            return $"{Trace} => {(Acts.Count == 0 ? "nothing" : string.Join(", ", Acts))}" + (said.Count > 0 ? $" [{string.Join(" ", said)}]" : "") +
+                   (Changes.Count > 0 ? $" {{{string.Join("; ", Changes)}}}" : "") +
+                   (Song >= 0 ? $" song {Song}" : "") + (Again ? " and again" : "");
+        }
     }
 
     // one battle as a dialect sees it
@@ -61,7 +80,7 @@ namespace PrKit.Ai
         public int Party;                                // PR monster party id
         public int PrMap;                                // the field map the battle started from (PR map id)
         public readonly List<SnesAiUnit> Units = new List<SnesAiUnit>();
-        public readonly Random Rng = new Random();
+        public Random Rng = new Random();
         public readonly Dictionary<string, object> State = new Dictionary<string, object>();   // the dialect's own, per battle
         public int Turns, Counters;
         public IEnumerable<SnesAiUnit> PartyUnits => Units.Where(u => u.Party);
@@ -85,10 +104,21 @@ namespace PrKit.Ai
         SnesAiPlan Counter(SnesAiBattle b, SnesAiUnit self, SnesAiHit hit);   // null or empty: no counter
     }
 
+    // A dialect whose port leaves every monster's script_id as the PR has it: its monsters take the shim's script as a
+    // battle loads them, only under the SNES rules, so under the PR's they run the scripts they always did. Its Counter
+    // is also asked when a monster falls (self.Alive false).
+    public interface ISnesAiShim
+    {
+        int Shim { get; }           // the shim's monster_ai_script id
+    }
+
     public static class SnesAiPort
     {
         public const string PackageFile = "snes_ai.json";
         const string ClaimKey = "prkit.ai.port";
+
+        // A game module's way to apply a plan's Changes to the unit in the battle
+        public static Action<Last.Battle.BattleUnitData, SnesAiChange> Changer;
 
         static readonly Dictionary<string, Func<ISnesAiDialect>> dialects = new Dictionary<string, Func<ISnesAiDialect>>(StringComparer.OrdinalIgnoreCase);
         public static void Register(string game, Func<ISnesAiDialect> make) => dialects[game] = make;
@@ -154,7 +184,7 @@ namespace PrKit.Ai
                 dialect.Load(root.GetProperty("dialect"));
                 Dialect = dialect;
                 SnesAiPortHooks.Patch(h);
-                Harness.Register("snesai", Command, "snesai [status|last|verbose on|off|auto]: the installed port's SNES monster AI (SnesAiPort)");
+                Harness.Register("snesai", Command, "snesai [status|last|verbose on|off|clear|auto]: the installed port's SNES monster AI (SnesAiPort)");
                 State = $"hosting {Path.GetFileName(Folder)} in {Kit.ModName}: {game} dialect";
                 Kit.Info("[snesai] " + State);
                 Kit.Info("[combat] " + CombatRules.Status());
@@ -188,9 +218,10 @@ namespace PrKit.Ai
             switch (sub)
             {
                 case "status": return Dialect == null ? $"snesai: {State}"   // a whole host logs its own turns
-                    : $"snesai: {State}; turns {SnesAiPortHooks.Turns}, counters {SnesAiPortHooks.Counters}, passes {SnesAiPortHooks.Passes}";
-                case "last": return $"snesai last turn: {SnesAiPortHooks.LastTurn}; last counter: {SnesAiPortHooks.LastCounter}";
+                    : $"snesai: {State}; turns {SnesAiPortHooks.Turns}, counters {SnesAiPortHooks.Counters}, falls {SnesAiPortHooks.Falls}, acts {SnesAiPortHooks.Taken}, passes {SnesAiPortHooks.Passes}";
+                case "last": return $"snesai last turn: {SnesAiPortHooks.LastTurn}; last counter: {SnesAiPortHooks.LastCounter}; last fall: {SnesAiPortHooks.LastFall}";
                 case "verbose": SnesAiPortHooks.Verbose = a.Length < 2 || a[1] != "off"; return "snesai verbose " + SnesAiPortHooks.Verbose;
+                case "clear": SnesAiPortHooks.Turns = SnesAiPortHooks.Counters = SnesAiPortHooks.Falls = SnesAiPortHooks.Taken = SnesAiPortHooks.Passes = 0; return "snesai clear";
                 case "auto": return Auto();
                 default: return $"error: snesai {sub}?";
             }

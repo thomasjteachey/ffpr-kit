@@ -26,7 +26,7 @@ class Pictures(unittest.TestCase):
         self.assertIsNone(W.align({(0, 0): RED, (1, 1): RED}, drawing))
 
     def test_changed_pixels_come_back(self):
-        rows = W._drawn({(0, 2): 3, (2, 0): 0}, lambda at: at)
+        rows = W.D.drawn({(0, 2): 3, (2, 0): 0}, lambda at: at)
         self.assertEqual(rows, {"x": 0, "y": 0, "rows": ["3..", "...", "..0"]})
         look = {"colors": {"C80000": "00FF00"}, "drawing": "1E", "palette": ["000000"] * 3 + ["0A0B0C"]}
         out = W.shown({(1, 1): RED, (2, 0): BLUE, (0, 0): BLUE}, "Default_00", look, {"1E": {"Default_00": rows}})

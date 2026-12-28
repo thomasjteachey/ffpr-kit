@@ -13,5 +13,24 @@ namespace PrKit.Ff6
         public static int SecondsLeft(int n) => PrKit.FieldTimers.SecondsLeft(n);
         public static void Update() => PrKit.FieldTimers.Update();
         public static void OnGUI() => PrKit.FieldTimers.OnGUI();
+
+        // A party that falls in a battle against a field's clock: the game takes the clock away, as before a game over (and
+        // its call throws while the battle is still up), but for the fights whose loss is not the end, a list of its own
+        // (Current.s_NotStopTimerParty, the soldiers at the banquet). With `goesOn` true every such fight is one of those.
+        static Func<bool> lossGoesOn;
+
+        public static void KeepOnLoss(HarmonyLib.Harmony h, Func<bool> goesOn)
+        {
+            lossGoesOn = goesOn;
+            Hooks.Patch(h, typeof(Last.Interpreter.Instructions.SystemCall.Current), "RemoveTimerFromBattleLose",
+                typeof(FieldTimers), prefix: nameof(RemoveTimer_Prefix));
+        }
+
+        public static bool RemoveTimer_Prefix(ref int __result)
+        {
+            if (!lossGoesOn()) return true;
+            __result = 0;
+            return false;
+        }
     }
 }

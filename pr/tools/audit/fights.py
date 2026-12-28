@@ -185,9 +185,9 @@ def by_cell(seed, c):
 
 
 def play_of(case):
-    """How the SNES plays a case's own event (snes_ff5.Play), for its record: what the party answers in the event before
+    """How the SNES plays a case's own event (compare.Play), for its record: what the party answers in the event before
     it isn't this one's."""
-    return compare.snes.Play(case["events"][0], () if case.get("after") else tuple(case.get("answers") or ()))
+    return compare.Play(case["events"][0], () if case.get("after") else tuple(case.get("answers") or ()))
 
 
 def cases(seed, jobs=None, every=False, known=(), after=None, draws=None):

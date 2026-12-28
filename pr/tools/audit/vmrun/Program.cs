@@ -13,14 +13,20 @@ namespace VmRun
     // Beside the VM's trace it keeps, in order, what the game's host (SnesEventPrHost) would do that lasts past the event
     // ("acts"), as the game does it: a command's PR ops under their own conditions, those of an arrival once its warp has
     // run, and before it those that take the party off what it rides. Each is [what, the command's address, ...]:
-    //   warp map x y vehicle [people]    (vehicle: the one the command says the party rides, 0 none, -1 a warp that names
+    //   warp map x y vehicle [people]    (x -1: to where the party left that world, which it never did here; vehicle: the
+    //                             one the command says the party rides, 0 none, -1 a warp that names
     //                             none; people: the map's NPCs whose switch is on as it loads)
     //   op mnemonic [i] [s] [r]   one of the package's PR ops
+    //   ride transportation       a warp's arrival puts the party on it
+    //   bit n on                  a row of the package's writes a story bit
+    //   scene script lands        a scene of the remaster's plays; lands: the SNES map it leaves the party on, -1 none
+    //   move object dir steps     an object walks (0 up, 1 right, 2 down, 3 left)
     //   show|hide object          an object's action; person slot 1|0: a person shown or hidden by the write of its bit
+    //   tint 1|0                  a colour added to the picture, or taken off
     //   fade in|out               the picture; none name: a command the port has nothing for
     //   asked                     a question (its answer is the trace's "choice")
     //   ends                      the remaster's own script takes over, or the game is over (Over): nothing after it counts
-    sealed class RecordingHost : ISnesEventHost, ISnesEventMirror, ISnesEventQuantities
+    sealed class RecordingHost : ISnesEventHost, ISnesEventMirror, ISnesEventQuantities, ISnesEventScenes
     {
         public readonly PrScriptBuilder Script = new PrScriptBuilder("offline");
         public HashSet<int> Over = new HashSet<int>();      // the commands where the game is over (snes_ff5.over)
@@ -30,6 +36,7 @@ namespace VmRun
         public readonly List<object[]> Acts = new List<object[]>();
         readonly Dictionary<int, SnesEventPackage.Ops> afterWarp = new Dictionary<int, SnesEventPackage.Ops>();
         int riding;     // the transportation the last arrival put the party on
+        bool tinted;
 
         void Act(string what, SnesEventInstr ins, params object[] rest) => Acts.Add(new object[] { what, ins.Addr }.Concat(rest).ToArray());
 
@@ -50,7 +57,7 @@ namespace VmRun
                     {
                         int other = Answer(ins);
                         vm.Trace.Add("choice", $"{other} of 2");
-                        if (other == 0) Write(vm, asked);
+                        if (other == 0) Write(vm, ins, asked);
                     }
                     return null;
                 case "battle": return new SnesEventWait(() => true) { Value = 0 };
@@ -58,6 +65,7 @@ namespace VmRun
                 case "actor":
                     foreach (var a in ins.Actions ?? Array.Empty<SnesEventAction>())
                         if (a.Name == "show" || a.Name == "hide") Act(a.Name, ins, ins.Object);
+                        else if (a.Name == "move") Act("move", ins, ins.Object, a.Args[0], a.Args[1]);
                     return null;
                 case "actor_show":
                 case "actor_hide": Act(ins.Prim.Substring(6), ins, ins.Arg("obj")); return null;
@@ -66,20 +74,50 @@ namespace VmRun
                     if (!vm.Package.TryWarp(ins.Addr, vm.SnesMap, -1, out _)) { Act("none", ins, ins.Name); return null; }
                     if (riding > 0 && vm.Package.RideOff.TryGetValue(riding, out var down)) Play(ins, down);
                     riding = 0;
-                    Act("warp", ins, ins.Arg("map"), ins.Arg("x"), ins.Arg("y"), ins.Arg("vehicle", -1), Shown(vm, ins.Arg("map")));
-                    if (vm.Package.TryOps(ins.Addr, -1, out var own))
+                    var own = Row(vm, ins);
+                    var (x, y) = own?.Left != true ? (ins.Arg("x"), ins.Arg("y")) : vm.State.Left is { } was && was.SnesMap == ins.Arg("map") ? (was.X, was.Y) : (-1, -1);
+                    Act("warp", ins, ins.Arg("map"), x, y, ins.Arg("vehicle", -1), Shown(vm, ins.Arg("map")));
+                    if (own != null)
                     {
+                        if (own.Ride > 0) Act("ride", ins, riding = vm.Package.Vehicle(vm.State, own.Ride));
+                        else riding = own.Main.Where(o => o.Mnemonic == "SetVehicle").Select(o => Convert.ToInt32(o.I[0])).LastOrDefault();
                         Play(ins, own);
-                        riding = own.Main.Where(o => o.Mnemonic == "SetVehicle").Select(o => Convert.ToInt32(o.I[0])).LastOrDefault();
+                        if (own.Scenes.Count > 0) Scene(vm, ins);
                     }
                     if (afterWarp.Remove(ins.Addr, out var ops)) Play(ins, ops);
                     return null;
                 // the host's own work, nothing of it lasting (or, for what is given, in the trace)
                 case "message": case "message_close": case "message_wait": case "actor_wait": case "wait": case "fade_wait":
                 case "item": case "song": case "song_stop": case "song_resume": case "sound": case "shake":
-                case "flash": case "actor_event": case "party_pos": case "object_pos": case "status": return null;
+                case "flash": case "actor_event": case "party_pos": case "object_pos": case "status":
+                case "party_restore": case "party_status": case "mosaic": case "open_door": return null;
+                case "tint_toggle":     // a colour over the picture, or whatever lies there off
+                    tinted = !tinted && ins.Arg("level") > 0 && (ins.Arg("red") | ins.Arg("green") | ins.Arg("blue")) != 0;     // (as FieldTint)
+                    Act("tint", ins, tinted ? 1 : 0);
+                    return null;
+                case "item_ask": return new SnesEventWait(() => true) { Value = Answer(ins) == 0 ? ins.Arg("item") : -1 };
                 default: Splice(vm, ins); return null;
             }
+        }
+
+        // a command's row whatever room it runs in, as the story is now
+        static SnesEventPackage.Ops Row(SnesEventVm vm, SnesEventInstr ins) => vm.Package.TryOps(ins.Addr, -1, out var row) ? row.For(vm.State) : null;
+
+        public SnesEventWait Before(SnesEventVm vm, SnesEventInstr ins) => null;
+
+        public SnesEventWait Scene(SnesEventVm vm, SnesEventInstr ins)
+        {
+            if (Row(vm, ins) is not { } row || row.Scenes.Count == 0) return null;
+            foreach (var s in row.Scenes) Act("scene", ins, s.Script, s.Lands);
+            int lands = row.Scenes[^1].Lands;
+            if (lands >= 0) { vm.Moved(lands); vm.Trace.Add("warp", $"{lands} 0 0"); }
+            if (ins.Prim != "warp")
+            {
+                Play(ins, row);
+                Act("fade", ins, lands < 0 && vm.DarkAfter(ins) ? "out" : "in");
+            }
+            Write(vm, ins, row);
+            return new SnesEventWait(() => true) { Value = lands >= 0 ? 1 : 0 };
         }
 
         int Answer(SnesEventInstr ins)
@@ -96,16 +134,16 @@ namespace VmRun
         // the package's PR ops for a command, as SnesEventPrHost.Splice plays them
         void Splice(SnesEventVm vm, SnesEventInstr ins)
         {
-            if (!vm.Package.TryOps(ins.Addr, -1, out var ops)) { Act("none", ins, ins.Name); return; }
-            foreach (var (bit, set) in ops.When)
-                if (vm.State.Bit(bit) != set) return;
+            if (!vm.Package.TryOps(ins.Addr, -1, out _)) { Act("none", ins, ins.Name); return; }
+            if (Row(vm, ins) is not { } ops) return;
             if (ops.AfterWarp >= 0) afterWarp[ops.AfterWarp] = ops;
             else Play(ins, ops);
-            Write(vm, ops);
+            Write(vm, ins, ops);
         }
 
-        static void Write(SnesEventVm vm, SnesEventPackage.Ops ops)
+        void Write(SnesEventVm vm, SnesEventInstr ins, SnesEventPackage.Ops ops)
         {
+            foreach (var (bit, on) in ops.Bits) Act("bit", ins, bit, on ? 1 : 0);
             foreach (var (bit, on) in ops.Bits)
                 if (vm.State.SetBit(bit, on)) vm.Trace.Add("bit", (on ? "+" : "-") + bit.ToString("X3"));
         }
@@ -127,7 +165,7 @@ namespace VmRun
             }
             if (vm.Package.TryOps(ins.Addr, -1, out _)) Splice(vm, ins);
             int bit = ins.Arg("bit");
-            if (vm.SnesMap >= 0 && vm.Package.Maps.TryGetValue(vm.SnesMap, out var m))
+            if (!vm.Dialect.NpcSwitchesAtLoad && vm.SnesMap >= 0 && vm.Package.Maps.TryGetValue(vm.SnesMap, out var m))
                 foreach (var npc in m.Npcs)
                     if (npc.ShowBit == bit) Act("person", ins, npc.Index, ins.Name.EndsWith("clear", StringComparison.Ordinal) ? 0 : 1);
             return false;

@@ -294,7 +294,6 @@ namespace PrKit.Multiworld
                             bool sendGoal;
                             lock (gate)
                             {
-                                State = "connected";
                                 LastError = "";
                                 MySlot = m.GetProperty("slot").GetInt32();
                                 Team = m.GetProperty("team").GetInt32();
@@ -317,6 +316,7 @@ namespace PrKit.Multiworld
                                 resend = pending.ToList();
                                 sendGoal = goal;
                                 Generation++;
+                                State = "connected";      // last: whoever reads the state without the lock finds the rest filled in
                             }
                             Log($"[ap] slot {Slot} (#{MySlot}) connected: {CheckedCount()} locations checked, {MissingCount} to go");
                             if (resend.Count > 0) await SendAsync(new Dictionary<string, object> { ["cmd"] = "LocationChecks", ["locations"] = resend });

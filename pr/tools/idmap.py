@@ -124,6 +124,18 @@ def esper_content(snes_esper):
 SPELL_OVERRIDES = {}
 
 
+# The attacks that only Edgar's tools make on the SNES (Bio Blast, Flash), by the PR item that makes them: the PR has no
+# ability for either. A mod that gives one to anything else (a dance's step, a Rage, a monster's script) names an ability
+# id of its own for it in the profile's spell_relocations; port_spells builds the row from the tool.
+TOOL_ATTACKS = {125: 31, 126: 32}
+# Two attacks that are more than one thing. Megahit is General Leo's Shock, and what three bars on the slots load before
+# an esper takes its place: the PR has an ability for each, and spell() gives the slots' (214: it draws an esper). Storm is
+# monsters' and Rages', and what Umaro's Blizzard Orb casts, one ability for both. A mod that deals Megahit out (a dance's
+# step, a weapon's, a monster's) or gives the orb another spell names an ability id for the attack as for the tools'
+# attacks: port_spells makes it like this ability, whose row stays as it is.
+LIKE_ABILITY = {84: 199, 130: 19}
+
+
 def spell(snes_id):
     """SNES spell/skill id (0-255) -> PR ability id, or None if the PR has no counterpart."""
     if snes_id in SPELL_OVERRIDES:

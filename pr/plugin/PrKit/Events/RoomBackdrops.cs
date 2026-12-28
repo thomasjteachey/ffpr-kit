@@ -365,7 +365,7 @@ namespace PrKit.Events
 
 
         // what the field draws now, in sorting order: to place a picture among the game's own renderers
-        static string Renderers()
+        internal static string Renderers()
         {
             var rows = new List<(int layer, int order, int queue, string line)>();
             foreach (var r in Object.FindObjectsOfType<Renderer>())

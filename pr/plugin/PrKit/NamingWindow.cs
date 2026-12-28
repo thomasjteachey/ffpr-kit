@@ -11,6 +11,15 @@ namespace PrKit
     {
         public static bool IsOpen => ChangeSingleNameClient.Instance?.IsOpen == true;
 
+#if FF4_BUILD
+        // Namingway's window, the whole party at once
+        public static bool ListIsOpen => ChangeNameClient.Instance()?.IsOpen() == true;
+        internal static void CloseList() => ChangeNameClient.Instance()?.Close();
+#else
+        public static bool ListIsOpen => false;
+        internal static void CloseList() { }
+#endif
+
         static Popup Field()
         {
             Popup popup = null;

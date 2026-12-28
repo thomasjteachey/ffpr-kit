@@ -55,6 +55,25 @@ class ItemTables(unittest.TestCase):
             got.setdefault(t["effect"], set()).update(e["content_id"] for e in t["game"])
         self.assertEqual(got, self.GAME)
 
+    def test_a_use_the_mod_took_away(self):
+        """An item's battle and menu use (byte 0, 0x20 and 0x40): the PR's row loses the one a mod's lacks, and no other."""
+        import port
+        item = lambda slot: M.item(slot)[1]                                        # noqa: E731
+        tent, potion = 0xF7, 0xE8
+        tables = {t: P.Table(t) for t in ("weapon", "armor", "item")}
+        rom = self.rom(**{f"i{tent}_0": 0x06, f"i{potion}_0": 0x26})
+        port.port_items(self.van, rom, tables, None)                               # (leaves the use alone)
+        port.port_item_use(self.van, rom, tables)
+        game = P.Table("item")
+        uses = lambda t, slot: [t[item(slot)][f"{k}_function_group_id"] for k in ("battle", "menu")]     # noqa: E731
+        self.assertEqual((uses(game, tent), uses(tables["item"], tent)), (["0", "11"], ["0", "0"]))
+        self.assertEqual((uses(game, potion), uses(tables["item"], potion)), (["1", "1"], ["1", "0"]))
+        ranges = lambda slot: [tables["item"][item(slot)][k] for k in ("renge_id", "battle_renge_id", "menu_renge_id")]     # noqa: E731
+        self.assertEqual((ranges(tent), ranges(potion)[2]), (["0", "0", "0"], "0"))
+        changed = {k for k in game.rows if any(game.rows[k][c] != tables["item"].rows[k][c] for c in ("battle_function_group_id",
+                                                                                                    "menu_function_group_id"))}
+        self.assertEqual({int(k) for k in changed}, {int(item(tent)), int(item(potion))})
+
     def test_an_unchanged_mod_has_no_tables(self):
         self.assertEqual(self.T.tables(self.van, self.van), [])
 

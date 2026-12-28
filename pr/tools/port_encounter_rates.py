@@ -209,9 +209,11 @@ def rules(van, mod, name, log=print, place_sets=None, *, battle_roll=None):
     places = place_sets_data(place_sets if place_sets is not None else PE.LAST_PLACE_SETS)
     if places:
         out["place_sets"] = places
+    if PE.LAST_EVENT_GROUPS:
+        out["event_groups"] = {str(p): ids for p, ids in sorted(PE.LAST_EVENT_GROUPS.items())}
     zc = Counter((b >> (2 * (3 - g))) & 3 for w in (1, 2) for b in out["world_zones"][str(w)] for g in range(4))
     log(f"encounter rates ({name}): roll {add}-{add + rng - 1}, world codes {dict(sorted(zc.items()))}, "
         f"{len(out['set_codes'])} PR sets not normal ({dict(Counter(out['set_codes'].values()))}), {len(out['map_codes'])} PR maps not normal, "
         f"party odds {out['party_odds']}, place sets: {sum(len(b) for z in (places or {}).get('world', {}).values() for b in z.values())} world zones, "
-        f"{len((places or {}).get('maps', {}))} maps")
+        f"{len((places or {}).get('maps', {}))} maps, event battles drawn: {len(PE.LAST_EVENT_GROUPS)}")
     return out

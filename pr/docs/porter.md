@@ -193,6 +193,108 @@ counts them as reviewed for every mod). A wrong placement found in one mod's por
 the mod's own tool, unless it only concerns that mod's rewritten turns (BNW's `TURN_OVERRIDES`).
 `tests/test_dialog_lint.py` covers the checks and the loader.
 
+## FF IV's maps (`tools/ff4_map_port.py`, 2026-12-27)
+
+`port_ff4`'s stage `port_rooms`, before the events (they find the port's rooms through `ff4_events.use_rooms`). Vanilla as a mod
+changes nothing (`tests/test_ff4_rooms.py`).
+
+1. **Where can one come to?** `ff4_ways.World` follows every exit, warp and step past an edge from the worlds and the events:
+   the maps in use, the cells walked there, and `ways(m)`, every way out with where it lands. A step back leads where one came
+   from (the SNES keeps a stack of maps): a map with several ways in at one spot gets a room for each (`copies`).
+2. **Which room?** `MapPort.plan`: the map's own PR room where the mod left it alone or changed some cells; a new PR map where it
+   redrew the map, where the remaster has no room for it (or only one shown in scenes, without walls), and where maps that share a
+   PR room no longer look alike.
+3. **Drawing.** `ff4_rooms.Learned` knows which stack of PR tiles the remaster drew for each vanilla cell; `build` draws a whole
+   map with it, `MapPort.patch` some cells of a room. Levels (a bridge over a river, a gallery) become the remaster's two walking
+   layers with their layer changes (`ff4_rooms.Levels`).
+4. **Walking it.** `MapPort.settle` walks each patched room as the game will and opens or shuts what differs from the SNES; where
+   that isn't enough the map is drawn anew. `python tools/ff4_map_check.py MOD.sfc NAME` walks a finished port's rooms from every
+   way in and tries every way out: no line it prints may be new to the mod.
+5. **What is in them.** Doors, arrival points, chests (monsters in them too), save points, floors that hurt, names, monsters met,
+   and what the remaster puts on such a tile (torches, doors that open, counters). People and events are the event step's.
+6. **Colors.** A map in another palette is graded (`room_colors.json`, the kit's `RoomColors`).
+7. **The worlds** (`tools/ff4_worlds.py`, first of all). The remaster's three worlds are the SNES's cell for cell, shifted. A
+   changed cell takes its picture, terrain and vehicles' rules from the remaster's cell with the same SNES tile among the likeliest
+   neighbours. A mod's land beyond the part the remaster has gives the map the SNES's whole size, going round (`loop_type`). A
+   tile whose rules changed gets the terrain with these rules, one of the game's or a spare number (`foot_information`,
+   `transportation_group`, `landing_group`). The map menu's pictures come from the game's own at run time: `world_pictures.json`
+   lists which cell looks like which (the kit's `WorldPictures`). The remaster's load scripts change the ground by its own story
+   flags (the mountains at Mist, Damcyan's ruin, the hole at Agart); the port's ask the same flags, and the event package answers
+   them with the SNES's switches (`native_flags`, `ff4_worlds.STORY`; `BOOK` does it for the bestiary's worlds). New crystal
+   spires on the moon are figures put together from the palace's own (`"pieces"` in `art.json`, the kit's `ArtNewGroups`).
+8. **The map menu** (`tools/ff4_map_menu.py`, after the rooms). Its places (`gps_point`) follow the mod's ways in from the worlds:
+   a place whose way is gone goes, a new way or place gets a point and a flag past the remaster's own. Chests count for the place
+   their room is in, shop signs come from what the events of a place's rooms sell. `map_menu.json` says which flag makes a place
+   known (the kit's `KnownPlaces`): the game sets it in a room's load script, which a mod's rooms don't have.
+9. **Music and magic.** `MapPort.moods`: a room's song, the sound of the place, and whether Teleport leads out or back a room.
+10. **Hidden passages** (`tools/ff4_passages.py`). The remaster marks a secret way and the roof over it (`hidden_passage.json`) and
+   lets the party be seen there. Rooms drawn anew and changed stretches get theirs from the tiles the remaster marked in its own.
+11. **One sheet a room.** The game draws a room from one tile sheet; `one_sheet.lower` puts a mixed room on one, last of all.
+
+The bestiary's map (`tools/ff4_habitats.py`, a stage of the monsters', last of all) takes its places from the same ways in and its
+points out on the worlds from the remaster's own, with one more for each stretch of land the mod built.
+
+## FF IV's people and scenes (`tools/ff4_people.py`, `tools/ff4_cinematics.py`, 2026-12-27)
+
+A mod's events run on the kit's event VM (`PrKit/Events`), and it owns every map: no person, line or story layer of the
+remaster's is left in a room.
+
+**People.** `ff4_people.clear` empties a room of the remaster's story (chests, doors, torches and moving tiles stay; a load script
+keeps only what marks the place as visited). `People.place` then puts in one object for each NPC of the SNES map, in each PR room
+the map is drawn as: its look by its sprite and palette (`ff4_sprites.py` finds the remaster's figure; a picture the remaster has
+none of comes from the mod's ROM through `art.json`), its facing, whether it turns to who talks to it, and its walk.
+
+- A wanderer gets its ground cell by cell (`added` rows' `Ground`): the cells one can walk to on the SNES from where it stands.
+- An NPC that looks like whoever is with the party (a row of friends) has a body for each; the story picks one as the room loads.
+- Attacks that only show something (effect 7E) are acts without a blow: `ff4_helpers.py` ties them to the remaster's own scenes, and
+  `helpers` of the battle rules says whom a mod shows in the last fight (`SnesHelpers`, `EffectLooks.Shown`).
+- A script names a party member by their number (`ff4_party`: Kain is 2, then 15); `ff4_ai.members` says who that is in the remaster, and
+  each of a person's numbers fits them. When the one it names isn't there, only that act is left out: an FD..FC chain goes on (03/BB89).
+- In the last fight nobody gets a command before the last helpers have come (03/A37B): `held` of the battle rules (`SnesHeld`).
+- Show switches (F4/F5) count at the next map load, as on the SNES (`npc_switches_at_load`).
+- The game loads a figure once, as whatever names it first: a thing's one picture (object type 5) or a person's movements. A room
+  whose story layers have one as a thing while one of the mod's people wears it never opens (field state `ChangeMap`, a black
+  screen, nothing in the log). `ff4_people.one_use` takes such layers out of the room's package.
+- An NPC on a cell that the remaster's room doesn't have (a second copy of a corridor, a row above the walls) is there but `off`.
+- `snesev people` in a test run compares the room with the package: who is there, where, with a picture ("faults 0"). `snesev loads`
+  lists what a room that doesn't open is waiting for.
+
+**Actors.** An action byte is a person (or the party, C0 on) and one of sixteen actions (`ff4_events.NPC_ACTIONS`, `PARTY_ACTIONS`).
+`SnesActorPlan` gathers what an event does until it has to wait and keeps the ROM's frames (an NPC's action by its pace, a party's
+step 16 frames, 8 after D7); `SnesActors` plays the plan through the SysCall `KIT:actors`. Poses are the remaster's animations by
+name (`ACTORS["poses"]`). Who was talked to looks the way they did before once their event is over (`talk_turns_back`).
+
+**Pictures.** The FD commands run code of the game's own: an airship's flight, a hole that opens, a town that burns. The remaster has
+scripts for nearly all of them, on maps of their own, with its story in them. `ff4_cinematics.Scenes` makes cuts of these (`PICTURES`
+says which): story flags, items, lines, songs and its party's figures are taken out, what a scene leaves on (a tremor, a sound that
+goes round) is ended. The package's row for the command names them, and `PrKit/Events/SnesEventScenes.cs` plays them:
+
+| Row key | What it says |
+|---|---|
+| `scenes` | `[{map, point, script, lands}]`, one after the other; no `map`: in the party's room; `lands`: the script leaves the party there; `{riding}` and `{y}` in a name: the vehicle, the party's row |
+| `lit` | the last one ends with the picture on |
+| `when`, `else` | the row holds while these story bits are so; else the other row |
+| `bits` | story bits written after it |
+| `ahead` | a warp that nobody sees before the next scene: its room is loaded when the event needs it |
+| `skip` | a scene before shows this command too |
+| `fight` | the command begins with this fight |
+| `ride`, `left` | the party comes with this vehicle; to where it left that world |
+| `view` | of a scene or of a warp with `ride`: 1 opens the map in the airships' view, so the party is in the air at once; without it the game shows the map's arrival point and the take-off first |
+
+The party's room is loaded again when the next command needs it, with everyone where the event had them. Commands that play in the
+party's room use effects of the remaster's that the port parks there out of sight (`Scenes.effects`). The ship's passages, which the
+remaster has no script for, are made from the event's own steps (`passages`).
+
+**Vehicles.** The remaster has a transportation for each state of an airship (with a hook, with a drill), the SNES one record.
+`vehicle_rows` says from which story bit on it is which (`PrKit/Events/VehicleRows.cs`), and an event's ops name the first. Where an
+FD command's code puts a vehicle is read from the ROM (`Scenes.vehicle_writes`); a chocobo waits where the party got down if the mod
+changed the code that has it leave (`stays`, `PrKit/Ff4/Vehicles.cs`). The whale's button and the tunnels at Agart start scripts of
+the port's that run the SNES's own events (`KIT:snesev_run`). The worlds' layers (the tunnels, the dwarves' tanks, the tower's glow,
+the ship at Fabul, the Enterprise down below) are loaded by story flags the package answers with the SNES's switches.
+
+Tests: `tests/test_ff4_people.py`, `test_ff4_cinematics.py`, `plugin/PrKit.Tests` (`PeopleChecks`, `ActorChecks`, `SceneChecks`); in the
+offline audit `tools/audit/snes_ff4.py` compares what each event leaves (party, vehicles, people, picture) with the SNES.
+
 ## Maps (`tools/mod_maps.py`, 2026-12-09)
 
 A `--rom X --name Y` port ends with the map step (`port.port_maps`, `profile.port_maps`; `--no-maps` skips it).
@@ -375,7 +477,7 @@ differs from vanilla. Element map rebuilds all 373 vanilla enemies exactly.
 
 PR re-zoned the world maps: areas 164-188 (WoB) / 264-297 (WoR) each use one
 `monster_set` (401-425 / 451-484) equal to one SNES pack; dungeons use
-`map.monster_set_id`; sets are 4 parties at 80/80/80/16. Sets are matched to
+`map.monster_set_id`; sets are 4 parties at 80/80/80/16 (up to 16: below). Sets are matched to
 vanilla packs by enemy line-ups (184/188). For each set: SNES places that used
 that pack (world zone/terrain slots 0x0F5400/0x0F5500, dungeon maps 0x0F5600
 with random battles on: map props 0x2D8F00 byte 5 bit 7) → the mod's pack at each
@@ -385,9 +487,11 @@ each place whose pack the set doesn't hold gets a set of its own (`make_place_se
 3001 up). World maps key it by (world, SNES zone, the cell's PR set), other maps by
 (PR map, set). `pr_map_places` pairs a PR map with its SNES maps by map name, using the
 surest pairing in `snes_pr_maps.json`. The rules carry them as `place_sets`, and the kit's
-`SnesEncounters` fights the place's own set in the drawn slot
-(`EncountTable.GetEncountData`). The shared set then holds the pack most of its places use,
-which matters only to a game without the kit's hook. Before 2026-12-10 that majority was all
+`SnesEncounters` fights the place's own set in the drawn slot (`EncountTable.GetEncountData`).
+The game asks that twice, on the step (to preload) and again where the battle starts, so a test
+compares the party the battle's AI starts with, not the one the step's log line names. The shared
+set then holds the pack most of its places use, which matters only to a game without the kit's hook.
+Before 2026-12-10 that majority was all
 every place got: BNW's Stray Cat packs, at 2 of the 6 places of vanilla's pack 5, lost a
 2-2 tie and were fought nowhere. Then, 54 of BNW's 394 places and 306 of RotDS's 619
 fought another pack. Twin packs: vanilla has identical packs at different places (the same
@@ -407,6 +511,13 @@ middle, 7-9 back; top/middle/bottom). Packs that are all empty formations are
 left alone, and places the mod gives such a pack (BNW's pack 0: its unused maps and terrains
 with no battles) aren't counted (2026-11-20: 15 sets had kept vanilla's monsters). A random battle's
 party odds are the mod's (C0/C258, C0/C3F1 thresholds; BNW 80/80/48/48) as the sets' weights.
+Sixteen battles (2026-12-27, `pack_draws`): a pack entry with bit 15 stands for its formation or one of the next three,
+each as likely (C2/310F takes the bit off and adds a random 0-3). Vanilla marks one pack (112; the PR's set 290 holds its
+sixteen battles) and a mod can mark any (BNW 9, a randomizer nearly all), so a set gets up to 16 parties, their weights in
+the mod's odds times 4 (times 12 where a next formation has no monster and can't come). `SnesEncounters` draws against the
+weights' sum. Until then such a place fought only the four formations named. A group an event names
+can carry the mark too (`event_groups`: {the party a scene starts: the parties it may be}); a mod whose groups do calls
+`SnesEncounters.PatchEventGroups`, which draws as the script starts the battle.
 Rates (tools/port_encounter_rates.py -> the mod's data -> the kit's PrKit/Ff6/SnesEncounters.cs, the SNES
 danger counter on the PR's steps): the rate tables C0/C29F and C0/C2BF, the battle roll (C0/C48C; BNW
 4 + random x 233 / 256), world codes per zone (CF/5800, CF/5840) and the cell's terrain group from its
@@ -1159,3 +1270,24 @@ the ROM (per game: FF V map_prop byte 5 = tile properties, LZ-packed `map_tile_p
 bits at `$1186`; layouts from bytes 12-14) instead of an emulator walk; (3) a room to copy: any room of the game (the
 tiles are hidden by a RoomBackdrops picture of the SNES map, or drawn from PR tiles by snes_rooms.Model where the
 SNES tileset has PR counterparts); (4) FF IV / FF VI porters call own_map the same way.
+
+## FF IV: a mod that reworked the whole game (`tools/ff4_rows.py`, 2026-12-27)
+
+`port_ff4.Port` writes what changed between vanilla's record and the mod's. A mod that gave the ids new meanings uses
+`ff4_rows.WholePort` instead: every record of the ROM is written whole onto its PR row.
+
+- **Where the tables are** (`tools/ff4_layout.py`): asked of the ROM's own code, table by table (the operand of the instruction that
+  reads it), never by a mod's address. Vanilla's old bytes stay in a moved table's old place, so a place that can't be proved stops the
+  port (`LayoutError`). `tools/snes_cpu.py` runs the ROM's own routines where a value is made by code (names, level tables).
+- **Whose row** (the mod's tables): `Is(row)` = the PR's own thing, `Like(row, name)` = a new row that looks like that one. What the
+  thing does comes from its record (`tools/ff4_effects.py`), and so does the second line of its description.
+- **Ids of new rows** are fixed: 1000 + the SNES id (attacks, items, shops, map battle sets, places), 1300 + slot for a monster in its
+  egg (when the PR has no row of it), 2000 + weapon for its cast, 1200/1400/1600/1800/2200 + attack for a list's own copy of an attack.
+- **For whoever builds rooms and events** (a `Port` after `run`): `content_of_item(item)`, `spell_row(attack)`, `monster_row(slot)`,
+  party = formation + 1 (a chest's formation: `mod.chests()`, 1C0 + n, on maps from 256 up 1E0 + n), `map_battles(m)` (map.csv's random battle
+  columns), `map_names(m)` (map.csv's title and area). The port's folder has the same as `snes_ids.json`, and `snes_battles.json` for
+  what no PR column says (who hides, fights that play themselves, a map's background).
+- **Text** (`tools/ff4_text.py`, `ff4_places.py`): lines in the PR's pages and name tags, words joined that the SNES window cut,
+  battle messages, map titles and areas, the credits' head. The PR's own places, people and things get the PR's names by the mod's table
+  (`phrases`); a name nobody spelled out is reported.
+- **Tests**: `tests/test_ff4_rows.py`, `test_ff4_text.py`; a mod's own test reads each row back and compares it with the ROM.

@@ -46,7 +46,9 @@ except ImportError:   # the kit repository alone has none (its tools are already
 import prdata as P  # noqa: E402
 import snes_maps as SM  # noqa: E402
 
-LAYERS = ("BottomLayer", "GroundLayer", "UpperLayer", "CeilLayer")
+LAYERS = ("BottomLayer", "GroundLayer", "UpperLayer", "CeilLayer")      # (a game with others sets its own: ff4_maps.use_ff4)
+WATER = ()          # those of them the remaster keeps in a map's WaterGroup: masks its water shader draws by
+WATER_LOOK = ((0, 0, 0), (190, 220, 255), (20, 60, 130))      # picture()'s stand-in for the shader: shore, falls, water
 RES = "Assets/GameAssets/Serial/Res/Map"
 MASTER = "Assets/GameAssets/Serial/Data/Master"
 FLIPS = 0xE0000000   # Tiled's flip bits on a gid
@@ -132,7 +134,7 @@ def variants():
     if _variants is None:
         import pr_images
         import vcache
-        game = os.path.isdir(P.VANILLA) and os.path.isdir(os.path.join(GAME, pr_images.BUNDLES))
+        game = os.path.isdir(P.VANILLA) and pr_images.bundle_folder(GAME)
         import keep
         doc = {} if not game else keep.apart("atlas_variants", vcache.stamp(), "snes_rooms", "_find_variants") \
             if keep.on() else vcache.cached("atlas_variants_v2", _find_variants)
@@ -980,6 +982,7 @@ class Model:
         """The upper layers' tiles most vanilla cells with BG2 tile b have, whatever their BG1 (a table, a column)."""
         if (b, ok) not in self._overs:
             void, seen, count = set(self.every.void()), collections.defaultdict(set), collections.Counter()
+            under = LAYERS.index("UpperLayer")
             for i, (key, t) in enumerate(self.tiers):
                 if key[0] == "bg1" or not hasattr(t, "pair"):
                     continue
@@ -989,7 +992,7 @@ class Model:
                         t._by_bg2[b2].append(a2)
                 for a2 in t._by_bg2.get(b, ()):
                     for st, n in (t._get("pair", (a2, b), self.exclude.get(key)) or {}).items():
-                        over = (0, 0) + st[2:]
+                        over = (0,) * under + st[under:]
                         if any(over) and not void.intersection(over) and ok(over):
                             seen[over].add(a2)
                             count[over] += n
@@ -1006,10 +1009,12 @@ class Model:
     def _known(self, a, b, around, shape, vis, ok):
         """The rules that know the cell; one that knows its BG1 tile alone takes what BG2 has over it from other cells."""
         s, how = self._ruled(a, b, around, shape, vis, ok)
-        if s is not None and how < 30 and how % 3 == 2 and b is not None and self.look and not any(s[2:]) and self._beside(a, b):
+        under = LAYERS.index("UpperLayer")
+        if s is not None and how < 30 and how % 3 == 2 and b is not None and self.look and not any(s[under:]) \
+                and self._beside(a, b):
             over = self._over(b, self.ok) or self._over(b, self.twins_ok)
             if over:
-                s = s[:2] + over[2:]
+                s = s[:under] + over[under:]
         return s, how
 
     def _ruled(self, a, b, around, shape, vis, ok):
@@ -1592,9 +1597,40 @@ def _register(out, group, name, map_id, script_id, like, sc, map_row, extras=(),
     return assets
 
 
-def add_layers(tm, wanted):
+def water_group(tm):
+    """A map's WaterGroup (its shader's settings and an empty layer of each kind), or None."""
+    group = next((copy.deepcopy(lay) for lay in tm["layers"] if lay.get("name") == "WaterGroup"), None)
+    for lay in group["layers"] if group else ():
+        lay["data"] = [0] * len(lay["data"])
+    return group
+
+
+def add_layer(tm, name, water=None):
+    """The tile layer `name` a map doesn't have, empty: beside its others, or for one of WATER in its WaterGroup (`water`,
+    another map's water_group(), where it has none). Returns it, or None where the map has no place for it."""
+    home = next((lay for lay in tm["layers"] if lay.get("type") == "group" and lay.get("layers")
+                 and (lay.get("name") == "WaterGroup") == (name in WATER)), None)
+    proto = next((lay for lay in home["layers"] if lay.get("type") == "tilelayer"), None) if home else None
+    if name in WATER and home is None and water:
+        home = copy.deepcopy(water)
+        proto = next(lay for lay in home["layers"] if lay.get("type") == "tilelayer")
+        home["layers"], home["id"] = [], tm.get("nextlayerid", 100)
+        tm["nextlayerid"] = home["id"] + 1
+        at = next((i for i, lay in enumerate(tm["layers"]) if lay.get("name") == "TileGroup"), len(tm["layers"]) - 1)
+        tm["layers"].insert(at + 1, home)
+    if proto is None:
+        return None
+    new = _tilelayer(proto, [[0] * tm["width"] for _ in range(tm["height"])])
+    new["name"], new["id"] = name, tm.get("nextlayerid", 100)
+    tm["nextlayerid"] = new["id"] + 1
+    home["layers"].append(new)
+    home["layers"].sort(key=lambda lay: LAYERS.index(lay["name"]) if lay["name"] in LAYERS else 9)
+    return new
+
+
+def add_layers(tm, wanted, water=None):
     """The tile layers a room draws on ({name: its rows of gids}), added to a PR tilemap where it has none by that name:
-    many of the game's maps leave out a layer they don't use (a cave without a CeilLayer...)."""
+    many of the game's maps leave out a layer they don't use (a cave without a CeilLayer...). water: add_layer's."""
     have = set()
 
     def names(ls):
@@ -1603,15 +1639,58 @@ def add_layers(tm, wanted):
                 have.add(lay["name"])
             names(lay.get("layers", []))
     names(tm["layers"])
-    group_layer = next((lay for lay in tm["layers"] if lay.get("type") == "group" and lay.get("layers")), None)
     for n in LAYERS:
-        if n in wanted and n not in have and group_layer:
-            proto = next(lay for lay in group_layer["layers"] if lay.get("type") == "tilelayer")
-            new = _tilelayer(proto, wanted[n])
-            new["name"], new["id"] = n, tm.get("nextlayerid", 100)
-            tm["nextlayerid"] = new["id"] + 1
-            group_layer["layers"].append(new)
-            group_layer["layers"].sort(key=lambda lay: LAYERS.index(lay["name"]) if lay["name"] in LAYERS else 9)
+        if n in wanted and n not in have:
+            new = add_layer(tm, n, water)
+            if new:
+                new["data"] = [v for r in wanted[n] for v in r]
+
+
+def drawn_map(tm, room, tilesets=None, far=None, water=None):
+    """A PR map's tilemap document made into `room`'s: its size, layers and tilesets. far: the far and near pictures
+    (imagelayers) to have in place of its own; water: the water_group() its water is drawn like."""
+    if far is not None:
+        tm["layers"] = [lay for lay in far if lay["name"].startswith("Far")] + \
+            [lay for lay in tm["layers"] if lay.get("type") != "imagelayer"] + \
+            [lay for lay in far if not lay["name"].startswith("Far")]
+    tm["width"], tm["height"] = room.width, room.height
+    if water:
+        tm["layers"] = [lay for lay in tm["layers"] if lay.get("name") != "WaterGroup"]
+    layers = room.layers
+    if any(r for rows in room.layers.values() for row in rows for r in row if isinstance(r, tuple)):
+        tilesets, layers = room_tilesets(room)
+    if tilesets:
+        tm["tilesets"] = tilesets
+
+    def redo(ls):
+        for lay in ls:
+            if lay.get("type") == "tilelayer":
+                lay.update(_tilelayer(lay, layers.get(lay["name"]) or [[0] * room.width for _ in range(room.height)]))
+            redo(lay.get("layers", []))
+    redo(tm["layers"])
+    add_layers(tm, {n: layers[n] for n in LAYERS if any(any(r) for r in layers.get(n, []))}, water)
+    if not any(any(r) for rows in layers.values() for r in rows):
+        bare(tm["layers"])
+    return tm
+
+
+def bare(layers):
+    """A room without a tile has no tile layers, as the remaster's own black rooms (FF IV's Map_40003): with layers of
+    nothing but zeros the game never gets out of loading it."""
+    layers[:] = [lay for lay in layers if lay.get("type") != "tilelayer"]
+    for lay in layers:
+        bare(lay.get("layers", []))
+
+
+def walled(coll, room):
+    """A PR map's collision document with `room`'s cells."""
+    def redo(ls):
+        for lay in ls:
+            if lay.get("type") == "tilelayer":
+                lay.update(_tilelayer(lay, room.collision))
+            redo(lay.get("layers", []))
+    redo(coll["layers"])
+    return coll
 
 
 def write_map(out, group, name, map_id, script_id, like, room, objects, tilesets=None, map_row=None,
@@ -1628,29 +1707,10 @@ def write_map(out, group, name, map_id, script_id, like, room, objects, tilesets
         tm = json.load(f)
     if not keep_backdrop:
         tm["layers"] = [layer for layer in tm["layers"] if layer.get("type") != "imagelayer"]
-    tm["width"], tm["height"] = room.width, room.height
-    layers = room.layers
-    if any(r for rows in room.layers.values() for row in rows for r in row if isinstance(r, tuple)):
-        tilesets, layers = room_tilesets(room)
-    if tilesets:
-        tm["tilesets"] = tilesets
-
-    def redo(ls):
-        for lay in ls:
-            if lay.get("type") == "tilelayer":
-                lay.update(_tilelayer(lay, layers.get(lay["name"]) or [[0] * room.width for _ in range(room.height)]))
-            redo(lay.get("layers", []))
-    redo(tm["layers"])
-    add_layers(tm, {n: layers[n] for n in LAYERS if any(any(r) for r in layers.get(n, []))})
+    drawn_map(tm, room, tilesets)
     with open(os.path.join(src, "collision.json"), encoding="utf-8") as f:
         coll = json.load(f)
-
-    def redo_coll(ls):
-        for lay in ls:
-            if lay.get("type") == "tilelayer":
-                lay.update(_tilelayer(lay, room.collision))
-            redo_coll(lay.get("layers", []))
-    redo_coll(coll["layers"])
+    walled(coll, room)
     with open(os.path.join(src, "entity_default.json"), encoding="utf-8") as f:
         ent = json.load(f)
     ent["width"], ent["height"] = room.width, room.height
@@ -1735,7 +1795,7 @@ def clone_map(out, src_pr, name, map_id, script_id, objects, map_row=None, patch
     os.makedirs(dest, exist_ok=True)
     for fname, doc in (("tilemap.json", tm), ("collision.json", coll), ("entity_default.json", ent)):
         with open(os.path.join(dest, fname), "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False)
+            f.write(json.dumps(doc, ensure_ascii=False))          # json.dump writes the same six times slower
     extras = [x for x in ROOM_EXTRAS if os.path.exists(os.path.join(src, x + ".json"))]
     return _register(out, group, name, map_id, script_id, src_pr, _map_script(src, src_pr, name), map_row, extras, rows)
 
@@ -1751,17 +1811,19 @@ def with_atlases(tilesets, patch, group):
     return out
 
 
-def _put_patch(tm, coll, patch, group=None, level="GroundObject"):
+def _put_patch(tm, coll, patch, group=None, level="GroundObject", water=None):
     """Cells of a PR tilemap and its collision redrawn: {(x, y): (refs stack, collision)}. An atlas of the map's
     group the map didn't use joins its "tilesets"; a ref on any other keeps the map's tile on that layer. A layer the
     map left out is added when the patch draws on it.
     A room the game made for a scene alone has no collision layer: a patch that opens floor there gives it one, all
-    wall but for the patch, on the level its doors and arrivals are on (`level`: object_layer)."""
+    wall but for the patch, on the level its doors and arrivals are on (`level`: object_layer). water: the
+    water_group() that new water in a map without any is drawn like."""
     tm["tilesets"] = with_atlases(tm["tilesets"], patch, group)
     first = {atlas_of(ts): ts["firstgid"] for ts in tm["tilesets"]}
     W = tm["width"]
     empty = [[0] * W for _ in range(tm["height"])]
-    add_layers(tm, {n: empty for i, n in enumerate(LAYERS) if any(refs[i] and refs[i][0] in first for refs, _ in patch.values())})
+    add_layers(tm, {n: empty for i, n in enumerate(LAYERS) if any(refs[i] and refs[i][0] in first for refs, _ in patch.values())},
+               water)
 
     def put(ls):
         for lay in ls:
@@ -1788,7 +1850,7 @@ def _put_patch(tm, coll, patch, group=None, level="GroundObject"):
     put_coll(coll["layers"])
 
 
-def patch_map(out, pr, patch, keys_name="mod_maps"):
+def patch_map(out, pr, patch, keys_name="mod_maps", water=None):
     """Vanilla PR map `pr` kept under its own name and id, with cells redrawn in place
     ({(x, y): (refs stack, collision)}, as clone_map's patch): its tilemap and collision written
     under out/<group>/ at the vanilla path and named in keys/<keys_name>.json. A cell on a layer
@@ -1802,7 +1864,7 @@ def patch_map(out, pr, patch, keys_name="mod_maps"):
         here = os.path.join(dest, fname)    # a step's earlier edit of the same file is the one to change
         with open(here if os.path.exists(here) else os.path.join(src, fname), encoding="utf-8") as f:
             docs[fname] = json.load(f)
-    _put_patch(docs["tilemap.json"], docs["collision.json"], patch, group, object_layer(src))
+    _put_patch(docs["tilemap.json"], docs["collision.json"], patch, group, object_layer(src), water)
     os.makedirs(dest, exist_ok=True)
     for fname, doc in docs.items():
         with open(os.path.join(dest, fname), "w", encoding="utf-8") as f:
@@ -1873,12 +1935,12 @@ def _atlas_tiles(texture):
                 yield y * (w // 16) + x, np.dstack([px[..., :3] * (px[..., 3:] / 255), px[..., 3]]).reshape(256, 4).astype(np.float32)
 
 
-def group_atlas(group, name, game=GAME):
+def group_atlas(group, name, game=None):
     """An atlas texture (w, h, rgba) as a map group has it: "tileset" is another image in each of 12 groups."""
     import pr_images
     if group not in _group_atlases:
         try:
-            _group_atlases[group] = pr_images.textures(pr_images.bundle_for(game, group))
+            _group_atlases[group] = pr_images.textures(pr_images.bundle_for(game or GAME, group))
         except FileNotFoundError:
             _group_atlases[group] = {}
     return _group_atlases[group].get(name) or atlas(name, game)
@@ -1898,13 +1960,13 @@ def _packages():
     return out
 
 
-def atlas(name, game=GAME):
+def atlas(name, game=None):
     """An atlas texture (w, h, rgba) from the game's map bundles (read only)."""
     if name not in _atlas:
         import pr_images
         for g in [group for group, text in _packages() if f'"{name}"' in text]:
             try:
-                tex = pr_images.textures(pr_images.bundle_for(game, g))
+                tex = pr_images.textures(pr_images.bundle_for(game or GAME, g))
             except FileNotFoundError:
                 continue
             for k, v in tex.items():
@@ -1939,10 +2001,19 @@ def picture(cells, group=None):
                     t = t[::-1]
                 tiles[ref] = t
         return tiles[ref]
+    shaded = {}
+
+    def water(ref):
+        """A tile of a water layer: its mask's red, green and blue as the shore, the falls and the water."""
+        if ref not in shaded:
+            t = tile(ref)
+            shaded[ref] = t if t is None else np.concatenate(
+                [(t[..., :3] / 255) @ np.array(WATER_LOOK, np.float32), t[..., 3:]], 2)
+        return shaded[ref]
     for y in range(h):
         for x in range(w):
-            for ref in cells[y][x]:
-                t = tile(ref) if ref else None
+            for i, ref in enumerate(cells[y][x]):
+                t = (water if WATER and LAYERS[i] in WATER else tile)(ref) if ref else None
                 if t is None:
                     continue
                 al = t[..., 3:4] / 255

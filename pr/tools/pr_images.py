@@ -10,18 +10,25 @@ flags, width, height, complete image size, format (4 = RGBA32), ..., the image b
 length and the bytes) or, when that length is 0, in the bundle's .resS file (m_StreamData: offset,
 size, path). Rows are stored bottom-up; returned top-down (as a PNG has them).
 """
+import functools
 import glob
 import os
 import struct
 
 import pr_bundle
 
-BUNDLES = os.path.join("FINAL FANTASY VI_Data", "StreamingAssets", "aa", "StandaloneWindows64")
+BUNDLES = os.path.join("FINAL FANTASY *_Data", "StreamingAssets", "aa", "StandaloneWindows64")
 RGBA32, RGB24 = 4, 3
 
 
+def bundle_folder(game_dir):
+    """The folder of a game's bundles (BUNDLES is a pattern: each game names its data folder), or None."""
+    return next(iter(glob.glob(os.path.join(glob.escape(game_dir), BUNDLES))), None) if game_dir else None
+
+
+@functools.lru_cache(maxsize=None)
 def bundle_for(game_dir, group):
-    hits = glob.glob(os.path.join(game_dir, BUNDLES, f"{group}_assets_all_*.bundle"))
+    hits = glob.glob(os.path.join(glob.escape(game_dir), BUNDLES, f"{group}_assets_all_*.bundle"))
     if not hits:
         raise FileNotFoundError(f"no bundle for {group} in {game_dir}")
     return hits[0]

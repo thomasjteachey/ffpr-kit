@@ -802,6 +802,8 @@ class WaysTest(unittest.TestCase):
         self.assertIsNone(land(40, 4))                         # no room draws it
         self.assertEqual(land(67, 5, size=(64, 64)), [50, 7, 7])        # a map of its own wraps
         self.assertEqual(added[50, "A"][3][1:3], (4, 5))
+        self.assertEqual(land(11, 12, closed=True), [50, 8, 7])         # nobody walks there on the SNES either: that very cell
+        self.assertEqual(added[50, "A"][4][1:3], (12, 12))
 
 
 class RoomHostsTest(unittest.TestCase):
@@ -1205,7 +1207,7 @@ class OwnedMapsTest(unittest.TestCase):
                                           ["tile", 5, 3, 100, -1, -1, 4], ["tile", 5, 5, 100, -1, -1, 5], ["npc", 5, 5, 100, -1, -1, 6]]}
         maps = {"30": {"rooms": [room]}, "31": {"rooms": [{"id": 51}]}}
         self.assertEqual(EV.NS.doors(Rom, maps, {30}), 3)
-        self.assertEqual(room["doors"], {"1": [[], ["sc_1", 51, 2, 5, 4]], "2": [[[1, 182, 1]], None], "3": [[], ["", 51, 1, 9, 4]]})
+        self.assertEqual(room["scripted_doors"], {"1": [[], ["sc_1", 51, 2, 5, 4]], "2": [[[1, 182, 1]], None], "3": [[], ["", 51, 1, 9, 4]]})
 
     def test_a_bosss_own_object_goes_with_the_cell_in_front_of_it(self):
         import snes_event_common as C

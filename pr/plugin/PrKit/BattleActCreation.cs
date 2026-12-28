@@ -8,20 +8,21 @@ namespace PrKit
 {
     public static class BattleActCreation
     {
-        const string ServiceKey = "pr.ff6.act-creation.v1";
+        // one prefix a process, whichever plugin came first: the key names the game (FF VI's is known to older kits)
+        static string ServiceKey => $"pr.ff{(int)Game.Current}.act-creation.v1";
         static Action<BattleActData>[] observers = Array.Empty<Action<BattleActData>>();
 
         // Observe the incoming act after normal-priority prefixes and before the provider builds it.
         public static bool Observe(Harmony harmony, Action<BattleActData> observer)
         {
             if (observer == null) throw new ArgumentNullException(nameof(observer));
-            if (!Game.Is(PrGame.FF6)) return false;
+            if (Game.Current is not (PrGame.FF4 or PrGame.FF5 or PrGame.FF6)) return false;
             var domain = AppDomain.CurrentDomain;
             lock (domain)
             {
                 if (domain.GetData(ServiceKey) is not Action<Action<BattleActData>> subscribe)
                 {
-                    var provider = Hooks.TypeByName("Serial.FF6.Calc.FunctionProvider");
+                    var provider = Hooks.TypeByName($"Serial.FF{(int)Game.Current}.Calc.FunctionProvider");
                     var method = provider == null ? null : AccessTools.DeclaredMethod(provider, "CreateActFunction", new[] { typeof(BattleActData) });
                     if (method != null && (Hooks.ShortNativeCode(method) ?? Hooks.SharedWith(method, out _)) is string reason)
                     {

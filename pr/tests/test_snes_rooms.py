@@ -192,6 +192,21 @@ class TilePlan(unittest.TestCase):
         self.assertEqual([(lay["name"], lay["id"], lay["data"]) for lay in tm["layers"][0]["layers"]],
                          [("BottomLayer", 7, [0, 3, 0, 0]), ("GroundLayer", 3, [5, 0, 5, 5])])
 
+    def test_a_room_without_a_tile_has_no_layers(self):
+        """As the remaster's black rooms: the game never finishes loading layers of nothing but zeros."""
+        import types
+
+        def drawn(ground):
+            layers = [{"id": n, "name": name, "type": "tilelayer", "width": 1, "height": 1, "data": [5]}
+                      for n, name in ((2, "BottomLayer"), (3, "GroundLayer"))]
+            tm = {"tilesets": [{"name": "a", "firstgid": 1, "tilecount": 9}], "width": 1, "height": 1, "nextlayerid": 7,
+                  "layers": [{"id": 1, "name": "TileGroup", "type": "group", "layers": layers}]}
+            room = types.SimpleNamespace(width=2, height=1, layers={"BottomLayer": [[0, 0]], "GroundLayer": [ground]})
+            group, = self.R.drawn_map(tm, room)["layers"]
+            return {lay["name"]: lay["data"] for lay in group["layers"]}
+        self.assertEqual(drawn([0, 0]), {})
+        self.assertEqual(drawn([0, 4]), {"BottomLayer": [0, 0], "GroundLayer": [0, 4]})
+
 
 class AtlasVariants(unittest.TestCase):
     """One atlas name can be another image in each map group: a tile learned there never stands for this group's."""

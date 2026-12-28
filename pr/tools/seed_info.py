@@ -118,7 +118,7 @@ def reroll_box(rom, pack, pools, key, good=None, seed_dir=None):
     return random.Random(key).choice(good[tier]) if good[tier] else None
 
 
-def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=False, pools=None):
+def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=False, pools=None, files=None):
     """The chests' battles a live seed leaves to the plugin: {"boxes": the SNES monster boxes' PR
     scripts (the port decides their battles: port_chests.box_scripts), "monster_chests": {PR chest
     flag: the PR party it fights} for chests the seed made monster boxes (the plugin empties the
@@ -134,7 +134,10 @@ def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=Fal
     its box_pools): a box whose pack is blank (blank_formation: no monster, or only the PR's nameless event
     dummies; its pool holds its "Empty" packs) fights another pack of the same tier (reroll_box), picked by the
     seed's bytes and the chest's flag, logged (the coordinator's rule, 2026-11-21: match the SNES where the fight
-    is real, reroll where it isn't)."""
+    is real, reroll where it isn't).
+    files: the seed's list of the game files it changes. With it a box in one of the PR's scripted chests (the SNES's
+    empty ones, two pick-ups: port_chests.empty_chests) fights from the chest's own script, which joins the list and
+    "boxes"; without it such a box is only logged (nothing starts it: the plugin acts where a chest opens)."""
     import port_chests as PC
     van_rom, seed_rom = S.Rom(van_path), S.Rom(rom_path)
     vc, sc = PC.snes_chests(van_rom), PC.snes_chests(seed_rom)
@@ -146,13 +149,26 @@ def monster_chests(van_path, rom_path, seed_dir=None, log=None, make_missing=Fal
     out = {"boxes": PC.box_scripts(flags, vc)}
     log = log or (lambda m: None)
     if new_boxes:
-        packs, maps = {}, {}
+        packs, maps, scripted = {}, {}, {}
         for k, c in new_boxes.items():
-            for e in flags.get(k, []):
+            beside = PC.MERGED.get(k)              # the PR's one pick-up for two chests: a box in either is there
+            for e in flags.get(k, []) or (flags.get(beside, []) if beside not in new_boxes else []):
                 if not e["script"]:
                     flag = str(split.get((e["file"], e["obj"]), e["flag"]))
                     packs[flag], maps[flag] = c["contents"], os.path.basename(os.path.dirname(e["file"]))
+                    if e.get("empty"):
+                        scripted.setdefault(flag, []).append(e["empty"].replace("\\", "/"))
         out["monster_chests"] = box_parties(van_rom, seed_rom, packs, maps, seed_dir, log, make_missing, pools)
+        if files is not None and seed_dir:
+            for flag, rels in scripted.items():
+                for rel in sorted(rels):
+                    out["boxes"].append(PC.box_in_script(rel, out["monster_chests"][flag], os.path.join(seed_dir, "files")))
+                    if rel not in files:
+                        files.append(rel)
+            out["boxes"] = sorted(set(out["boxes"]))
+        if scripted:
+            log(f"monster chests: {len(scripted)} in scripted chests ({', '.join(sorted(scripted, key=int))})"
+                + ("" if files is not None and seed_dir else ": no battle there"))
     return out
 
 

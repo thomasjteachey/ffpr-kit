@@ -23,7 +23,13 @@ namespace PrKit
             Ff5.OneEachJobs.Start(Harmony);
             Ff5.AirshipForms.Enable(Harmony);
             Ff5.WeaponRules.Start(Harmony);
+            Ff5.SnesRulesFf5.Start(Harmony);
+#if FF5_BUILD
+            Ff5.HarnessCalc.Register(Harmony);
+#endif
         }
+
+        partial void RegisterGameAi() => Ff5.SnesAiFf5.Register();
 
         partial void RegisterGameRewards() => PortRewards.Install = Ff5.BattleRewards.Apply;
     }

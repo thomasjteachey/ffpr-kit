@@ -34,6 +34,15 @@ class World(unittest.TestCase):
         self.assertEqual(doc["layers"][1]["layers"][0]["data"][:4], [False, False, True, True])
         self.assertEqual(doc["layers"][2]["data"], [1, 2, 3])
 
+    def test_changed_ground_has_the_fights_of_its_kind_in_the_same_zone(self):
+        looks = [(b"", kind << 8 | (0x10 if kind == 7 else 0)) for kind in range(8)]        # tile n: battle background n
+        van, areas = bytearray(W.SIZE ** 2), [0] * W.SIZE ** 2
+        van[0:4], areas[0:4] = [1, 1, 2, 7], [11, 11, 22, 0]
+        mod = bytearray(van)
+        mod[0], mod[2], mod[3], mod[4], mod[5], mod[40] = 2, 1, 1, 7, 3, 1
+        # (sea, 7: nobody walks there; ground 3: none in the zone; cell 40: the next zone has none of ground 1)
+        self.assertEqual(W.fights(bytes(van), looks, bytes(mod), looks, areas), {0: 22, 2: 11, 3: 11})
+
     @unittest.skipUnless(os.path.exists(P.VANILLA_ROM), "no ROM")
     def test_the_untouched_game_changes_nothing(self):
         with open(P.VANILLA_ROM, "rb") as f:

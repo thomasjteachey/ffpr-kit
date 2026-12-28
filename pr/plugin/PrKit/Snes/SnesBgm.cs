@@ -274,11 +274,12 @@ namespace PrKit.Snes
             catch (Exception e) { Hooks.WarnOnce("snes-bgm-play", e); return true; }
         }
 
-        public static void Play_Postfix(AudioManager __instance, AudioType __0, int __2, int __result, bool __state)
+        public static void Play_Postfix(AudioManager __instance, AudioType __0, int __2, float __3, int __result, bool __state)
         {
             if (__state || __0 != AudioType.BGM || __2 < 0 || __2 > 1) return;
-            chans.Chans[__2].Serial = __result;
-            if (chans.Ours(__2)) MuteNow(__instance, __2);
+            if (chans.Chans[__2].FinishPlay(__result))
+                SetInstanceVolume(__instance, __2, 1f, __3);
+            else if (chans.Ours(__2)) MuteNow(__instance, __2);
         }
 
         public static void StopCh_Prefix(AudioManager __instance, StaticChannelController __0, int __1, float __2)
@@ -344,13 +345,17 @@ namespace PrKit.Snes
         public static void ResumeDriver_Prefix() { if (Player != null) Player.Paused = false; }
 
         // --- the game's instances of songs the player plays: silent ---------------------------------
-        static void MuteNow(AudioManager m, int ch)
+        static void MuteNow(AudioManager m, int ch) => SetInstanceVolume(m, ch, 0f, 0f);
+
+        static void SetInstanceVolume(AudioManager m, int ch, float volume, float fade)
         {
             try
             {
                 var inst = m?.bgmChannel?.channels?[ch];
                 if (inst == null || inst.serial != chans.Chans[ch].Serial) return;
-                inst.SetVolume(0f, 0f);
+                inst.SetVolume(volume, fade);
+                if (volume == 0f) chans.Chans[ch].MutedSerial = inst.serial;
+                else Note($"ch{ch} restored the game's volume on reused instance {inst.serial}");
             }
             catch (Exception e) { Hooks.WarnOnce("snes-bgm-mute", e); }
         }

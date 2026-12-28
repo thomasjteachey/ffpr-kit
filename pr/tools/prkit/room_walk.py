@@ -85,9 +85,10 @@ class Room:
             return _ALL
         return _ALL - BLOCKED.get(self.collision(layer, x, y), _ALL)
 
-    def reach(self, starts, opened=()):
-        """{(layer, x, y)}: the cells one can walk to from `starts`, cells of the same form."""
-        seen, todo = set(), []
+    def reach(self, starts, opened=(), shut=()):
+        """{(layer, x, y)}: the cells one can walk to from `starts`, cells of the same form. shut: cells (x, y) nobody walks
+        through (a chest stands there, a door takes one away)."""
+        seen, todo, shut = set(), [], set(shut)
         for n, x, y in starts:
             for q in self.free(n, x, y, opened):
                 todo.append((n, 2 * x + q[0], 2 * y + q[1]))
@@ -96,7 +97,7 @@ class Room:
             n, qx, qy = todo.pop()
             for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 c = (n, qx + a, qy + b)
-                if c not in seen and (c[1] & 1, c[2] & 1) in self.free(n, c[1] >> 1, c[2] >> 1, opened):
+                if c not in seen and (c[1] >> 1, c[2] >> 1) not in shut and (c[1] & 1, c[2] & 1) in self.free(n, c[1] >> 1, c[2] >> 1, opened):
                     seen.add(c)
                     todo.append(c)
                 # a layer change happens on touch: its cell may be a wall on either layer, and one walks out of it

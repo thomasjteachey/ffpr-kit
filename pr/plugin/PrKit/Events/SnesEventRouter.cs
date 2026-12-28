@@ -55,6 +55,7 @@ namespace PrKit.Events
         public static void Enable(Harmony h)
         {
             On = true;
+            SnesPeople.Enable(h);
             if (patched) return;
             patched = true;
             foreach (var (name, what) in new[] { ("RequestEntityAction", "talk"), ("ReuqestAction", "step") })
@@ -90,6 +91,8 @@ namespace PrKit.Events
         // the room visit and the party's cell when the event that runs now began (SnesEventRunner.Run)
         static (int Revision, (int X, int Y)? Cell) began;
         internal static void Began() => began = (FieldMaps.Active?.Revision ?? -1, SnesEventRunner.PlayerCell());
+        static bool byStep;     // a step trigger started the event that runs (or ran last)
+        static (int Revision, int Entity, int Facing)? talked;   // who the event that runs was started by talking to, and how they looked
 
         // An event ended and the party stands on a step trigger whose case list names an event now: that one goes on
         // with the scene, without a step. A warp put it there (landing; every game: the Fork Tower's, where each half of
@@ -102,8 +105,14 @@ namespace PrKit.Events
         // whose trigger is the next jump; the remaster has objects for the first and the last stone only, so the SNES
         // map's own cells count there). ran: the event that ended (0: not known). No event twice from one cell in such a
         // chain, and none twice at all but by such a walk.
-        public static void EventDone((int SnesMap, int X, int Y, (int X, int Y) Cell)? landing, int ran)
+        // goesOn is false after a failure or when a native script continues the scene.
+        public static void EventDone((int SnesMap, int X, int Y, (int X, int Y) Cell)? landing, int ran, bool goesOn)
         {
+            bool stepped = byStep;
+            byStep = false;
+            if (talked is { } who && who.Revision == FieldMaps.Active?.Revision) SnesActors.LookBack(who.Entity, who.Facing);
+            talked = null;
+            if (!goesOn || stepped && SnesEventRunner.Dialect.TriggerRearms) { landed.Clear(); return; }
             try
             {
                 var cell = SnesEventRunner.PlayerCell();
@@ -115,6 +124,7 @@ namespace PrKit.Events
                 Routed++;
                 LastRoute = $"map {MapScripts.MapId}: {(under.Landed ? "landed" : "still")} on ({under.X},{under.Y}) -> SNES map {under.Here.SnesMap} event {under.Entry:X6}";
                 Kit.Info("[snesev] route " + LastRoute);
+                byStep = true;
                 SnesEventRunner.Run(under.Entry, under.Here.SnesMap, under.Here.Pr);
             }
             catch (Exception e) { Hooks.WarnOnce("snesev-landing", e); }
@@ -220,6 +230,7 @@ namespace PrKit.Events
                 WaitToShow(here.Value.Pr, here.Value.Pr.Triggers.Find(t => t.Kind == "tile" && t.X == x && t.Y == y && !t.Pass)?.EntityId ?? -1, ev);
                 LastRoute = $"map {MapScripts.MapId}: {how} on ({x},{y}) -> SNES map {here.Value.SnesMap} event {entry:X6}";
                 Kit.Info("[snesev] route " + LastRoute);
+                byStep = true;
                 SnesEventRunner.Run(entry, here.Value.SnesMap, here.Value.Pr);
                 return true;
             }
@@ -281,16 +292,20 @@ namespace PrKit.Events
             return c != null && SnesEventRunner.Package.Owned.Contains(c.Value.SnesMap) ? c : null;
         }
 
+        // a scene of the remaster's plays on a map of its own: the map stands for no SNES map meanwhile (SnesEventScenes.cs)
+        internal static bool Offstage;
+
         // the SNES map the room on the field stands for (owned or not), chosen once per room visit
         public static (int SnesMap, SnesEventPackage.Room Room, SnesEventPackage.PrRoom Pr)? Current()
         {
             var p = SnesEventRunner.Package;
             var f = FieldMaps.Active;
-            if (p == null || f == null) return null;
+            if (p == null || f == null || Offstage) return null;
             if (f.Value.Revision != choiceRevision)
             {
                 choiceRevision = f.Value.Revision;
                 choice = Choose(p, f.Value.MapId);
+                if (choice is { } room) SnesEventRunner.State?.Entered(room.SnesMap, SnesEventRunner.Dialect.MapSetKeeps);
             }
             return choice;
         }
@@ -358,17 +373,19 @@ namespace PrKit.Events
             if (MapScripts.Busy && !SnesEventRunner.Busy) return;     // the room's own load script places its objects first
             var fc = FieldMaps.Controller;
             if (fc?.entityList == null) return;
-            int snes = Current()?.SnesMap ?? -1;
+            int snes = Current()?.SnesMap ?? -1, first = SnesEventRunner.Dialect?.NpcFirst ?? -1;
+            SnesPeople.Entered(FieldMaps.Active?.Revision ?? -1, p, prMap, snes);
             var there = OnField(true);
             foreach (var e in fc.entityList)
             {
                 var id = e?.Property?.EntityId ?? 0;
                 var a = list.Find(x => x.Entity == id);
-                if (a == null || a.ShowBit < 0 || staged.Contains(id) || sentOff.Contains(id)) continue;   // (shown and hidden by the event)
-                bool show = a.SnesMap == snes && (SnesEventRunner.State == null || SnesEventRunner.State.Bit(a.ShowBit)) && !Doubled(p, prMap, a, there);
+                if (a == null || a.ShowBit < 0 || a.Follows > 0 || staged.Contains(id) || sentOff.Contains(id)) continue;   // (shown and hidden by the event)
+                bool show = a.SnesMap == snes && SnesPeople.Is(a) && (SnesEventRunner.State == null || SnesEventRunner.State.Stands(first + a.Npc, a.ShowBit)) && !Doubled(p, prMap, a, there);
                 var go = e.gameObject;
                 if (go != null && go.activeSelf != show) go.SetActive(show);
             }
+            SnesPeople.Follow(list, fc);
         }
 
         // the objects that weren't on the field and an event of this room visit brought on: its own from then on
@@ -382,6 +399,14 @@ namespace PrKit.Events
         {
             if (entity <= 0) return;
             if (off) sentOff.Add(entity); else sentOff.Remove(entity);
+        }
+
+        // an event shows or hides one: its own from then on
+        public static void Brought(int entity, bool on)
+        {
+            if (entity <= 0) return;
+            if (on) staged.Add(entity); else staged.Remove(entity);
+            SentOff(entity, !on);
         }
 
         // An event is about to play an object: false when it isn't on the field (its NPC's switch is off), and the event
@@ -573,7 +598,7 @@ namespace PrKit.Events
                 }
                 // (the exit is the next cell on the SNES, whose trigger here has nothing to say now: a house whose door plays a
                 // scene once, a gate that is open)
-                bool door = here.Value.Pr.Doors.TryGetValue(eid, out var way);
+                bool door = here.Value.Pr.ScriptedDoors.TryGetValue(eid, out var way);
                 if (door && way.Exit != null && pick.Kind == "tile")
                 {
                     if (Free(way.Exit, pick, here.Value.SnesMap))
@@ -614,6 +639,9 @@ namespace PrKit.Events
                 if (door && SnesEventRunner.Package.Lands.ContainsKey(EventOf(ev, here.Value.SnesMap)))
                     foreach (var (segment, index, value) in way.Switches)
                         Last.Interpreter.DataStorage.Instance?.Set((Last.Interpreter.DataStorage.Category)segment, index, value);
+                byStep = pick.Kind == "tile";
+                talked = npc != null && SnesEventRunner.Dialect.TalkTurnsBack && SnesActors.Looks(eid) is { } looks
+                    ? (FieldMaps.Active?.Revision ?? -1, eid, looks) : null;
                 SnesEventRunner.Run(ev, here.Value.SnesMap, here.Value.Pr);
                 return false;
             }
@@ -760,7 +788,7 @@ namespace PrKit.Events
             // from the story variant on its cell that was, whose event never started.)
             var pkg = SnesEventRunner.Package;
             int first = pkg != null && pkg.InitFirst >= 0 ? pkg.InitFirst : 0x300;
-            return s == null || npc.ShowBit < first || s.Bit(npc.ShowBit);
+            return npc == null || s == null || npc.ShowBit < first || s.Stands((SnesEventRunner.Dialect?.NpcFirst ?? -1) + npc.Index, npc.ShowBit);
         }
 
         // each frame: a new room on the field -> its SNES entrance event, once the room's own load script is done
@@ -781,15 +809,18 @@ namespace PrKit.Events
                 if (f.Value.MapId != arrivedPr) arrivedPr = arrivedSnes = -1;
                 lastRevision = f.Value.Revision;
                 events.Clear();     // a room load reads the NPCs' events from the map again
+                if (!SnesEventRunner.Busy) SnesEventRunner.State?.OnMap.Clear();     // and their switches (an event's own warp: the VM's)
                 if (settled != lastRevision) { staged.Clear(); sentOff.Clear(); }
                 // a room the running scene warped into: the scene goes on there; its entrance event isn't started over it
                 // (the SNES calls it from inside the warp when the warp's flags ask; not modelled yet)
                 entranceDue = !SnesEventRunner.Busy;
                 arrivalDue = null;
                 changedFrame = UnityEngine.Time.frameCount;
+                addedFrame = 0;         // (nobody who isn't here is seen as the room comes on)
             }
             ShowAdded(f.Value.MapId);
             GateEvent(f.Value.Revision);
+            SnesPeople.Update(SnesEventRunner.Package, f.Value.MapId);
             ShowRoomChange(f.Value.Revision);
             TakeWayOut(f.Value.Revision);
             KeepAway(f.Value.Revision);

@@ -879,23 +879,13 @@ def twin_rooms():
     (their twins') and the rooms it gave to the wrong twin put right, by where the doors go (tools/snes_map_twins.py:
     extend, settle; data/ff5_room_pairs.json "after": what the doors can't tell). Read from the vanilla ROM; ({}, {})
     without it (a ROM-free port replays it: a snes_basedata fact)."""
-    import snes_map_twins as T
     path = F5.vanilla_rom_path()
     if not os.path.exists(path):
         return {}, {}
     with open(path, "rb") as f:
         data = f.read()
-    rom = Rom(data)
-    exits = [(m, a) for m, rows in rom.map_triggers().items() for _x, _y, kind, a, _b, _c in rows if kind == "exit"]
-    al, keys, fix = _alignment(twins=False), layout_keys(data), room_pairs()
-    twins, left = T.extend(al, keys, exits)
-    al = C.repaired_alignment({**al, **twins}, fix.get("after") or {}, _room_ids())
-    # (a map drawn as parts of a room is measured by hand: its rows say which cells each part takes)
-    parts = {int(m) for doc in (fix, fix.get("after") or {}) for m, rows in doc.get("pairs", {}).items()
-             if any(len(r) > 3 for r in rows)}
-    got = T.settle(al, keys, FE.ways(rom, Rom.cond_lists), FE.doors,
-                   lambda room, x, y: FE.in_room(room, 0, 0, x, y), range(WORLDS), parts)
-    return got, {m: why for m, why in left.items() if m not in got}
+    return FE.twin_rooms(Rom(data), _alignment(twins=False), layout_keys(data), Rom.cond_lists, range(WORLDS), room_pairs(),
+                         _room_ids())
 
 
 HOSTS = {}       # {SNES map: (PR id, PR room name, dx, dy)}: a port's host rooms for maps with none (package hosts=)
@@ -1000,36 +990,15 @@ NS = snes_native_scripts.NativeScripts(FE)
 
 
 room_dir, room_objects, points, warp = FE.room_dir, FE.room_objects, FE.points, FE.warp
-ADDED_ENTITY_FIRST = 9000      # entity ids of the NPC objects a port adds to a host room
 INIT_NPC_SWITCH = (0xD8E000, 0x80)   # the NPC switches a new game starts with (the disassembly's init_npc_switch)
 
 
-@lru_cache(maxsize=None)
 def room_id(name):
-    """The PR map id of a room name (map.csv), or None."""
-    import csv
-    with open(os.path.join(GAME_DIR, "master", "Assets", "GameAssets", "Serial", "Data", "Master", "map.csv"),
-              encoding="utf-8") as f:
-        return next((int(r["id"]) for r in csv.DictReader(f) if r["map_name"] == name), None)
+    """The PR map id of a room name, or None."""
+    return FE.room_ids().get(name)
 
 
-@lru_cache(maxsize=None)
-def room_size(name):
-    """(width, height) of a PR room's tile grid (its collision layers; a room without one, as the world maps: its
-    tile map's), (0, 0) for a room the game names and doesn't have."""
-    d = room_dir(name)
-    if not os.path.isdir(d):
-        return 0, 0
-    for part in ("collision.json", "tilemap.json", "entity_default.json"):
-        path = os.path.join(d, part)
-        if not os.path.exists(path):
-            continue
-        with open(path, encoding="utf-8") as f:
-            got = json.load(f)
-        layers = got["layers"] if part == "collision.json" else [got]
-        if layers and layers[-1].get("width"):
-            return layers[-1]["width"], layers[-1].get("height") or 0
-    return 0, 0
+room_size = FE.room_size
 
 
 @lru_cache(maxsize=None)
@@ -1045,15 +1014,8 @@ def npc_looks():
     with open(path, "rb") as f:
         rom = Rom(f.read())
     votes = defaultdict(Counter)
-    sprites = rom.npc_sprites()
-    al = alignment(twins=False)
-    for m, rows in rom.npcs().items():
-        for _pid, rname, dx, dy, _ok in al.get(m, []):
-            objs = room_objects(rname)
-            for slot, _sc, x, y in rows:
-                p = match_object(objs, "npc", x + dx, y + dy)
-                if p and "asset_id" in p:
-                    votes[sprites[m][slot]][p["asset_id"]] += 1
+    for sprite, look in FE.sprite_pairs(rom, alignment(twins=False), rom.npc_sprites()):
+        votes[sprite][look] += 1
     return {g: c.most_common(1)[0][0] for g, c in votes.items()}
 
 
@@ -1334,17 +1296,7 @@ def vanilla_triggers(mod, van):
             for m, rows in sorted(got.items())}
 
 
-def npc_objects(objs):
-    """[(entity id, asset id, x, y, rank)]: a PR room's NPC objects, in any of its layouts (rank 0: the room's own
-    layout entity_default.json, always on the field; 1: a story layout)."""
-    t = C.NPC_TYPE
-    seen = {}
-    for fn, kind, x, y, p in objs:
-        if kind == t and "entity_id" in p and "asset_id" in p:
-            row = (p["entity_id"], p["asset_id"], x, y, 0 if fn == "entity_default.json" else 1)
-            if p["entity_id"] not in seen or row[4] < seen[p["entity_id"]][4]:
-                seen[p["entity_id"]] = row
-    return list(seen.values())
+npc_objects = C.npc_objects
 
 
 @lru_cache(maxsize=None)
@@ -1358,15 +1310,8 @@ def sprite_votes():
         return {}
     with open(path, "rb") as f:
         rom = Rom(f.read())
-    sprites, pairs = rom.npc_sprites(), []
-    for m, rows in alignment(twins=False).items():
-        for _pid, rname, dx, dy, _aligned in rows:
-            objs = room_objects(rname)
-            for slot, _sc, x, y in rom.npcs().get(m, []):
-                p = match_object(objs, "npc", x + dx, y + dy)
-                if p and "asset_id" in p and sprites[m][slot] not in CHARACTER_SPRITES:
-                    pairs.append((sprites[m][slot], p["asset_id"]))
-    return RA.sprite_votes(pairs)
+    pairs = FE.sprite_pairs(rom, alignment(twins=False), rom.npc_sprites())
+    return RA.sprite_votes([(g, a) for g, a in pairs if g not in CHARACTER_SPRITES])
 
 
 def scene_cells(rom, m):
@@ -1504,7 +1449,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     mn = rom.npcs()
     sprites, votes, scenes, tally = rom.npc_sprites(), sprite_votes(), {}, Counter()
 
-    added = {}      # (PR map id, room name) -> [(SNES map, slot, NPC record cell in the room, look, show bit, entity)]
+    added = C.AddedPeople(NPC_BASE)
     looks = None
 
     def add_npc(m, slot, sc, x, y, pid, rname, dx, dy, ents, trig, scene_actor=False, look=None):
@@ -1516,12 +1461,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         look = looks.get(sprites.get(m, {}).get(slot), look)
         if look is None:
             return False
-        rows = added.setdefault((pid, rname), [])
-        eid = ADDED_ENTITY_FIRST + len(rows)
-        rows.append((m, slot, x + dx, y + dy, look, -1 if scene_actor else NPC_BIT + rom.npc_switch(sc), eid))
-        ents[f"{slot:02X}"] = eid
-        if not scene_actor:
-            trig.append(["npc", x, y, NPC_BASE + sc, -1, -1, eid])
+        added.add(m, slot, sc, x, y, (pid, rname, dx, dy), ents, trig, look, -1 if scene_actor else NPC_BIT + rom.npc_switch(sc))
         tally["added_npcs"] += 1
         return True
 
@@ -1673,16 +1613,12 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         extra["world_songs"] = {str(w): row for w, row in by_world.items()}
     if added_points:
         # the port writes these arrival points into the rooms (added_points)
-        extra["added_points"] = {str(pid): [{"room": r, "point": i, "x": x, "y": y, "snes_map": d,
-                                             **({} if way is None else {"direction": way})} for i, x, y, d, way in rows]
-                                 for (pid, r), rows in sorted(added_points.items()) if rows}
+        extra["added_points"] = C.points_document(added_points)
     extra["world_arrivals"] = FE.world_arrivals(maps, extra.get("added_points", {}))
     if added:
         # the port writes these objects into the rooms (added_npcs); the host shows each only while its room stands
         # for its SNES map and the NPC's show bit is set
-        extra["added"] = {str(pid): [{"room": r, "snes_map": m, "npc": slot, "x": x, "y": y, "look": look, "show_bit": bit,
-                                      "entity": e} for m, slot, x, y, look, bit, e in rows]
-                          for (pid, r), rows in sorted(added.items())}
+        extra["added"] = added.document()
     HOSTS, HOST_SIZE = {}, {}
     return FE.document(
         name, code, events, entries, lines, items, FE.packs(battle_groups or {}, parties, RARE_ODDS, party_of), maps, owned, ops, warps,

@@ -74,6 +74,29 @@ def redraw(docs, van_tiles, mod_tiles, twin):
     return known, [i for i in cells if mod_tiles[i] not in twin]
 
 
+def fights(van_tiles, van_looks, mod_tiles, mod_looks, areas):
+    """{cell the mod changed: its fights}: which fights a cell has depends on its zone (an eighth of the map each way) and
+    what its fights are set in (its tile's battle background), so a new wood has the fights of the zone's other woods.
+    `areas`: the remaster's per cell (encount_grid.json's cells). Cells nobody walks on, and grounds the zone has none of,
+    are left out."""
+    def key(i, tiles, looks):
+        return i % SIZE // 32, i // SIZE // 32, looks[tiles[i]][1] >> 8 & 7
+
+    def walked(i, tiles, looks):
+        return not looks[tiles[i]][1] & 0x10
+    learned = collections.defaultdict(collections.Counter)
+    for i in range(SIZE * SIZE):
+        if walked(i, van_tiles, van_looks):
+            learned[key(i, van_tiles, van_looks)][areas[i]] += 1
+    out = {}
+    for i in range(SIZE * SIZE):
+        if van_tiles[i] != mod_tiles[i] and walked(i, mod_tiles, mod_looks):
+            seen = learned.get(key(i, mod_tiles, mod_looks))
+            if seen:
+                out[i] = seen.most_common(1)[0][0]
+    return out
+
+
 def port(mod, van, out=None, keys_name="mod_maps", log=print):
     """Writes the world maps the mod changed into the Magicite folder `out`. -> {PR map: [(x, y) changed]}"""
     done = {}

@@ -14,6 +14,7 @@ namespace PrKit.Events
     // song goes on.
     // A world map's song goes by one event bit (WorldSongs); the PR's goes by its own story flags too, so it is told the
     // SNES game's whenever it asks (walking in, leaving a vehicle, after a load).
+    // In a game whose events load maps without their songs (the dialect's EventKeepsSong) the song that plays goes on there.
     // A song that is a place's sound (the package's Ambience: birds at night) is the PR's sound on its ambient channel,
     // with no music under it.
     //
@@ -34,8 +35,8 @@ namespace PrKit.Events
             return before;
         }
 
-        static bool GoesOn => SnesEventRunner.Dialect is { KeepSongBit: >= 0 } d && SnesEventRunner.State != null
-            && SnesEventRunner.State.Bit(d.KeepSongBit);
+        static bool GoesOn => SnesEventRunner.Dialect is { } d && (d.EventKeepsSong && SnesEventRunner.Busy
+            || d.KeepSongBit >= 0 && SnesEventRunner.State != null && SnesEventRunner.State.Bit(d.KeepSongBit));
 
         static int Plays(AudioManager audio) => audio.IsPlaying(BgmChannel.Primary) ? audio.GetPlayingBgmId(BgmChannel.Primary) : 0;
 

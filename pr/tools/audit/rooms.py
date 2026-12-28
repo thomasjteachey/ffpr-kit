@@ -12,7 +12,7 @@ from the new game's event. A warp's arrival is read from the port's own room fil
 import snes_event_common as C
 from snes_map_twins import NEAR
 
-from .events import Events
+from .events import Events, _kit, game_of
 from .model import finding
 from .walker import conditions
 
@@ -81,6 +81,8 @@ def _warp(seed, ways, pos, m, x, y):
     room = rooms.get(row[0])
     if room is None:
         return f"it arrives in PR map {row[0]}, which doesn't stand for the map"
+    if wrapped := getattr(_kit(game_of(seed)), "wrapped", None):
+        x, y = wrapped(m, x, y, room)
     at, want = _arrival(seed, room["name"], row[1]), C.row_cell(room, x, y, anyway=True)
     if at is None:
         return f"{room['name']} has no arrival point {row[1]}"
@@ -105,7 +107,7 @@ def _doors(seed, ways, m):
 
 def _shut(seed, ways, m):
     """[(exit row, PR room, entity, the trigger's cell)] of SNES map m: the exits the PR's way through is a script of an
-    object that is tied to a step trigger on another cell, where the room row has no way out for it ("doors") and the
+    object that is tied to a step trigger on another cell, where the room row has no way out for it ("scripted_doors") and the
     trigger's own events don't warp there."""
     names, out = seed.script_names(), []
 
@@ -126,7 +128,7 @@ def _shut(seed, ways, m):
                 elif way(r["name"], o):
                     events = {e for t in tied for run in ways.ev.entry_events(t[3]) for e in ways.ev.calls(run)}
                     if not tied or any(t[0] == "tile" and (t[1], t[2]) == (x, y) for t in tied) or \
-                            r.get("doors", {}).get(str(eid), [[], None])[1] or any(w[2] == to for w in ways.warps(events)):
+                            r.get("scripted_doors", {}).get(str(eid), [[], None])[1] or any(w[2] == to for w in ways.warps(events)):
                         ways_out += 1
                     else:
                         dead.append(((x, y, to), r["name"], eid, (tied[0][1], tied[0][2])))

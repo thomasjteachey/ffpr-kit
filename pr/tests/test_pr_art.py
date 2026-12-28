@@ -25,6 +25,46 @@ def solid(w, h, rgb=(200, 10, 10)):
     return bytes([*rgb, 255]) * (w * h)
 
 
+class Bundles(unittest.TestCase):
+    """The folder of a game's bundles, which every game names after itself: a list of an atlas's other pictures that
+    looked for the pattern as a folder was always empty, and rooms got tiles another map group has there."""
+
+    def test_folder(self):
+        import pr_images
+        import snes_rooms
+        tmp = tempfile.mkdtemp()
+        try:
+            self.assertIsNone(pr_images.bundle_folder(tmp))
+            self.assertIsNone(pr_images.bundle_folder(""))
+            with self.assertRaises(FileNotFoundError):
+                pr_art.GameArt(tmp).bundle("map_1")
+            for name in ("FINAL FANTASY IV", "FINAL FANTASY VI"):
+                root = os.path.join(tmp, f"{name} PR [x]")
+                folder = os.path.join(root, f"{name}_Data", "StreamingAssets", "aa", "StandaloneWindows64")
+                os.makedirs(folder)
+                path = os.path.join(folder, "map_1_assets_all_0.bundle")
+                open(path, "wb").close()
+                same = lambda a, b: self.assertEqual(os.path.normcase(os.path.normpath(a)), os.path.normcase(os.path.normpath(b)))  # noqa: E731
+                same(pr_images.bundle_folder(root), folder)
+                same(pr_images.bundle_for(root, "map_1"), path)
+                same(pr_art.GameArt(root).bundle("map_1"), path)
+                asked = []
+                was = snes_rooms._variants, snes_rooms.GAME, snes_rooms._find_variants, snes_rooms.P.VANILLA
+                import keep
+                import vcache
+                kept, on = vcache.cached, keep.on
+                try:
+                    snes_rooms._variants, snes_rooms.GAME, snes_rooms.P.VANILLA = None, root, tmp
+                    vcache.cached, keep.on = lambda _name, find: asked.append(find) or {"a": {"map_1": [3]}}, lambda: False
+                    self.assertEqual(snes_rooms.variants(), {"a": {"map_1": frozenset({3})}})
+                finally:
+                    snes_rooms._variants, snes_rooms.GAME, snes_rooms._find_variants, snes_rooms.P.VANILLA = was
+                    vcache.cached, keep.on = kept, on
+                self.assertEqual(len(asked), 1)
+        finally:
+            shutil.rmtree(tmp)
+
+
 class Images(unittest.TestCase):
     def test_pivot(self):
         # the old SNES box (8, 8)-(24, 32): bottom-centre (16, 32); a 16x16 picture at the grid's top left

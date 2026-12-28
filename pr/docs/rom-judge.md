@@ -63,6 +63,10 @@ What is particular to FF V:
 - **Gear the port gave a row of its own** (what the game never hands out and a mod does) is found by its name's key,
   `MSG_ITEM_NAME_PRKIT_<SNES id>`. What has no row at all is listed by `--all` as such.
 
+The same ROM code judges the SNES side of the combat rules: the arithmetic of a hit (`romjudge.blow_ff5`), what the game
+itself answers (`romjudge.calc_ff5`; both in `ff5-battle-rules.md`) and the monsters' scripts (`romjudge.ai_ff5`,
+`ff5-monster-ai.md`).
+
 As a gate it is the audit `damage`: `"damage": ff5.damage(rom, plain)`, both given as functions, of the seed and of nothing.
 
 ## Real play
@@ -98,8 +102,37 @@ gives the damage a formula in a plugin has to match, before it is written.
 - A hack that rewrote the places the judge starts from: `locate` looks for them by their code and refuses, by name, what it
   can't find. It has run vanilla, hacks of the US ROM and hacks of the Japanese one, also past 4 MB.
 
+## FF IV
+
+    python -m romjudge.attacks_ff4 <port folder> --rom <the mod's ROM> [--all] [--only gear:31 character:1D]
+    python -m romjudge.attacks_ff4 --game          the plain game against its remaster
+
+Ten seconds for some 400 attacks. FF IV's remaster counts by its own formula, not by the SNES record, so the row can't be
+written back into the ROM. Three files stand side by side instead:
+
+- `ff4.py` runs the ROM: the whole action, from the target it was aimed at to the damage applied.
+- `remaster_ff4.py` is the remaster's arithmetic, read from its code, with what the kit's hooks make of it.
+- `attacks_ff4.py` has both do every spell, monster's attack, cast of a piece of gear and item, and Salve, on a dozen kinds of
+  target. It compares the numbers, how much of them lands, and the ailments left. The verdicts are the ones above.
+  A call that brings one of several attacks (Asura's) is judged as each of them.
+
+A port with `"spells"` in its battle rules (`ff4_battle.py`) has each of these counted by its SNES record in the game
+(`PrKit/Ff4/SnesRecords.cs`). `ff4_spells.py` is the same arithmetic for the judge. Both are held against the ROM: the one by
+`PrKit.Tests` with `ff4-spell-vectors.txt`, the other as `ff4_spell_vectors.py` makes that file. Run it with another
+`--seed` and a large `--count` after a change to either.
+
+The audit is `"damage": ff4.damage(rom)`.
+
+Not judged: how often a help or a cure takes, an ailment on somebody who has another one already (the ROM lets a greater one
+keep a lesser one out), a spell a weapon casts with a power of its own, and blows (Fight, Jump, Aim, Kick).
+`ff4_fight_vectors.py` holds the blows' arithmetic against the ROM.
+
+The remaster's side is a model of the hooks, not the game: it can't see a hook that never runs or a field the game leaves empty.
+So play one attack of each kind once, with `ff4calc on low` (the log has every number and the rule it came from). That is how
+two such faults were found: FF IV never fills the calculator's `targetCharaData`, and a status whose function's second value is 1
+comes from `GetFixedStatus`, not from `GetAddConditionStatus`.
+
 ## Another game
 
-`run.py` and the runner know no game. A game needs a module like `ff6.py`: where its battle code takes an action, how a
-battle is set up in memory, where the numbers are when a strike is done, and which calls wait for pictures or sound. FF IV
-(LoROM) has none yet.
+`run.py` and the runner know no game. A game needs a module like `ff6.py` or `ff4.py`: where its battle code takes an action,
+how a battle is set up in memory, where the numbers are when a strike is done, and which calls wait for pictures or sound.

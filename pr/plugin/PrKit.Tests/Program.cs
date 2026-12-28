@@ -6,6 +6,7 @@ using BepInEx.Configuration;
 using HarmonyLib;
 using PrKit;
 using PrKit.Ff6;
+using PrKit.Snes;
 
 // Tiny test runner (as Rules.Tests): each Test() prints PASS/FAIL; exit code = number of failures.
 // Only the kit's parts that need no game run here: which PR a process name is, request files,
@@ -14,20 +15,26 @@ static class Program
 {
     static int failures, passes;
 
-    static int Main()
+    static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "snesai") return SnesAiFf5Checks.Judge(args[1]);      // tools/romjudge/ai_ff5.py
+        if (args.Length == 2 && args[0] == "snesblow") return SnesBlowFf5Checks.Judge(args[1]);  // tools/romjudge/blow_ff5.py
         Test("game from process name", GameNames);
+        Test("area music gives a reused track its volume back once", AreaMusic);
         Test("request file parsing", Requests);
         Test("request file is taken once", RequestTakenOnce);
         Test("feature switches and isolation", FeatureSwitches);
         Test("snake_case table to master type name", Pascal);
         Test("art new groups: art.json parsing, keys and the atlas address", ArtNewGroupsPlan);
         Test("whose art shows: a mod's own over an add-on's, a character whole", ArtChecks.Claims);
+        Test("event scripts: who walks beside whom", ScriptBuilderChecks.Walks);
         Test("color tables: a picture repainted in another palette", ArtChecks.Grades);
         Test("effect layers in a ramp's colors, by name", ArtChecks.Ramps);
         Test("weapon sprites: the mod's colors and pixels over the game's", ArtChecks.Weapons);
         Test("rooms in a mod's colors: the file", ArtChecks.Rooms);
+        Test("the map menu's worlds in a mod's land", ArtChecks.Worlds);
         Test("SNES encounter rules: vanilla", EncountersVanilla);
+        Test("SNES esper bonuses", EsperBonuses);
         Test("SNES encounter rules: a mod's own roll and tables", EncountersOwn);
         Test("SNES battle openings: weighted layouts, relics and forced layouts", BattleOpenings);
         Test("monster images: recipe, pixels, thumbnail", MonsterImagesRecipe);
@@ -37,6 +44,7 @@ static class Program
         Test("FF V: what stays on after a job or ability change (ReequipRules)", Ff5ReequipRules);
         Test("world map travel speeds (WorldTravelRules)", WorldTravelFactors);
         Test("SNES Suplex: the monsters it misses", SuplexRules);
+        Test("ability lists kept in order", AbilityOrders);
         Test("SNES party commands: assignments, an emptied party, the shown order", PartyPlans);
         Test("SNES ATB: fill rates, waits, Jump's air time", AtbRules);
         Test("SNES SwdTech: each mod's gauge + wait against the harness", SwdTechRules);
@@ -54,12 +62,20 @@ static class Program
         Test("Track: the reward command and the line shown tell the record", TrackChecks.RewardCommand);
         Test("Track: chests by their treasure flags, and every address", TrackChecks.Chests);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
+        Test("event package: the people a port put in", PeopleChecks.Reads);
+        Test("event package: who stands for whoever is away", PeopleChecks.WhoIsAway);
+        Test("event actors: what each action takes, together and one after the other", ActorChecks.Times);
+        Test("event actors: jumps and turns by the game's numbers", ActorChecks.Numbers);
+        Test("event scenes: played for a command, the room back when it is needed", SceneChecks.Plays);
+        Test("event scenes and vehicles by the story", SceneChecks.ByTheStory);
         Test("where Teleport returns to on a world map, and its place in the save", WorldReturnSpot);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
         Test("event VM: a leap makes the object's next step two cells long", EventVmLeap);
         Test("event VM: an offer, a table by who is fit, amounts, words, a trigger's own writes", EventVmCommands);
+        Test("event VM: where 'no' goes on, a lost battle, a black screen, operands by the map", EventVmFf4);
         Test("event VM: tells which events begin", EventVmBegan);
         Test("event package: what the party must ride for a step trigger", EventPackageRiding);
+        Test("event package: the way back after a step off a room", EventPackageReturns);
         Test("event package: a battle group's second formation", EventPackageRareBattle);
         Test("event package: the SNES map a door leads to, by its cell and the story", EventPackageLeadsTo);
         Test("seed runs: the clock, its record and how it ends", RunChecks.Clock);
@@ -75,6 +91,11 @@ static class Program
         Test("spell effects: hits, targets, statuses and amounts by the rules", SpellEffectChecks.Math);
         Test("damage increments: the attacker's bonuses summed", SpellEffectChecks.Increments);
         Test("SNES dice: the faces of one number, a pair and three alike", SpellEffectChecks.Dice);
+        Test("FF IV: a blow's arithmetic, against the ROM's routine", FightChecks.Blows);
+        Test("FF IV: spells, attacks and items, against the ROM's code", SpellChecks.Acts);
+        Test("FF IV: the attack on every monster, and a thief's chance", FightChecks.Sweeps);
+        Test("FF IV: the attack of what two hands hold", FightChecks.Arms);
+        Test("a number that moved in a battle goes back, a level gained stays", FightChecks.Moved);
         Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);
         Test("SNES AI: a possession used twice in a turn counts once, with its last victim", SnesOwnCasts);
@@ -101,6 +122,9 @@ static class Program
         Test("item tables: a port's list, read", ItemTablesRead);
         Test("item tables: the relic readers' arithmetic", RelicArithmetic);
         Test("battle Item list: a twin's count follows its item's", ItemTwins);
+        Test("FF V monster scripts: sets, steps and what they leave", SnesAiFf5Checks.Turns);
+        Test("FF V monster scripts: berserk, confused, targets, lines, forms", SnesAiFf5Checks.Acts);
+        Test("FF V monster scripts: what a monster reacts to, and its fall", SnesAiFf5Checks.Reactions);
         Test("colors: a randomizer's palette rule", ColorChecks.Swaps);
         Test("colors: one change after another, a weapon's", ColorChecks.Chains);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
@@ -415,6 +439,28 @@ static class Program
         if (!EqualityComparer<T>.Default.Equals(want, got)) throw new Exception($"{what}: want {want}, got {got}");
     }
 
+    static void AreaMusic()
+    {
+        var rules = BgmRules.Load("""{"maps":{"12":{"from":[3],"slot":42}}}""");
+        var channels = new BgmChannels { Rules = rules };
+        bool Enter(int map, int serial)
+        {
+            var choice = rules.Resolve(3, 0, map, int.MinValue, channels.PlayingSlot(0), _ => true);
+            Eq(3, channels.Play(0, 3, 0, choice), "native track");
+            var field = channels.Chans[0];
+            bool restore = field.FinishPlay(serial);
+            if (field.Ours) field.MutedSerial = serial;
+            return restore;
+        }
+        Eq(false, Enter(12, 71), "area override");
+        Eq(false, Enter(12, 71), "override continues");
+        Eq(false, channels.Chans[1].FinishPlay(72), "battle channel");
+        Eq(true, Enter(13, 71), "same instance after leaving");
+        Eq(false, Enter(13, 71), "native volume left alone");
+        Eq(false, Enter(12, 71), "back in the area");
+        Eq(false, Enter(13, 73), "new instance keeps its fade");
+    }
+
     static void BattleOpenings()
     {
         var rules = new SnesBattleOpeningRules(208, 8, 8, 31, 256, 32, 4, 3);
@@ -478,6 +524,16 @@ static class Program
     }
 
     // PrKit/Ff6/SnesSuplexRules.cs (tests/test_snes_rules.py checks the list against the US ROM)
+    static void AbilityOrders()
+    {
+        Eq(true, AbilityOrder.InOrder(new int?[0]), "an empty list is in order");
+        Eq(true, AbilityOrder.InOrder(new int?[] { 142, 155, 159 }), "sorted");
+        Eq(false, AbilityOrder.InOrder(new int?[] { 142, 155, 159, 149 }), "one learned at the end");
+        Eq(false, AbilityOrder.InOrder(new int?[] { 142, null, 159 }), "an empty place: the player's own order");
+        Eq("0,3,1,2", string.Join(",", AbilityOrder.Order(new int?[] { 142, 155, 159, 149 })), "the learned one goes to its place");
+        Eq("1,0,2", string.Join(",", AbilityOrder.Order(new int?[] { 7, 5, 7 })), "the same sort id: as they stood");
+    }
+
     static void SuplexRules()
     {
         var v = PrKit.Ff6.SnesSuplexRules.VanillaNoSuplex;
@@ -493,6 +549,9 @@ static class Program
         Eq(false, PrKit.Ff6.SnesSuplexRules.Misses(suplex, 0, set), "not a monster (a character)");
         Eq(false, PrKit.Ff6.SnesSuplexRules.Misses(suplex, whisper, new HashSet<int>()), "a mod with an empty list");
         Eq(true, PrKit.Ff6.SnesSuplexRules.Misses(200, whisper, set, 200), "a mod's own Suplex ability id");
+        Eq(0, PrKit.Ff6.SnesSuplexRules.GameFlag(whisper, set), "the game's own list: Suplex misses Whisper");
+        Eq(1, PrKit.Ff6.SnesSuplexRules.GameFlag(ghostTrain, set), "... and may hit the Phantom Train");
+        Eq(1, PrKit.Ff6.SnesSuplexRules.GameFlag(whisper, new HashSet<int>()), "... and everyone for a mod with an empty list");
         var copies = PrKit.Ff6.SnesSuplexRules.VanillaNoSuplexCopies;
         Eq(18, copies.Length, "Coliseum copies of can't-suplex monsters");
         if (copies.Any(id => id < 500 || set.Contains(id))) throw new Exception("a copy below 500 or already a regular");
@@ -750,6 +809,96 @@ static class Program
            "a trigger's own writes; a word kept");
     }
 
+    // a host whose battles are lost when told so, and whose fades are kept
+    sealed class LosingHost : PrKit.Events.ISnesEventHost
+    {
+        public bool Lose;
+        public readonly List<string> Done = new List<string>();
+        public PrKit.Events.SnesEventWait Run(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins)
+        {
+            Done.Add(ins.Prim == "actor" ? $"{ins.Object}.{ins.Actions[0].Name}" : ins.Name);
+            return ins.Prim == "battle" ? new PrKit.Events.SnesEventWait(() => true) { Value = Lose ? 1 : 0 } : null;
+        }
+        public int CaseWord(PrKit.Events.SnesEventVm vm, PrKit.Events.SnesEventInstr ins) => 0;
+    }
+
+    // FF IV's rows, as tools/ff4_events.py writes them
+    static void EventVmFf4()
+    {
+        const string dialect = """
+            {"game": "t", "bit_count": 1024, "map_set_keeps": [507], "npc_switches_at_load": true, "party_stays_hidden": true,
+             "queue": {"first": -1, "last": -1, "party_first": 12, "camera": -1, "npc_first": 0},
+             "byte_actions": {"first": 0, "last": 207, "obj_shift": 4, "action_mask": 15,
+                              "tables": {"default": [["move", 0, 1], ["toggle"]], "12": [["hide"], ["show"]]}},
+             "ops": {
+              "DA": {"name": "fade_toggle", "prim": "fade_toggle", "size": 1, "args": []},
+              "EC": {"name": "battle", "prim": "battle", "size": 2, "args": [["pack", "b"]]},
+              "F2": {"name": "bit_set", "prim": "event_bit", "size": 2, "args": [["bit", "b"]]},
+              "F4": {"name": "npc_bit_set", "prim": "event_bit", "size": 2, "args": [["bit", "b", {"add": 256, "map_set": ["second", 256]}]]},
+              "F8": {"name": "ask", "prim": "ask", "size": 2, "no_after": 255, "no_from": 1, "args": [["dlg", "b"]]},
+              "FC": {"name": "skip_if", "prim": "skip_if", "size": 3, "lost_ends": true,
+                     "args": [["bit", "b", {"at": 1, "mask": 127}], ["set", "b", {"at": 1, "mask": 128, "shift": 7}], ["skip", "b", {"at": 2}]]},
+              "FD": {"name": "scene", "prim": "unsupported", "size": 2, "leaves_dark": [1], "leaves_lit": [2], "args": [["scene", "b"]]},
+              "FE": {"name": "map", "prim": "warp", "size": 5,
+                     "args": [["map", "b", {"at": 1, "plus": [[4, 128, 256]], "means": {"251": 507}}], ["x", "b", {"at": 2, "mask": 63, "whole_if": [1, 251]}],
+                              ["y", "b", {"at": 3}], ["fades", "b", {"at": 4, "mask": 32, "shift": 5}]]},
+              "FF": {"name": "end", "flow": "end", "prim": "end", "size": 1, "args": []}}}
+            """;
+        (string Trace, string Done) Run(string code, int map, bool lose, params int[] answers)
+        {
+            using var dd = System.Text.Json.JsonDocument.Parse(dialect);
+            using var pd = System.Text.Json.JsonDocument.Parse(
+                "{\"code\": \"" + Convert.ToBase64String(Convert.FromHexString(code)) + "\", \"events\": [0, 0], \"map_sets\": {\"second\": [88, 300], \"second_kept\": [88]}, " +
+                "\"maps\": {\"5\": {\"npcs\": [[0, 1, 1, 0, 256], [1, 2, 2, 0, 257]], \"rooms\": []}}}");
+            var d = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+            var host = new LosingHost { Lose = lose };
+            var vm = new PrKit.Events.SnesEventVm(d, PrKit.Events.SnesEventPackage.Parse(pd.RootElement),
+                                                  new PrKit.Events.SnesEventState(d.BitCount, d.WordCount), host) { SnesMap = map };
+            foreach (int a in answers) vm.Answers.Enqueue(a);
+            vm.Start(0);
+            for (int i = 0; i < 100 && vm.Running; i++) vm.Tick();
+            if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
+            return (string.Join(", ", vm.Trace.Lines.Where(l => !l.StartsWith("start "))), string.Join(" ", host.Done));
+        }
+        Eq("line 1, choice 0 of 2, bit +009, end end", Run("F801F209FFF208FF", 1, false, 0).Trace, "yes: the next command");
+        Eq("line 1, choice 1 of 2, bit +008, end end", Run("F801F209FFF208FF", 1, false, 1).Trace, "no: past the next end");
+        Eq("line 1, choice 1 of 2, bit +008, end end", Run("F801FFFF" + "F208FF", 1, false, 1).Trace, "the byte after the command isn't looked at");
+        Eq("skip 005 -> 000005, bit +008, end end", Run("FC0502F209F208FF", 1, false).Trace, "a skip while its switch is off");
+        Eq("battle 3, result won, bit +001, end end", Run("EC03FC8502F201FF", 1, false).Trace, "a battle won");
+        Eq("battle 3, result lost, end the battle was lost", Run("EC03FC8502F201FF", 1, true).Trace, "a battle lost");
+        // room 88 has the second bank, room 5 the first; the overworld keeps the last room's
+        Eq("bit +201, end end", Run("F401FF", 88, false).Trace, "the second bank");
+        Eq("bit +101, end end", Run("F401FF", 5, false).Trace, "the first bank");
+        Eq("warp 507 200 9, bit +201, end end", Run("FEFBC80900" + "F401FF", 88, false).Trace, "a world map after a room of the second bank");
+        Eq("warp 300 8 9, bit +201, end end", Run("FE2CC80980" + "F401FF", 5, false).Trace, "a room of the other half of the numbers");
+        Eq("warp 507 200 9, bit +101, end end", Run("FEFBC80900" + "F401FF", 300, false).Trace, "a world map after one that is in the second bank by its number alone");
+        // a black screen: a warp that fades in lights it, any other leaves it as it was
+        Eq("fade_out map fade_in fade_out", Run("DAFE05010120DAFF", 5, false).Done, "lit on arrival: the next toggle is a fade out");
+        Eq("fade_out map fade_in", Run("DAFE05010100DAFF", 5, false).Done, "black through the warp");
+        Eq("fade_out map fade_in", Run("FD01FE05010100DAFF", 5, false).Done, "a scene that ends black");
+        // people: switch 101 (NPC 1's) counts as the map loads, the event's toggles from then on
+        Eq("0.show 0.hide 1.show", Run("0101" + "F401" + "11FF", 5, false).Done.Replace("npc_bit_set ", ""), "off, toggled on and off; a switch set meanwhile shows nobody");
+        Eq("1.show map 1.hide", Run("F40111FE05010100" + "11FF", 5, false).Done.Replace("npc_bit_set ", ""), "the next map reads the switch");
+        Eq("12.hide map 12.hide 12.show map", Run("C0FE05010100C1FE05010100FF", 5, false).Done, "the party's figure stays hidden");
+        Eq("fade_out fade_in fade_out", Run("FD01FD02DAFF", 5, false).Done, "one that ends lit");
+    }
+
+    // a step off the room's edge: the way back by the SNES map the event began on; the state's map sets follow the party
+    static void EventPackageReturns()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"code": "", "returns": {"30": {"7": [470, 3], "9": [471, 1]}}, "map_sets": {"second": [300], "second_kept": []}}
+            """);
+        var p = PrKit.Events.SnesEventPackage.Parse(doc.RootElement);
+        Eq("(470, 3) (471, 1) 1", $"{p.Returns[30][7]} {p.Returns[30][9]} {p.Returns.Count}", "a room for each map the event begins on");
+        using var dd = System.Text.Json.JsonDocument.Parse("""{"game": "t", "bit_count": 16, "ops": {}}""");
+        var d = PrKit.Events.SnesEventDialect.Parse(dd.RootElement);
+        var vm = new PrKit.Events.SnesEventVm(d, p, new PrKit.Events.SnesEventState(d.BitCount, d.WordCount), new LosingHost()) { SnesMap = 300 };
+        vm.State.OnMap[5] = true;
+        vm.Moved(7);
+        Eq("7 0", $"{vm.SnesMap} {vm.State.OnMap.Count}", "the party on the map it came from, whose people are read again");
+    }
+
     static void EventPackageRiding()
     {
         using var doc = System.Text.Json.JsonDocument.Parse("""
@@ -856,6 +1005,12 @@ static class Program
         var px = new byte[] { 255, 0, 0, 255, 9, 9, 9, 0 };
         ArtNewGroups.Parse(graded.RootElement)[0].Grade.Apply(px);
         Eq("0,0,255,255,9,9,9,0", string.Join(",", px), "a grade: like's colors moved, what is see-through left alone");
+        using var tall = System.Text.Json.JsonDocument.Parse(
+            "{\"new_groups\": {\"mo_x\": {\"like\": \"mo_ff4_b053_c00\", \"pieces\": {\"Default_00\": {\"size\": [1, 3], " +
+            "\"parts\": [[1, 0, 1, 1, 0, 0], [1, 1, 1, 1, 0, 1], [1, 1, 1, 1, 0, 2], [5, 5, 1, 1, 0, 0]]}}}}}");
+        var floors = ArtNewGroups.Parse(tall.RootElement)[0].Frames["Default_00"];
+        var two = new byte[] { 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4 };        // 2 x 2, the bottom row first
+        Eq("2,2,2,2,2,2,2,2,4,4,4,4", string.Join(",", floors.Assemble(two, 2, 2)), "a frame from parts of the game's: its right column, the lower floor twice");
         const string dir = "Assets/GameAssets/Serial/Res/Chara/Map/MO_FF6_N001_C00/";
         var like = new Dictionary<string, string>
         {
@@ -879,6 +1034,35 @@ static class Program
         Eq("AbilityRandomGroup", LiveData.Pascal("ability_random_group"), "ability_random_group");
     }
 
+    // PrKit/Ff6/SnesEsperBonus.cs: the esper that answers for one whose bonus isn't the PR's
+    static void EsperBonuses()
+    {
+        var was = (PrKit.Ff6.SnesEsperBonus.Seed, PrKit.Ff6.SnesEsperBonus.Vanilla);
+        try
+        {
+            var vanilla = new Dictionary<int, int> { [77] = 255, [84] = 11, [82] = 255, [88] = 10, [67] = 255, [73] = 10, [64] = 0 };
+            string Donor(int esper) => PrKit.Ff6.SnesEsperBonus.Donor(esper)?.ToString() ?? "the PR's own";
+            PrKit.Ff6.SnesEsperBonus.Vanilla = () => vanilla;
+            PrKit.Ff6.SnesEsperBonus.Seed = () => null;
+            Eq("the PR's own", Donor(77), "no seed");
+            var seed = new Dictionary<int, int>();
+            PrKit.Ff6.SnesEsperBonus.Seed = () => seed;
+            Eq("(67, 1, 255)", Donor(77), "no bonus on the SNES, Speed +1 in the PR");
+            Eq("(67, 1, 255)", Donor(82), "no bonus on the SNES, Strength +2 in the PR");
+            Eq("(77, 1, 11)", Donor(84), "Speed +1 on the SNES, +2 in the PR");
+            Eq("(82, 1, 10)", Donor(88), "Strength +2 on the SNES, Speed +2 in the PR: as Alexander");
+            Eq("the PR's own", Donor(64), "the same in both");
+            seed[64] = 255; seed[67] = 12; seed[73] = 11; seed[84] = 12; seed[77] = 6; seed[88] = 7;
+            Eq("(67, 1, 255)", Donor(64), "a bonus taken away");
+            Eq("(84, 1, 12)", Donor(67), "Speed +2");
+            Eq("(77, 1, 11)", Donor(73), "Speed +1");
+            Eq("the PR's own", Donor(84), "the seed's is the PR's own");
+            Eq("(64, 10, 6)", Donor(77), "HP +100%");
+            Eq("(67, 1, 7)", Donor(88), "a mod's LV -1");
+        }
+        finally { (PrKit.Ff6.SnesEsperBonus.Seed, PrKit.Ff6.SnesEsperBonus.Vanilla) = was; }
+    }
+
     // PrKit/Ff6/SnesEncounterRules.cs: vanilla's numbers (a mod's headless encounters check expects these means),
     // a step's danger, the relics
     static void EncountersVanilla()
@@ -897,6 +1081,16 @@ static class Program
         Eq(0xFF00, after, "the danger stops at $FF00");
         Eq(true, PrKit.Ff6.SnesEncounterRules.Advance(0x100, 0x70, 0, out after), "roll 0 at $01");
         Eq(-2, r.WorldCode(1, 0, 0), "no tables: the mod's own RateCode");
+        var four = new[] { (11, 80), (12, 80), (13, 80), (14, 16), (0, 0) };
+        Eq(256, PrKit.Ff6.SnesEncounterRules.Total(four), "four parties: the random byte");
+        Eq("11 12 14 0", string.Join(" ", new[] { 79, 80, 255, 256 }.Select(x => PrKit.Ff6.SnesEncounterRules.Draw(four, x))), "a roll's party");
+        var sixteen = Enumerable.Range(0, 16).Select(i => (100 + i, i < 12 ? 80 : 16)).ToArray();
+        Eq(1024, PrKit.Ff6.SnesEncounterRules.Total(sixteen), "sixteen parties");
+        Eq(16, Enumerable.Range(0, 1024).Select(x => PrKit.Ff6.SnesEncounterRules.Draw(sixteen, x)).Distinct().Count(), "each of the sixteen comes");
+        var ev = PrKit.Ff6.SnesEncounterRules.Parse(System.Text.Json.JsonDocument.Parse("{\"event_groups\": {\"66\": [66, 2066, 2067], \"67\": [2070]}}").RootElement);
+        Eq("2067 2070 0 0", string.Join(" ", ev.DrawEvent(new[] { 66, 67, 0, 0 }, n => n - 1)), "a scene's two parties, each drawn from its own");
+        Eq(true, ev.DrawEvent(new[] { 5 }, n => 0) == null, "a scene's own battle stays");
+        Eq(true, r.DrawEvent(new[] { 66 }, n => 0) == null, "no event groups");
     }
 
     // a mod's (its ROM, tools/port_encounter_rates.py): the roll 4 + random x 233 / 256, so no battle until

@@ -357,6 +357,7 @@ namespace PrKit.Ff6
             RunDeferred(Current);
             PumpCreations(Current);
             HiddenTurns(Current);
+            Risen(Current);
             ZeroHpChecks(Current);
             RunFormationChange(Current, bm);
             EndWithOnlyHidden(Current);

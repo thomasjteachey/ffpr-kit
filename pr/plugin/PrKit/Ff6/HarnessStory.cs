@@ -35,12 +35,16 @@ namespace PrKit.Ff6
             if (registered) return;
             registered = true;
             if (h != null && Harness.Active)
-                Hooks.Patch(h, HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.External.Message), "Select"),
-                            typeof(HarnessStory), prefix: nameof(Select_Prefix));
+                answers = Hooks.Patch(h, HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.External.Message), "Select"),
+                                      typeof(HarnessStory), prefix: nameof(Select_Prefix)) ? new Queue<int>() : null;
             Harness.Register("answer", Answer, "answer [N ...]: the next script menus (Select) answered N... at once, as the player " +
                 "would pick (0 = the first choice); no argument: the menus answered so far and the answers left");
             Harness.Register("story", Story, "story [flags CAT:I=V ... | undo | join ID ... | leave ID ...]: a story-state fixture: set story flags " +
-                "(the values before remembered; undo puts them back) and party members, then warp into a room (tools/story_layers.py)");
+                "(the values before remembered; undo puts them back) and party members, then warp into a room (tools/story_layers.py). " +
+                "Who left is away until they join: a scene that forms a party with them (OrganizePartySlot) doesn't change that, and the next fight fails");
+            Harness.Register("veldtopen", VeldtOpen, "veldtopen: every fight the Veldt can have, as after meeting each party elsewhere (a new game's Veldt has none)");
+            Harness.Register("veldtgau", VeldtGau, "veldtgau [ask]: in a Veldt fight, what the game asks before Gau may show up after it (Current.SetGauMode), " +
+                "and its answer (mode 2: he will, 7 times of 10); ask: put the question again, 20 times at most");
             Harness.Register("storyteach", Teach, "storyteach <character status id> <ability id> [level]: teach an ability to a recruited character in memory (a level under 100: partly learned)");
             Harness.Register("storyskill", ReadSkill, "storyskill <character status id> <ability id>: read learned copies in the save list and command menu");
             Harness.Register("storyprogress", Progress, "storyprogress [seconds steps]: read or stage playtime and steps in memory");
@@ -160,6 +164,61 @@ namespace PrKit.Ff6
                    $"step {veldtSteps} {(veldtRight ? "right" : "left")} ({press})";
         }
 
+        // A naming screen the tests skip (headless runs can't type). The game's own does this before it opens, for someone
+        // it doesn't know yet (Current.OpenChangeSingleName): known from now on, not to be had for a party, without gear.
+        // Without it a scene that later calls them stops with an error, and Gau never shows up on the Veldt. CALL is the
+        // script's system call, NAMING and the name.
+        public const string Naming = "名前入力：";
+        static readonly string[] People = { "ティナ", "ロック", "カイエン", "シャドウ", "エドガー", "マッシュ", "セリス", "ストラゴス", "リルム",
+                                            "セッツァー", "モグ", "ガウ", "ゴゴ", "ウーマロ" };   // by status id, 1 Terra .. 14 Umaro
+
+        public static string SkipNaming(string call)
+        {
+            int status = call != null && call.StartsWith(Naming) ? Array.IndexOf(People, call.Substring(Naming.Length)) + 1 : 0;
+            if (status < 1) return "nobody known by that name";
+            foreach (var c in UserDataManager.Instance().GetOwnedCharactersClone(true))
+                if (c != null && c.characterStatusId == status) return $"{status} is known already";
+            Last.Interpreter.Instructions.External.Corps.UnlockCharacter(status);
+            Last.Interpreter.Instructions.External.Corps.SetEnableCorps(Last.Interpreter.Instructions.SystemCall.Current.GetCharacterIdFromStatusId(status), false);
+            Last.Interpreter.Instructions.External.Character.RemoveEquippedItem(status);
+            return $"{status} is known now";
+        }
+
+        // A new game has met nobody, so its Veldt draws nothing ("no party here"): every fight of its list, as after
+        // meeting each party elsewhere.
+        static string VeldtOpen(string[] args)
+        {
+            var beast = Last.Map.Encount.BeastFieldEncount.Instance();
+            int known = beast?.targetGroupPartyIdTable?.Count ?? 0;
+            if (known == 0 || beast.openFlags == null) return "error: veldtopen: the Veldt has no list yet (load a map first)";
+            VeldtEncounters.OpenAllParties(beast);
+            return $"veldtopen: {beast.openFlags.Count(f => f)} of the Veldt's fights open, from {known} parties";
+        }
+
+        // Everything SetGauMode looks at, as it stands in the fight: he must be known and not to be had for a party, a place in
+        // the party free, the ground the Veldt's and the party on foot (transportation 1), and no back or side attack.
+        static string VeldtGau(string[] args)
+        {
+            var beast = Last.Map.Encount.BeastFieldEncount.Instance();
+            var fight = Last.Battle.BattlePlugManager.Instance();
+            var udm = UserDataManager.Instance();
+            if (beast == null || udm == null || fight == null || !fight.IsBattle()) return "error: veldtgau: not in a fight";
+            string gau = "not known";
+            foreach (var c in udm.GetOwnedCharactersClone(true))
+                if (c != null && c.characterStatusId == 12) gau = c.IsEnableCorps ? "to be had for a party" : "known, away";
+            var slots = new List<string>();
+            foreach (var c in udm.GetCorpsListClone()) if (c != null) slots.Add($"{(int)c.Id}:{c.CharacterId}");
+            const Last.Interpreter.DataStorage.Category Local = Last.Interpreter.DataStorage.Category.kScriptLocalVariable;
+            int Mode() => Last.Interpreter.DataStorage.Instance?.Get(Local, 2) ?? -1;
+            string said = $"veldtgau: mode {Mode()}; Gau {gau}; Veldt {beast.IsBeastField()} (ground {beast.currentFootAttributeType}, " +
+                          $"travels by {beast.currentTransportation?.id.ToString() ?? "nothing"}); " +
+                          $"places {string.Join(" ", slots)}; opening {fight.BattlePopPlug?.fixedPreeMptiveState}";
+            if (args.Length == 0 || args[0] != "ask") return said;
+            int asked = 0;
+            for (; asked < 20 && Mode() != 2; asked++) Last.Interpreter.Instructions.SystemCall.Current.SetGauMode(null);
+            return $"{said}; asked {asked} times more: mode {Mode()}";
+        }
+
         static string FieldNpc(string[] args)
         {
             if (args.Length is not (1 or 3) || !int.TryParse(args[0], out int scriptId))
@@ -243,18 +302,21 @@ namespace PrKit.Ff6
                     var party = requested[i].Select(m => new FieldParty.Member(owned.First(c => c.characterStatusId == m.Status).Id, m.Row)).ToArray();
                     FieldParty.SetMembers(slots[i], party);
                 }
-                CorpsClient.Instance().SwitchSlot(slots[active - 1]);
+                FieldParty.Walk(slots[active - 1]);
             }
-            return $"active {(int)FieldParty.ActiveSlot(user) + 1}; " +
-                string.Join("; ", slots.Select((slot, i) => $"slot {i + 1} [{FieldParty.Describe(user, slot)}]"));
+            // ScenarioVariable 4: the party the story's scripts go back to
+            return $"active {string.Join(" and ", FieldParty.LiveSlots(user).Select(slot => (int)slot + 1))}; " +
+                string.Join("; ", slots.Select((slot, i) => $"slot {i + 1} [{FieldParty.Describe(user, slot)}]")) +
+                $"; the game writes to slot {user.CorpsSlotIndex + 1}, the story's party is {Last.Interpreter.DataStorage.Instance?.Get(Last.Interpreter.DataStorage.Category.kScenarioVariable, 4) + 1}";
         }
 
         // --- answer: a scene's menus picked from a queue (a mod's bcanswer, for any FF6 mod) ---------------------------
-        static readonly Queue<int> answers = new Queue<int>();
+        static Queue<int> answers;      // null: the mod gave Register no Harmony, so nothing answers here
         static readonly List<string> answered = new List<string>();
 
         static string Answer(string[] a)
         {
+            if (answers == null) return "error: answer isn't hooked in this mod (HarnessStory.Register without its Harmony): use the mod's own";
             if (a.Length == 0) return $"answer: menus answered {(answered.Count == 0 ? "none" : string.Join(" | ", answered))}; left {answers.Count}";
             answers.Clear();
             foreach (var x in a)
@@ -437,7 +499,12 @@ namespace PrKit.Ff6
         static string Summary(Last.Interpreter.DataStorage ds) =>
             $"story: {before.Count} flags changed" +
             (before.Count == 0 ? "" : ": " + string.Join(" ", before.Select(kv => $"{kv.Key.cat}:{kv.Key.index} {kv.Value}->{ds.Get(kv.Key.cat, kv.Key.index)}"))) +
-            $"; party {string.Join(" ", PartyIds())}";
+            $"; party {string.Join(" ", PartyIds())}; away {string.Join(" ", Away())}";
+
+        // known, and not to be had for a party: a fight can't start while one of them stands in it
+        static IEnumerable<int> Away() =>
+            (UserDataManager.Instance()?.GetOwnedCharactersClone(true)?.ToArray() ?? Array.Empty<Last.Data.User.OwnedCharacterData>())
+                .Where(c => c != null && !c.IsEnableCorps).Select(c => c.characterStatusId);
 
         // the active party's character status ids (corps 1), as a mod's DreamTest reads them
         static List<int> PartyIds()

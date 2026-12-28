@@ -46,9 +46,8 @@ import json
 import os
 import tempfile
 import zlib
-from collections import namedtuple
 
-from .events import Events, _kit
+from .events import Events, Play, _kit      # noqa: F401  (Play: compare.py takes it from here)
 
 FLAGS, FLAG_BYTES = 0x0A14, 192          # event flags then NPC flags
 GIL = 0x0947
@@ -81,23 +80,8 @@ WINDOWS = ((PAGE + 0x40, 0xA0),          # the field's own: the picture's regist
            (0x1690, 0x20))               # the mask over the picture
 
 
+TELLS_ITEMS = False                      # what an event gives is its reward command's: compared by the slot
 SPARE = 96                               # bytes behind the new game's event for the job's own commands and _ends
-
-
-class Play(namedtuple("Play", "event answers gil draw", defaults=((), None, None))):
-    """One way to play an event. answers: what the party answers, in order (0 the first answer, or the name asked for; 1 the
-    other), 0 where the list is over. gil: what it has (None: a new game's). draw: the number every random draw gives
-    (None: the game's own)."""
-
-    def tag(self):
-        """What tells it from the plain play of its event, in a file's name and a finding's key."""
-        return "".join((self.answers and "-a" + "".join(map(str, self.answers)) or "", f"-g{self.gil}" if self.gil else "",
-                        "" if self.draw is None else f"-d{self.draw}"))
-
-    def words(self):
-        return "; ".join(t for t in (self.answers and "answers " + ", ".join(("yes", "no")[a] for a in self.answers),
-                                     self.gil and f"with {self.gil} gil",
-                                     self.draw is not None and f"each random draw {self.draw}") if t)
 
 
 def _patch(rom, place, new):
@@ -174,9 +158,12 @@ class Rom:
         at = self.EV.hirom(asked["text"])
         return asked["ram"], bytes(self.rom[at:at + asked["letters"]])
 
+    def pieces(self):
+        """What a worker process makes its Base of beside the ROM (it has no port)."""
+        return self.ptr, self.intro, self.free, self.marker, self.name
+
     def base(self):
-        """What a worker process needs to make the scratch ROMs (it has no port)."""
-        return Base(bytes(self.rom), self.ptr, self.intro, self.free, self.marker, self.name)
+        return Base(bytes(self.rom), *self.pieces())
 
     def scratch(self, event, m, x, y):
         return self.base().scratch(event, m, x, y)

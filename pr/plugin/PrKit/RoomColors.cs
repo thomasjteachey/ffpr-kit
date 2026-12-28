@@ -275,6 +275,23 @@ namespace PrKit
         }
 
         // for the harness: the sheets the room's layers draw from as they are now, and of each borrowed tile how many
+        // harness: the sheets as they are now, a PNG each in `folder`
+        internal static string Save(string folder)
+        {
+            System.IO.Directory.CreateDirectory(folder);
+            var names = new List<string>();
+            foreach (var (texture, of) in seen.Values)
+            {
+                if (texture == null) continue;
+                var copy = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false);
+                copy.SetPixels32(PaintedTextures.Pixels(texture));
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, $"{names.Count}-{texture.name}.png"), ImageConversion.EncodeToPNG(copy));
+                UnityEngine.Object.Destroy(copy);
+                names.Add($"{texture.name} ({of}) {texture.width}x{texture.height}");
+            }
+            return $"room colors: saved {names.Count} sheets: {string.Join(", ", names)}";
+        }
+
         // pixels its square shows and how many the tile has
         public static string Sheets()
         {

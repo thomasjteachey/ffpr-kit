@@ -330,7 +330,9 @@ c.problems                                  # what found no place: empty for a l
 which of a copy's entrances one can walk between, when the mod knows; `map_row(copy)` gives columns of its map.csv row
 over the source room's (`RC.settings(vanilla, mod, map)` reads the song and the Warp flag from the SNES map's settings).
 A copy keeps the room's tiles, collision, layer changes, lights and animated tiles; it has no people, events or save
-points. New map ids start at `mod_maps.FIRST_MAP_ID`, new treasure flags at `mod_maps.CHEST_FLAGS`.
+points but those the mod gives it: `people={SNES map: [room_people.Person(...)]}`, each with its tile, look, the script one
+gets by talking and the story flag that takes it away, in a copy or in one of the game's own rooms (`tools/room_people.py`).
+`no_saves` names the game's maps whose save points the mod took away. New map ids start at `mod_maps.FIRST_MAP_ID`, new treasure flags at `mod_maps.CHEST_FLAGS`.
 
 - `data/snes_room_doors.json` (`python tools/room_doors.py build`, needs the ROM) says for each entrance of each SNES
   map which PR object it is, where one stands having come in by it, and which PR room holds it. A door is never placed
@@ -342,6 +344,14 @@ points. New map ids start at `mod_maps.FIRST_MAP_ID`, new treasure flags at `mod
   with a script of their own, as the game has them; no plugin code runs for them. `rules=moved_doors.Rules(...)` gives the
   script ids and names, the flags per map (`enters`), the first free flag for the versions and the walls the mod opens.
   `c.doors.left` lists the entrances the PR has no place for, each with its reason.
+- For the people's scripts: `SysCall "KIT:save_here"` lets the player save on the tile he stands on until he leaves it
+  (`PrKit/FieldSaves.cs`, all games: `FieldSaves.Enable(harmony, active)`, harness `kitsave`). `"KIT:party_menu 4|5|6,7 12"`
+  opens the game's menu for three parties with these characters locked in theirs, as the opera's locks two, and 12 out of
+  reach (`PrKit/Ff6/FieldParty.cs`: `EnableMenu(harmony, active)`; `Parties()`, `Active()` and `SetParties(...)` read and set
+  all three). A mod that brings everyone in at a level of its own sets the seed rule `first_level=1`
+  (`profile.seed = seed_rules.SeedRules(...)`), so that nobody has the game's. `PrKit/RowMenu.cs` (every game with rows):
+  `RowMenu.Enable(harmony, active)` makes the main menu's Formation change rows at the first pick and never places; harness
+  `kitrows`.
 - `door_check.DoorCheck(c, files)` reads the written files back and compares every door with the mod's table, in both
   worlds, every version of the room and every outcome of the event on its tile: `.wrong` must be empty. `.walk(landings,
   story)` gives every entrance one can get to from some landings, through all the doors.
@@ -1578,6 +1588,10 @@ by its graphics pointer, not its pixels) for an input with no graphics.
   That rebuilds Magicite's registry (`MagiciteLive`: Magicite's own GenOurFiles/FillOurFiles again, so new
   and dropped files take effect). It sets the port's tables and texts, and puts back to the game's own any
   row or text the earlier port changed and this one doesn't (`LiveData.Apply(dir, vanillaDir)`, `LiveData.Note`).
+  The game keeps lookups it built from the tables it started with: the caps, the experience curve, the element and
+  status groups, the characters' picture names. `LiveData.Apply` builds them again whenever it set a row, so a seed
+  taken in at the title screen levels, resists and looks as after a restart; `LiveData.CheckLookups()` counts them for
+  a mod's own seed check (2026-12-26).
   It also reloads the port hosts (`FeatureHost.ReloadPort`: the event VM reads its package again, and hosts
   that found no port at load start now). An AI or engine package that a host already runs still needs a restart.
   **Which plugin hosts a port** (2026-12-16, `PortClaim.cs`): each kit plugin compiles its own kit copy, and
@@ -1683,12 +1697,24 @@ by its graphics pointer, not its pixels) for an input with no graphics.
   every strike's rate for a test (`every-side`: without this rule).
 - **Suplex and the monsters that can't be suplexed** (2026-11-20): `PrKit/Ff6/SnesSuplex.cs` with a per-mod
   `SnesSuplexMod` (its list of PR monster ids, its Suplex ability, `Enabled`): the SNES's monster byte $13 bit 2
-  makes Suplex miss; the PR's Suplex (ability 134, function 2) never misses for it. `BattleFunction2.HitCalc`'s
-  postfix turns the mod's Suplex on a listed monster into a miss; `SelfTest()` runs it through the game's
-  functions in a battle. `SnesSuplexRules.cs` (game-free, PrKit.Tests): `VanillaNoSuplex` (159 PR ids: 146 named
+  makes Suplex miss. The PR has its own list for it, `battle_extra_data.json`'s `monster_meteor_list` (132 monsters,
+  `meteor_flg` 0 = Suplex misses; read by `CalcControllerProvider.GetFightStatus` for ability 134 only): 52 of the
+  SNES's monsters aren't on it and 7 are that the SNES lets Suplex hit. `BattleFunction2.HitCalc`'s prefix gives the
+  game's list the mod's word, and its postfix turns the mod's Suplex on a listed monster into a miss (for those the
+  game's list lacks); `SelfTest()` runs it through the game's functions in a battle. `SnesSuplexRules.cs` (game-free, PrKit.Tests): `VanillaNoSuplex` (159 PR ids: 146 named
   monsters and 13 unnamed slots; `tests/test_snes_rules.py` checks it against the US ROM) and `Misses()`. A mod that
   changes the bit lists its own from its ROM: `[idmap.monster(e.id) for e in ff6snes.enemies(rom) if e.raw[19] & 4]`.
-  WC uses vanilla's list (WC never changes the bit); Beyond Chaos doesn't need it (its suplexwrecks clears the bit).
+  WC uses vanilla's list (WC never changes the bit).
+  A mod whose seed gives other commands the same Suplex names them in `Copies`; one whose seed clears the
+  bit on every monster answers `Everyone` (Beyond Chaos: `suplexwrecks`). `skillhits <ability> [n]` in the harness
+  counts the game's own hit check on each monster of a battle, with the hooks on, and says how each try came out
+  (`Zero` is a blow that landed for no damage; a try that picked another target isn't counted).
+- **Long Blitz inputs** (2026-12-27): the PR's row of input icons (`SpecialAbilityCommandImageController`) holds ten, its own
+  longest input with the confirm press. A longer one threw while the battle windows were set up, and both stayed empty with
+  no order to give. `SnesBlitzInputs` gives the row the icons it lacks, so an input may have any length.
+- **An ability list in a fixed order** (2026-12-27): `AbilitySort.KeepOrder(harmony, command, on)`. The game puts a newly learned
+  ability at the end of the character's list; while `on()` says so, a list the player hasn't rearranged stays in the abilities' sort order
+  (`ability.sort_id`), as the SNES's fixed lists do. A mod whose seed sorts a list writes the sort ids and calls this.
 - **A mod's own ATB: Speed Balance, Quickfill, time held for actions, locked battle settings** (2026-11-21, for
   Brave New World; all off unless a mod turns them on; vanilla's numbers stay the defaults):
   `SnesAtbRules` takes a mod's multipliers and biases (`NormalK/HasteK/SlowK`, `CharBias`, `MonsterBias`,

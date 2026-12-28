@@ -22,6 +22,7 @@ namespace PrKit
     {
         static WeaponPictures pictures;
         static readonly Dictionary<IntPtr, int> weapons = new Dictionary<IntPtr, int>();        // loader -> weapon id
+        static readonly Dictionary<int, LoadWeaponAsset> held = new Dictionary<int, LoadWeaponAsset>();        // weapon id -> the last loader made for it
         static readonly Dictionary<(int, string), Sprite> made = new Dictionary<(int, string), Sprite>();
         static bool inside, hooked;
         public static string Last = "none";
@@ -37,6 +38,7 @@ namespace PrKit
         {
             made.Clear();
             weapons.Clear();
+            held.Clear();
             WeaponPictures read = null;
             try { if (file != null && File.Exists(file)) read = WeaponPictures.Parse(File.ReadAllText(file)); }
             catch (Exception e) { Kit.Warn($"[weapon looks] {Path.GetFileName(file)}: {e.Message}"); }
@@ -65,6 +67,7 @@ namespace PrKit
             {
                 var loader = __instance?.loadWeaponAsset;
                 if (loader == null || pictures == null) return;
+                held[__0] = loader;
                 if (weapons.Count > 256) weapons.Clear();     // loaders of battles long over
                 if (pictures.Looks.ContainsKey(__0)) weapons[loader.Pointer] = __0;
                 else weapons.Remove(loader.Pointer);          // a new loader where an old one was
@@ -90,6 +93,34 @@ namespace PrKit
             }
             catch (Exception e) { Hooks.WarnOnce("weaponlooks.sprite", e); }
             finally { inside = false; }
+        }
+
+        // The pictures of a weapon somebody holds in this battle side by side, as the game's own sheet of a thrown weapon has
+        // them (null: nobody holds it, or its pictures aren't loaded). The caller owns the texture.
+        public static Texture2D Sheet(int weapon, int count)
+        {
+            try
+            {
+                if (!held.TryGetValue(weapon, out var loader) || loader == null) return null;
+                var sprites = new List<(byte[] Rgba, int W, int H)>();
+                int side = 0;
+                for (int k = 0; k < count; k++)
+                {
+                    var sprite = loader.GetSprite($"Default_0{k}");
+                    if (sprite == null) { if (k == 0) return null; sprites.Add(sprites[0]); continue; }
+                    var raw = SpritePixels.Read(sprite, out int w, out int h);
+                    sprites.Add((raw, w, h));
+                    side = Math.Max(side, Math.Max(w, h));
+                }
+                var sheet = WeaponPictures.SideBySide(sprites, side);
+                var texture = new Texture2D(side * count, side, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                var px = new Color32[sheet.Length / 4];
+                for (int i = 0; i < px.Length; i++) px[i] = new Color32(sheet[4 * i], sheet[4 * i + 1], sheet[4 * i + 2], sheet[4 * i + 3]);
+                texture.SetPixels32(px);
+                texture.Apply(false, false);
+                return texture;
+            }
+            catch (Exception e) { Hooks.WarnOnce("weaponlooks.sheet", e); return null; }
         }
 
         static Sprite Make(WeaponPictures.Look look, Sprite game, string name)

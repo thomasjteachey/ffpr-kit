@@ -330,7 +330,7 @@ def dialog(port, texts=()):
             row = ev.ops.get(c.op) or {}
             if row.get("prim") in ("message", "choice") and not row.get("name", "").startswith("npc"):
                 d = ev.arg(c, "dlg")
-                if d is not None:
+                if d is not None and not ev.goes_by_map(c, "dlg"):      # (those: compare.py, which knows the map)
                     shown.setdefault(d & ev.mask, f"event {e}")
     for entry, row in sorted(ev.entries.items()):
         said = row.get("npc_list")

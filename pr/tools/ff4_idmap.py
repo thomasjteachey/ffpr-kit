@@ -13,9 +13,10 @@ the vanilla PR data and kept in data/ff4_idmap.json.
     m.content(("weapon", 36))   # its content.csv id
 
 How rows are linked (snes_pr_map.match): weapons by attack, hit% and name; armor by defense,
-evasion and magic defense; items by name and price; spells by MP, power, hit%, element and name
-(enemy attacks by name and power); characters by level, HP, MP and stats. Monsters keep their
-order (PR monster = SNES + 1), checked by level. Every pair is scored; --check lists the weak ones.
+evasion and magic defense; consumables and key items by a written list (CONSUMABLES), checked by use and price; spells by MP, power, hit%, element and name (the US names'
+real spells: US_SPELLS); enemy attacks by the monsters that use them (the SNES scripts beside the PR's own AI scripts,
+ff4_ai.users), then name and power; characters by level, HP, MP and stats. Monsters keep their order (PR monster =
+SNES + 1), checked by level. Every pair is scored; --check lists the weak ones.
 """
 import json
 import os
@@ -30,6 +31,24 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = os.path.normpath(os.path.join(HERE, "..", "data", "ff4_idmap.json"))
 CONTENT_TYPE = IM.CONTENT_TYPE
 ELEMENT_BITS = {0: 1, 1: 2, 2: 3, 3: 8, 4: 5, 5: 4}     # SNES element bit -> PR attribute_id (fire ice lit dark holy air)
+# the US version's names of spells the remaster calls something else
+US_SPELLS = {"Charm": "Confuse", "Mute": "Silence", "Armor": "Protect", "Fast": "Haste", "Bersk": "Berserk", "Wall": "Reflect",
+             "White": "Holy", "Peep": "Scan", "Cure2": "Cura", "Cure3": "Curaga", "Cure4": "Curaja", "Heal": "Esuna", "Life1": "Life",
+             "Life2": "Full-Life", "Size": "Mini", "Exit": "Teleport", "Piggy": "Pig", "Venom": "Poison", "Fire2": "Fira",
+             "Fire3": "Firaga", "Ice-1": "Blizzard", "Ice-2": "Blizzara", "Ice-3": "Blizzaga", "Lit-1": "Thunder", "Lit-2": "Thundara",
+             "Lit-3": "Thundaga", "Virus": "Bio", "Weak": "Tornado", "Stone": "Break", "Fatal": "Death", "Psych": "Osmose",
+             "Meteo": "Meteor", "Nuke": "Flare", "Imp": "Goblin", "Dummy": "Cockatrice", "Mage": "Mind Flayer", "Chocb": "Chocobo",
+             "Indra": "Ramuh", "Jinn": "Ifrit", "Mist": "Mist Dragon", "Levia": "Leviathan", "Leviatan": "Leviathan", "Baham": "Bahamut", "Flare": "Pyro"}
+# enemy attacks few vanilla monsters use, so nothing but the name ties them
+US_ATTACKS = {"Count": "Doom", "Tongue": "Lick", "Hug": "Embrace", "Blk.Hole": "Black Hole"}
+# consumables and key items: SNES item -> PR item row
+CONSUMABLES = {176: 35, 177: 36, 178: 37, 179: 38, 180: 39, 181: 40, 182: 41, 183: 44, 184: 45, 185: 53, 186: 54, 187: 50, 188: 51, 189: 52,
+               190: 46, 191: 55, 192: 32, 193: 33, 194: 34, 195: 56, 196: 42, 197: 57, 198: 47, 199: 43, 200: 58, 201: 48, 202: 126,
+               203: 49, 204: 18, 205: 19, 206: 1, 207: 2, 208: 3, 209: 4, 210: 5, 211: 6, 212: 8, 213: 9, 214: 10, 215: 11, 216: 12,
+               217: 13, 218: 14, 219: 15, 220: 16, 221: 17, 222: 29, 223: 26, 224: 27, 225: 28, 226: 20, 227: 21, 229: 22, 230: 23,
+               231: 75, 232: 76, 233: 77, 234: 78, 235: 24, 236: 59, 237: 25, 238: 70, 239: 67, 240: 63, 241: 65, 242: 71, 243: 73,
+               244: 68, 245: 72, 246: 66, 247: 62, 248: 61, 249: 69, 250: 74}
+PARTS = ("shield", "helmet", "body", "arms")
 KEYS = ("items", "spells", "monsters", "characters", "spell_lists", "level_tables", "shops")
 
 
@@ -56,55 +75,57 @@ def build(rom_path=None, gd=None, verbose=True):
     g = F4.Game.load(rom_path or F4.vanilla_rom_path())
     b = IM.Builder(gd, ("items", "spells", "monsters", "characters"))
     names, content, out, take, pn = b.names, b.content, b.out, b.take, b.pn
-    items = g.items()
+    items, lay = g.items(), g.layout
+
+    from collections import Counter
+
+    def usual(pairs, table, col, get):
+        """{get(SNES item): the PR value of col its rows have}, from the pairs the names agree on: the value with most
+        votes, of equal ones the value that has none better."""
+        votes = Counter((get(s), r[col]) for s, r, _ in pairs
+                        if SM.name_score(s.name, names.get((table, int(r["id"])), "")) >= 0.6)
+        most = {}
+        for (_, v), n in votes.items():
+            most[v] = max(n, most.get(v, 0))
+        out = {}
+        for (k, v), n in sorted(votes.items(), key=lambda t: (t[1], t[1] - most[t[0][1]])):
+            out[k] = v
+        return out
 
     W = [r for r in gd.table("weapon") if int(r["id"]) > 1]
-    weps = [it for it in items if 1 <= it.id < 96 and it.name]
-    take(SM.match_ordered(weps, W, [(lambda s: s.equip["attack"], "attack", 3), (lambda s: s.equip["attackPct"], "accuracy_rate", 2),
-                            (lambda s: s.price, "buy", 1)],
-                  snes_name=lambda s: s.name, pr_name=pn("weapon"), name_weight=4), "weapon")
+    weps = [it for it in items if it.kind == "weapon" and it.id and it.name]
+    feats = [(lambda s: s.equip["attack"], "attack", 3), (lambda s: s.equip["attackPct"], "accuracy_rate", 2),
+             (lambda s: s.price, "buy", 1)]
+    first = SM.match(weps, W, feats, snes_name=lambda s: s.name, pr_name=pn("weapon"), name_weight=4)
+    sort = usual(first, "weapon", "category_type", lambda s: s.symbol)     # the name's symbol -> the PR's sort of weapon
+    feats.append((lambda s: sort.get(s.symbol), "category_type", 4))
+    take(SM.match_ordered(weps, W, feats, snes_name=lambda s: s.name, pr_name=pn("weapon"), name_weight=4), "weapon")
     A = [r for r in gd.table("armor") if int(r["id"]) > 4]
-    arms = [it for it in items if 97 <= it.id < 176 and it.name]
+    arms = [it for it in items if it.part in PARTS and it.name]
     feats = [(lambda s: s.equip["attack"], "defense", 3), (lambda s: s.equip["attackPct"], "evasion_rate", 2),
              (lambda s: s.equip["magicDefense"], "ability_defense", 2),
              (lambda s: s.equip["magicDefensePct"], "ability_evasion_rate", 1), (lambda s: s.price, "buy", 1)]
     first = SM.match(arms, A, feats, snes_name=lambda s: s.name, pr_name=pn("armor"), name_weight=4)
-    # the PR's armor type per SNES part (shield, helmet, body, arms), from the pairs the names agree on
-    from collections import Counter
-    votes = {}
-    for s_, r, sc in first:
-        if SM.name_score(s_.name, names.get(("armor", int(r["id"])), "")) >= 0.6:
-            votes.setdefault(F4.armor_part(s_.id), Counter())[r["type_id"]] += 1
-    part_type = {p: c.most_common(1)[0][0] for p, c in votes.items()}
-    feats.append((lambda s: part_type.get(F4.armor_part(s.id)), "type_id", 4))
+    part_type = usual(first, "armor", "type_id", lambda s: s.part)         # shield, helmet, body, arms
+    feats.append((lambda s: part_type.get(s.part), "type_id", 4))
     take(SM.match_ordered(arms, A, feats, snes_name=lambda s: s.name, pr_name=pn("armor"), name_weight=4), "armor")
-    # consumables: US names are unreliable here (several real items are called "Dummy") and the PR
-    # re-priced some, so battle power, hit and the order the tables share decide
-    I = list(gd.table("item"))
-    its = [it for it in items if it.id >= 176 and (it.price or (it.name and it.name != "Dummy"))
-           and not it.name.startswith("-") and it.name != "TrashCan"]   # menu entries, not items
-
-    def use(k):
-        return lambda s: s.use.get(k) if s.use else None
-    # evidence from the tables that keep their order: monster drops/steals (PR monster = SNES + 1)
-    Mt = gd.table("monster")
-    sets = []
-    for m in g.monsters():
-        r = Mt.rows.get(m.id + 1)
-        if r is None:
-            continue
-        sets.append(([d for d in m.drops if d not in (0, 255)],
-                     [int(r[f"drop_content_id{k}"]) for k in range(1, 9) if int(r[f"drop_content_id{k}"])]
-                     + [int(r[f"steal_content_id{k}"]) for k in range(1, 5) if int(r[f"steal_content_id{k}"])]))
-    vote = SM.votes(sets)
-    cid = {(t, int(i)): c for t, i, c in ((k.split(":")[0], k.split(":")[1], v) for k, v in content.items())}
-
-    def drop_vote(s, r):
-        return 6 * vote.get((s.id, cid.get(("item", int(r["id"])))), 0.0)
-    take(SM.match_ordered(its, I, [(lambda s: s.price, "buy", 2), (use("power"), "standard_value", 1),
-                                   (use("hit"), "accuracy_rate", 1)],
-                          snes_name=lambda s: "" if s.name == "Dummy" else s.name, pr_name=pn("item"),
-                          name_weight=4, min_score=2.5, pair_score=drop_vote), "item")
+    # consumables: the US names are unreliable (a dozen real items are called "Dummy"), the PR re-priced some and gave
+    # others new powers, so the pairs are written down (CONSUMABLES) and only checked here: what the item does
+    # (ff4_effects) or its price must be the PR row's too
+    import ff4_effects as FX
+    I = gd.table("item")
+    es, fg = g.img.read("attackElementStatus"), gd.table("function_group")
+    for s, pid in CONSUMABLES.items():
+        it, r = items[s], I.rows[pid]
+        does = False
+        if it.use and int(r["battle_function_group_id"]) in fg.rows:
+            f = fg[int(r["battle_function_group_id"])]
+            u = FX.use(it.use, es, item=s, exceptions=lay.exceptions())
+            does = [int(f[f"function{k}_id"]) for k in (1, 2, 3) if int(f[f"function{k}_id"])] == [x[0] for x in u.functions]
+        out["items"][str(s)] = ["item", pid]
+        out["score"][f"items:{s}"] = float(4 * does + 2 * (it.price == int(r["buy"])) + 4 * SM.name_score(it.name, names.get(("item", pid), "")))
+        if not does and it.price != int(r["buy"]):
+            out["weak"].append(f"items {s} {it.name} -> item {pid} {names.get(('item', pid), '')}: neither its use nor its price")
 
     # spells: SNES attack ids (0-71 player magic, 72+ enemy attacks) -> PR ability rows
     spells = g.spells()
@@ -117,21 +138,18 @@ def build(rom_path=None, gd=None, verbose=True):
     sname, ab_name = (lambda s: s.name), pn("ability")
     base_feats = [(lambda s: s.props["mpCost"], "use_value", 3), (lambda s: s.props["power"], "standard_value", 1),
                   (lambda s: s.props["hit"], "accuracy_rate", 1)]
-    player = [s for s in spells if 1 <= s.id < 72 and s.name and s.name != "Dummy"]
-    pool = [r for r in Ab if int(r["type_id"]) != 13]
-    first = SM.match(player, pool, base_feats, snes_name=sname, pr_name=ab_name, name_weight=4, min_score=3.0)
+    player = [s for s in spells if 1 <= s.id < 72 and s.name and (s.name != "Dummy" or s.id == 51)]
+    pname = lambda s: US_SPELLS.get(s.name, s.name)  # noqa: E731
+    pool = [r for r in Ab if int(r["type_id"]) not in (9, 13) or int(r["type_id"]) == 9 and int(r["use_value"])]
+    first = SM.match(player, pool, base_feats, snes_name=pname, pr_name=ab_name, name_weight=4, min_score=3.0)
     # categorical fields learned from the pairs the names agree on: element bits, effect, target
-    el = SM.learn_map(first, elem, "attribute_id", (sname, ab_name))
-    ef = SM.learn_map(first, lambda s: s.props["effect"], "battle_function_group_id", (sname, ab_name))
-    tg = SM.learn_map(first, lambda s: s.props["target"], "battle_renge_id", (sname, ab_name))
+    el = SM.learn_map(first, elem, "attribute_id", (pname, ab_name))
+    ef = SM.learn_map(first, lambda s: s.props["effect"], "battle_function_group_id", (pname, ab_name))
+    tg = SM.learn_map(first, lambda s: s.props["target"], "battle_renge_id", (pname, ab_name))
     feats = base_feats + [(lambda s: el.get(elem(s)), "attribute_id", 2), (lambda s: ef.get(s.props["effect"]),
                           "battle_function_group_id", 2), (lambda s: tg.get(s.props["target"]), "battle_renge_id", 1)]
-    take(SM.match_ordered(player, pool, feats, snes_name=sname, pr_name=ab_name, name_weight=4, min_score=3.0),
+    take(SM.match_ordered(player, pool, feats, snes_name=pname, pr_name=ab_name, name_weight=8, min_score=3.0),
          "ability", "spells", threshold=6.0)
-    enemy = [s for s in spells if 72 <= s.id < 192 and s.name and s.name != "Dummy"]
-    taken = set(out["spells"].values())
-    take(SM.match(enemy, [r for r in Ab if int(r["type_id"]) == 13 and int(r["id"]) not in taken], feats[1:],
-                  snes_name=sname, pr_name=ab_name, name_weight=5, min_score=4.0), "ability", "spells", threshold=6.0)
 
     # monsters: same order (PR row = SNES id + 1), checked by level
     M = gd.table("monster")
@@ -142,6 +160,26 @@ def build(rom_path=None, gd=None, verbose=True):
         out["monsters"][str(m.id)] = m.id + 1
         if int(r["lv"]) != m.props["level"] and m.name not in ("Dummy", ""):
             out["weak"].append(f"monsters {m.id} {m.name} -> {m.id + 1} level {r['lv']} != {m.props['level']}")
+
+    # the summons' own attacks (what the call turns into): the PR's rows that cost nothing
+    taken = set(out["spells"].values())
+    summons = [s for s in spells if 77 <= s.id < 94 and s.name]
+    take(SM.match(summons, [r for r in Ab if int(r["type_id"]) == 9 and not int(r["use_value"])],
+                  feats[1:], snes_name=pname, pr_name=ab_name, name_weight=6, min_score=6.0), "ability", "spells", threshold=6.0)
+    # enemy attacks: who uses them says more than a name the remaster changed
+    import ff4_ai
+    share = ff4_ai.users(g, {int(k): v for k, v in out["monsters"].items()})
+
+    def used(s, r):
+        both, score = share.get((s.id, int(r["id"])), (0, 0.0))
+        return (12 if both > 1 else 4) * score
+    enemy = [s for s in spells if 94 <= s.id < 192 and s.name and s.name != "Dummy"]
+    named = [r for r in Ab if int(r["type_id"]) == 13 and int(r["id"]) not in taken and ab_name(r)]
+    take(SM.match(enemy, named, feats[1:], snes_name=lambda s: US_ATTACKS.get(s.name, s.name), pr_name=ab_name, name_weight=5,
+                  min_score=6.6, pair_score=used),
+         "ability", "spells", threshold=6.0)
+
+    out["spells"]["131"] = 214                        # Hatch, which only the PR's own scripts for the eggs name
 
     # characters: CharProp slots -> character_status rows
     cs = list(gd.table("character_status"))
@@ -176,22 +214,10 @@ def build(rom_path=None, gd=None, verbose=True):
             sl[str(k)] = best[0]
     out["spell_lists"] = sl
 
-    # level tables -> exp_table / growth_curve groups: the character whose start level and HP gains match
-    E = gd.table("growth_curve")
-    groups = {}
-    for r in E:
-        groups.setdefault(int(r["group_id"]), {})[int(r["lv"])] = r
-    lt = {}
-    for k, t in enumerate(g.levels()):
-        def agree(gr):
-            n = 0
-            for j, e in enumerate(t["entries"][:20]):
-                row = gr.get(t["start"] + j + 1)
-                n += bool(row) and int(row["hp_value1"]) == e["hp"]
-            return n
-        best = max(groups.items(), key=lambda kv: agree(kv[1]))
-        if agree(best[1]) >= 10:
-            lt[str(k)] = best[0]
+    # an actor's level table -> the growth_curve / exp_table group of the PR character the actor's record is
+    by_actor = dict(zip(g.actor_ids(), range(F4.CHAR_COUNT)))
+    lt = {str(a): int(gd.table("character_status")[out["characters"][str(slot)]]["growth_curve_group_id"])
+          for a, slot in by_actor.items() if str(slot) in out["characters"]}
     out["level_tables"] = lt
 
     # shops -> product groups: the group sharing most mapped items

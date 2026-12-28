@@ -99,7 +99,10 @@ def ff6_graphics(rom, mid):
 
 
 class Source:
-    def __init__(self, game, rom=None):
+    def __init__(self, game, rom=None, worlds=True, looks=()):
+        """worlds: with the world maps' tiles too (a mod's ROM may keep those elsewhere). looks: FF IV's (tileset, palette)
+        pairs to draw besides those the maps have."""
+        self._more_looks = set(looks)
         self.game = game
         self.fields = {}
         self._ids = {}
@@ -111,7 +114,8 @@ class Source:
             self._nes()
         else:
             getattr(self, f"_ff{game}")(rom)
-            self._worlds()
+            if worlds:
+                self._worlds()
 
     def _nes(self):
         """FF I-III on the NES (tools/nes_ff<N>.py reads the ROM): one background layer, nothing drawn over
@@ -168,7 +172,8 @@ class Source:
         self._art, self._steps, self._missing, self.step_frames = {}, {}, {}, STEP
         self.ff4_chars = table
         sheets = {}
-        for sheet, pal in sorted({(rom[props + mid * 13 + 2], rom[props + mid * 13 + 5]) for mid in range(383)}):
+        for sheet, pal in sorted({(rom[props + mid * 13 + 2], rom[props + mid * 13 + 5]) for mid in range(383)}
+                                 | self._more_looks):
             if sheet >= 16 or pal >= 32:
                 continue
             bpp, _, words = ff4_sheet(rom, sheet)

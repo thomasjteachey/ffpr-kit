@@ -95,6 +95,7 @@ DOORSTEP = 2                      # cells: how far the PR moved a doorstep the S
 DOOR_CELLS = ((0, 0), (0, 1), (0, -1), (1, 0), (-1, 0))     # a PR door stands on its SNES trigger's cell, or beside it
 LINK_LAND, LINK_DOOR = 3, 2       # cells: how near a warp's landing cell the PR's own door arrives; the way back, its door
 CHEST_TYPE = 7                    # ... a treasure chest
+ADDED_ENTITY_FIRST = 9000         # entity ids of the NPC objects a port adds to a room
 # A trigger row's eighth column (PrKit SnesEventPackage.TriggerRole): what the PR object is to the SNES trigger it is
 # tied to. None: the object is the trigger. PASS: a door on a step trigger's cell, which gives way to the trigger's
 # event and opens when the case list runs none. GATED: a scene actor's stand-in for an SNES NPC, which takes the talk
@@ -165,6 +166,13 @@ def npc_object(px, py, eid, look, direction, script_id, name):
     return {"gid": 1024, "height": 16, "id": eid, "name": name, "rotation": 0, "type": "", "visible": True,
             "width": 16, "x": px * 16, "y": (py + 1) * 16,
             "properties": [{"name": n, "type": t, "value": vals.get(n, v)} for n, t, v in NPC_PROPS]}
+
+
+def point_object(title_id="", title_type=0):
+    """An arrival point (PointIn), as every room of FF IV and V has them; its cell and ids are the caller's to set."""
+    vals = {"direction": 0, "entity_id": 0, "link_object_id": 0, "object_id": 0, "object_type": 0, "title_id": title_id, "title_type": title_type}
+    return {"gid": 997, "height": 16, "id": 0, "name": "PointIn", "rotation": 0, "type": "", "visible": True, "width": 16, "x": 0, "y": 0,
+            "properties": [{"name": n, "type": "string" if n == "title_id" else "int", "value": v} for n, v in vals.items()]}
 
 
 def has_id(p):
@@ -356,6 +364,60 @@ def same_script(objs, trig):
     return list(out.values())
 
 
+class AddedPeople:
+    """The NPC objects a port adds to PR rooms (the package's "added"): each talks through the event router and shows only
+    while its room stands for its SNES map and the NPC's switch is set. The port writes them into the rooms
+    (snes_port.SnesPort.added_npcs)."""
+
+    def __init__(self, npc_base):
+        self.npc_base, self.rows = npc_base, {}     # {(PR map id, room name): [row]}
+
+    def __len__(self):
+        return sum(map(len, self.rows.values()))
+
+    def row(self, m, slot, x, y, room, look, show_bit, **more):
+        """An object that nobody talks to and no event moves. more: what the game's port says of it beside its cell and
+        look (SnesPort.added_npcs and PrKit SnesPeople read it). Returns its entity id."""
+        pid, rname, dx, dy = room
+        rows = self.rows.setdefault((pid, rname), [])
+        eid = ADDED_ENTITY_FIRST + len(rows)
+        rows.append({"room": rname, "snes_map": m, "npc": slot, "x": x + dx, "y": y + dy, "look": look, "show_bit": show_bit,
+                     "entity": eid, **more})
+        return eid
+
+    def add(self, m, slot, script, x, y, room, ents, trig, look, show_bit, **more):
+        """An object for NPC `slot` of SNES map m, whose cell in the room is SNES (x, y) + the room's offset. room: (PR map
+        id, room name, dx, dy). show_bit -1: an actor of a scene, nobody talks to it."""
+        eid = self.row(m, slot, x, y, room, look, show_bit, **more)
+        ents[f"{slot:02X}"] = eid
+        if show_bit >= 0:
+            trig.append(["npc", x, y, self.npc_base + script, -1, -1, eid])
+        return eid
+
+    def document(self):
+        """The package's "added": {PR map id: [rows]}."""
+        return {str(pid): rows for (pid, _r), rows in sorted(self.rows.items())}
+
+
+def points_document(added_points):
+    """The package's "added_points" (FrontEnd.landing's `added`): {PR map id: [rows]}, for the port to write."""
+    return {str(pid): [{"room": r, "point": i, "x": x, "y": y, "snes_map": d, **({} if way is None else {"direction": way})}
+                       for i, x, y, d, way in rows]
+            for (pid, r), rows in sorted(added_points.items()) if rows}
+
+
+def npc_objects(objs):
+    """[(entity id, asset id, x, y, rank)]: a PR room's NPC objects, in any of its layouts (rank 0: the room's own
+    layout entity_default.json, always on the field; 1: a story layout)."""
+    seen = {}
+    for fn, kind, x, y, p in objs:
+        if kind == NPC_TYPE and "entity_id" in p and "asset_id" in p:
+            row = (p["entity_id"], p["asset_id"], x, y, 0 if fn == "entity_default.json" else 1)
+            if p["entity_id"] not in seen or row[4] < seen[p["entity_id"]][4]:
+                seen[p["entity_id"]] = row
+    return list(seen.values())
+
+
 class FrontEnd:
     """A game's event front end. The game's module is the spec, read when a method runs:
       GAME, GAME_DIR, DATA, OUT, VERSION        its name ("ff4"), extracted PR data, data/ and build/event_vm/
@@ -366,7 +428,7 @@ class FrontEnd:
       alignment()                               {SNES map: [(PR id, room, dx, dy, aligned)]}
       is_actor(op)                              a one-command actor action (coverage counts them as "actor")
       dialect(), check_dialect(d), _load(...)   the dialect, its check, ROM bytes for the CLI
-      room_size(name), part_area(m, room, dx, dy)   (optional) a PR room's cells; the SNES cells one of a map's rooms takes
+      room_size(name), part_area(m, room, dx, dy)   (FrontEnd.room_size, optional) a PR room's cells; the SNES cells one of a map's rooms takes
       is_world(m), warp_commands(rom)           (for rooms_in_use) a world map; [(event, SNES map, x, y)] of every warp
       calls(rom, e), event_bytes(rom, e), warp_at(code, pos, op, n), _room_ids()    (for ways and doors) event e and the
         events it calls; its commands; (SNES map, x, y) a warp lands on, or None; {PR room name: its PR map id}
@@ -383,6 +445,8 @@ class FrontEnd:
         self.walls = lru_cache(maxsize=None)(self._walls)
         self.ways_out = lru_cache(maxsize=None)(self._ways_out)
         self._next = {}                       # _beside's: {PR room: the rooms its doors lead to or come from}
+        self.room_size = lru_cache(maxsize=None)(self._room_size)
+        self.room_ids = lru_cache(maxsize=None)(self._room_ids)
 
     # --- events ---
 
@@ -445,7 +509,18 @@ class FrontEnd:
 
     # --- PR rooms ---
 
+    def use_rooms(self, folders, ids):
+        """A port's own files for rooms from here on, new ones among them: {room: its folder}, {new room: its PR map id}."""
+        self.own_folders, self.own_ids = dict(folders), dict(ids)
+        self._next.clear()
+        for read in (self.room_objects, self.points, self.doors, self.walls, self.ways_out, self.room_size, self.room_ids):
+            read.cache_clear()
+
+    own_folders, own_ids = {}, {}
+
     def room_dir(self, name):
+        if name in self.own_folders:
+            return self.own_folders[name]
         folder = "_".join(name.split("_")[:2])          # Map_20010
         return os.path.join(self.g.GAME_DIR, folder.lower(), "Assets", "GameAssets", "Serial", "Res", "Map", folder, name)
 
@@ -468,6 +543,58 @@ class FrontEnd:
                     p = {x["name"]: x["value"] for x in o.get("properties", [])}
                     x, y = int(o["x"] // 16), int(o["y"] // 16) - ("gid" in o)
                     out.append((fn, p.get("object_type"), x, y, p))
+        return out
+
+    def _room_size(self, name):
+        """(width, height) of a PR room's tile grid (its collision layers; a room without one, as the world maps: its
+        tile map's), (0, 0) for a room the game names and doesn't have."""
+        d = self.room_dir(name)
+        if not os.path.isdir(d):
+            return 0, 0
+        for part in ("collision.json", "tilemap.json", "entity_default.json"):
+            path = os.path.join(d, part)
+            if not os.path.exists(path):
+                continue
+            with open(path, encoding="utf-8") as f:
+                got = json.load(f)
+            layers = got["layers"] if part == "collision.json" else [got]
+            if layers and layers[-1].get("width"):
+                return layers[-1]["width"], layers[-1].get("height") or 0
+        return 0, 0
+
+    def _room_ids(self):
+        """{PR room name: its PR map id} (map.csv)."""
+        path = os.path.join(self.g.GAME_DIR, "master", "Assets", "GameAssets", "Serial", "Data", "Master", "map.csv")
+        with open(path, encoding="utf-8") as f:
+            return {**{r["map_name"]: int(r["id"]) for r in reversed(list(csv.DictReader(f)))}, **self.own_ids}
+
+    def twin_rooms(self, rom, al, keys, cases, worlds, fix, room_ids):
+        """({SNES map: rows}, {SNES map: why left out}): a tile alignment (al) with the rooms of the maps it left without one
+        (their twins') and the rooms it gave to the wrong twin put right, by where the doors go (tools/snes_map_twins.py:
+        extend, settle). rom: the game's own; keys: {SNES map: [layout keys, surest first]}; cases(rom): the triggers'
+        case lists; worlds: the world maps; fix: the game's checked pairs, "after" the twins' ({"pairs", "after"})."""
+        import snes_map_twins as T
+        exits = [(m, a) for m, rows in rom.map_triggers().items() for _x, _y, kind, a, _b, _c in rows if kind == "exit"]
+        twins, left = T.extend(al, keys, exits)
+        al = repaired_alignment({**al, **twins}, fix.get("after") or {}, room_ids)
+        # (a map drawn as parts of a room is measured by hand: its rows say which cells each part takes)
+        parts = {int(m) for doc in (fix, fix.get("after") or {}) for m, rows in doc.get("pairs", {}).items()
+                 if any(len(r) > 3 for r in rows)}
+        got = T.settle(al, keys, self.ways(rom, cases), self.doors,
+                       lambda room, x, y: self.in_room(room, 0, 0, x, y), worlds, parts)
+        return got, {m: why for m, why in left.items() if m not in got}
+
+    def sprite_pairs(self, rom, al, sprites):
+        """[(SNES sprite, PR look (asset_id))] of the game's own NPCs that a PR NPC object stands for by its place (the rooms
+        of al, the game's own ROM), as often as they do. sprites: {SNES map: {NPC slot: sprite}}."""
+        out = []
+        for m, rows in rom.npcs().items():
+            for _pid, rname, dx, dy, _ok in al.get(m, []):
+                objs = self.room_objects(rname)
+                for slot, _sc, x, y in rows:
+                    p = match_object(objs, "npc", x + dx, y + dy)
+                    if p and "asset_id" in p:
+                        out.append((sprites[m][slot], p["asset_id"]))
         return out
 
     def room_script(self, name):
@@ -628,14 +755,14 @@ class FrontEnd:
         w = layers[0]["width"] if layers else 1
         return frozenset((i % w, i // w) for i, v in enumerate(zip(*(lay["data"] for lay in layers))) if set(v) == {WALL})
 
-    def landing(self, rows, dest, x, y, added, facing=None, size=None):
+    def landing(self, rows, dest, x, y, added, facing=None, size=None, closed=False):
         """[PR map id, arrival point, SNES map] of a warp to SNES map `dest`'s cell (x, y), on that very cell: a scene
         goes on from where the party stands, so the game's nearest arrival point won't do. rows: the map's PR rooms (the
         package's room rows), the first that draws the cell taken; None where none does. A point of the room on the
         cell that faces the way the party arrives is used as it is, else one is added: added {(PR map id, room): [(point
         id, x, y, SNES map, direction or None)]} is the port's list for all its warps. A cell the PR closed beside an
-        open one is a doorstep it moved: the open one is taken (the player may go on from there). size: a room's
-        (width, height), where it isn't the game's."""
+        open one is a doorstep it moved: the open one is taken (the player may go on from there), unless nobody walks there
+        on the SNES either (closed: a scene puts the party there). size: a room's (width, height), where it isn't the game's."""
         for r in rows:
             at = row_cell(r, x, y)
             w, h = size or self.g.room_size(r["name"])
@@ -644,7 +771,7 @@ class FrontEnd:
             if at is None or not (0 <= at[0] < w and 0 <= at[1] < h):
                 continue
             pts, walls = self.points(r["name"]), () if size else self.walls(r["name"])
-            if at in walls:
+            if at in walls and not closed:
                 spots = {(q[1], q[2]) for q in pts}
                 near = [(abs(ax) + abs(ay), c not in spots, c) for ax in range(-DOORSTEP, DOORSTEP + 1)
                         for ay in range(-DOORSTEP, DOORSTEP + 1) if abs(ax) + abs(ay) <= DOORSTEP

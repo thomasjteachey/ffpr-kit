@@ -13,10 +13,9 @@ PR's odds stay.
 """
 import os
 
-import os
-
 import ff6snes as S
 import idmap as M
+import port_misses
 import prdata as P
 import seed_rules
 
@@ -47,6 +46,13 @@ def port(van, mod, tables, log, profile=None, messages=None):
         if [int(arg[i]["ability_id"]) for i in native] != v:
             log(f"dances: group {NATIVE + k} isn't vanilla's dance {k} {v}; left alone")
             continue
+        lost = [TABLE + 4 * k + j for j, a in enumerate(m) if a is None]
+        if lost:
+            # an attack the PR has no ability for (idmap.spell): "None" in a row makes the game stop reading the table there,
+            # so that step stays vanilla's
+            port_misses.REC.add_unknown("dances", {f"dance {k}: attack {mod.data[at]:#04x} has no ability": 1 for at in lost})
+            log(f"dances: dance {k} keeps {len(lost)} of vanilla's steps (attacks without an ability: {[hex(mod.data[at]) for at in lost]})")
+            m = [v[j] if a is None else a for j, a in enumerate(m)]
         steps_else = [i for i in elsewhere if int(arg[i]["ability_id"]) != STUMBLE]
         stumble = [i for i in elsewhere if int(arg[i]["ability_id"]) == STUMBLE]
         checked += 1
@@ -73,19 +79,22 @@ def port(van, mod, tables, log, profile=None, messages=None):
     return {"ability_random_group": changed}
 
 
-def describe_steps(mod, messages):
+def describe_steps(mod, messages, tables=None):
     """The seed mod's -dda (dance abilities displayed): each dance's description lists its four steps
-    (PR dance abilities 164-171; step names as the mod's text has them, else the PR's)."""
+    (PR dance abilities 164-171; step names as the mod's text has them, else the PR's, without the icon a name
+    starts with: a description shows its code as text)."""
+    import re
     names = dict(P.messages())
     names.update(messages)
-    content = P.Table("content")
+    content = (tables or {}).get("content") or P.Table("content")   # with the attacks the porter made rows for
     key = {(r["type_id"], int(r["type_value"])): r for r in content}
     n = 0
     for k, ids in enumerate(steps(mod)):
         dance = key.get(("4", 164 + k))
         if not dance:
             continue
-        step_names = [names.get(key[("4", a)]["mes_id_name"], "") for a in ids if a and ("4", a) in key]
+        step_names = [re.sub(r"<[^>]*>", "", names.get(key[("4", a)]["mes_id_name"], "")).strip() for a in ids if a and ("4", a) in key]
+        step_names = [name for name in step_names if name]
         if step_names:
             messages[dance["mes_id_description"]] = " / ".join(step_names)
             n += 1

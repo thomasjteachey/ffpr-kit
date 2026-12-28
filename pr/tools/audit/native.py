@@ -81,7 +81,7 @@ class Rooms:
     def ours(self, row):
         """The objects of a room row the port answers for: tied to an SNES trigger, or cut (the router starts none of
         their scripts)."""
-        return {t[6] for t in row.get("triggers", []) if t[6]} | set(row.get("cut", ()))
+        return {t[6] for t in row.get("triggers", []) if t[6]} | set(row.get("cut", ())) | set(row.get("gone", ()))
 
     def room(self, room):
         """(the room's own script's Result or None, the objects on the field, [(SNES map, row, unrouted objects)])
@@ -143,6 +143,20 @@ def classify(r, owned):
     return {"reward": ("live-reward", "high"), "scene": ("live-scene", "medium"), "remark": ("live-remark", "low")}[w]
 
 
+def unreachable_rooms(seed):
+    """The rooms that stand for no SNES map and that no door leads into, however far one walks from those that do."""
+    names, som = seed.rooms(), seed.snes_maps_of()
+    met = {room for room in names.values() if som.get(room)}
+    todo = list(met)
+    while todo:
+        for o in seed.room_objects(todo.pop()):
+            to = names.get(o["props"].get("map_id")) if o["type"] == C.DOOR_TYPE else None
+            if to and to not in met:
+                met.add(to)
+                todo.append(to)
+    return set(names.values()) - met
+
+
 def live(seed, rooms=None, depth=0):
     """The remaster's own events that still run, from the rooms' story state -> (findings, the story flags those
     events can set). depth: how many rounds of such flags the state already holds; past 0 a finding needs another of
@@ -151,7 +165,7 @@ def live(seed, rooms=None, depth=0):
     out, sets = [], set()
     after = "" if not depth else f" (only once the remaster's own scenes have set story flags: round {depth})"
     sev_of = (lambda s: s) if not depth else DEMOTE.get
-    som = seed.snes_maps_of()
+    som, closed = seed.snes_maps_of(), unreachable_rooms(seed)
     for room in sorted(seed.rooms().values()):
         res, objs, owned = rooms.room(room)
         if res:
@@ -194,10 +208,11 @@ def live(seed, rooms=None, depth=0):
                 if rule == "ported-reward":         # for the rewards audit: what the port's own edits give, live
                     seed.shared.setdefault("native_gives", set()).update(reward_keys(r.effects))
                 near = f" For SNES map {m}, {_near(seed, m, row, o)}" if is_owned else ""
-                near = near or ("" if som.get(room) else " No SNES map is known to be this room.")
+                near = near or ("" if som.get(room) else " No SNES map is known to be this room"
+                                + (", and no door leads into it." if room in closed else "."))
                 reads = "" if ours else " It goes by story flag(s) " + ", ".join(
                     f"{seg + 1}:{i}" for seg, i in sorted(r.reads)[:6]) + "."
-                out.append(finding(AUDIT, rule, f"{room}:{o['layer']}:e{eid}", sev_of(sev),
+                out.append(finding(AUDIT, rule, f"{room}:{o['layer']}:e{eid}", "info" if room in closed else sev_of(sev),
                                    f"{room}{seed.area(room)}: the remaster's own {name} still runs from "
                                    f"{o['name'] or 'object'} at ({o['x']},{o['y']}): {r.summary()}.{near}{reads}{after}",
                                    depth=depth, room=room, snes_map=m, entity=eid, layer=o["layer"], script=name,
@@ -284,11 +299,11 @@ def _walled(seed, r, kind, x, y, entry):
 def _for_another(seed, m, r):
     """{(kind, x, y, entry): entity} of the step triggers of room row r whose object stands on the cell of another
     trigger tied to it, and acts for that one alone (the porter's own rule: FrontEnd.untie_beside)."""
-    from .events import _kit
+    from .events import _kit, game_of
     plain = [t for t in r["triggers"] if len(t) == 7]
     row = dict(r, triggers=plain)
     objects = lambda room: [(o["layer"], o["type"], o["x"], o["y"], o["props"]) for o in seed.room_objects(room)]   # noqa: E731
-    C.FrontEnd.untie_beside({str(m): {"rooms": [row]}}, {m}, seed.pkg["entries"], objects, _kit().FE.walls)
+    C.FrontEnd.untie_beside({str(m): {"rooms": [row]}}, {m}, seed.pkg["entries"], objects, _kit(game_of(seed)).FE.walls)
     kept = {tuple(t[:4]) for t in row["triggers"]}
     return {tuple(t[:4]): t[6] for t in plain if tuple(t[:4]) not in kept and True in seed.met(r["name"], t[6])}
 

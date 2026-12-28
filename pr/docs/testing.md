@@ -555,7 +555,8 @@ launch ~30 s to the title, then a fixed 25 s, New Game, the warp: ~90 s before a
   then Celes's blink (op 819), graphics on or off. `skipmoves hidden`: only a hidden entity's; `skipmoves off`;
   `skipmoves` alone: how many started and were skipped. Each skip is logged "[harness] skipmoves: ended a Move of
   entity N (shown) in <script> at <pc>".
-- A Veldt fight (FF6, 2026-12-18): `until scene battle 120 every 0.4 repeat veldtwalk` from the world map: the first
+- A Veldt fight (FF6, 2026-12-18): `veldtopen` once in a new game (it has met nobody, so its Veldt draws "no party
+  here"), then `until scene battle 120 every 0.4 repeat veldtwalk` from the world map: the first
   call puts the party on Veldt ground (cells the game calls beast field: GetEncountInfo(cell).FootInfo.TypeId +
   BeastFieldEncount.IsBeastField), each call walks one cell left or right, and the field's own encounter step draws
   the fight. Needs `"graphics": true`: a random battle's start can't run without graphics (the game closes).

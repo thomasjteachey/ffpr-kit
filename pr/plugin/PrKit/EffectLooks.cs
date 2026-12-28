@@ -27,6 +27,12 @@ namespace PrKit
     // "ramp" gives a layer other colors and keeps its light and dark (ColorRamp, EffectRamps): for an attack that is one
     // of the game's in another palette. tools/port_attack_looks.py makes these from an SNES ROM. "grade" does the same by a
     // ColorGrade: for colors that change by their hue and not by how light they are.
+    // A summoned creature is a sprite layer (or a single particle as big as its picture). "frames" gives a sprite layer the
+    // mod's own pictures: { "shiva*": { "frames": { "MN_FF4_132_C00": "creature.png", "*": "creature_2.png" } } }, the name
+    // the game's sprite has -> the PNG shown in its place ("*" any other one; "hide" none at all). The game animates sprites
+    // by swapping them, so the swap back is made after its animators: the plugin's runner calls EffectLooks.LateUpdate().
+    // A frame "@name" is a picture of the game's own that the plugin finds (EffectLooks.Shown); the layer waits unseen until it is there.
+    // A bare "*" layer means the particles, never the sprites.
     // What the effect does to its target is a reaction, not a layer: "reactions": { "DamageColor": { "hide": true } } leaves
     // out the flash of a hit (for an effect that does no harm), "*" every one. The names are the game's
     // (EffectReactionInspector.ReactitonType); `effectlooks` lists the effect's.
@@ -43,7 +49,10 @@ namespace PrKit
             public string Grade { get; set; }                       // a ColorGrade's text: the layer's colors changed by it
             public string Color { get; set; }                       // the particles' start colour (#RRGGBB, the game's opacity kept, or #RRGGBBAA)
             public float Size { get; set; } = 1;                    // times the game's
+            public float Pixels { get; set; }                       // the particles' size in the battle's pixels (a picture drawn as one)
             public string Image { get; set; }                       // a PNG in the looks' folder, drawn unfiltered
+            public int Weapon { get; set; }                         // the thrown weapon: this weapon's own pictures (WeaponLooks), as many as the game's has
+            public Dictionary<string, string> Frames { get; set; }  // a sprite layer: the game's sprite -> the PNG shown for it
             public Dictionary<string, string> Material { get; set; }   // the material's own colours (shader property: colour)
         }
 
@@ -56,6 +65,14 @@ namespace PrKit
         {
             public int Effect { get; set; }                         // battle_effect_asset id
             public Dictionary<string, LayerLook> Layers { get; set; }
+        }
+
+        // which picture stands for the game's sprite: "" for none, null to leave the game's
+        public static string Frame(LayerLook look, string sprite)
+        {
+            if (look.Hide) return "";
+            if (look.Frames == null) return null;
+            return look.Frames.TryGetValue(sprite, out var png) || look.Frames.TryGetValue("*", out png) ? png : null;
         }
 
         // the look a layer's name has: its own, else the longest "start*" it starts with
@@ -114,12 +131,14 @@ namespace PrKit
             folder = pngFolder;
             foreach (int id in new List<int>(made.Keys)) Drop(id);
             images.Clear();
+            sprites.Clear();
             if (!first) return;
             Hooks.Patch(h, typeof(EffectAssetLoader), nameof(EffectAssetLoader.Load), typeof(EffectLooks),
                 postfix: nameof(Loading), args: new[] { typeof(int) });
             Hooks.Patch(h, typeof(EffectAssetLoader), nameof(EffectAssetLoader.IsCompleted), typeof(EffectLooks), postfix: nameof(Completed));
             Hooks.Patch(h, typeof(EffectAssetLoader), nameof(EffectAssetLoader.GetEffect), typeof(EffectLooks), postfix: nameof(Effect));
-            Harness.Register("effectlooks", _ => $"effect looks: {looks.Count} rows; {Built} built; last: {Last}; recent: {string.Join(", ", recent)}",
+            Hooks.Patch(h, typeof(Last.Battle.EffectEntity), "Update", typeof(EffectLooks), postfix: nameof(Playing));
+            Harness.Register("effectlooks", _ => $"effect looks: {looks.Count} rows; {Built} built; last: {Last}; frame: {LastFrame}; recent: {string.Join(", ", recent)}",
                 "effectlooks: the battle effects shown with a mod's look, and the last effects the game loaded (L) and showed (S)");
         }
 
@@ -253,7 +272,7 @@ namespace PrKit
         static int Dress(GameObject root, Dictionary<string, EffectLook.LayerLook> layers, List<Object> parts)
         {
             if (layers == null || layers.Count == 0) return 0;
-            int n = 0;
+            int n = Creatures(root, layers);
             foreach (var ps in root.GetComponentsInChildren<ParticleSystem>(true))
             {
                 var look = ps == null ? null : EffectLook.Named(layers, ps.gameObject.name);
@@ -267,7 +286,7 @@ namespace PrKit
                     if (renderer != null) renderer.enabled = false;
                     continue;
                 }
-                bool redraws = renderer != null && (look.Image != null || look.Material != null || look.Ramp != null || look.Grade != null);
+                bool redraws = renderer != null && (look.Image != null || look.Weapon != 0 || look.Material != null || look.Ramp != null || look.Grade != null);
                 var material = redraws && renderer.sharedMaterial != null ? new Material(renderer.sharedMaterial) : null;   // this copy's own: the game's stays as it is
                 if (material != null) parts.Add(material);
                 if (look.Ramp != null) EffectRamps.Paint(ps, material, ColorRamp.Parse(look.Ramp).Map, parts);
@@ -278,13 +297,109 @@ namespace PrKit
                     if (look.Color.TrimStart('#').Length == 6) colour.a = main.startColor.color.a;
                     main.startColor = new ParticleSystem.MinMaxGradient(colour);
                 }
+                if (look.Pixels > 0) main.startSizeMultiplier = look.Pixels;       // of a constant size, that size itself
                 if (look.Size != 1) main.startSizeMultiplier *= look.Size;
                 if (material == null) continue;
                 if (look.Image != null) material.mainTexture = Image(look.Image);
+                else if (look.Weapon != 0)
+                {
+                    var game = material.mainTexture;
+                    var sheet = WeaponLooks.Sheet(look.Weapon, game == null || game.height == 0 ? 1 : Math.Max(1, game.width / game.height));
+                    if (sheet != null) { material.mainTexture = sheet; parts.Add(sheet); }
+                }
                 foreach (var c in look.Material ?? new Dictionary<string, string>()) material.SetColor(c.Key, Colour(c.Value));
                 renderer.material = material;
             }
             return n;
+        }
+
+        // --- sprite layers ---------------------------------------------------------------------------------------------
+
+        const string Tag = "prkit look ";       // a layer's mark, under it: the copy's own name must stay (animators find it by name)
+        static readonly Dictionary<string, EffectLook.LayerLook> creatures = new Dictionary<string, EffectLook.LayerLook>();
+        static readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
+        // the effects on screen whose layers were looked through (Parts: which effect the entity plays, the game may use it again)
+        static readonly Dictionary<IntPtr, (Last.Battle.EffectEntity Entity, IntPtr Parts)> playing = new Dictionary<IntPtr, (Last.Battle.EffectEntity, IntPtr)>();
+        static readonly List<(SpriteRenderer Layer, EffectLook.LayerLook Look)> shown = new List<(SpriteRenderer, EffectLook.LayerLook)>();
+        public static string LastFrame = "";
+        public static Func<string, Sprite> Shown;                // "@name" -> the picture, null: not loaded yet
+
+        static int Creatures(GameObject root, Dictionary<string, EffectLook.LayerLook> layers)
+        {
+            int n = 0;
+            layers.TryGetValue("*", out var rest);
+            foreach (var r in root.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                var look = r == null ? null : EffectLook.Named(layers, r.gameObject.name);
+                if (look == null || ReferenceEquals(look, rest) || (look.Frames == null && !look.Hide)) continue;
+                var mark = new GameObject($"{Tag}{creatures.Count}");
+                creatures[mark.name] = look;
+                mark.transform.SetParent(r.transform, false);
+                n++;
+            }
+            return n;
+        }
+
+        public static void Playing(Last.Battle.EffectEntity __instance)
+        {
+            if (creatures.Count == 0) return;
+            try
+            {
+                var parts = __instance.effectPositionInfos;
+                if (parts == null || playing.TryGetValue(__instance.Pointer, out var known) && known.Parts == parts.Pointer) return;
+                playing[__instance.Pointer] = (__instance, parts.Pointer);
+                foreach (var part in parts)
+                {
+                    if (part == null) continue;
+                    foreach (var r in part.GetComponentsInChildren<SpriteRenderer>(true))
+                        for (int i = 0; r != null && i < r.transform.childCount; i++)
+                            if (creatures.TryGetValue(r.transform.GetChild(i).name, out var look)) shown.Add((r, look));
+                }
+            }
+            catch (Exception e) { Hooks.WarnOnce("effectlooks.playing", e); }
+        }
+
+        // Every frame, after the animators (the plugin's runner, a MonoBehaviour's LateUpdate).
+        public static void LateUpdate()
+        {
+            if (playing.Count == 0) return;
+            try
+            {
+                for (int i = shown.Count - 1; i >= 0; i--)
+                {
+                    var (layer, look) = shown[i];
+                    if (layer == null) { shown.RemoveAt(i); continue; }
+                    var now = layer.sprite;
+                    if (now == null || sprites.TryGetValue(now.name, out var own) && own != null && own.Pointer == now.Pointer) continue;
+                    var png = EffectLook.Frame(look, now.name);
+                    if (png == null) continue;
+                    if (png.StartsWith('@'))
+                    {
+                        var theirs = Shown?.Invoke(png.Substring(1));
+                        layer.enabled = theirs != null;
+                        if (theirs == null || theirs.Pointer == now.Pointer) continue;
+                        LastFrame = $"{layer.gameObject.name}: {now.name} -> {png}: {theirs.texture?.name}";
+                        layer.sprite = theirs;
+                        continue;
+                    }
+                    LastFrame = $"{layer.gameObject.name}: {now.name} -> {(png == "" ? "nothing" : png)}";
+                    layer.sprite = png == "" ? null : Picture(png, now.pixelsPerUnit);
+                }
+                List<IntPtr> gone = null;
+                foreach (var p in playing) if (p.Value.Entity == null) (gone ??= new List<IntPtr>()).Add(p.Key);
+                if (gone != null) foreach (var p in gone) playing.Remove(p);
+            }
+            catch (Exception e) { Hooks.WarnOnce("effectlooks.frames", e); }
+        }
+
+        static Sprite Picture(string png, float pixelsPerUnit)
+        {
+            if (sprites.TryGetValue(png, out var s) && s != null) return s;
+            var t = Image(png);
+            s = Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(0.5f, 0.5f), pixelsPerUnit, 0, SpriteMeshType.FullRect);
+            s.name = png;
+            s.hideFlags = HideFlags.HideAndDontSave;
+            return sprites[png] = s;
         }
 
         static ColorGrade Grade(string text)

@@ -8,7 +8,9 @@ game: the flags and variables it sets, the menus it offers, the lines that open 
 One run on one story state, step by step. (tools/audit/prscript.py reads the same scripts the other way: every way one
 can go, for the audits.) As the game's interpreter does, Branch / Jump / Call go on after their target. Scenario and
 treasure flags are one 1024-flag array each in four 256-flag segments, so an index past 255 is a flag of the next
-segment, as in the game's storage. SysCalls do nothing unless the test gives a function for them (syscalls={name: f(state)}).
+segment, as in the game's storage. SysCalls do nothing unless the test gives a function for them (syscalls={name: f(state)}),
+nor does an instruction this model leaves out (ops={mnemonic: f(state, iValues, sValues)}; what it returns, if anything, is
+how the run ends).
 """
 import collections
 
@@ -28,6 +30,8 @@ class State:
         self.vars = collections.defaultdict(int)
         self.selection = 0
         self.party = [1, 2, 3]
+        self.facing = None                  # which way the player looks: up, right, down, left (None: not asked)
+        self.roster = None                  # everyone who has joined, for the tests that ask for them (None: the party)
 
     def _slot(self, cat, i):
         if cat in SCENARIO:
@@ -56,11 +60,11 @@ class State:
 class Run:
     """One script run: the instructions it went through, the menus it offered, how it ended."""
 
-    def __init__(self, sc, state, answers=(), syscalls=None, max_steps=20000, black=False, start=0):
+    def __init__(self, sc, state, answers=(), syscalls=None, max_steps=20000, black=False, start=0, ops=None):
         self.ms = sc["Mnemonics"]
         self.state = state
         self.answers = list(answers)
-        self.syscalls = syscalls or {}
+        self.syscalls = {} if syscalls is None else syscalls
         self.trace, self.offered, self.stack = [], [], []
         self.end = None
         self.black = black                  # the screen faded out (FadeOut / FadeIn)
@@ -68,6 +72,9 @@ class Run:
         pc, steps = start, 0
         while pc < len(self.ms):
             steps += 1
+            if ops is not None and steps >= max_steps:
+                self.end = ("Loop",)            # it asks the same again until the answer is another
+                break
             assert steps < max_steps, f"{sc['Name']} loops"
             m = self.ms[pc]
             mn, iv, sv = m["mnemonic"], m["operands"]["iValues"], m["operands"]["sValues"]
@@ -90,6 +97,8 @@ class Run:
             elif mn == "Exit":
                 self.end = (mn,)
                 break
+            elif mn == "ChangeScript" and iv[0] and mn in (ops or {}):
+                ops[mn](state, iv, sv)      # (with 1 the game runs that script and comes back)
             elif mn == "ChangeScript":
                 self.end = (mn, sv[0])
                 break
@@ -116,16 +125,22 @@ class Run:
                 self.black = mn == "FadeOut"
             elif mn in ("Msg", "MsgFunfare") and self.black:
                 self.black_lines.append(sv[0])
+            elif mn == "BranchByPlayerDirection" and state.facing is not None:
+                nxt = iv[state.facing] + 1
             elif mn == "BranchByLeader":
                 if state.party and state.party[0] == iv[0]:
                     nxt = iv[1] + 1
             elif mn == "BranchByCharacter":
-                present = iv[0] in state.party
+                present = iv[0] in (state.roster if iv[2] == 1 and state.roster is not None else state.party)
                 if (iv[1] == 0 and present) or (iv[1] == 1 and not present):
                     nxt = iv[3] + 1
             elif mn == "BranchByNumOfMember":
                 if CMP[sv[0]](len(state.party), iv[1]):
                     nxt = iv[2] + 1
+            elif mn in (ops or {}):
+                self.end = ops[mn](state, iv, sv)
+                if self.end:
+                    break
             pc = nxt
 
     def did(self, mnemonic, s0=None):

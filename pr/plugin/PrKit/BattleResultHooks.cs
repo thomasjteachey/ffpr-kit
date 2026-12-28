@@ -1,5 +1,6 @@
 #if PRKIT_PORTS   // the SNES-era games' result builder and its input (FF IV-VI)
 using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes;
 using Last.Battle;
@@ -54,6 +55,9 @@ namespace PrKit
         public Func<int, int> ExperienceTotal { get; set; }
         public Func<int, int> GilTotal { get; set; }
 
+        // what one character gets of the divided EXP (the character as the new level is worked out, the share given)
+        public Func<OwnedCharacterData, int, int> ExperienceShare { get; set; }
+
         // Runs before the game distributes rewards. The returned callback sees the actual result.
         public Func<BattleRewardContext, Action<BattleResultData>> Prepare { get; set; }
         public bool SeparateMagicPoints { get; set; }
@@ -95,6 +99,10 @@ namespace PrKit
                 new HookGroup(harmony, typeof(BattleResultHooks), "reward learning")
                     .Add(typeof(TStatus), "Execution", prefix: nameof(LearningPrefix),
                         finalizer: nameof(LearningCleanup)).Apply().Success;
+            if (mod.ExperienceShare != null)
+                ready &= new HookGroup(harmony, typeof(BattleResultHooks), "reward shares")
+                    .Add(typeof(TResult), "Genelate", prefix: nameof(SharesPrefix), finalizer: nameof(SharesCleanup))
+                    .Add(typeof(TStatus), "Execution", prefix: nameof(SharePrefix)).Apply().Success;
             return ready && (!mod.SeparateMagicPoints || learningHook);
         }
 
@@ -173,6 +181,35 @@ namespace PrKit
                 if (__state.OriginalAbilityPoints is int ability) __state.SkillUp.AP = ability;
             }
             catch (Exception e) { Hooks.WarnOnce("reward-restore", e); }
+        }
+
+        // the EXP everyone had before the builder adds the shares, while it runs: the level-up step also runs outside battles
+        [ThreadStatic] static Dictionary<int, int> before;
+
+        public static void SharesPrefix(Il2CppObjectBase __instance)
+        {
+            if (!isResult(__instance)) return;
+            try
+            {
+                var had = new Dictionary<int, int>();
+                foreach (var c in UserDataManager.Instance().GetOwnedCharactersClone(false)) if (c != null) had[c.Id] = c.AdditionalExp;
+                before = had;
+            }
+            catch (Exception e) { Hooks.WarnOnce("reward-shares", e); }
+        }
+
+        public static void SharesCleanup() => before = null;
+
+        public static void SharePrefix(Il2CppObjectBase __instance, OwnedCharacterData target)
+        {
+            if (before == null || target == null || !isStatus(__instance)) return;
+            try
+            {
+                if (!before.TryGetValue(target.Id, out int had) || target.AdditionalExp <= had) return;
+                int share = target.AdditionalExp - had, given = policy.ExperienceShare(target, share);
+                if (given != share) target.AdditionalExp = had + given;
+            }
+            catch (Exception e) { Hooks.WarnOnce("reward-share", e); }
         }
 
         public static void LearningPrefix(Il2CppObjectBase __instance, BattleSkillUpInformation battleSkillUpInformation,

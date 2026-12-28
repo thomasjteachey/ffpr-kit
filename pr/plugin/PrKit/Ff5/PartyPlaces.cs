@@ -102,35 +102,14 @@ namespace PrKit.Ff5
             var places = PartyRecords.Places();
             if (places.Contains(Galuf) && places.Contains(Krile)) Native.SecededCharacter(Galuf, false);
             int walks = Walks(PartyRecords.Places());
-            var before = Figure() ?? stood;
+            var before = Events.PartyFigure.Now() ?? stood;
             string did = args[0][0] == '+' ? Join(who) : Leave(who);
             did += Walk(walks, PartyRecords.Places());
-            Stand(before);
+            stood = Events.PartyFigure.Stand(before);
             return $"{Command} {args[0]}: {did}; party {string.Join(",", PartyRecords.Places())}";
         }
 
-        // who walks for the party: the remaster keeps their place
-        static int Walks(List<int> places) =>
-            SaveMapManager.Instance?.SaveData is { } map && map.PlayableCharacterCorpsId is var at && at >= 0 && at < places.Count ? places[at] : 0;
-
-        // the figure that is the party in the script that runs (nobody walks: none)
-        static FieldEntity Figure() =>
-            Walks(PartyRecords.Places()) != 0 && Integrator.Instance is { entityAccessor: { } field } script
-                ? field.GetFieldEntity(script.GetPartyLeaderPuppetEntityID()) : null;
-
-        // Whoever walks now stands where the figure of who walked before stands, as the remaster's scripts place them
-        static void Stand(FieldEntity before)
-        {
-            var now = Figure();
-            stood = now == null ? before : null;
-            if (now == null || before == null || now.Pointer == before.Pointer) return;
-            now.OverwriteEntityPosition(before);
-            Integrator.Instance.CopyEntityLayer(now, before);
-            now.LookAt(before.GetNormalizedDirectionVector());
-            if (!before.gameObject.activeInHierarchy) return;
-            now.Show();
-            before.Hide();
-        }
+        static int Walks(List<int> places) => Events.PartyFigure.Walks(places);
 
         // After a change, was: who walked before it. The remaster picks somebody itself when that one leaves, but not while the
         // whole party is gone for a moment (one leaves, then another joins): at the script's end it then finds nobody in the

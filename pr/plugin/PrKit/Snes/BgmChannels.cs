@@ -19,7 +19,21 @@ namespace PrKit.Snes
             void Jump();                       // the song's conditional jump
         }
 
-        public sealed class Chan { public int Pr = -1, Slot = -1, Serial; public bool Ours, Suspended, Restart; }
+        public sealed class Chan
+        {
+            public int Pr = -1, Slot = -1, Serial, MutedSerial;
+            public bool Ours, Suspended, Restart;
+
+            // PlayOnStaticChannel can keep the same instance when two areas ask for
+            // the same track. Only undo our mute on that instance, once.
+            public bool FinishPlay(int serial)
+            {
+                Serial = serial;
+                bool restore = !Ours && serial > 0 && serial == MutedSerial;
+                if (!Ours || serial != MutedSerial) MutedSerial = 0;
+                return restore;
+            }
+        }
 
         public readonly Chan[] Chans = { new Chan(), new Chan() };
         public int Active = -1;      // the channel whose song the player renders
@@ -153,7 +167,7 @@ namespace PrKit.Snes
         // forget every song (the game's own music again); the caller unmutes the game's instances first
         public void Reset()
         {
-            foreach (var c in Chans) { c.Pr = -1; c.Slot = -1; c.Ours = false; c.Suspended = false; c.Restart = false; }
+            foreach (var c in Chans) { c.Pr = -1; c.Slot = -1; c.MutedSerial = 0; c.Ours = false; c.Suspended = false; c.Restart = false; }
             Active = Paused = -1;
             played.Clear();
         }

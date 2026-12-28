@@ -11,6 +11,8 @@ monsters), one key per line, given in an act's sValues (vanilla Cactuar: Act [69
 "It's bundling up something..."; Ultros: FirstAttackAct with three keys shown in turn). Names
 are tags with the Japanese codename: "Ah, if it isn't (MASH)!".
 """
+import re
+
 import ff6snes as S
 
 CODE_AT = 0x019846  # C1/9846: BF lo hi bank = LDA long,X
@@ -63,6 +65,36 @@ def lines(rom, index, icons):
         if line:
             clean.append(line)
     return clean
+
+
+SCENE_LINES = 0x10D000  # D0/D000: 256 pointers into bank D0, what the fights' own scenes (the battle events) say
+
+
+def scene_line(data, n):
+    """Line `n` of the battle events (`data`: the ROM's bytes) in the remaster's manner: (who speaks or "", what). A box
+    after a wait is a new page (<PRESS>); a wait in the middle of a row isn't one."""
+    k = (SCENE_LINES & 0xFF0000) | data[SCENE_LINES + 2 * n] | data[SCENE_LINES + 2 * n + 1] << 8
+    out = []
+    while data[k]:
+        c = data[k]
+        if c == 0x02:
+            k += 1
+            out.append(NAME_TAGS[data[k]])
+        elif c == 0x07 and data[k + 1] == 0x01:
+            out.append("\f")
+            k += 1
+        elif c == 0xD3:
+            out.append('"')
+        elif c == 0xC7:
+            out.append("...")
+        else:
+            out.append("\n" if c == 0x01 else " " if c < 0x20 or c >= 0xFE else S._NAME.get(c, ""))
+        k += 1
+    who, colon, said = "".join(out).partition(":\n")
+    if not colon or "\n" in who or len(who) > 12:
+        who, said = "", "".join(out)
+    pages = (re.sub(r"\.{4,}", "...", " ".join(page.split())) for page in said.split("\f"))
+    return who.strip(), "<PRESS>\\n".join(page for page in pages if page)
 
 
 # The PR's own lines for the vanilla messages the seed mod's scripts show (the seed mod keeps them unchanged), so a

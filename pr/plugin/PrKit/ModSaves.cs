@@ -20,6 +20,8 @@ namespace PrKit
     //
     //   ModSaves.Apply(harmony, "MyMod");   in the plugin's Load
     //
+    // A mod with a story of its own can't go on from the game's saves: with StartEmpty set before Apply its list begins empty.
+    //
     // Lists in folders (a seed mod's saves per seed, 2026-12-11): with ListFolder set, the
     // slots, autosave, quick save and system_slot (which slots exist) live in "<Tag>/<list>/" under the
     // save folder, by the game's own hashed names; the game shows only the current list. Steam Cloud
@@ -37,6 +39,7 @@ namespace PrKit
         static string listOverride;                 // a list's system_slot being written while another is current
         static readonly HashSet<string> ensured = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        public static bool StartEmpty;
         public static string Tag { get; private set; }
         public static string LastNote = "";
         // the mod's headless test runs (they read saves, never write: no first-start copy either)
@@ -436,6 +439,13 @@ namespace PrKit
                 return;
             }
             if (Testing) { LastNote = "test run: the shared saves, not copied"; Kit.Info($"[saves] {LastNote}"); return; }
+            if (StartEmpty)
+            {
+                mineExist = true;
+                LastNote = $"first start: {Tag}'s own save list begins empty";
+                Kit.Info($"[saves] {LastNote}");
+                return;
+            }
             int copied = 0;
             foreach (var name in Names)
             {

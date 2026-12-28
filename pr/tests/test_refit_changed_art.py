@@ -8,6 +8,7 @@ the same line-up places it. A monster with no formation placing it keeps the PR'
 """
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -114,6 +115,20 @@ class BoxOfASharedPicture(unittest.TestCase):
 
     def test_a_picture_of_the_mods_own_is_measured(self):
         self.assertEqual(self.porter.box(12), (0, 0, 1, 1))
+
+
+class GivenBoxes(unittest.TestCase):
+    """A profile that draws pictures of its own says by which box they stand: the image isn't asked."""
+
+    def test_the_profiles_box(self):
+        import ff6snes as S
+        image = types.SimpleNamespace(data=bytes(64))
+        S.extend(image.data, monster_boxes={7: (2, 0, 32, 48)})
+        porter = E.EncounterPorter.__new__(E.EncounterPorter)
+        porter.mod = image
+        with mock.patch.object(E, "monster_sprites", side_effect=AssertionError("the image was read")):
+            self.assertEqual(porter.feet(7, 4, 5), (8 * 4 + 17, 8 * 5 + 48))
+            self.assertIsNone(porter.feet(8, 4, 5))
 
 
 if __name__ == "__main__":

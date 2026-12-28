@@ -174,6 +174,167 @@ class SnesPort:
         self.out = out or os.path.join(PR_ROOT, "mods", name)
         self.mm = magicite.MagiciteMod(self.out, self.gd, keys_name=name.lower())
         self.report = {"mod": name, "game": game, "tables": {}, "skipped": [], "fits": {}, "text": {}}
+        self._levels = {}           # (_level's: what it read of each room)
+
+    # --- what the event package adds to the rooms ---------------------------------------------------
+    def added_npcs(self, added, people=None):
+        """The NPC objects the event package adds to rooms (snes_event_common.AddedPeople): written into each room's
+        entity_default (the port's own copy of it when an earlier stage edited it). They talk through the event VM's
+        router (no PR script); the kit shows them only while the room stands for their SNES map. people: the package's, for
+        a game whose port says how its people stand and walk (dress_person)."""
+        import snes_event_common as SC
+        for rows in added.values():
+            rname = rows[0]["room"]
+            group, rel, doc = self._room_doc(rname, "entity_default.json")
+            first = next(l for l in doc["layers"] if l.get("type") == "objectgroup" or "objects" in l)
+            grounds = {}
+            for r in rows:
+                if r.get("body") == "tiles":            # (tiles of the room's own that move with another object)
+                    continue
+                layer = self._level(rname, doc, r["x"], r["y"], first, near="facing" in r)
+                o = SC.npc_object(r["x"], r["y"], r["entity"], r["look"], 4, 0,
+                                  f"PrKitNpc_{r['snes_map']}_{r['npc']}")
+                scene_actor = r["show_bit"] < 0
+                for prop in o["properties"]:
+                    if prop["name"] == "action_id" and not scene_actor:
+                        prop["value"] = 2      # talks: the router answers it (the SNES NPC's event)
+                    elif prop["name"] == "collision" and scene_actor:
+                        prop["value"] = False
+                if "facing" in r or "body" in r:
+                    self.dress_person(o, r, layer, grounds, people or {})
+                for l in doc["layers"]:
+                    if any(x.get("id") == r["entity"] for x in l.get("objects", [])):
+                        l["objects"] = [x for x in l["objects"] if x.get("id") != r["entity"]]
+                layer["objects"] = layer.get("objects", []) + [o]
+            self.mm.asset(group, rel, doc)
+            self.log(f"room {rname}: {len(rows)} NPC objects added")
+
+    # an NPC's pace (cells a second by the SNES's four speeds) as the nearest of the remaster's own: move_speed_id and
+    # move_interval_id. (PrKit SnesPeople gives it the exact one.)
+    PACES = {0: (4, 2), 1: (2, 0), 2: (0, 0), 3: (0, 0)}
+    SPOT_PROPS = [("accept_action_direction", "int", 15), ("action_id", "int", 0), ("affected", "bool", False), ("asset_id", "int", 0),
+                  ("background", "bool", False), ("birdview_puppet", "bool", False), ("collision", "bool", True), ("confirm_landing", "bool", False),
+                  ("direction", "int", 0), ("entity_id", "int", 0), ("flight_altitude_ratio", "float", 1), ("front", "bool", False),
+                  ("gimmick", "bool", False), ("interactive_icon_h_offset", "int", 0), ("interactive_icon_type", "int", 0),
+                  ("interactive_icon_v_offset", "int", 0), ("link_object_id", "int", 0), ("message_key", "string", ""), ("object_id", "int", 0),
+                  ("object_type", "int", 5), ("script_id", "int", 0), ("se_id", "int", 0), ("talk_target_transportation_ids", "string", ""),
+                  ("target_transportation_ids", "string", ""), ("visible_minimap", "bool", False)]
+    EFFECT_PROPS = [("action_id", "int", 0), ("affected", "bool", False), ("asset_id", "int", 0), ("birdview_puppet", "bool", False),
+                    ("blend_type", "int", 0), ("building", "bool", False), ("collision", "bool", False), ("direction", "int", 0),
+                    ("entity_id", "int", 0), ("flight_altitude_ratio", "float", 1), ("front", "bool", False), ("ignore_depth_test", "bool", False),
+                    ("link_object_id", "int", 0), ("object_id", "int", 0), ("object_type", "int", 11), ("play_on_awake", "bool", True),
+                    ("script_id", "int", 0), ("split", "bool", True), ("visible_minimap", "bool", False), ("zoffset", "int", -1)]
+    AREA_FIRST = 9000           # object ids of the grounds a port gives its wanderers
+
+    def dress_person(self, o, r, layer, grounds, people):
+        """An added NPC as its game's port describes it (ff4_people): the way it faces, steps in place, turns to who speaks
+        to it, wanders (a ground of its own in the layer); or no person at all: an unseen thing in the way ("spot"), a
+        picture of the effects' ("effect")."""
+        kind = r.get("body")
+        if kind:
+            o["properties"] = [{"name": n, "type": t, "value": v} for n, t, v in (self.SPOT_PROPS if kind == "spot" else self.EFFECT_PROPS)]
+        values = {"entity_id": r["entity"], "asset_id": r["look"]}
+        if kind == "spot":
+            values.update(action_id=2 if r["talks"] else 0, interactive_icon_type=5 if r["talks"] else 0)
+        elif not kind:
+            values.update(direction=1 << r["facing"], action_id=2 if r["talks"] else 0, eye_contact=bool(r.get("turns")),
+                          turn_around=bool(r.get("turns")), move_type=1 if r.get("steps") else 0, idling=bool(r.get("steps")))
+            if "ground" in r:
+                if r["ground"] not in grounds:
+                    grounds[r["ground"]] = self.AREA_FIRST + len(grounds)
+                    x, y, lines = people["grounds"][r["ground"]]
+                    layer["objects"] = layer.get("objects", []) + [
+                        {"height": 16 * len(lines), "id": 1000 + grounds[r["ground"]], "name": "MoveArea", "rotation": 0, "type": "", "visible": True,
+                         "width": 16 * max(v.bit_length() for v in lines), "x": 16 * x, "y": 16 * y,
+                         "properties": [{"name": n, "type": "int", "value": v} for n, v in
+                                        (("entity_id", 0), ("object_id", grounds[r["ground"]]), ("object_type", 13))]}]
+                speed, pause = self.PACES[r["speed"]]
+                values.update(move_type=2, link_object_id=grounds[r["ground"]], move_speed_id=speed, move_interval_id=pause, move_step=1)
+        for prop in o["properties"]:
+            prop["value"] = values.get(prop["name"], prop["value"])
+
+    def added_points(self, added):
+        """The arrival points the event package adds to the rooms (a warp lands on its own cell, facing its way): a copy
+        of the room's first arrival point (PointIn; first_point where only events lead) at each cell, written into
+        entity_default."""
+        for rows in added.values():
+            rname = rows[0]["room"]
+            group, rel, doc = self._room_doc(rname, "entity_default.json")
+            layer, like = None, None
+            for l in doc["layers"]:
+                for o in l.get("objects", []):
+                    if {x["name"]: x["value"] for x in o.get("properties", [])}.get("object_type") == 0:
+                        layer, like = l, o
+                        break
+                if like:
+                    break
+            if like is None:
+                like, layer = self.first_point(rname), next((l for l in doc["layers"] if "objects" in l), None)
+                if layer is None:
+                    self.log(f"room {rname}: no layer for an arrival point: {len(rows)} points not added")
+                    continue
+            top = max([o.get("id", 0) for l in doc["layers"] for o in l.get("objects", [])] + [0])
+            for k, r in enumerate(rows):
+                o = json.loads(json.dumps(like))
+                o["id"] = top + 1 + k
+                o["name"] = f"PrKitPoint_{r['point']}"
+                o["x"] = r["x"] * 16
+                o["y"] = (r["y"] + ("gid" in o)) * 16
+                for prop in o["properties"]:
+                    if prop["name"] == "object_id":
+                        prop["value"] = r["point"]
+                    elif prop["name"] == "entity_id":
+                        prop["value"] = self.ADDED_POINT_ENTITY_FIRST + r["point"]
+                    elif prop["name"] == "direction" and "direction" in r:
+                        prop["value"] = r["direction"]
+                on = self._level(rname, doc, r["x"], r["y"], layer)
+                on["objects"] = on.get("objects", []) + [o]
+            self.mm.asset(group, rel, doc)
+            self.log(f"room {rname}: {len(rows)} arrival points added")
+
+    def first_point(self, rname):
+        """The arrival point of a room that has none yet (a game's port gives it the room's title)."""
+        import snes_event_common as SC
+        return SC.point_object()
+
+    def _room_doc(self, rname, fn):
+        """(group, path, document) of a PR room's file: the port's own copy when an earlier stage wrote one."""
+        f = os.path.join(self.gd.root, *self._room_rel(rname), fn)
+        group, rel = self._group_path(f)
+        have = self.mm.assets.get((group, rel))
+        if have:
+            return group, rel, json.loads(have[1])
+        with open(f, encoding="utf-8-sig") as src:
+            return group, rel, json.load(src)
+
+    def _level(self, rname, doc, x, y, other, near=False):
+        """The object layer of a room's entity file that something standing on cell (x, y) goes on. A room can have two or
+        three levels, each a collision layer with an object layer of the same name (GroundCollision, GroundObject): the
+        one that is open there, as for all the games' own arrival points and people. other: the layer where no level is
+        open there, or several; near: then first the one open beside it."""
+        if rname not in self._levels:
+            try:
+                layers = self._room_doc(rname, "collision.json")[2]["layers"]
+            except FileNotFoundError:
+                layers = []
+            self._levels[rname] = [(l["name"].replace("Collision", "Object"), l["width"], l["data"]) for l in layers
+                                             if l.get("data") and l.get("width")]
+        for xx, yy in [(x, y), (x, y + 1), (x, y - 1), (x + 1, y), (x - 1, y)][:5 if near else 1]:
+            at = [name for name, w, data in self._levels[rname]
+                  if 0 <= xx < w and 0 <= yy * w + xx < len(data) and data[yy * w + xx] != 1]
+            if len(at) == 1:
+                return next((l for l in doc["layers"] if l["name"] == at[0]), other)
+        return other
+
+    def _room_rel(self, rname):
+        """(group, path parts...) of a PR room's folder in the extracted data."""
+        place = "_".join(rname.split("_")[:2])
+        return (place.lower(), "Assets", "GameAssets", "Serial", "Res", "Map", place, rname)
+
+    def _group_path(self, f):
+        rel = os.path.relpath(f, self.gd.root).replace("\\", "/")
+        group, path = rel.split("/", 1)
+        return group, path
 
     def set_start(self, start):
         """A port's own New Game start (its event package's "start"): the game's initialize_data rows put a new game on
@@ -628,6 +789,14 @@ class SnesPort:
         self.report["tables"]["monster_party"] = n
         return n
 
+    # --- monster AI ----------------------------------------------------------------------------------
+    ai_package = None       # what a game's port_ai stage made for the kit's SNES AI host (PrKit/Ai/SnesAiPort.cs)
+
+    def write_ai(self):
+        """snes_ai.json beside the port's data (a WRITE_STAGES entry of a game with a port_ai stage)."""
+        with open(os.path.join(self.out, "snes_ai.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(self.ai_package, f, separators=(",", ":"))
+
     # --- the pipeline ------------------------------------------------------------------------------
     STAGES = ()            # the game's stages before the Magicite folder is written (method names, in order)
     WRITE_STAGES = ()      # and after it (files beside the written folder)
@@ -640,17 +809,36 @@ class SnesPort:
             raise ValueError(f"no stage {', '.join(bad)} (the stages: {', '.join(names)})")
         return [x for x in names if (only is None or x in only) and x not in (skip or ())]
 
+    def stage(self, name):
+        getattr(self, name)()
+
+    MISC = ("misc", "Assets/GameAssets/Serial/Data/Misc/serial_misc_assets.json")
+
+    def misc(self):
+        """The game's misc assets (serial_misc_assets: thrown weapons, summons that stay, order of the party ...), to read
+        or change in place; run() writes the mod's copy when a stage changed it."""
+        if not hasattr(self, "_misc"):
+            with open(self.gd.asset_path(*self.MISC), encoding="utf-8") as f:
+                self._misc_text = f.read()
+            self._misc = json.loads(self._misc_text)
+        return self._misc
+
+    def _keep_misc(self):
+        if hasattr(self, "_misc") and self._misc != json.loads(self._misc_text):
+            self.mm.asset(*self.MISC, self._misc)
+
     def run(self, write=True, only=None, skip=()):
         keep = set(self.stages(only, skip))
         for x in self.STAGES:
             if x in keep:
-                getattr(self, x)()
+                self.stage(x)
+        self._keep_misc()
         if write:
             groups = self.mm.write()      # clears the folder first: the WRITE_STAGES go in after it
             self.log(f"wrote {self.out}: {groups}")
             for x in self.WRITE_STAGES:
                 if x in keep:
-                    getattr(self, x)()
+                    self.stage(x)
             self.write_combat()
             self.write_report()
         return self.report
@@ -694,4 +882,4 @@ class SnesPort:
         p = cls(mod, a.name, van, out=a.out, combat=a.combat, **cls.cli_kwargs(a))
         rep = p.run(only=a.only, skip=a.skip)
         print(f"skipped {len(rep['skipped'])} (see build/port_checks/{a.name}_{p.game}_port.json)")
-        return 0
+        return 1 if rep.get("not_ported") else 0

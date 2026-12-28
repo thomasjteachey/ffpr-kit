@@ -41,5 +41,10 @@ namespace PrKit.Ff6
         // the act misses: it is the mod's Suplex and the target is a monster on the mod's list
         public static bool Misses(int abilityId, int monsterId, ICollection<int> noSuplex, int suplexAbility = SuplexAbility)
             => abilityId == suplexAbility && monsterId > 0 && noSuplex != null && noSuplex.Contains(monsterId);
+
+        // the value the PR's own list (battle_extra_data.json's monster_meteor_list) gives a monster: 0 = Suplex misses it,
+        // 1 = it can be suplexed
+        public static int GameFlag(int monsterId, ICollection<int> noSuplex)
+            => noSuplex != null && noSuplex.Contains(monsterId) ? 0 : 1;
     }
 }

@@ -37,6 +37,8 @@ LINES = {"Msg", "MsgFunfare", "Select"}
 SCENE = LINES | {"Move", "MoveTo", "FadeOut", "FadeIn", "PlayAnim", "CueAnim", "Shake", "Flash", "ColorFade", "Lerp",
                  "HidePlayer", "ScreenEffect", "PlaySE"}
 JOB, JOIN, LEAVE = "ジョブ開放", "パーティ加入", "パーティ離脱"
+# ... or by name (FF IV: "カイン加入", "エンタープライズ入手", "メテオを習得"): someone joins or leaves, a ship or a spell is got
+JOINS, LEAVES, GETS = "加入", "離脱", ("入手", "習得")
 
 
 def flag_of(name):
@@ -64,6 +66,10 @@ class Result:
     def syscalls(self, prefix=""):
         return sorted(e[2][0] for e in self.effects if e[0] == "SysCall" and e[2] and e[2][0].startswith(prefix))
 
+    def party(self):
+        """The game's own calls that change who is in the party, or give it a job, a ship or a spell."""
+        return [c for c in self.syscalls() if c.startswith((JOB, JOIN, LEAVE)) or c.endswith((JOINS, LEAVES, *GETS))]
+
     def sets(self):
         """{(segment, index): {values}} of the story flags it can set or clear."""
         out = {}
@@ -78,8 +84,9 @@ class Result:
         gets = self.of("GetItem")
         if gets:
             out.append("gives content " + ", ".join(f"{e[1][0]}x{e[1][1]}" for e in gets[:4]))
-        for prefix, word in ((JOB, "opens a job"), (JOIN, "adds a character"), (LEAVE, "removes a character")):
-            if self.syscalls(prefix):
+        for starts, ends, word in ((JOB, GETS, "opens a job" if self.syscalls(JOB) else "gives a ship or a spell"),
+                                   (JOIN, JOINS, "adds a character"), (LEAVE, LEAVES, "removes a character")):
+            if any(c.startswith(starts) or c.endswith(ends) for c in self.syscalls()):
                 out.append(word)
         kit = [s for s in self.syscalls("KIT:")]
         if kit:
@@ -101,15 +108,13 @@ class Result:
         return "; ".join(out) or ("a scene with no line" if self.names() & SCENE else "nothing a player sees")
 
     def progress(self):
-        return bool(self.names() & PROGRESS or self.syscalls(JOB) or self.syscalls(JOIN) or self.syscalls(LEAVE)
-                    or self.syscalls("KIT:"))
+        return bool(self.names() & PROGRESS or self.party() or self.syscalls("KIT:"))
 
     def shows(self):
         return bool(self.names() & SCENE)
 
     def heavy(self):
-        return bool(self.names() & HEAVY or self.syscalls(JOB) or self.syscalls(JOIN) or self.syscalls(LEAVE)
-                    or self.syscalls("KIT:"))
+        return bool(self.names() & HEAVY or self.party() or self.syscalls("KIT:"))
 
     def lines(self):
         return len(self.of(*LINES))

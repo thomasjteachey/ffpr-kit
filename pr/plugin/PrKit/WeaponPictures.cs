@@ -123,6 +123,20 @@ namespace PrKit
             return to;
         }
 
+        // Pictures (rows from the bottom) in square cells next to each other, each in the middle of its cell.
+        public static byte[] SideBySide(IReadOnlyList<(byte[] Rgba, int W, int H)> pictures, int side)
+        {
+            var to = new byte[4 * side * side * pictures.Count];
+            for (int k = 0; k < pictures.Count; k++)
+            {
+                var (rgba, w, h) = pictures[k];
+                int left = k * side + (side - w) / 2, bottom = (side - h) / 2;
+                for (int y = 0; y < h; y++)
+                    Array.Copy(rgba, 4 * y * w, to, 4 * ((bottom + y) * side * pictures.Count + left), 4 * w);
+            }
+            return to;
+        }
+
         static void Set(Picture p, int x, int y, int rgb, byte alpha)
         {
             int at = 4 * (y * p.Width + x);

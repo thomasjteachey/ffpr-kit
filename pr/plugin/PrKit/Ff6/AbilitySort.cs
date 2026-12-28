@@ -257,6 +257,80 @@ namespace PrKit.Ff6
             return System.Text.RegularExpressions.Regex.Replace(text, "<[^>]*>", "").Trim();
         }
 
+        // --- a list that keeps the game's own order -------------------------------------------
+        //
+        // The game puts a newly learned ability at the end of the character's list (AbilityUtility.SetTargetAbilityList adds
+        // it to the AbilityDictionary's list), so a list shows the order of learning until the player sorts it. The SNES's
+        // lists have a fixed order. KeepOrder(command, on): while on() says so, a list nobody rearranged stays in the
+        // abilities' sort order (Ability.SortId) when the game makes it or adds to it. A list the player put in another
+        // order (Custom, Learned, Name) is left as it is. Added 2026-12-27.
+
+        static readonly Dictionary<int, Func<bool>> kept = new Dictionary<int, Func<bool>>();
+        public static int Kept;          // tests: how often a list was put back in order
+
+        public static void KeepOrder(Harmony h, int command, Func<bool> on)
+        {
+            if (kept.Count == 0)
+                Hooks.Patch(h, typeof(global::Last.Systems.AbilityUtility), "SetTargetAbilityList", typeof(AbilitySort),
+                    prefix: nameof(Keep_Prefix), postfix: nameof(Keep_Postfix));
+            kept[command] = on;
+        }
+
+        // the kit's own additions to a character's lists (StartSkills.Teach), which don't pass the game's method
+        public static void KeepingOrder(OwnedCharacterData c, Action add)
+        {
+            Keep_Prefix(c, out var arranged);
+            add();
+            Keep_Postfix(c, arranged);
+        }
+
+        // the kept commands' lists that aren't in order before the game adds to them: the player's own arrangement
+        public static void Keep_Prefix(OwnedCharacterData __0, out HashSet<int> __state)
+        {
+            __state = null;
+            try
+            {
+                foreach (var (command, list) in KeptLists(__0))
+                    if (!AbilityOrder.InOrder(SortIds(list))) (__state ??= new HashSet<int>()).Add(command);
+            }
+            catch (Exception e) { Hooks.WarnOnce("ability-keep-order", e); }
+        }
+
+        public static void Keep_Postfix(OwnedCharacterData __0, HashSet<int> __state)
+        {
+            try
+            {
+                foreach (var (command, list) in KeptLists(__0))
+                {
+                    if (__state != null && __state.Contains(command)) continue;
+                    var ids = SortIds(list);
+                    if (AbilityOrder.InOrder(ids) || ids.Contains(null)) continue;
+                    var items = new List<OwnedAbility>();
+                    foreach (var a in list) items.Add(a);
+                    Reorder(list, AbilityOrder.Order(ids).Select(i => items[i]).ToList());
+                    Kept++;
+                    Last = $"command {command} of character {__0.characterStatusId} kept in order ({items.Count} abilities)";
+                }
+            }
+            catch (Exception e) { Hooks.WarnOnce("ability-keep-order", e); }
+        }
+
+        static List<(int, Il2CppSystem.Collections.Generic.List<OwnedAbility>)> KeptLists(OwnedCharacterData c)
+        {
+            var found = new List<(int, Il2CppSystem.Collections.Generic.List<OwnedAbility>)>();
+            if (c?.AbilityDictionary == null || !kept.Values.Any(on => on())) return found;
+            foreach (var kv in c.AbilityDictionary)
+                if (kv.Key != null && kv.Value != null && kept.TryGetValue(kv.Key.Id, out var on) && on()) found.Add((kv.Key.Id, kv.Value));
+            return found;
+        }
+
+        static List<int?> SortIds(Il2CppSystem.Collections.Generic.List<OwnedAbility> list)
+        {
+            var ids = new List<int?>();
+            foreach (var a in list) ids.Add(a?.Ability?.SortId);      // null: an empty place in the player's own order
+            return ids;
+        }
+
         // --- harness ------------------------------------------------------------------------
 
         static string HarnessState(string[] a)

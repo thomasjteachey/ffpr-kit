@@ -4,6 +4,7 @@ Read from the port's own event package (event_vm.json) and dialect, so it is wha
 said. An event is "reachable" when the package gives the kit's router a way to start it: a trigger or NPC of a map the
 port owns that is tied to a PR object, an item's event, the mod's New Game event, or a call from one of those.
 """
+import importlib
 import os
 import sys
 from collections import namedtuple
@@ -16,13 +17,35 @@ OWN_WORK = ("unsupported", "offer", "name_check", "vehicle", "tint")
 SIZES = {"b": 1, "w": 2, "e": 2, "a": 3}
 
 
-def _kit():
-    """The kit's FF V event reader (tools/ff5_events.py: this package's parent folder)."""
+def _kit(game="ff5"):
+    """The kit's event reader of a game (tools/ff5_events.py ...: this package's parent folder)."""
     tools = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if tools not in sys.path:
         sys.path.insert(1, tools)
-    import ff5_events as EV
-    return EV
+    return importlib.import_module(f"{game}_events")
+
+
+def game_of(seed):
+    """The game a port's event package is for ("ff5")."""
+    return (getattr(seed, "pkg", None) or {}).get("game") or "ff5"
+
+
+class Play(namedtuple("Play", "event answers gil draw bits", defaults=((), None, None, ()))):
+    """One way to play an event. answers: what the party answers, in order (0 the first answer, or the name asked for; 1 the
+    other), 0 where the list is over. gil: what it has (None: a new game's). draw: the number every random draw gives
+    (None: the game's own). bits: ((flag, 0 or 1), ...) it starts with, over a new game's."""
+
+    def tag(self):
+        """What tells it from the plain play of its event, in a file's name and a finding's key."""
+        return "".join((self.answers and "-a" + "".join(map(str, self.answers)) or "", f"-g{self.gil}" if self.gil else "",
+                        "" if self.draw is None else f"-d{self.draw}",
+                        self.bits and "-b" + "".join(f"{'+' if on else '-'}{n:X}" for n, on in self.bits) or ""))
+
+    def words(self):
+        return "; ".join(t for t in (self.answers and "answers " + ", ".join(("yes", "no")[a] for a in self.answers),
+                                     self.gil and f"with {self.gil} gil",
+                                     self.draw is not None and f"each random draw {self.draw}",
+                                     self.bits and "with " + ", ".join(f"flag {n:03X} {'on' if on else 'off'}" for n, on in self.bits)) if t)
 
 
 def answered(seed, room):
@@ -30,7 +53,7 @@ def answered(seed, room):
     through a PR object tied to it ("triggers") that can be on the field in this port, or by the party's cell ("steps":
     a step trigger no object stands for). An object without an entity id (0) answers only as a door or a stand-in, which
     the router knows by their cell."""
-    C = _kit().C
+    C = _kit(game_of(seed)).C
     return [(t[0], t[1], t[2], t[3]) for t in room.get("triggers", [])
             if True in seed.met(room["name"], t[6]) and (t[6] != 0 or t[7:] in ([C.PASS], [C.STAND_IN]))] + \
            [("tile", s[0], s[1], s[2]) for s in room.get("steps", [])]
@@ -81,12 +104,16 @@ class Events:
 
     def __init__(self, seed):
         self.seed = seed
-        self.EV = _kit()
+        self.EV = _kit(game_of(seed))
         self.dl = seed.dl
         self.mask = self.dl.get("dialog_mask", 0x7FFF)
         self.ops = {int(k, 16): v for k, v in self.dl["ops"].items()}
         self.reward_op = next((c for c, r in self.ops.items() if r["name"] == "reward"), None)
         self.entries = seed.pkg["entries"]
+
+    def goes_by_map(self, c, name):
+        """Is this argument counted from the map the party is on (FF IV's EF: that map's own lines)?"""
+        return any(spec[0] == name and len(spec) > 2 and spec[2].get("map_shift") for spec in (self.ops.get(c.op) or {}).get("args", []))
 
     def arg(self, c, name):
         """A command's argument by its dialect name, or None: read at its place, masked, shifted, scaled."""
@@ -253,6 +280,12 @@ class Events:
         for e in range(1, len(self.seed.events)):
             out |= {b for b, v in self.effects(e).bits if v}
         return frozenset(out)
+
+    @lru_cache(maxsize=None)
+    def new_game_bits(self):
+        """The flags a new game starts with (the package's init_bits)."""
+        init = self.seed.pkg.get("init_bits") or {"first": 0, "hex": ""}
+        return frozenset(init["first"] + 8 * i + b for i, v in enumerate(bytes.fromhex(init["hex"])) for b in range(8) if v >> b & 1)
 
     def entry_events(self, entry):
         """The events an entry's cases can run."""

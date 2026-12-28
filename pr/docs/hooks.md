@@ -21,7 +21,7 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 
 ### FF6 battle and recruitment policies
 
-- `SnesEsperBonus` maps seed bonus codes to the game's Esper bonus lookups. Supply the seed and original tables as delegates. Call `Patch(harmony, extendedLevels: false)` to use only the standard bonus lookups.
+- `SnesEsperBonus` maps seed bonus codes to the game's Esper bonus lookups. Supply the seed and original tables as delegates. Four espers have another bonus in the remaster than on the SNES (Quetzalli, Alexander, Odin, Raiden): with a seed they have the SNES's unless the seed changes it. Call `Patch(harmony, extendedLevels: false)` to use only the standard bonus lookups.
 - `SnesRages` can disable Leap and teach Rages or observed Lores after a victory. Set the policy delegates and either feed it battle events or let it observe the game's victory hook. `StartSkills.TeachPending()` delivers queued abilities when someone gains the matching command.
 - `SnesSteal` supplies the calculator's original outcome and the target's loot slots. Return a `StealOutcome` to override the hit and slot, or return null to keep the original. The optional observer sees both engine and overridden successes.
 - `SnesRecruitLevels` supplies the recruit, first-join flag, party average, and the engine's expected target. Return null for the engine's correction, zero to keep the current level, or a higher target to use the engine's EXP and growth calculation. `Raise` is also available for applying a level floor to a saved character.
@@ -35,6 +35,9 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 
 - `BattleResultHooks.Apply<TResult, TStatus>(harmony, mod)` takes a game's result builder and one `BattleRewardMod`. It can adjust the collected EXP and wallet gil, alter EXP and ability points before distribution, and inspect the actual result after it. The game objects' original values are restored when the calculation exits. `PrKit.Ff5.BattleRewards` and `PrKit.Ff6.SnesBattleRewards` name each game's classes.
 - `PortRule` starts a rule an installed port names in its `combat.json`: one plugin a process, and nothing is hooked when no port names it. `PortRewards` (`"rewards"`: EXP and ability points so many times over, up to a cap; harness `rewards`), `PortEncounters` (`"encounters": "every_step"`), `PortStart` (`"battle_speed"`, a new game's setting) and FF V's `OneEachJobs` (`"jobs": "one_each"`: the menu stays open while two of four fighters share a job; harness `jobrule`) read theirs with `CombatRules.PortSetting`. FF V's `Ff5/FormRewards` (`"next_forms"`: monster -> the form that takes its place) keeps the remaster from paying EXP and a drop for a boss's form that gave way: the SNES pays only the one that falls. FF V's `Ff5/WeaponRules` (`"weapon_rules"`; harness `weaponrules`) takes away what the remaster does for a few weapons by their item number, where the mod's are otherwise, and sets the escapes the Chicken Knife and the Brave Blade count. A porter writes them from `SnesPort.combat_settings`.
+- Rules of the same kind for a mod whose battles follow its story (each file's comment has its `combat.json` part and harness command): `SwitchRows` (`"switch_rows"`: table rows and texts by event switches, set through `LiveData`, never inside a battle), `CommandLists` (`"command_lists"`: everyone's commands as their row says, whatever the save holds), `BattleTally` (`"battle_tally"`: a saved number that wins and escapes move, and weapons as strong as it), `AnyGear` (`"any_gear"`: who may wear and use what his job forbids), `WideNumbers` (`"wide_numbers"`: numbers with more digits than the game's fields).
+- `LostFights` (`"lost_fights": true`) is for fights a story goes on from though they are lost (battle flag `LoseEvent`). With that flag the game lets no monster fall at 0 HP and ends every fight without a result. The rule hooks `BattlePlugManager.IsMatchBattleFlagTypes`, so that the flag counts only once the whole party is down: a win stays a win. `LostFights.Lost` tells the event host.
+- FF IV's battle as the SNES counts it is `PrKit/Ff4/SnesBattle.cs` and the `Snes*.cs` beside it, one part of `"ff4_battle"` each (blows, spells and items by their records, spells where the game counts them otherwise, monsters, weapon casts, commands' riders and prices, stealing, rewards, monsters that come and go, the monsters' two rows, fights that play themselves); `tools/ff4_battle*.py` write the data from the ROM. Harness: `ff4battle`, `ff4calc`, `ff4force`, `ff4forms`, `ff4rows`.
 - `KIT:shop` (`FieldShops`) opens a shop from a script and lasts until the field is back. The remaster's shop leaves the field in its Event state for its own script runner to end; the event host plays without that runner, so `SnesEventPrHost.Pump` ends the state itself (`FieldMaps.EndEventState`) after a script that began under the player's control. Skipping it locks the party in place.
 - `Events/WorldReturn` gives the remaster's Teleport its way back in a port whose event package has `world_arrivals` (`snes_event_common.world_arrivals`): it keeps the world map and spot the party last left, in the save, and an event's warp counts only when its command says so (the dialect's `parent` argument). Without it a world the remaster gave no return points hangs in the spell's scene. With nowhere to land the spell is refused and costs nothing. Harness: `worldreturn`.
 
@@ -70,9 +73,30 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 - `AtbDisplayHooks` resolves the ATB chant duration and the player gauge's input and draw phases. `TryGetChant` reads the current action and clock for a unit. FF4 can read the live clock when no duration hook attaches. FF5 offers the gauge boundary. FF1–3 skip ATB registration. A wait policy can use normal Harmony priority, a duration observer can use `Priority.Last`, and gauge callers can select `Priority.First` for the native input or `Priority.Last` for the final displayed value. Wait formulas, display choices, and rendering belong to callers.
 - `BattleLedger` listens to `BattleLifecycle`, `BattleActionEvents` and `DamagePopups` and installs no patch of its own. It keeps the last battles' actions and hits for a bug report: see [Battle ledger and bug reports](../MODDING.md#battle-ledger-and-bug-reports-prkitbattleledgercs-prkitbugreportcs).
 
+### People and actors of a ported event
+
+- `SnesPeople` hooks `FieldNonPlayerAreaMoveController.WithinRange` (postfix) to keep a wanderer on its own ground, cell by cell; the game's own keep to a rectangle. A port's plugin without the event VM never installs it.
+- `PrKit/Ff4/Vehicles.cs` hooks FF IV's `EscapeMoveChocobo` so a chocobo the package lists in `vehicles_stay` waits where the party got down.
+- Script calls of the VM's: `KIT:actors` plays a plan of moves and poses (`SnesActors`), `KIT:walks <ids>` has the first of these who is with the party walk for it (`PartyFigure`), `KIT:snesev_run <address|event>` starts an SNES event from a script of the remaster's once that script is over, `KIT:rename <ids> <name>` renames characters.
+- `FieldNonPlayer.EyeContact` decides whether the game turns who is talked to, and `FieldNonPlayerController` turns them back by itself afterwards. Someone the event itself turned is turned back by `SnesEventRouter.EventDone`.
+
 ### Marks on the world map
 
 `PrKit.MinimapMarks` draws a mod's own marks on the world map, on the corner minimap and on the map menu, in every game. The mod sets `On` (its option; nothing runs while it is false) and `Source` (a map id to the marks of that world, each a position in the game's `gps_point` table or a parked vehicle), and calls `Tick()` once a frame. `Refresh()` redraws at once after a change. The marks sit above the towns' points and below the vehicles' and the party's, and hold with the high contrast minimap on or off. `Size`, `Fill` and `Rim` set the look. It installs no hooks.
+
+### A mod's worlds on the map menu
+
+`PrKit.WorldPictures` shows a mod's changed world maps on the corner minimap, on the map menu and on the bestiary's pages. The game's pictures are drawings of its maps, cell for cell: `Install(harmony, file)` reads which cell of the game's picture each cell of the mod's world looks like (`world_pictures.json`, written by the porter with the worlds) and `Tick()`, once a frame, swaps the picture that is shown for one put together that way. No picture ships. It works with the high contrast minimap. Its only hooks are on the bestiary (`LibraryMenuHabitatController.OnContentSelected`, a postfix on the pad's and the touch screen's).
+
+`PrKit.KnownPlaces` lists the places of a mod's rooms there (FF IV). The game's rooms set their place's flag in their load scripts; a mod's rooms have none. `Load(file)` reads the flags of each area (`map_menu.json`, written by the porter), and `Tick()`, once a frame, sets those of the area the party has just come to. It installs no hooks.
+
+`PrKit.DetailPage` is a window over the game's menus that tells all about one thing: a title, two columns of numbers, rows of facts, notes, a last line and a text. `Open(from, page)` draws it in the game's own frame, `Tick()`, once a frame, closes it on any button. `Apply(harmony)` keeps the menu behind from reading buttons while it is open and from the press that closes it (`MenuKeys.ApplyModal`). `PrKit.Ff4.DetailMenus.Install(harmony, file)` opens it in FF IV's menus with Select: gear in Items and in the Equipment list, spells in Magic. It adds "Details" to the button hints there. What the pages say is the port's file (`detail_pages.json`; its shape is in the class's comment). Harness: `detailpage`.
+
+`PrKit.ScanEntries` puts a scanned monster into the bestiary, as some SNES mods do (in the game only a win does). A port's `combat.json` asks for it: `"scan_entries": {"never": [monsters], "says": "<message>"}`; the message follows what the scan tells. It hooks `ScanBattleFunction.AddDisplayMessages`. Harness: `scanentries`.
+
+`PrKit.Events.SaveMarks` writes words beside a file of the save list, by the event switches saved with it: a mod's New Game+. The event package asks for it: `"save_mark": {"switches": [126], "says": "New Game+"}`. It hooks `SaveListController.SetContentData`. Harness: `savemark <slot>`.
+
+`PrKit.FighterGlow` colors a party member's fighter by the conditions on him: the outline glows and fades in a color, and a condition can color the face. It hooks nothing: `Load(<json>)`, then `Tick()` every frame sets the six skin color slots of the fighter's material (the outline takes the sixth) and leaves them to the game when it paints a condition itself. Harness: `fighterglow`.
 
 ### Places the world map names
 
@@ -130,7 +154,7 @@ The vtable installer matches the native method's metadata and code pointer. Meth
 
 ### FF6 act creation
 
-`BattleActCreation.Observe` shares one prefix on FF6's `FunctionProvider.CreateActFunction`. Observers run in registration order after normal-priority prefixes and just before the native provider. They can read the `BattleActData` attacker, command, abilities, and targets, and update their own bookkeeping. The provider retains ownership of the act and its result.
+`BattleActCreation.Observe` shares one prefix on the game's `FunctionProvider.CreateActFunction` (FF IV-VI). Observers run in registration order after normal-priority prefixes and just before the native provider. They can read the `BattleActData` attacker, command, abilities, and targets, and update their own bookkeeping. The provider retains ownership of the act and its result.
 
 ### FF6 enemy ability and target inputs
 
