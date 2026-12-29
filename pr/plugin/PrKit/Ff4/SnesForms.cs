@@ -176,7 +176,11 @@ namespace PrKit.Ff4
             if (here == null || !counts.TryGetValue(party, out var n))
             {
                 // no other form: only gone
-                if (who?.TryCast<BattleEnemyData>() is BattleEnemyData self) Leave(self.UniqueId);
+                if (who?.TryCast<BattleEnemyData>() is BattleEnemyData self)
+                {
+                    Leave(self.UniqueId);
+                    Minds();
+                }
                 return;
             }
             bool joined = n[3] == 3;
@@ -190,7 +194,7 @@ namespace PrKit.Ff4
                 for (int i = 0; i < n[kind] && from < seats.Count; i++, from++) { seats[from].Kind = kind; come.Add(seats[from]); }
             foreach (var s in come) Come(s);
             foreach (var s in go) if (!come.Contains(s)) Leave(s.Slot);
-            if (come.Count > 0) Minds();
+            if (come.Count > 0 || go.Count > 0) Minds();
         }
 
         static void End()
@@ -220,6 +224,9 @@ namespace PrKit.Ff4
         static void Minds()
         {
             var minds = Integrator.Instance;
+            // Match BattleFunction37. Entry alone leaves the old form's core running
+            // SyncAI after its act controller has gone (Mom Bomb splitting up).
+            minds?.PurgeBattleAI();
             minds?.BattleAICoreEntry();
             minds?.ExecuteBattleAICores();
         }
