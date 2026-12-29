@@ -1174,6 +1174,51 @@ def timer_ops(op, b, events, mn, unchanged=lambda e: True):
                                   comment=f"SNES {op:02X}: {seconds} s")]
 
 
+def pyramid_stairs(rom, maps, owned, entries):
+    """Let a Pyramid staircase finish changing floors after event 707 resets the traps on the same step.
+
+    Some rooms stand for several SNES floors. The PR uses a script on 3F (also cancels the traps) and
+    ordinary doors elsewhere. Only resume an actual SNES exit whose only event is the reset.
+    """
+    exits = {(x, y) for m, rows in rom.map_triggers().items() if 374 <= m <= 386
+             for x, y, kind, *_ in rows if kind == "exit"}
+    n = 0
+    for m in owned:
+        for room in maps.get(str(m), {}).get("rooms", ()):
+            if not room["name"].startswith("Map_30461_"):
+                continue
+            ways = {p["entity_id"]: ["", p["map_id"], p["point_id"]]
+                    for _f, kind, _x, _y, p in room_objects(room["name"]) if kind == C.DOOR_TYPE
+                    and all(k in p for k in ("entity_id", "map_id", "point_id"))}
+            if room["name"] == "Map_30461_6":
+                ways[4] = ["sc_30461_6_to_30461_7_1", 417, 1]
+            for kind, x, y, entry, _a, _b, eid, *_role in room["triggers"]:
+                if kind != "tile" or (x, y) not in exits or eid not in ways:
+                    continue
+                if {e for _, e in entries[str(entry)]["cases"] if e} != {707}:
+                    continue
+                doors = room.setdefault("scripted_doors", {})
+                if str(eid) not in doors:
+                    doors[str(eid)] = [[], [*ways[eid], x, y]]
+                    n += 1
+    return n
+
+
+def shrine_levers(maps, owned):
+    """The Island Shrine air duct reads the SNES levers, which the PR draws as two wall buttons."""
+    if 387 not in owned:
+        return
+    shrine = maps.get("387", {})
+    for room in shrine.get("rooms", ()):
+        if room["name"] != "Map_30471_4":
+            continue
+        for _slot, x, y, entry, _flag in shrine.get("npcs", ()):
+            entity = {(53, 11): 14, (55, 11): 1}.get((x, y))
+            if entity is None or any(t[6] == entity for t in room["triggers"]):
+                continue
+            room["triggers"].append(["npc", x, y, entry, -1, -1, entity, C.STAND_IN])
+
+
 def airship_deck(rows, start, dest, x, y, matched):
     """The lift and the deck share layouts. Staying on the lift leaves Cray Claw off the map."""
     if start == 296 and (dest, x, y) == (190, 30, 22):
@@ -1577,10 +1622,11 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed, must_hear))
         tally["people_gone"] = NS.left_behind(rom, vrom, maps, owned)
     desert_crossing(maps, owned)
+    shrine_levers(maps, owned)
     fleet_landings(maps, owned)
     tally["room_changes"] = NS.room_changes(rom, maps, owned, entries)
     tally["gates"] = NS.gates(rom, maps, owned, entries)
-    tally["doors"] = NS.doors(rom, maps, owned)
+    tally["doors"] = NS.doors(rom, maps, owned) + pyramid_stairs(rom, maps, owned, entries)
     at, size = INIT_NPC_SWITCH
     switches = bytes(rom.data[hirom(at):hirom(at) + size])
     tally["stands"] = NS.stands(maps, owned, lambda bit: bool(switches[(bit - NPC_BIT) >> 3] >> ((bit - NPC_BIT) & 7) & 1),

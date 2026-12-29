@@ -1055,6 +1055,39 @@ class FieldCommandsTest(unittest.TestCase):
         got = EV.FE.body(body, 0, EV.dialect())
         self.assertEqual(len(got), 1 + 4 * 15)
 
+    def test_pyramid_stairs(self):
+        import ff5_events as EV
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        room = {"name": "Map_30461_6", "triggers": [["tile", 57, 21, 23, -1, -1, 4]]}
+        door = {"name": "Map_30461_9", "triggers": [["tile", 40, 55, 23, -1, -1, 6, 1]]}
+        maps = {"383": {"rooms": [room]}, "382": {"rooms": [door]}}
+        exits = []
+        rom = SimpleNamespace(map_triggers=lambda: {381: exits})
+        entries = {"23": {"cases": [[[], 707]]}}
+        objects = [("door", 3, 12, 20, {"entity_id": 6, "map_id": 421, "point_id": 1})]
+        with patch.object(EV, "room_objects", return_value=objects):
+            self.assertEqual(EV.pyramid_stairs(rom, maps, {383}, entries), 0)
+            exits.extend([(57, 21, "exit", 374, 0), (40, 55, "exit", 383, 0)])
+            self.assertEqual(EV.pyramid_stairs(rom, maps, set(), entries), 0)
+            self.assertEqual(EV.pyramid_stairs(rom, maps, {382, 383}, {"23": {"cases": [[[], 99]]}}), 0)
+            self.assertEqual(EV.pyramid_stairs(rom, maps, {382, 383}, entries), 2)
+            self.assertEqual(EV.pyramid_stairs(rom, maps, {382, 383}, entries), 0)
+        self.assertEqual(room["scripted_doors"]["4"][1], ["sc_30461_6_to_30461_7_1", 417, 1, 57, 21])
+        self.assertEqual(door["scripted_doors"]["6"][1], ["", 421, 1, 40, 55])
+
+    def test_shrine_levers(self):
+        import ff5_events as EV
+        room = {"name": "Map_30471_4", "triggers": []}
+        maps = {"387": {"rooms": [room], "npcs": [[12, 53, 11, 71, 1089], [13, 55, 11, 72, 1090],
+                                                  [14, 20, 57, 73, 1150]]}}
+        EV.shrine_levers(maps, set())
+        self.assertFalse(room["triggers"])
+        EV.shrine_levers(maps, {387})
+        EV.shrine_levers(maps, {387})
+        self.assertEqual(room["triggers"], [["npc", 53, 11, 71, -1, -1, 14, EV.C.STAND_IN],
+                                            ["npc", 55, 11, 72, -1, -1, 1, EV.C.STAND_IN]])
+
     def test_airship_deck(self):
         import ff5_events as EV
         lift, deck = {"id": 296}, {"id": 601}
