@@ -38,6 +38,31 @@ def log(*lines):
 
 
 class StoryRun(unittest.TestCase):
+    def test_returning_saves(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            back, saves = Path(d) / "back", Path(d) / "saves"
+            back.mkdir()
+            saves.mkdir()
+            (saves / "old").touch()
+            with self.assertRaises(ValueError):
+                story.replace_saves(back, saves)
+            (back / "new").touch()
+            rename = os.rename
+
+            def busy(src, dst):
+                if src == back:
+                    raise PermissionError("busy")
+                rename(src, dst)
+
+            with patch.object(os, "rename", busy), self.assertRaises(PermissionError):
+                story.replace_saves(back, saves)
+            self.assertTrue((saves / "old").exists())
+            self.assertTrue((back / "new").exists())
+            story.replace_saves(back, saves)
+            self.assertEqual(os.listdir(saves), ["new"])
+
     def test_a_route_is_read(self):
         r = story.Route(ROUTE)
         self.assertEqual(r.settings, {"seed": "7"})

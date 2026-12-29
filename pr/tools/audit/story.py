@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import time
 
 from . import fights, walker
@@ -274,6 +275,27 @@ def table(port, route, seen, names, harmless=()):
     return "\n".join(out), faults
 
 
+def replace_saves(back, saves):
+    """Swap complete test save directories. A busy file must never leave a partial save list."""
+    if not any(files for _, _, files in os.walk(back)):
+        raise ValueError(f"empty save list returned in {back}")
+    parent = os.path.dirname(os.path.abspath(saves))
+    backup = tempfile.mkdtemp(prefix="story-previous-", dir=parent)
+    old = os.path.join(backup, "saves")
+    try:
+        os.rename(saves, old)
+        try:
+            os.rename(back, saves)
+        except OSError:
+            os.rename(old, saves)
+            raise
+    except OSError:
+        if not os.path.exists(old):
+            os.rmdir(backup)
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
+
+
 def play(doc, work, workshop, machine, saves, env, dry=False, whole=True):
     """Run the batch on a test machine through the workshop's runner -> [run log]. saves: this PC's folder with the run's
     own saves. It goes with the launch under a name of its own (the machine keeps what a folder of that name held), the
@@ -297,8 +319,7 @@ def play(doc, work, workshop, machine, saves, env, dry=False, whole=True):
         back = os.path.join(work, "back")
         shutil.rmtree(back, ignore_errors=True)
         if walker.fetch(workshop, machine, run["game"], "BepInEx/test-sandbox/" + os.path.basename(sent), back):
-            shutil.rmtree(saves, ignore_errors=True)
-            shutil.move(back, saves)
+            replace_saves(back, saves)
         else:
             print("story: the run's saves didn't come back: --from goes on from the ones before")
     shutil.rmtree(sent, ignore_errors=True)
