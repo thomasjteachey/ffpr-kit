@@ -43,3 +43,11 @@ For each bit, the table lists every remaster story layer with objects on the cha
 ## Xezat's Fleet
 
 Events 251 and 264 in the original game set 489 and 491 respectively. Both changes cover the same strip of sea. The remaster's sc_map_10020 loads ev_e_0372 when ScenarioFlag1 104 is set and 115 is clear. The two native flag rows let the map choose that layout. Its 16 Hiryuu landing objects all answer the seed's trigger at (178,163). There is no trigger for flying over the ships. Other vehicle landings worth checking in play are the Catapult (485) and the merged world's tower (498).
+
+## The Void and the sunken Tower of Walse
+
+On the merged world, scenario flags 133 and 137 expose the hole over Tycoon after SNES bit 501. A return visit (bit 382) enables the flight into the Void and selects the deck at the Rift. In the remaster the same deck also serves other flights. Leaving it at the Rift leads to SNES map 476. At the underwater dock the shared exit for the timed dive leads to the sunken tower, PR map 485. The World 1 copy has no timer or route down to Gogo.
+
+The Rift asks for one, two, three and four tablets on SNES maps 476, 479, 492 and 496. The check runs one tile before the door. The first event counts tablets and the second uses the result immediately. When it walks the party forward, the router takes the adjacent door. When it walks them back, they remain in the room. The entrance sound on the next tile must not consume the step.
+
+Seed 12345 was tested with separate copies of saves from World 2, the Moogle Forest, the merged world and Fork Tower. The first three checks rejected parties with zero, one and two tablets respectively and opened with three. The castle refused the party with three.

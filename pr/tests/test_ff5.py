@@ -1106,6 +1106,20 @@ class FieldCommandsTest(unittest.TestCase):
         self.assertIs(EV.airship_deck([lift, deck], 296, 190, 30, 21, lift), lift)
         self.assertIs(EV.airship_deck([lift], 296, 190, 30, 22, lift), lift)
 
+    def test_rift_step_doors(self):
+        import ff5_events as EV
+        from unittest.mock import patch
+        r = dict(name="Map_30550", id=525, dx=0, dy=0, steps=[[53, 14, 77]])
+        desert = [{"id": 300}, {"id": 525, "copy": True}]
+        maps = {"476": {"rooms": [r]}, "195": {"rooms": desert}}
+        with patch.object(EV, "room_objects", return_value=[
+                ("", 3, 53, 13, {"map_id": 526, "point_id": 1})]):
+            EV.rift_step_doors(maps, set())
+            self.assertEqual(len(desert), 2)
+            EV.rift_step_doors(maps, {476})
+        self.assertEqual(r["step_doors"], [[53, 14, 53, 13, 526, 1]])
+        self.assertEqual(desert, [{"id": 300}])
+
     def test_sunken_tower(self):
         import ff5_events as EV
         maps = {"343": {"rooms": [{"name": "Map_30531_11", "id": 622}]},

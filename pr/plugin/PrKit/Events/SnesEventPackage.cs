@@ -128,6 +128,9 @@ namespace PrKit.Events
             // the SNES map's step triggers no PR object stands for, or only one that can be missing (the room's
             // "steps"): SNES cell -> its entry. The router starts one when the party steps on the cell
             // (SnesEventRouter.Stepped)
+            // A conditional step immediately before a door. A scripted walk onto the next tile
+            // does not fire the remaster's door object.
+            public readonly Dictionary<(int X, int Y), WayOut> StepDoors = new Dictionary<(int, int), WayOut>();
             public readonly Dictionary<(int X, int Y), int> Steps = new Dictionary<(int, int), int>();
         }
         // kind "tile" or "npc", the SNES cell, its event, and the PR object (its id, object_id and entity_id properties).
@@ -581,6 +584,13 @@ namespace PrKit.Events
                             if (r.TryGetProperty("steps", out var stepRows))
                                 foreach (var t in stepRows.EnumerateArray())
                                     pr2.Steps[(t[0].GetInt32(), t[1].GetInt32())] = t[2].GetInt32();
+                            if (r.TryGetProperty("step_doors", out var doorsOnStep))
+                                foreach (var t in doorsOnStep.EnumerateArray())
+                                    pr2.StepDoors[(t[0].GetInt32(), t[1].GetInt32())] = new WayOut
+                                    {
+                                        X = t[2].GetInt32(), Y = t[3].GetInt32(),
+                                        PrMap = t[4].GetInt32(), Point = t[5].GetInt32()
+                                    };
                             room.PrRooms.Add(pr2);
                         }
                     p.Maps[int.Parse(x.Name)] = room;

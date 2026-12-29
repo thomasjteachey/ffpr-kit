@@ -119,7 +119,23 @@ namespace PrKit.Events
                 bool walked = landing == null && SnesEventRunner.Dialect.CellAfterEvent && cell != null && began.Cell != null &&
                               began.Cell != cell && began.Revision == FieldMaps.Active?.Revision;
                 if (ran > 0) landed.Add((ran, began.Cell));
-                if (!On || CellTrigger(landing, walked, walked) is not { } under ||
+                bool checkedStep = false;
+                if (On && stepped && landing == null && began.Revision == FieldMaps.Active?.Revision &&
+                    began.Cell is { } start && cell is { } end && Here() is { } current &&
+                    current.Pr.StepDoors.TryGetValue(current.Pr.SnesCell(start.X, start.Y), out var door))
+                {
+                    if (walked && current.Pr.SnesCell(end.X, end.Y) == (door.X, door.Y))
+                    {
+                        landed.Clear();
+                        Leave(door, current.SnesMap, false);
+                        return;
+                    }
+                    // A bit-test event leaves the party on the same tile facing the same way.
+                    // Its new bits choose the next event, which either passes or pushes the party back.
+                    var package = SnesEventRunner.Package;
+                    checkedStep = start == end && package.Events.TryGetValue(ran, out var addr) && package.BitCases.ContainsKey(addr);
+                }
+                if (!On || CellTrigger(landing, walked || checkedStep, walked) is not { } under ||
                     landed.Any(e => e.Event == under.Event && (!walked || e.Cell == cell))) { landed.Clear(); return; }
                 Routed++;
                 LastRoute = $"map {MapScripts.MapId}: {(under.Landed ? "landed" : "still")} on ({under.X},{under.Y}) -> SNES map {under.Here.SnesMap} event {under.Entry:X6}";

@@ -1261,6 +1261,28 @@ def rift_approaches(rom, maps, owned):
                     room["steps"].append(t[1:4])
 
 
+def rift_step_doors(maps, owned):
+    """In the Rift a check can walk the party the last step onto a remaster door."""
+    for m, pr, sx, sy in ((476, 525, 53, 14), (479, 530, 12, 46),
+                          (492, 550, 44, 56), (496, 553, 22, 44), (496, 652, 22, 44)):
+        if m not in owned:
+            continue
+        for r in maps.get(str(m), {}).get("rooms", ()):
+            if r["id"] != pr or not any(s[:2] == [sx, sy] for s in r.get("steps", ())):
+                continue
+            for _, kind, x, y, d in room_objects(r["name"]):
+                if kind != C.DOOR_TYPE or (x, y) != (sx + r["dx"], sy + r["dy"] - 1):
+                    continue
+                if d.get("map_id") and d.get("point_id"):
+                    r["step_doors"] = [[sx, sy, sx, sy - 1, d["map_id"], d["point_id"]]]
+                    # The remaster uses one deck for several flights. Its southern exit here is always
+                    # the Rift sands, not the desert copy that a different flight reaches.
+                    if pr == 525:
+                        for other in ("195", "485"):
+                            rows = maps.get(other, {}).get("rooms", [])
+                            rows[:] = [a for a in rows if a["id"] != pr or not a.get("copy")]
+
+
 def desert_crossing(maps, owned):
     """Keep the northbound Sandworm step on its actual cell in the Desert of Shifting Sands.
 
@@ -1732,6 +1754,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         # the maps that load under another's id (their triggers and NPCs above are that map's): the SNES names them
         # by that id (the port audit's records)
         extra["loads_as"] = {str(m): k for m, k in sorted(rom.loads_as().items())}
+    rift_step_doors(maps, owned)
     extra["warp_rooms"] = linked        # {warp command: {the PR map its scene starts in: [PR map, point]}} (FrontEnd.linked)
     extra["step_riding"] = step_riding(rom)
     extra["arrival_facing"] = rom.arrival_facing()
