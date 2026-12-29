@@ -799,7 +799,7 @@ class MapPort:
             found.sort(key=lambda f: not any(p.get("map_id") in mine for _l, _o, p, _c in f[0].objects(DOOR)))
         room, at = found[0]
         if way.source is not None and any(c == at for _l, _o, _p, c in room.objects(OPENER)):
-            at = at[0], at[1] + 1               # out of a door that opens: before it, as the remaster has it
+            at = self.door_arrival(room, at, face)
         at = self.stand(room, at)
         direction = 1 << face
         for _lay, o, p, c in room.objects(POINT):
@@ -810,6 +810,23 @@ class MapPort:
         room.add(POINT, at, {"direction": direction, "link_object_id": 0, "object_id": new, **titles})
         self.stats["arrival points added"] += 1
         return room.pid, new
+
+    @staticmethod
+    def door_arrival(room, door, face):
+        """Normally the party stands below an opening door. On a return through a south exit
+        that can leave only one step, straight back out of the room (both wings of Troia)."""
+        x, y = door
+        below = x, y + 1
+        if face != FW.UP:
+            return below
+
+        def leads_inside(at):
+            a, b = at
+            beside = [(a + dx, b + dy) for dx, dy in FW.STEPS.values() if (a + dx, b + dy) != door]
+            return any(room.is_open(layer, at) and any(room.is_open(layer, c) for c in beside) for layer in room.grids())
+
+        above = x, y - 1
+        return above if not leads_inside(below) and leads_inside(above) else below
 
     @staticmethod
     def stand(room, at):

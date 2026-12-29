@@ -177,6 +177,21 @@ class RoomFileTest(unittest.TestCase):
         self.assertEqual(MP.MapPort.like_near(room, now, was, {(2, 0)}, (2, 0), 0, 0), {"Bottom": True, "Ground": False})
 
 
+class DoorArrivalTest(unittest.TestCase):
+    def test_return_through_south_exit(self):
+        # A walkable pocket on the far side has no other way out.
+        floor = {(3, y) for y in range(8, 13)}
+        room = types.SimpleNamespace(grids=lambda: ["Ground"], is_open=lambda layer, at: at in floor)
+        arrival = MP.MapPort.door_arrival
+        self.assertEqual(arrival(room, (3, 11), MP.FW.UP), (3, 10))
+        self.assertEqual(arrival(room, (3, 11), MP.FW.DOWN), (3, 12))
+        floor.add((4, 12))     # the usual side connects to a corridor
+        self.assertEqual(arrival(room, (3, 11), MP.FW.UP), (3, 12))
+        floor.remove((4, 12))
+        floor.remove((3, 10))
+        self.assertEqual(arrival(room, (3, 11), MP.FW.UP), (3, 12))
+
+
 class SecretDoorTest(unittest.TestCase):
     """The shut doors events open, in a room without the remaster's story: every one has a script that takes away what
     shuts it, and the script the event finds is that one."""
