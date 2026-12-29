@@ -1233,6 +1233,34 @@ def airship_deck(rows, start, dest, x, y, matched):
     return matched
 
 
+def sunken_tower(maps, linked, pos, dest, x, y):
+    """The shared dock's timed exit leads to the submerged Walse tower, not its dry World 1 copy."""
+    if (dest, x, y) != (311, 8, 4):
+        return
+    dock = next((r for r in maps.get("343", {}).get("rooms", ()) if r["name"] == "Map_30531_11"), None)
+    tower = next((r for r in maps.get("424", {}).get("rooms", ()) if r["name"] == "Map_30531_1"), None)
+    if dock and tower:
+        linked.setdefault(str(pos), {})[str(dock["id"])] = [tower["id"], 1]
+
+
+def rift_approaches(rom, maps, owned):
+    """Keep added approach checks one step before the Rift exits, off their door sounds."""
+    for (m, x, y), _ in rom.added_triggers()[0].items():
+        if m not in owned or (m, x, y) not in {(492, 44, 56), (496, 22, 44)}:
+            continue
+        for room in maps.get(str(m), {}).get("rooms", ()):
+            for t in room["triggers"][:]:
+                if t[:3] != ["tile", x, y]:
+                    continue
+                if not any(kind == 8 and d.get("entity_id") == t[6] and
+                           (px, py) == (x + room["dx"], y + room["dy"] - 1)
+                           for _, kind, px, py, d in room_objects(room["name"])):
+                    continue
+                room["triggers"].remove(t)
+                if t[1:4] not in room.setdefault("steps", []):
+                    room["steps"].append(t[1:4])
+
+
 def desert_crossing(maps, owned):
     """Keep the northbound Sandworm step on its actual cell in the Desert of Shifting Sands.
 
@@ -1630,6 +1658,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed, must_hear))
         tally["people_gone"] = NS.left_behind(rom, vrom, maps, owned)
     desert_crossing(maps, owned)
+    rift_approaches(rom, maps, owned)
     shrine_levers(maps, owned)
     fleet_landings(maps, owned)
     tally["room_changes"] = NS.room_changes(rom, maps, owned, entries)
@@ -1665,6 +1694,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                     r = airship_deck(rows, start, dest, wx, wy, r)
                     if way := FE.landing([r], dest, wx, wy, added_points, code[pos + 3] >> 6, HOST_SIZE.get(dest)):
                         linked.setdefault(str(pos), {})[str(start)] = way[:2]
+                sunken_tower(maps, linked, pos, dest, wx, wy)
                 if got := arrival_ops(op, bytes(code[pos + 1:pos + n]), pr_op):
                     ops[str(pos)] = {"ops": got}
         elif got := timer_ops(op, bytes(code[pos + 1:pos + n]), events, pr_op, as_the_game):

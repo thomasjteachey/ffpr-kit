@@ -1106,6 +1106,33 @@ class FieldCommandsTest(unittest.TestCase):
         self.assertIs(EV.airship_deck([lift, deck], 296, 190, 30, 21, lift), lift)
         self.assertIs(EV.airship_deck([lift], 296, 190, 30, 22, lift), lift)
 
+    def test_sunken_tower(self):
+        import ff5_events as EV
+        maps = {"343": {"rooms": [{"name": "Map_30531_11", "id": 622}]},
+                "424": {"rooms": [{"name": "Map_30531_1", "id": 485}]}}
+        linked = {"123": {"620": [475, 1]}}
+        EV.sunken_tower(maps, linked, 123, 311, 8, 5)
+        self.assertEqual(linked["123"], {"620": [475, 1]})
+        EV.sunken_tower(maps, linked, 123, 311, 8, 4)
+        self.assertEqual(linked["123"], {"620": [475, 1], "622": [485, 1]})
+
+    def test_rift_approaches(self):
+        import ff5_events as EV
+        from unittest.mock import Mock, patch
+        rom = Mock()
+        rom.added_triggers.return_value = ({(492, 44, 56): 711}, [])
+        room = dict(name="Map_30571_7", dx=-41, dy=-53, triggers=[
+            ["tile", 44, 56, 1049287, -1, -1, 6], ["tile", 44, 56, 1049287, -1, -1, 4]])
+        maps = {"492": {"rooms": [room]}}
+        with patch.object(EV, "room_objects", return_value=[
+                ("", 8, 3, 2, {"entity_id": 6}), ("", 3, 3, 2, {"entity_id": 4})]):
+            EV.rift_approaches(rom, maps, set())
+            self.assertNotIn("steps", room)
+            EV.rift_approaches(rom, maps, {492})
+            EV.rift_approaches(rom, maps, {492})
+        self.assertEqual(room["steps"], [[44, 56, 1049287]])
+        self.assertEqual([t[6] for t in room["triggers"]], [4])
+
     def test_desert_crossing(self):
         import ff5_events as EV
         step = ["tile", 53, 13, 1048646, -1, -1, 65]
@@ -1143,6 +1170,12 @@ class FieldCommandsTest(unittest.TestCase):
             self.assertEqual(room["triggers"], [["tile", 178, 163, 77, -1, -1, e] for e in (1, 4)])
         self.assertIn([0, 104, 489], EV.native_flags())
         self.assertIn([0, 115, 491], EV.native_flags())
+
+    def test_rift_return(self):
+        import ff5_events as EV
+        flags = EV.native_flags()
+        for pair in ((133, 501), (137, 501), (139, 382), (153, 382)):
+            self.assertIn([0, *pair], flags)
 
     def test_step_riding(self):
         import ff5_events as EV
