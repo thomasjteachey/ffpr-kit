@@ -920,7 +920,9 @@ class MapPort:
             for c in body:
                 c["type"] = 2                                   # what a puppet does
             doc = script_doc(script, main, body)
-            doc["SystemFlag"].update(KeepPlayerPuppet=1, KeepBadStatusVisual=1)
+            # This standalone script returns straight to walking. Keeping the puppet would leave
+            # the field player hidden and unable to walk through the open door.
+            doc["SystemFlag"].update(KeepPlayerPuppet=0, KeepBadStatusVisual=1)
             doc.update(ScriptLocal=["0"], ScriptLocalValue=[0])
             self.script(room, script, doc, row=True)
             moves(room.doc("tilemap", False), {(x + i, y + k) for i in range(int(o["width"]) // CELL) for k in range(int(o["height"]) // CELL)},

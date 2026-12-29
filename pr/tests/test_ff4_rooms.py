@@ -220,6 +220,7 @@ class SecretDoorTest(unittest.TestCase):
         regions = {at: p["entity_id"] for _l, _o, p, at in room.objects(MP.REGION)}
 
         def moved(doc):
+            self.assertEqual(doc["SystemFlag"]["KeepPlayerPuppet"], 0)
             code = doc["Mnemonics"]
             self.assertEqual({c["type"] for c in code[doc["Segments"][1]["EntryPoint"]:]}, {2})     # the puppets' own commands
             return [(c["operands"]["iValues"][1], code[c["operands"]["iValues"][2] + 1]["mnemonic"]) for c in code if c["mnemonic"] == "SetPuppet"]

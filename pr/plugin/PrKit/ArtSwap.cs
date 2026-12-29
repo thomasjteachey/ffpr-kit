@@ -988,6 +988,9 @@ namespace PrKit
                     left = (parts.Width - w) / 2;               // (it stands in the middle of its cells, as the game's does)
                     (w, h) = (parts.Width, parts.Height);
                 }
+                // The atlas can pack a blank frame into a zero-area rectangle. Keep that frame
+                // unless assembly supplied pixels of its own.
+                if (w == 0 || h == 0) return null;
                 grade?.Apply(px);
                 repainted[key] = made = SpritePixels.Make(game, px, w, h, key, left);
                 made.name = frame;
