@@ -16,7 +16,7 @@ namespace PrKit.Events
     // (SnesEventWalker) is its opposite: each of its cases starts from the same state, its fights are ended for it.
     //
     //   snesev play on|off                    on: the events' battles keep the monsters' own HP (off: a test's weak ones)
-    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [secs=N]
+    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [secs=N]
     //                                         the next stop, started once the field is the player's. Cells are the room's
     //                                         tilemap cells. TARGET:
     //       c<x>,<y>        the party beside the cell, then a step onto it with the direction key held (a door, a step
@@ -24,6 +24,7 @@ namespace PrKit.Events
     //       e<id>[/<id>]    somebody or something: the party beside it, turned to it by its key, the action key pressed;
     //                       an object one steps on: its cell (of several, the first that is there)
     //       a<x>,<y>        the action key, the party beside the cell and turned to it (what has no object of its own)
+    //       follow          for an entity that moves, plan again when it walks away during the approach
     //       ride            the action key at the nearest vehicle of this map
     //       fly<x>,<y>      the vehicle ridden steered to the cell by the direction keys
     //       land            the action key until the party is on foot
@@ -51,7 +52,7 @@ namespace PrKit.Events
         static string side, face;
         static float limit, since, started;
         static int frames, quiet, fights, tries, routed, ridingThen, inScene, engineErrors;
-        static bool inFight, failed;
+        static bool inFight, failed, follow;
         static readonly List<string> lines = new List<string>(), scripts = new List<string>();
         static readonly Queue<(int X, int Y, string Key)> stands = new Queue<(int, int, string)>();
         static (int X, int Y, string Key) at;
@@ -97,11 +98,11 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [secs=N] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f;
+            cell = stand = null; side = face = null; limit = 90f; follow = false;
             if (target[0] is 'c' or 'a' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -111,11 +112,13 @@ namespace PrKit.Events
                 string v = x.Substring(x.IndexOf('=') + 1);
                 if (x.StartsWith("side=")) side = v;
                 else if (x.StartsWith("face=")) face = v;
+                else if (x == "follow") follow = true;
                 else if (x.StartsWith("stand=")) stand = Cell(v);
                 else if (x.StartsWith("secs=")) limit = float.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
                 else return $"error: play: {x}?";
             }
             if (side != null && !Sides.Any(s => s.Word == side)) return "error: play: side=above|below|left|right";
+            if (follow && (entities.Length == 0 || stand != null)) return "error: play: follow needs an entity and no fixed stand";
             lines.Clear(); scripts.Clear(); stands.Clear();
             fights = 0; inFight = failed = false; result = "";
             On = true;
@@ -222,6 +225,7 @@ namespace PrKit.Events
             if (step && able.Count == 0 && stand == null)      // (its cell's edges say no: the key is tried all the same)
                 foreach (var s in Sides.Where(s => side == null || side == s.Word))
                     if (SnesEventRunner.Walkable(fc, fc.player, to.X + s.X, to.Y + s.Y)) able.Add((to.X + s.X, to.Y + s.Y, s.Key, Way(fc, from, (to.X + s.X, to.Y + s.Y))));
+            if (follow) able.RemoveAll(c => c.Way < 0);    // each pursuit must start within walking distance
             foreach (var c in able.OrderBy(c => c.Way < 0).ThenBy(c => c.Way)) stands.Enqueue((c.X, c.Y, c.Key));
             int best = able.Where(c => c.Way >= 0).Select(c => c.Way).DefaultIfEmpty(-1).Min();
             lines.Add(best >= 0 ? $"way {best}" : "way none");
@@ -287,8 +291,8 @@ namespace PrKit.Events
                     return;
                 case Phase.Turn:
                     // the way it faces: one tap of the key (a wall, a person or a counter stops the step itself)
-                    if (frames == 5 && at.Key != null) Harness.HoldKey(at.Key, 2);
-                    if (frames >= 25 && !(Field?.player?.IsMovingDestPosition ?? false)) Go(Phase.Act);
+                    if (frames == (follow ? 1 : 5) && at.Key != null) Harness.HoldKey(at.Key, 2);
+                    if (frames >= (follow ? 3 : 25) && !(Field?.player?.IsMovingDestPosition ?? false)) Go(Phase.Act);
                     return;
                 case Phase.Act:
                     if (Took(busy)) return;
@@ -299,6 +303,22 @@ namespace PrKit.Events
                         if (frames % 20 == 1) Harness.HoldKey(arrows.selectedUp == up ? "action" : up ? "up" : "down", 3);
                         if (waited > 15f) Fail($"the airship's arrows ({(arrows.selectedUp ? "up" : "down")}) lead nowhere");
                         return;
+                    }
+                    // A roaming NPC can already be several cells away by the next ordinary
+                    // attempt. Approach its current cell, still using the field's action key.
+                    if (follow && frames >= 18 && Field is { } fc && Find(fc) is { } moving)
+                    {
+                        if (now - started > limit) { Fail("could not catch " + target); return; }
+                        var here = SnesEventRunner.CellOf(fc, moving.transform.position);
+                        if (here != cell && !fc.player.IsMovingDestPosition)
+                        {
+                            stands.Clear();
+                            cell = here;
+                            Plan(fc, here, false);
+                            if (!Next(fc, moving)) { Fail("no way beside " + target); return; }
+                            Go(Phase.Turn);
+                            return;
+                        }
                     }
                     if (frames % 60 == 1 && tries++ < 3) { Harness.HoldKey("action", 3); return; }
                     if (tries <= 3) return;

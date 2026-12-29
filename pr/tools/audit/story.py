@@ -14,6 +14,7 @@ A route is a text file, one line per stop:
     leg shrine The Wind Shrine      a leg: an id, a title. Each leg ends with a picture and a save of its own
     c26,13 -> 203                   a target of `snesev play` (its options may follow), then what must come of it
     e4 answer 0 1 -> fight, key Bracelet
+    e4 follow -> 1, riding 6        approach a roaming NPC again if it walks away before the action
     do press menu                   a step of the batch language (tools/test_batch.py), as it stands
     def shard                       the lines up to the next leg or def, under a name (before the first leg)
     use shard                       those lines here
@@ -109,7 +110,9 @@ class Route:
             words, answers = words[:at], [int(x) for x in words[at + 1:]]
         if not re.fullmatch(r"[ca]-?\d+,-?\d+|e\d+(/\d+)*|fly\d+,\d+|ride|land|climb|free", words[0]):
             raise ValueError(f"line {k}: {words[0]}?")
-        bad = [w for w in words[1:] if not re.match(r"(side|stand|face|secs)=", w)]
+        if "follow" in words[1:] and (not words[0].startswith("e") or any(w.startswith("stand=") for w in words)):
+            raise ValueError(f"line {k}: follow needs an entity and no fixed stand")
+        bad = [w for w in words[1:] if w != "follow" and not re.match(r"(side|stand|face|secs)=", w)]
         if bad:
             raise ValueError(f"line {k}: {bad[0]}?")
         # (a comma inside a want's cell, "at 203 5,6", isn't one between two)

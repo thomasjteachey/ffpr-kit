@@ -118,6 +118,14 @@ class StoryRun(unittest.TestCase):
         self.assertEqual(two.stops[0].answers, [0, 1])
         self.assertEqual(two.stops[0].wants, ["item 12 1"])
 
+    def test_follow_reaches_the_game_only_for_a_roaming_entity(self):
+        route = story.Route("leg forest\ne4 follow secs=12 -> 1, riding 6")
+        steps = story.steps_of(route.legs[0].stops[0])
+        self.assertIn("snesev play forest.1 e4 follow secs=12", steps)
+        for target in ("c1,2 follow", "ride follow", "e4 follow stand=4,2"):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "follow"):
+                story.Route("leg forest\n" + target)
+
     def test_a_wrong_line_is_said(self):
         for text in ("leg a\nx5,6", "leg a\nc5,6 fast", "leg a\nleg a", "leg a\nuse none"):
             with self.assertRaises(ValueError):
