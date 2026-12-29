@@ -14,6 +14,7 @@ namespace PrKit.Ff4
         const float Full = 100f;
         static readonly Dictionary<int, HashSet<int>> battles = new Dictionary<int, HashSet<int>>();
         static HashSet<int> until;
+        internal static bool Waiting => until != null;
 
         public static string Apply()
         {
