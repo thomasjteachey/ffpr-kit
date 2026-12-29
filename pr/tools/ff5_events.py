@@ -1174,6 +1174,35 @@ def timer_ops(op, b, events, mn, unchanged=lambda e: True):
                                   comment=f"SNES {op:02X}: {seconds} s")]
 
 
+def airship_deck(rows, start, dest, x, y, matched):
+    """The lift and the deck share layouts. Staying on the lift leaves Cray Claw off the map."""
+    if start == 296 and (dest, x, y) == (190, 30, 22):
+        return next((r for r in rows if r["id"] == 601 and not r.get("copy")), matched)
+    return matched
+
+
+def desert_crossing(maps, owned):
+    """Keep the northbound Sandworm step on its actual cell in the Desert of Shifting Sands.
+
+    The PR event is one tile south. Approaching that tile from below puts the party on
+    quicksand that carries it west. Entering it from the side fails the SNES facing check.
+    Leave the sand intact and let the next step north run the original conditional event.
+    """
+    if 199 not in owned:
+        return
+    for room in maps.get("199", {}).get("rooms", ()):
+        if room["name"] != "Map_30170":
+            continue
+        for t in room["triggers"][:]:
+            if t[:3] != ["tile", 53, 13] or t[6] != 65:
+                continue
+            room["triggers"].remove(t)
+            if 65 not in room.setdefault("cut", []):
+                room["cut"].append(65)
+            if t[1:4] not in room.setdefault("steps", []):
+                room["steps"].append(t[1:4])
+
+
 def fleet_landings(maps, owned):
     """The Hiryuu can land anywhere on Xezat's ships. The remaster gives each landing
     its own entity in a story layer embedded in the world package. All run the one
@@ -1547,6 +1576,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
     if vrom is not None:
         tally.update(_answer_untied(rom, vrom, maps, owned, entries, code, events, add_npc, flags, landed, must_hear))
         tally["people_gone"] = NS.left_behind(rom, vrom, maps, owned)
+    desert_crossing(maps, owned)
     fleet_landings(maps, owned)
     tally["room_changes"] = NS.room_changes(rom, maps, owned, entries)
     tally["gates"] = NS.gates(rom, maps, owned, entries)
@@ -1578,6 +1608,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
                 mine = at_start[starts[bisect.bisect_right(starts, pos) - 1]]
                 for start, r in ({} if dest < WORLDS else
                                  FE.linked(maps, set().union(*(runs.get(e, ()) for e in mine)), dest, wx, wy)).items():
+                    r = airship_deck(rows, start, dest, wx, wy, r)
                     if way := FE.landing([r], dest, wx, wy, added_points, code[pos + 3] >> 6, HOST_SIZE.get(dest)):
                         linked.setdefault(str(pos), {})[str(start)] = way[:2]
                 if got := arrival_ops(op, bytes(code[pos + 1:pos + n]), pr_op):

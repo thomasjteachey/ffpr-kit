@@ -1055,6 +1055,28 @@ class FieldCommandsTest(unittest.TestCase):
         got = EV.FE.body(body, 0, EV.dialect())
         self.assertEqual(len(got), 1 + 4 * 15)
 
+    def test_airship_deck(self):
+        import ff5_events as EV
+        lift, deck = {"id": 296}, {"id": 601}
+        self.assertIn([0, 65, 176], EV.native_flags())
+        self.assertIs(EV.airship_deck([lift, deck], 296, 190, 30, 22, lift), deck)
+        self.assertIs(EV.airship_deck([lift, deck], 296, 190, 30, 21, lift), lift)
+        self.assertIs(EV.airship_deck([lift], 296, 190, 30, 22, lift), lift)
+
+    def test_desert_crossing(self):
+        import ff5_events as EV
+        step = ["tile", 53, 13, 1048646, -1, -1, 65]
+        npc = ["npc", 55, 13, 2097355, -1, -1, 61, 2]
+        room = {"name": "Map_30170", "triggers": [step, npc], "cut": [62]}
+        maps = {"199": {"rooms": [room]}}
+        EV.desert_crossing(maps, set())
+        self.assertEqual(room["triggers"], [step, npc])
+        EV.desert_crossing(maps, {199})
+        EV.desert_crossing(maps, {199})
+        self.assertEqual(room["steps"], [[53, 13, 1048646]])
+        self.assertEqual(room["triggers"], [npc])
+        self.assertEqual(room["cut"], [62, 65])
+
     def test_fleet_landings(self):
         import base64
         import tempfile

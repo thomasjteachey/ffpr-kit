@@ -12,6 +12,7 @@
     [0, 21, 30, "Torna Canal: the king's leave to pass, its gate open"],
     [0, 24, 30, "Torna Canal: its gate open"],
     [0, 36, 43, "Tycoon return: the chancellor's welcome, the night on the balcony and the next morning (sc_e_0037)", 101],
+    [0, 65, 176, "Catapult: the airship is at the lift, so its boarding switch is visible"],
     [0, 67, 70, "Tycoon Meteorite: the party is back for its crystal"],
     [0, 68, 71, "Tycoon Meteorite: the way into it is open (without this the remaster has no door there at all)"],
     [0, 72, 75, "the flying Ronka Ruins: the great cannon in front is beaten, the way in is free"],

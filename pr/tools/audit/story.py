@@ -129,12 +129,13 @@ def steps_of(stop, seconds=SECONDS):
     """The batch steps that play a stop."""
     secs = next((float(o[5:]) for o in stop.options if o.startswith("secs=")), 0)
     room = next((w for w in stop.wants or [] if w.isdigit()), None)
+    battle = r"(?=.*; battle;)" if "fight" in (stop.wants or []) else ""
     return [f"fights case {stop.id}",
             *([f"snesev answer {' '.join(map(str, stop.answers))}"] if stop.answers else []),
             " ".join(["snesev play", stop.id, stop.target, *stop.options]),
             f"until play (done|failed) {re.escape(stop.id)}\\b {int(max(seconds, 2 * secs))} check snesev play status every 0.5",
             # (a stop that failed, or one that led to the wrong room, ends the run here: nothing after it would tell a thing)
-            rf"until play done {re.escape(stop.id)}\b" + (rf".*; at {room} \d" if room else "") + " 2 check snesev play status every 0.5",
+            rf"until play done {re.escape(stop.id)}\b{battle}" + (rf".*; at {room} \d" if room else "") + " 2 check snesev play status every 0.5",
             *(["snesev answer"] if stop.answers else [])]
 
 
