@@ -478,8 +478,8 @@ class MapPort:
             room.docs["tilemap"] = self.R.drawn_map(tm, built.room, far=built.far, water=built.water)
             room.touched |= {"collision", "entity_default"}
             w, h = built.room.width, built.room.height
-            levels = {"Ground": {(x + built.dx, y + built.dy) for x, y in built.levels.open["Ground"]},
-                      "Bottom": {(x + built.dx, y + built.dy) for x, y in built.levels.open["Bottom"]}}
+            levels = {n: {(x + built.dx, y + built.dy) for x, y in built.levels.collision_cells(n)}
+                      for n in ("Ground", "Bottom")}
             for at, last in self.world.backs(m):          # the step off the map
                 if at != last:
                     levels["Ground"].add((at[0] + built.dx, at[1] + built.dy))

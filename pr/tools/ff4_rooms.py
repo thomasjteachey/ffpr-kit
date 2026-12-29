@@ -203,6 +203,12 @@ class Levels:
                         out[here][at if ledge else to] = there
         return out
 
+    def collision_cells(self, layer):
+        """Walkable cells on entry. FF IV checks the incoming floor before applying ToLayer.
+        Keep these extra entry cells out of open, which also controls how the floor is drawn.
+        """
+        return self.open[layer].union(self.switch[layer])
+
     def grid(self, at):
         """The grid someone put on a cell stands in."""
         if at in self.switch["Ground"]:

@@ -50,7 +50,7 @@ def props(*rows):
 def room_of(lv):
     """A remaster room of a map's levels, as MapPort.build lays its layers and layer changes."""
     grid = lambda n: {"type": "tilelayer", "name": n + "Collision", "width": 32, "height": 32,  # noqa: E731
-                      "data": [0 if (x, y) in lv.open[n] else 1 for y in range(32) for x in range(32)]}
+                      "data": [0 if (x, y) in lv.collision_cells(n) else 1 for y in range(32) for x in range(32)]}
     number = {"Bottom": 0, "Ground": 1}
     objects = [{"name": n + "Object", "type": "objectgroup", "objects": [
         {"id": i, "x": x * 16, "y": y * 16, "width": 16, "height": 16, "properties": [
@@ -111,6 +111,19 @@ class LevelsTest(unittest.TestCase):
         self.assertTrue(lv.two)
         self.assertEqual(FC.snes_path(lv, [(2, 0)], (3, 0)), [(2, 0), (1, 0), (0, 0), (0, 1), (0, 2), (1, 2), (2, 2), (3, 2), (3, 1), (3, 0)])
         self.same_walk(lv)
+
+    def test_stairs_open_on_entry_without_opening_the_whole_ledge(self):
+        lv = FR.Levels(props("1112", "1..2", "1132"))
+        room = room_of(lv)
+        self.assertTrue(room.steps)
+        for (layer, x, y), targets in room.steps.items():
+            self.assertTrue(room.free(layer, x, y))
+            for target in targets:
+                self.assertTrue(room.free(target, x, y))
+        self.assertFalse(room.free(1, 3, 0))
+        self.assertFalse(room.free(0, 2, 0))
+        self.assertNotIn((3, 2), lv.open["Ground"])
+        self.assertEqual(lv.grid((3, 2)), "Bottom")
 
     def test_a_bridge_keeps_the_level(self):
         # the bridge (7) is crossed from side to side on the upper level and walked under on the lower
