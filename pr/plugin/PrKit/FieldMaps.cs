@@ -94,6 +94,15 @@ namespace PrKit
         internal static bool BeginEventState()
         {
             if (MainGameState != SubSceneManagerMainGame.State.Player || Active == null) return false;
+#if FF4_BUILD
+            // InitPlayer reads the battle return flag on every transition back from
+            // Event. Once the field has resumed, a second Resume has no battle to
+            // finish it and leaves the input device disabled.
+            var map = Current;
+            if (map?.playerStateMachine?.Current == FieldMap.PlayerState.Play &&
+                map.GetArguments() is { } args && args.GetInt(FieldMap.ArgumentsKeyMapReterunBattle, 0) > 0)
+                args.SetInt(FieldMap.ArgumentsKeyMapReterunBattle, 0);
+#endif
             MainGameManager.ChangeState(SubSceneManagerMainGame.State.Event);
             return true;
         }
