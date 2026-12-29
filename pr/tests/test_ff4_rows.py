@@ -74,6 +74,23 @@ class WholeVanilla(unittest.TestCase):
         sets = [f"monster_set{k}{x}" for k in range(1, 9) for x in ("", "_rate")]
         self.assertLessEqual(len(self.other("monster_set", *sets)), 1)      # (one square is the ROM's own)
 
+    def test_snes_ai_replaces_the_pr_script_hp_floor(self):
+        import ff4_ai
+        p = whole(self.van, self.van)
+        monsters = p.mm.table("monster")
+        shared = p.flag_group({1, 18})
+        self.assertEqual(int(monsters[163]["monster_flag_group_id"]), shared)
+        self.assertEqual(int(monsters[166]["monster_flag_group_id"]), shared)
+        script = monsters[166]["script_id"]
+        monsters.set(162, "monster_flag_group_id", p.flag_group({18}))
+        ff4_ai.assign_scripts(p.mm, [163, 162])
+        self.assertEqual(int(monsters[163]["script_id"]), ff4_ai.SHIM_ID)
+        self.assertEqual(int(monsters[163]["monster_flag_group_id"]), p.flag_group({1}))
+        self.assertEqual(int(monsters[162]["monster_flag_group_id"]), 0)
+        self.assertEqual(monsters[166]["script_id"], script)
+        self.assertEqual(int(monsters[166]["monster_flag_group_id"]), shared)
+        self.assertEqual(p.flag_group({1, 18}), shared)
+
     def test_monsters_live_where_the_remaster_says(self):
         """The bestiary's points, made from the ROM: for nine monsters in ten the places the PR's own have."""
         import ff4_habitats as HB

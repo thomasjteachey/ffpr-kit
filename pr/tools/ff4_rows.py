@@ -790,20 +790,8 @@ class WholePort(Port):
         self.log(f"monster: {len(self.MONSTERS)} written whole, {len(self.added_monsters)} on new rows, {names} named")
 
     def flag_group(self, flags):
-        """The monster_flag_group of exactly these flags."""
-        t = self.mm.table("monster_flag_group")
-        have = {}
-        for r in t.rows.values():
-            have.setdefault(int(r["group_id"]), set()).add(int(r["monster_flag_id"]))
-        for g, fs in sorted(have.items()):
-            if fs == set(flags):
-                return g
-        if not flags:
-            return 0
-        g = max(have) + 1
-        for f in sorted(flags):
-            t.add({"group_id": g, "monster_flag_id": f})
-        return g
+        from ff4_ai import flag_group
+        return flag_group(self.mm.table("monster_flag_group"), flags)
 
     # --- battles --------------------------------------------------------------------------------
     # Where the PR stands a monster's feet, in pixels of the SNES monster field (its 16x16 cells of 8): a party slot's own point

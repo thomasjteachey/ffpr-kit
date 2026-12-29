@@ -270,6 +270,40 @@ def members(porter):
     return porter.party_members().characters() if porter is not None else {}
 
 
+def flag_group(t, flags):
+    """The monster_flag_group of exactly these flags."""
+    have = {}
+    for r in t.rows.values():
+        have.setdefault(int(r["group_id"]), set()).add(int(r["monster_flag_id"]))
+    for g, fs in sorted(have.items()):
+        if fs == set(flags):
+            return g
+    if not flags:
+        return 0
+    g = max(have) + 1
+    for f in sorted(flags):
+        t.add({"group_id": g, "monster_flag_id": f})
+    return g
+
+
+def assign_scripts(mm, changed):
+    """Only the SNES-controlled monsters lose the PR script's one-HP floor."""
+    mt = mm.table("monster")
+    groups = mm.table("monster_flag_group")
+    floor = 18  # BattleConditionController.UpdateConditionHp restores a defeated monster to 1 HP
+    flags = {}
+    for r in groups.rows.values():
+        flags.setdefault(int(r["group_id"]), set()).add(int(r["monster_flag_id"]))
+    for pid in changed:
+        if pid not in mt.rows:
+            continue
+        mt.set(pid, "script_id", SHIM_ID)
+        old = flags.get(int(mt[pid]["monster_flag_group_id"]), set())
+        if floor in old:
+            # The original PR script is gone. Other monsters may still rely on that group's flags.
+            mt.set(pid, "monster_flag_group_id", flag_group(groups, old - {floor}))
+
+
 def port(mod, van, idm, mm, name, log=print, porter=None):
     """The AI step of port_ff4 (before the Magicite folder is written): the shim script and its master row, the changed
     monsters on it. Returns the snes_ai.json dict (written beside the port after: port_ff4.run)."""
@@ -284,10 +318,7 @@ def port(mod, van, idm, mm, name, log=print, porter=None):
     scripts = mm.table("monster_ai_script")
     if SHIM_ID not in scripts.rows:
         scripts.add({"script_name": SHIM_NAME}, id=SHIM_ID)
-    mt = mm.table("monster")
-    for pid in changed:
-        if pid in mt.rows:
-            mt.set(pid, "script_id", SHIM_ID)
+    assign_scripts(mm, changed)
     log(f"monster AI: {len(changed)} monsters run the mod's SNES scripts on the kit host ({SHIM_NAME}); "
         f"{len(pkg['dialect']['abilities'])} SNES attacks tied to PR abilities")
     return pkg
