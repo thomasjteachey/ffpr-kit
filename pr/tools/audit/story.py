@@ -21,6 +21,7 @@ A route is a text file, one line per stop:
 After "->", divided by commas: a number, the PR map the party ends on; "x,y" can't be (use "at 203 5,6"); `fight`, a battle
 is fought (without it none may be); `party`, who is in it may change; `song N`; `loose`, the way may be none; anything else
 is a line the record must hold, by a name the port's own tool knows ("key Bracelet") or as the record has it ("item 224 1").
+Use `fight 12=Win 15=Forced` for a scripted battle sequence. Every party and ending must match in order.
 A stop with no "->" may do anything but fail, fight or change the party."""
 import collections
 import json
@@ -49,6 +50,10 @@ class Stop:
     @property
     def id(self):
         return f"{self.leg}.{self.n}"
+
+    @property
+    def fight(self):
+        return next((w for w in self.wants or [] if w == "fight" or w.startswith("fight ")), None)
 
 
 class Leg:
@@ -109,6 +114,9 @@ class Route:
             raise ValueError(f"line {k}: {bad[0]}?")
         # (a comma inside a want's cell, "at 203 5,6", isn't one between two)
         wants = [w.strip() for w in re.split(r",(?!\d)", tail) if w.strip()] if arrow else None
+        fights = [w for w in wants or [] if w == "fight" or w.startswith("fight ")]
+        if len(fights) > 1 or any(not re.fullmatch(r"fight(?: \d+=(?:Win|Forced))+", w) for w in fights if w != "fight"):
+            raise ValueError(f"line {k}: expected fight or one sequence like fight 12=Win 15=Forced")
         return Stop(leg.id, len(leg.stops) + 1, words[0], words[1:], answers, wants, k)
 
     @classmethod
@@ -130,7 +138,7 @@ def steps_of(stop, seconds=SECONDS):
     """The batch steps that play a stop."""
     secs = next((float(o[5:]) for o in stop.options if o.startswith("secs=")), 0)
     room = next((w for w in stop.wants or [] if w.isdigit()), None)
-    battle = r"(?=.*; battle;)" if "fight" in (stop.wants or []) else ""
+    battle = r"(?=.*; battle;)" if stop.fight else ""
     return [f"fights case {stop.id}",
             *([f"snesev answer {' '.join(map(str, stop.answers))}"] if stop.answers else []),
             " ".join(["snesev play", stop.id, stop.target, *stop.options]),
@@ -220,7 +228,7 @@ def judge(port, stop, seen, names, harmless=()):
     wants = stop.wants or []
     at = next((m for x in lines if (m := AWAY.match(x))), None)
     for w in wants:
-        if w in ("fight", "party", "loose"):
+        if w in (stop.fight, "party", "loose"):
             continue
         if re.fullmatch(r"\d+", w):
             if at and at.group(1) != w:
@@ -232,14 +240,19 @@ def judge(port, stop, seen, names, harmless=()):
             bad.append(f"no {w} ({names[w]})" if w in names else f"no {w}")
     fought = fights.fought({"fights": seen.get("fights") or []})
     battles = lines.count("battle")
-    if "fight" in wants and not battles:
+    if stop.fight and not battles:
         bad.append("no battle")
-    if battles and "fight" not in wants:
+    if battles and not stop.fight:
         bad.append(f"{battles} battle(s) nobody asked for")
     if battles and len(fought) < 1:
         bad.append("its battle never came to its end")
+    sequence = (stop.fight or "").split()[1:]
+    if sequence:
+        actual = [f"{f['party']}={f['end']}" for f in fought]
+        if actual != sequence or battles != len(sequence) or not all(f["over"] for f in fought):
+            bad.append(f"expected {' '.join(sequence)}, saw {battles} battle(s): {' '.join(actual)}")
     for f in fought:
-        if f["end"] != "Win":
+        if not sequence and f["end"] != "Win":
             bad.append(f"a battle ended {f['end']}")
         for kind, word in (("unseen", "stood undrawn"), ("outside", "stood outside the picture")):
             for who, secs in f[kind].items():

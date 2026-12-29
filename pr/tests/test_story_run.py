@@ -38,6 +38,26 @@ def log(*lines):
 
 
 class StoryRun(unittest.TestCase):
+    def test_scripted_end_requires_the_exact_complete_battles(self):
+        def verdict(want, fights, count=2):
+            stop = story.Route("leg test\nfree -> " + want).legs[0].stops[0]
+            seen = {"lines": ["battle"] * count, "how": "done", "fights": fights, "errors": []}
+            return story.judge(PORT, stop, seen, {})[0]
+
+        first = dict(party=12, end="Win", over=True, unseen={}, outside={})
+        last = dict(first, party=15, end="Forced")
+        want = "fight 12=Win 15=Forced"
+        self.assertEqual(verdict(want, [first, last]), [])
+        self.assertTrue(verdict("fight", [first, last]))
+        self.assertTrue(verdict(want, [first, last], 1))
+        self.assertTrue(verdict(want, [last, first]))
+        self.assertTrue(verdict(want, [first, dict(last, over=False)]))
+        self.assertTrue(verdict(want, [first, dict(last, party=16)]))
+        self.assertTrue(verdict(want, [first, dict(last, end="Win")]))
+        for bad in ("fight, fight 15=Forced", "fight Forced", "fight 15=anything"):
+            with self.assertRaises(ValueError):
+                story.Route("leg test\nfree -> " + bad)
+
     def test_package_gets_saves_from_the_lane_that_ran_it(self):
         from pathlib import Path
         from unittest.mock import patch
