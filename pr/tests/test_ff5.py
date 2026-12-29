@@ -1055,6 +1055,16 @@ class FieldCommandsTest(unittest.TestCase):
         got = EV.FE.body(body, 0, EV.dialect())
         self.assertEqual(len(got), 1 + 4 * 15)
 
+    def test_underwater_approaches(self):
+        import ff5_events as EV
+        owned = {3}
+        maps = {"3": {}, "4": {}}
+        EV.underwater_approaches(maps, owned)
+        self.assertEqual(owned, {3})
+        owned.add(343)
+        EV.underwater_approaches(maps, owned)
+        self.assertEqual(owned, {3, 4, 343})
+
     def test_pyramid_stairs(self):
         import ff5_events as EV
         from types import SimpleNamespace

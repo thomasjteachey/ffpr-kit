@@ -1175,6 +1175,12 @@ def timer_ops(op, b, events, mn, unchanged=lambda e: True):
                                   comment=f"SNES {op:02X}: {seconds} s")]
 
 
+def underwater_approaches(maps, owned):
+    """Map 343 is the shared submarine dock. Its exits read the destination bit set on the dive map."""
+    if 343 in owned:
+        owned.update(m for m in (3, 4) if str(m) in maps)
+
+
 def pyramid_stairs(rom, maps, owned, entries):
     """Let a Pyramid staircase finish changing floors after event 707 resets the traps on the same step.
 
@@ -1612,6 +1618,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         if m >= WORLDS and str(m) in maps:
             maps[str(m)]["song"] = song
     owned = FE.owned(own, maps, rom, vanilla)
+    underwater_approaches(maps, owned)
     landed = NS.claim(rom, maps, owned, entries, grow=own == "changed" and vanilla is not None)
     if vanilla is not None:   # answered by the step as well: one object can't act for two cells
         for m, cells in FE.untie_beside(maps, owned, entries, room_objects, FE.walls).items():
