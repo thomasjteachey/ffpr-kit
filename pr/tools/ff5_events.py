@@ -306,10 +306,11 @@ LIMITS_BUT = {0xBF: {"sub": [0, 1]}}
 
 # The flags the game clears itself, with no event command. An event sets 1FC or 1FD to keep the trigger it stands on
 # quiet (55 case lists want 1FC clear) and the next step the party takes clears both (C0/102F and C0/1357, the start of
-# a step on the world map and in a field: LDA #$FC / JSR $C796 / LDA #$FD / JSR $C796). A map load clears 1F1 and 1FD
-# (C0/54E4). The VM and the router do the same (the dialect's step_clears and load_clears).
+# a step on the world map and in a field: LDA #$FC / JSR $C796 / LDA #$FD / JSR $C796). Both map loaders call
+# C0/54A7. STZ $0A34 and STZ $0A35 at C0/54BF clear the temporary flags 100..10F, then C0/54E4 clears 1F1 and
+# 1FD. Otherwise a switch in a different dungeon can skip the Odin fight (101 is also its victory flag).
 STEP_CLEARS = (0x1FC, 0x1FD)
-LOAD_CLEARS = (0x1F1, 0x1FD)
+LOAD_CLEARS = (*range(0x100, 0x110), 0x1F1, 0x1FD)
 
 
 def dialect(ext=None):

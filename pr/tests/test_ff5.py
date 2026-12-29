@@ -1357,7 +1357,7 @@ class OwnClearsTest(unittest.TestCase):
     def test_dialect(self):
         import ff5_events as EV
         d = EV.dialect()
-        self.assertEqual((d["step_clears"], d["load_clears"]), ([0x1FC, 0x1FD], [0x1F1, 0x1FD]))
+        self.assertEqual((d["step_clears"], d["load_clears"]), ([0x1FC, 0x1FD], [*range(256, 272), 0x1F1, 0x1FD]))
         # a trigger that waits for the party's next step doesn't run under a party a warp put on it
         self.assertTrue(all(EV.quiet_on_arrival([[392, 1], [b, 0]]) for b in d["step_clears"]))
         self.assertFalse(EV.quiet_on_arrival([[392, 1], [0x1F1, 0]]))
