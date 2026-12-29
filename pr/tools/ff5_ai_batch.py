@@ -112,15 +112,30 @@ BY_SCRIPT = (448, 452, 465, 473, 478, 502)
 STRONG = ["fixture job party 1", "fixture level party 99", "fixture give 93 4 239 4 203 4", "fixture optimize party", "fixture heal"]
 
 
+def end_attacks(party):
+    # Auto keeps hitting the first living enemy. Use the Attack menu to change targets, with every enemy at real HP.
+    aim = "every 0.8 repeat press action ; press left ; press action"
+    win = "until (battle phase Win|scene field) 400"
+    auto = f"{win} every 6 repeat snesai auto"
+    if party == 448:  # a hole stays at 1 HP while the Sandworm lives
+        return ["autobattle off", f"{win} {aim}"]
+    if party == 502:
+        # Necrophobe stands before the last two Barriers. Aim by hand only for those two: leaving the targeting
+        # menu open in the second phase (477) can select Gilgamesh as he leaves the battle.
+        return [r"until monster 386 0/\d+, monster 386 0/ 90 every 1", "autobattle off",
+                f"until monster 477 240 {aim}", "snesai auto", auto]
+    return [auto]
+
+
 def ends(port, dll, parties=BY_SCRIPT, name="cd-snes-ends"):
-    """such battles to their real end: the party on auto, and nothing but its blows and the scripts. (Until 2026-12-28 the
+    """such battles to their real end: nothing but the party's blows and the scripts. (Until 2026-12-28 the
     harness brought the monsters down again and again, and that ended Gilgamesh's fight, which his script never did)"""
     asks = [start()]
     asks[0]["steps"] = [*asks[0]["steps"], *STRONG]
     for p in parties:
         asks.append({"id": f"ends-{p}", "from": f"party {p} ends by its own scripts", "pass": SCRIPTS, "fail": FAIL, "keep_going": True, "turbo": 4,
                      "steps": ["combat snes", "fixture heal", "snesai clear", f"battle {p}", "until battle phase Play 60", "units", "snesai auto",
-                               "until (battle phase Win|scene field) 400 every 6 repeat snesai auto", "snesai status", "snesai last", *BACK]})
+                               *end_attacks(p), "snesai status", "snesai last", *BACK]})
     return {"name": name, "mod": "none", "about": "FF V's battles that only a script ends, under the SNES rules", "runs": [run(name, port, dll, asks)]}
 
 

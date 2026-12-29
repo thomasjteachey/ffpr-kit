@@ -51,6 +51,27 @@ class Bytes(unittest.TestCase):
                 self.assertIn("ExecMsg", [r["mnemonic"] for r in own], os.path.basename(path))
 
 
+class ScriptedEnds(unittest.TestCase):
+    def test_target_changes_and_no_forced_finish(self):
+        import ff5_ai_batch as batch
+
+        requests = batch.ends("port", "host.dll")["runs"][0]["requests"][1:]
+        self.assertEqual([r["id"] for r in requests], [f"ends-{p}" for p in batch.BY_SCRIPT])
+        for req in requests:
+            with self.subTest(fight=req["id"]):
+                commands = "\n".join(req["steps"])
+                self.assertNotRegex(commands, r"\b(?:unithp|enemyhp|finishfight|endfight|killall)\b")
+                self.assertIn("battle phase Win", commands)
+                self.assertIn("until scene field", commands)
+                if req["id"] in ("ends-448", "ends-502"):
+                    self.assertIn("autobattle off", req["steps"])
+                    self.assertIn("press left", commands)
+                else:
+                    self.assertIn("repeat snesai auto", commands)
+                if req["id"] == "ends-502":
+                    self.assertRegex(commands, r"until monster 386 [^\n]+\nautobattle off\nuntil monster 477 [^\n]+\nsnesai auto\nuntil .*Win")
+
+
 @unittest.skipUnless(ROM, "needs the English ROM")
 class ThePlainGame(unittest.TestCase):
     @classmethod
