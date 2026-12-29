@@ -38,6 +38,28 @@ def log(*lines):
 
 
 class StoryRun(unittest.TestCase):
+    def test_package_gets_saves_from_the_lane_that_ran_it(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            saves = Path(d) / "saves"
+            saves.mkdir()
+            (saves / "slot").write_text("before")
+            def fetch(workshop, machine, game, rel, dest):
+                self.assertEqual(machine, "laptop+second")
+                self.assertTrue(rel.startswith("BepInEx/test-sandbox/story-"))
+                os.mkdir(dest)
+                (Path(dest) / "slot").write_text("after")
+                return True
+
+            doc = {"name": "route", "runs": [{"name": "route", "game": "ff4"}]}
+            logs = ["20261229-111111_route@laptop+second.log"]
+            with patch.object(story.walker, "run_batch", return_value=(logs, "")) as run, \
+                    patch.object(story.walker, "fetch", side_effect=fetch):
+                story.play(doc, d, d, "laptop+first", str(saves), {}, zip_path="build.zip")
+            self.assertEqual(run.call_args.kwargs["zip_path"], os.path.abspath("build.zip"))
+            self.assertEqual((saves / "slot").read_text(), "after")
+
     def test_returning_saves(self):
         from pathlib import Path
         from unittest.mock import patch

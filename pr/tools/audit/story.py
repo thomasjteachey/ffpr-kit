@@ -296,9 +296,10 @@ def replace_saves(back, saves):
     shutil.rmtree(backup, ignore_errors=True)
 
 
-def play(doc, work, workshop, machine, saves, env, dry=False, whole=True):
+def play(doc, work, workshop, machine, saves, env, dry=False, whole=True, *, zip_path=None):
     """Run the batch on a test machine through the workshop's runner -> [run log]. saves: this PC's folder with the run's
-    own saves. It goes with the launch under a name of its own (the machine keeps what a folder of that name held), the
+    own saves. zip_path sends a player package through the same installer as a walk. The save folder
+    goes with the launch under a name of its own (the machine keeps what a folder of that name held), the
     game writes there and nowhere else (writesaves=1), and it is back here afterwards. whole: the legs go on from each
     other, so the first fault ends the run (not whole: `tries`, whose saves stay where they are)."""
     os.makedirs(work, exist_ok=True)
@@ -313,13 +314,23 @@ def play(doc, work, workshop, machine, saves, env, dry=False, whole=True):
         shutil.rmtree(sent)
         print(f"story: wrote {path}")
         return []
-    logs, tail = walker.run_batch(workshop, path, machine, more=("--fail-fast",) if whole else (), env=env)
+    logs, tail = walker.run_batch(workshop, path, machine, more=("--fail-fast",) if whole else (), env=env,
+                                  zip_path=os.path.abspath(zip_path) if zip_path else None)
     print(tail)
     if logs and whole:
         back = os.path.join(work, "back")
         shutil.rmtree(back, ignore_errors=True)
-        if walker.fetch(workshop, machine, run["game"], "BepInEx/test-sandbox/" + os.path.basename(sent), back):
+        # The package installer may choose a free twin of the requested lane. Its run log
+        # names that copy (STAMP_RUN@machine+lane.log). Only that copy has this sandbox.
+        source = machine
+        if zip_path:
+            suffix = os.path.basename(logs[-1]).partition(f"_{run['name']}@")[2]
+            if suffix.endswith(".log"):
+                source = suffix[:-4]
+        if walker.fetch(workshop, source, run["game"], "BepInEx/test-sandbox/" + os.path.basename(sent), back):
             replace_saves(back, saves)
+        elif zip_path:
+            raise RuntimeError(f"story: couldn't recover the run's saves from {source} ({os.path.basename(sent)})")
         else:
             print("story: the run's saves didn't come back: --from goes on from the ones before")
     shutil.rmtree(sent, ignore_errors=True)
