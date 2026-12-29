@@ -1101,7 +1101,12 @@ class FieldCommandsTest(unittest.TestCase):
     def test_airship_deck(self):
         import ff5_events as EV
         lift, deck = {"id": 296}, {"id": 601}
-        self.assertIn([0, 65, 176], EV.native_flags())
+        from types import SimpleNamespace
+        from audit.native import StoryState
+        flags = StoryState(SimpleNamespace(pkg={"native_flags": EV.native_flags(), "room_flags": EV.ROOM_FLAGS},
+                                           room_ids=lambda: {"lift": 296, "tycoon": 70}))
+        self.assertIsNone(flags.in_room("lift")(0, 65))
+        self.assertEqual(flags.in_room("tycoon")(0, 65), 0)
         self.assertIs(EV.airship_deck([lift, deck], 296, 190, 30, 22, lift), deck)
         self.assertIs(EV.airship_deck([lift, deck], 296, 190, 30, 21, lift), lift)
         self.assertIs(EV.airship_deck([lift], 296, 190, 30, 22, lift), lift)

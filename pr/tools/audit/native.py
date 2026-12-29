@@ -39,11 +39,21 @@ class StoryState:
 
     def __init__(self, seed):
         self.known = {}
+        self.local = {}
+        for mid, seg, idx, _bit in seed.pkg.get("room_flags", []):
+            self.local.setdefault(mid, set()).add((seg, idx))
+        self.ids = seed.room_ids() if self.local else {}
         for row in seed.pkg.get("native_flags", []):
             self.known[(row[0], row[1])] = 1 if len(row) > 3 and row[3] else None
 
     def __call__(self, seg, idx):
         return self.known.get((seg, idx), 0)
+
+    def in_room(self, room):
+        local = self.local.get(self.ids.get(room))
+        if not local:
+            return self
+        return lambda seg, idx: None if (seg, idx) in local else self(seg, idx)
 
     def open(self, keys):
         """Flags a live script can set: either value from here on. -> whether anything changed."""
@@ -87,7 +97,7 @@ class Rooms:
         """(the room's own script's Result or None, the objects on the field, [(SNES map, row, unrouted objects)])
         for the owned SNES maps the room stands for; the last list is empty for a room the port doesn't own."""
         ms = self.seed.map_script(room)
-        res = self.scripts.run(ms, self.state, room=room) if ms else None
+        res = self.scripts.run(ms, self.state.in_room(room), room=room) if ms else None
         layers = {"entity_default"} | (res.layers if res else set())
         objs = [o for o in self.seed.room_objects(room) if o["layer"] in layers]
         # a room can stand for several SNES maps (story copies, the other world's twin), and the router goes by the one
@@ -102,7 +112,7 @@ class Rooms:
         if kind != "script":
             return None
         name = self.names.get(v)
-        return self.scripts.run(name, self.state, room=room) if name else None
+        return self.scripts.run(name, self.state.in_room(room), room=room) if name else None
 
 
 def _near(seed, m, row, o):

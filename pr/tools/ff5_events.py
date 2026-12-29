@@ -1232,6 +1232,11 @@ def shrine_levers(maps, owned):
             room["triggers"].append(["npc", x, y, entry, -1, -1, entity, C.STAND_IN])
 
 
+# sc_map_20231_7 shows the boarding switch at the lift. The same flag selects
+# a story scene at Castle Tycoon, where the SNES airship bit has no meaning.
+ROOM_FLAGS = [[296, 0, 65, 176]]  # PR map, scenario segment, index, SNES bit
+
+
 def airship_deck(rows, start, dest, x, y, matched):
     """The lift and the deck share layouts. Staying on the lift leaves Cray Claw off the map."""
     if start == 296 and (dest, x, y) == (190, 30, 22):
@@ -1763,6 +1768,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         extra["loads_as"] = {str(m): k for m, k in sorted(rom.loads_as().items())}
     rift_step_doors(maps, owned)
     extra["save_room"] = True
+    extra["room_flags"] = ROOM_FLAGS
     extra["warp_rooms"] = linked        # {warp command: {the PR map its scene starts in: [PR map, point]}} (FrontEnd.linked)
     extra["step_riding"] = step_riding(rom)
     extra["arrival_facing"] = rom.arrival_facing()

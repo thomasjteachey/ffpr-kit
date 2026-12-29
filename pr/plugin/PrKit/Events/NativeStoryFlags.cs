@@ -38,7 +38,8 @@ namespace PrKit.Events
                 __result = 1;          // the mod cut the scene: the remaster's own one stays cut too
                 return;
             }
-            if ((completed.TryGetValue(key, out int bit) || pkg?.NativeFlags.TryGetValue(key, out bit) == true)
+            if ((completed.TryGetValue(key, out int bit) || pkg?.NativeFlags.TryGetValue(key, out bit) == true
+                 || (pkg != null && pkg.RoomFlags.TryGetValue(key, out var rooms) && rooms.TryGetValue(MapScripts.MapId, out bit)))
                 && SnesEventRunner.State?.Bit(bit) == true)
                 __result = 1;
         }

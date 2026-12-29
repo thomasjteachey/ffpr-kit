@@ -308,6 +308,7 @@ namespace PrKit.Events
         public int CodeBase;
         public byte[] Code = Array.Empty<byte>();
         public bool SaveRoom;
+        public readonly Dictionary<(int Segment, int Index), Dictionary<int, int>> RoomFlags = new();
         public readonly Dictionary<int, Line> Dialog = new Dictionary<int, Line>();
         // a world map's song goes by one event bit ("world_songs": SNES map -> the bit, the song without it, with it)
         public readonly Dictionary<int, (int Bit, int Without, int With)> WorldSongs = new Dictionary<int, (int, int, int)>();
@@ -641,6 +642,14 @@ namespace PrKit.Events
                 int Int(string k) => st.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : -1;
                 p.Start = new StartInfo { Event = se.GetInt32(), SnesMap = Int("snes_map"), Map = Int("map"), Point = Int("point"), Warp = Int("warp"), Again = Int("again") };
             }
+            if (e.TryGetProperty("room_flags", out var rf))
+                foreach (var r in rf.EnumerateArray())
+                {
+                    var key = (r[1].GetInt32(), r[2].GetInt32());
+                    if (!p.RoomFlags.TryGetValue(key, out var rooms))
+                        p.RoomFlags[key] = rooms = new Dictionary<int, int>();
+                    rooms[r[0].GetInt32()] = r[3].GetInt32();
+                }
             if (e.TryGetProperty("native_flags", out var nf) && nf.ValueKind == JsonValueKind.Array)
                 foreach (var r in nf.EnumerateArray())
                     if (r.ValueKind == JsonValueKind.Array && r.GetArrayLength() >= 3)
