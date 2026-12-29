@@ -1146,6 +1146,12 @@ namespace PrKit.Events
                     case 0:
                         Pump();
                         if (!Idle || MapScripts.Busy) return false;
+#if FF4_BUILD
+                        // The field script can be over but still hold the interpreter after a party
+                        // change. Apply the same release check as Pump before the next script, or
+                        // Execute rejects the battle script and the monsters never get their turns.
+                        if (StillHeld()) return false;
+#endif
                         from = Spot.Now();
                         ViewHere();
                         if (PositionMarks) vm.Trace.Add("pos", "battle " + SnesEventRunner.Positions());
