@@ -34,13 +34,15 @@ namespace PrKit.Ff5
 
         const int Left = 3;         // and its facing, the one its own scenes park it with
 
+        static bool enabled;        // repeated seed loads share the hooks, which consult the current event state
         static int shown = -1;      // the climb script the plain row has now (-1: not looked at yet)
         static bool warned;
         static int looked = -1;     // the room visit whose parked airship was looked at
 
         public static void Enable(Harmony h)
         {
-            if (!Game.Require(PrGame.FF5)) return;
+            if (enabled || !Game.Require(PrGame.FF5)) return;
+            enabled = true;
 #if FF5_BUILD
             FlightShadows.Enable(h);
 #endif
