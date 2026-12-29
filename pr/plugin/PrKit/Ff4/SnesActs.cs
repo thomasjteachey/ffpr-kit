@@ -110,7 +110,7 @@ namespace PrKit.Ff4
                 });
             }
             var report = new HookGroup(h, typeof(SnesActs), "FF IV SNES acts")
-                .Add(typeof(BattleActExection), "InitFinishingState", postfix: nameof(Finished_Postfix))
+                .Add(typeof(BattleActExection), "InitFinishingState", prefix: nameof(Finishing_Prefix), postfix: nameof(Finished_Postfix))
                 .Apply();
             bool swaps = instead.Count + aims.Count > 0 && BattleActCreation.Observe(h, Swap);
             SnesFight.OwnAmount = Amount;
@@ -174,6 +174,27 @@ namespace PrKit.Ff4
         internal static bool IsBoss(BattleUnitData u) => u?.GetMonster()?.Boss > 0;
 
         internal static bool Stands(BattleUnitData u) => u?.BattleUnitDataInfo?.Parameter?.CurrentHP > 0 && !Has(u, Dead);
+
+        // A queued attack can lose its only target to Jump. IsCounter uses every
+        // target as a dictionary key and EndFinishingState dereferences each one.
+        // Give both an empty array for a missed attack. Keep all non-null targets,
+        // even fallen ones, so the game can still process their reactions.
+        public static void Finishing_Prefix(BattleActExection __instance)
+        {
+            var act = __instance.InStagingBattleActData;
+            var targets = act?.TargetUnitDatas;
+            if (targets == null) return;
+            for (int i = 0; i < targets.Length; i++)
+            {
+                if (targets[i] != null) continue;
+                var present = Targets(act);
+                SnesBattle.Tell(() => $"ability {AbilityOf(act)}: {present.Count} of {targets.Length} targets present at the end of the act");
+                var kind = act.CurrentTargetType;
+                act.ChangeTargetUnits(Array(present));
+                act.SetTargetType(kind);
+                break;
+            }
+        }
 
         public static void Finished_Postfix(BattleActExection __instance)
         {
