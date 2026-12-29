@@ -647,6 +647,12 @@ namespace PrKit.Events
                 case Phase.Act:
                     {
                         if (busy != null && waited < 10f) return;      // a stuck entrance scene being ended
+                        // The warp cleared the room's temporary switches. A standalone trigger test
+                        // starts inside the room, after the player operated the switches it asks for.
+                        // Keep real entrances and continuations, and never restore the whole snapshot.
+                        if (!keep && target != "enter" && SnesEventRunner.Dialect?.LoadClears is { Length: > 0 } cleared)
+                            foreach (var b in setBits)
+                                if (cleared.Contains(b.Bit)) SnesEventRunner.State?.SetBit(b.Bit, b.On);
                         before = Take();
                         var fc = UnityEngine.Object.FindObjectOfType<global::FieldMap>()?.fieldController;
                         var ep = UnityEngine.Object.FindObjectOfType<global::MainGame>()?.eventProcedure;
