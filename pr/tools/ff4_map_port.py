@@ -128,6 +128,7 @@ class RoomFile:
         self.source = source            # the game's folder its files come from
         self.docs, self.scripts, self.touched = {}, {}, set()
         self.levels = None              # {"Ground"/"Bottom"/"Upper": open cells}, when a room of ours says so
+        self.entry_only = {}            # cells open only to let the player step onto a layer change
         self._objects = None            # objects()'s, kept up by add, set and remove
         self.cleared = False            # without the remaster's story: none of its layers (ff4_people.clear)
 
@@ -224,6 +225,17 @@ class RoomFile:
     def is_open(self, layer, at):
         lay = self.grids().get(layer)
         return bool(lay) and 0 <= at[0] < lay["width"] and 0 <= at[1] < lay["height"] and lay["data"][at[1] * lay["width"] + at[0]] != SHUT
+
+    def standing_layers(self):
+        """The grids for people and arrival points. A step onto a different floor ends on that floor."""
+        layers = []
+        for name, grid in self.grids().items():
+            data, width = grid["data"][:], grid["width"]
+            for x, y in self.entry_only.get(name, ()):
+                if 0 <= x < width and 0 <= y < grid["height"]:
+                    data[y * width + x] = SHUT
+            layers.append((name + "Object", width, data))
+        return layers
 
     def object_layer(self, at):
         """The object layer something on a cell belongs to: the one its cell, else one beside it, is walked on."""
@@ -483,6 +495,8 @@ class MapPort:
             for at, last in self.world.backs(m):          # the step off the map
                 if at != last:
                     levels["Ground"].add((at[0] + built.dx, at[1] + built.dy))
+            room.entry_only = {n: {(x + built.dx, y + built.dy) for x, y in changes.keys() - built.levels.open[n]}
+                               for n, changes in built.levels.switch.items() if changes}
             room.docs["collision"] = {"id": 6, "name": "CollisionGroup", "opacity": .44, "type": "group", "visible": True, "x": 0, "y": 0, "layers": [
                 {"data": [OPEN if (x, y) in cells else SHUT for y in range(h) for x in range(w)], "height": h, "id": 7 + i, "name": n + "Collision",
                  "opacity": 1, "type": "tilelayer", "visible": True, "width": w, "x": 0, "y": 0}

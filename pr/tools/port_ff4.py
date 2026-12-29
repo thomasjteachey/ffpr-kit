@@ -970,6 +970,10 @@ class Port(SnesPort):
         and colors. Before the events: they find the port's own rooms."""
         import ff4_map_port
         self.map_port = ff4_map_port.port(self)
+        # The event stage places NPCs and arrivals on the standing floor, even at a layer change.
+        for name, room in self.map_port.files.items():
+            if room.entry_only:
+                self._levels[name] = room.standing_layers()
         self.report["maps"] = self.map_port.report()
 
     def first_point(self, rname):

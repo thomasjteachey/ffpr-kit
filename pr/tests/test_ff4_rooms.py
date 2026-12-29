@@ -135,6 +135,13 @@ class LevelsTest(unittest.TestCase):
 
 
 class RoomFileTest(unittest.TestCase):
+    def test_arrivals_use_the_destination_even_when_both_floors_allow_entry(self):
+        room = self.room({"Bottom": [0, 0, 0], "Ground": [1, 0, 0]})
+        room.entry_only = {"Bottom": {(1, 0)}}
+        grids = {name: data for name, _, data in room.standing_layers()}
+        self.assertEqual(grids, {"BottomObject": [0, 1, 0], "GroundObject": [1, 0, 0]})
+        self.assertTrue(room.is_open("Bottom", (1, 0)))
+
     def room(self, grids):
         folder = tempfile.mkdtemp()
         self.addCleanup(lambda: [os.remove(os.path.join(folder, f)) for f in os.listdir(folder)] and os.rmdir(folder))
