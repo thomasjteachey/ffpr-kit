@@ -17,8 +17,10 @@ static class SceneChecks
     {
         public readonly List<string> Did = new List<string>();
         public bool Back;                                  // the party's room is to be loaded again first
+        public SnesEventPackage.PrRoom Room;
         public SnesEventWait Run(SnesEventVm vm, SnesEventInstr ins)
         {
+            if (ins.Prim == "tiles") { Did.Add(vm.TileScript(Room) ?? "-"); return null; }
             Did.Add(ins.Prim == "battle" ? $"battle {ins.Arg("pack")}" : ins.Prim + (ins.Prim == "fade" ? "" : $" {ins.Addr}"));
             return null;
         }
@@ -42,6 +44,8 @@ static class SceneChecks
     static SnesEventDialect Dialect()
     {
         using var d = JsonDocument.Parse("{\"game\":\"t\",\"bit_count\":1024,\"word_count\":1,\"ops\":{" +
+            "\"CD\":{\"name\":\"call\",\"prim\":\"call\",\"size\":3,\"args\":[[\"event\",\"e\"]]}," +
+            "\"F3\":{\"name\":\"tiles\",\"prim\":\"tiles\",\"size\":1,\"args\":[]}," +
             "\"E9\":{\"name\":\"wait\",\"prim\":\"wait\",\"size\":2,\"args\":[[\"frames\",\"b\"]]}," +
             "\"FD\":{\"name\":\"special\",\"prim\":\"unsupported\",\"size\":2,\"args\":[[\"which\",\"b\"]],\"leaves_dark\":[4,5],\"leaves_lit\":[6]}," +
             "\"FF\":{\"name\":\"end\",\"prim\":\"return\",\"size\":1,\"args\":[]}}}");
@@ -65,6 +69,34 @@ static class SceneChecks
         for (int i = 0; i < 50 && vm.Running; i++) vm.Tick();
         if (vm.Running || vm.Error != null) throw new Exception("the event did not end: " + vm.Error);
         return (host, vm.Dark);
+    }
+
+    public static void TileChanges()
+    {
+        // A guard calls the gate, which calls the animation. The guard's next write is unrelated.
+        var d = Dialect();
+        var p = Package("CD0100F3FFCD0200FFF3F3FFCD0200FFCD0200F3FF", "\"events\":[0,5,9,12,16]");
+        var stage = new Stage { Room = new SnesEventPackage.PrRoom() };
+        var vm = new SnesEventVm(d, p, new SnesEventState(d.BitCount, d.WordCount), stage);
+        string Run()
+        {
+            stage.Did.Clear();
+            vm.Start(0);
+            for (int i = 0; i < 50 && vm.Running; i++) vm.Tick();
+            if (vm.Running || vm.Error != null) throw new Exception("tile event failed: " + vm.Error);
+            return string.Join(",", stage.Did);
+        }
+        Eq("-,-,-", Run(), "no room binding");
+        stage.Room.Shows[3] = ("open", new HashSet<int> { 1 });
+        stage.Room.Shows[4] = ("open", new HashSet<int> { 1 });
+        Eq("open,open,-", Run(), "shared script while the gate runs");
+        stage.Room.Shows[5] = ("close", new HashSet<int> { 1 });
+        Eq("-,-,-", Run(), "an ambiguous switch needs its own object");
+        stage.Room.Shows.Clear();
+        stage.Room.Shows[6] = ("other", new HashSet<int> { 4 });
+        Eq("-,-,-", Run(), "do not borrow a script with another write of its own");
+        stage.Room.Shows[7] = ("slide", new HashSet<int> { 3 });
+        Eq("slide,slide,-", Run(), "the switch delegates to the same helper");
     }
 
     public static void Plays()

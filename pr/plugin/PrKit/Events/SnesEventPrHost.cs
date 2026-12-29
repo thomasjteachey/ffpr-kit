@@ -374,8 +374,12 @@ namespace PrKit.Events
                     }
                     Note(ins.Prim);
                     return null;
+                case "tiles":
+                    if (p.TryOps(ins.Addr, Room?.Id ?? -1, out _)) goto default;
+                    if (!SnesEventRouter.TileChange(vm, Room)) Note(ins.Prim);
+                    return null;
                 case "sound":
-                    if (SnesEventRouter.ShowsRoomChange) return null;
+                    if (SnesEventRouter.TileChange(vm, Room, queue: false)) return null;
                     if (p.Sounds.TryGetValue(ins.Arg("sound"), out var se)) script.Add("PlaySE", new object[] { se, 1 }, comment: $"SNES sound {ins.Arg("sound"):X2}");
                     else Note($"sound {ins.Arg("sound"):X2} (no PR sound)");
                     return null;
@@ -508,7 +512,7 @@ namespace PrKit.Events
                 case "battle": return Battle(vm, ins);
                 case "warp": return Warp(vm, ins);
                 default:
-                    // party, shop, tiles, tints, naming, party menu ...: the package's PR ops for this command (the porter's
+                    // party, shop, tints, naming, party menu ...: the package's PR ops for this command (the porter's
                     // translation), else nothing yet
                     if (!Splice(vm, ins)) Note(ins.Prim);
                     return Volumes(vm, ins);

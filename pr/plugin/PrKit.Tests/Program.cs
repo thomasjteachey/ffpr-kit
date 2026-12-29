@@ -67,6 +67,7 @@ static class Program
         Test("event actors: what each action takes, together and one after the other", ActorChecks.Times);
         Test("event actors: jumps and turns by the game's numbers", ActorChecks.Numbers);
         Test("event scenes: played for a command, the room back when it is needed", SceneChecks.Plays);
+        Test("event tiles: shared gate routine and ambiguous switches", SceneChecks.TileChanges);
         Test("event scenes and vehicles by the story", SceneChecks.ByTheStory);
         Test("where Teleport returns to on a world map, and its place in the save", WorldReturnSpot);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);

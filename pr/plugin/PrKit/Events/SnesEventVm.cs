@@ -109,7 +109,7 @@ namespace PrKit.Events
     public sealed class SnesEventVm
     {
         // a repeat (Loop): Start..its end; End >= 0: a block of End - Start bytes (a game whose repeats give a length)
-        sealed class Frame { public int Ret, Start, Count, End = -1; public bool Loop; }
+        sealed class Frame { public int Ret, Start, Count, End = -1, Event; public bool Loop; }
 
         public readonly SnesEventDialect Dialect;
         public readonly SnesEventPackage Package;
@@ -183,6 +183,41 @@ namespace PrKit.Events
             Error = why;
             Trace.Add("error", why);
             Running = false;
+        }
+
+        // Another object can run the same room change, directly or by calling the event of the switch.
+        // Only the active calls count. A choice the player declined, a timer and an earlier call that
+        // returned cannot authorize a change. Different scripts for the same event need the original object.
+        internal string TileScript(SnesEventPackage.PrRoom room)
+        {
+            if (room == null || room.Shows.Count == 0) return null;
+            bool Active(int id) => id > 0 && (id == Event || stack.Any(f => f.Event == id));
+            // A switch and a scene may both call the same helper. Only unwrap a switch that
+            // delegates the whole change to one call, optionally hiding/moving an actor on return.
+            bool Delegates(int id)
+            {
+                if (!Package.Events.TryGetValue(id, out int at)) return false;
+                int op = Package.Byte(at);
+                if (op < 0 || Dialect.Ops[op]?.Prim != "call") return false;
+                try
+                {
+                    var call = Decode(at);
+                    if (!Active(call.Arg("event"))) return false;
+                    at += call.Size;
+                    var next = Decode(at);
+                    if (next?.Prim == "actor") next = Decode(at + next.Size);
+                    return next?.Prim == "return";
+                }
+                catch (IndexOutOfRangeException) { return false; } // an incomplete, unplayed script
+            }
+            string script = null;
+            foreach (var show in room.Shows.Values)
+            {
+                if (!show.Events.Any(Active) && !show.Events.Any(Delegates)) continue;
+                if (script != null && script != show.Script) return null;
+                script = show.Script;
+            }
+            return script;
         }
 
         // --- decode -------------------------------------------------------------------------------------------
@@ -572,7 +607,7 @@ namespace PrKit.Events
             {
                 case "call":
                     if (ins.Targets.Count == 0 || ins.Targets[0] < 0) { Trace.Add("unsupported", $"{ins.Code:X2} {ins.Name}: no event {ins.Arg("event")}"); Next(ins); return; }
-                    stack.Push(new Frame { Ret = ins.Addr + ins.Size, Start = ins.Targets[0], Count = 1 });
+                    stack.Push(new Frame { Ret = ins.Addr + ins.Size, Start = ins.Targets[0], Count = 1, Event = ins.Arg("event") });
                     Pc = ins.Targets[0];
                     if (ins.Args.TryGetValue("event", out int called)) Began?.Invoke(called);
                     return;

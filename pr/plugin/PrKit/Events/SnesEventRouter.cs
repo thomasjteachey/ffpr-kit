@@ -749,6 +749,17 @@ namespace PrKit.Events
         static void WaitToShow(SnesEventPackage.PrRoom room, int entity, int ev) =>
             roomChange = room.Shows.TryGetValue(entity, out var show) && show.Events.Contains(ev) ? (lastRevision, show.Script) : null;
 
+        // A routed object can call a different object's event. Let the actual tile write request
+        // its room script, once per visit's action. Explicit object bindings and native gates win.
+        internal static bool TileChange(SnesEventVm vm, SnesEventPackage.PrRoom room, bool queue = true)
+        {
+            if (began.Revision != lastRevision || room?.Id != MapScripts.MapId) return false;
+            if (ShowsRoomChange) return true;
+            if (vm.TileScript(room) is not { } script) return false;
+            if (queue) roomChange = (lastRevision, script);
+            return true;
+        }
+
         static void ShowRoomChange(int revision)
         {
             if (roomChange == null || SnesEventRunner.Busy || MapScripts.Busy) return;
