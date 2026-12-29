@@ -135,6 +135,7 @@ namespace PrKit.Seeds
             if (s?.Id == clockSeed) return;
             Save(force: true);
             clockSeed = s?.Id;
+            titleCounts = dirty = freshRun = false;
             clock = new RunClock();
             race = null;
             corner = null;
@@ -252,6 +253,8 @@ namespace PrKit.Seeds
             if (onTitle)
             {
                 if (inGame) { inGame = false; titleCounts = clock.Running; Save(force: true); }
+                // A live seed change must switch the timer and summary before the player leaves the title.
+                Follow(Seed());
             }
             bool loading = false;
             string state = onTitle ? "Title" : clock.Running || Testing() ? StateName(out loading) : "";
