@@ -19,6 +19,19 @@ namespace PrKit.Ff5
         {
             if (!Game.Require(PrGame.FF5)) return;
             SysCalls.Register(h, Command, (args, mc) => args.Length == 1 && int.TryParse(args[0], out int party) ? Next(party, mc) : 0);
+            Hooks.Patch(h, typeof(Native), "ActEndPantheraCallBack", typeof(BattleForms), prefix: nameof(Pantera_Prefix));
+        }
+
+        // The PR copies Pantera's lowest HP to its images. At zero it looks up a living image to remove the
+        // others. A lethal blow before the split (party 428) leaves no such unit and the callback dereferences null.
+        public static bool Pantera_Prefix()
+        {
+            var enemies = BattlePlugManager.Instance()?.GetEnemyUnits();
+            if (enemies == null || enemies.Length == 0) return true;
+            foreach (var enemy in enemies)
+                if (enemy?.BattleUnitDataInfo?.Parameter?.CurrentHP != 0) return true;
+            Kit.Info("[kit] Pantera: no surviving image at the end of the act");
+            return false;
         }
 
         static int Next(int party, MainCore mc)
