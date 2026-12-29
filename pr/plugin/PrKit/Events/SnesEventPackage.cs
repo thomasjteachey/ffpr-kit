@@ -307,6 +307,7 @@ namespace PrKit.Events
         public string Dialect = "";   // the dialect's file beside the package (a port's: event_dialect.json; SnesEventHost)
         public int CodeBase;
         public byte[] Code = Array.Empty<byte>();
+        public bool SaveRoom;
         public readonly Dictionary<int, Line> Dialog = new Dictionary<int, Line>();
         // a world map's song goes by one event bit ("world_songs": SNES map -> the bit, the song without it, with it)
         public readonly Dictionary<int, (int Bit, int Without, int With)> WorldSongs = new Dictionary<int, (int, int, int)>();
@@ -499,6 +500,7 @@ namespace PrKit.Events
                 }
             Ints(e, "items", p.Items);
             Ints(e, "songs", p.Songs);
+            p.SaveRoom = e.TryGetProperty("save_room", out var keepRoom) && keepRoom.GetBoolean();
             if (e.TryGetProperty("world_songs", out var ws))
                 foreach (var x in ws.EnumerateObject())
                     p.WorldSongs[int.Parse(x.Name)] = (x.Value[0].GetInt32(), x.Value[1].GetInt32(), x.Value[2].GetInt32());

@@ -1106,6 +1106,16 @@ class FieldCommandsTest(unittest.TestCase):
         self.assertIs(EV.airship_deck([lift, deck], 296, 190, 30, 21, lift), lift)
         self.assertIs(EV.airship_deck([lift], 296, 190, 30, 22, lift), lift)
 
+    def test_void_portals(self):
+        import ff5_events as EV
+        maps = {str(m): {} for m in range(504, 511)}
+        owned = {504}
+        EV.void_portals(maps, owned)
+        self.assertEqual(owned, {504})
+        owned.add(508)
+        EV.void_portals(maps, owned)
+        self.assertEqual(owned, set(range(504, 510)))
+
     def test_rift_step_doors(self):
         import ff5_events as EV
         from unittest.mock import patch

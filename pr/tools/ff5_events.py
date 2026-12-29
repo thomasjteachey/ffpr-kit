@@ -1175,6 +1175,12 @@ def timer_ops(op, b, events, mn, unchanged=lambda e: True):
                                   comment=f"SNES {op:02X}: {seconds} s")]
 
 
+def void_portals(maps, owned):
+    """The four Void portals set bit 508 to suppress the return step until the party walks away."""
+    if owned.intersection(range(505, 510)):
+        owned.update(m for m in range(505, 510) if str(m) in maps)
+
+
 def underwater_approaches(maps, owned):
     """Map 343 is the shared submarine dock. Its exits read the destination bit set on the dive map."""
     if 343 in owned:
@@ -1669,6 +1675,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
             maps[str(m)]["song"] = song
     owned = FE.owned(own, maps, rom, vanilla)
     underwater_approaches(maps, owned)
+    void_portals(maps, owned)
     landed = NS.claim(rom, maps, owned, entries, grow=own == "changed" and vanilla is not None)
     if vanilla is not None:   # answered by the step as well: one object can't act for two cells
         for m, cells in FE.untie_beside(maps, owned, entries, room_objects, FE.walls).items():
@@ -1755,6 +1762,7 @@ def package(data, name="ff5_vanilla", *, vanilla=None, own="changed", items=None
         # by that id (the port audit's records)
         extra["loads_as"] = {str(m): k for m, k in sorted(rom.loads_as().items())}
     rift_step_doors(maps, owned)
+    extra["save_room"] = True
     extra["warp_rooms"] = linked        # {warp command: {the PR map its scene starts in: [PR map, point]}} (FrontEnd.linked)
     extra["step_riding"] = step_riding(rom)
     extra["arrival_facing"] = rom.arrival_facing()
