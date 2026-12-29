@@ -8,6 +8,30 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import ff4_events as EV  # noqa: E402
 
 
+class LayerStepTest(unittest.TestCase):
+    def test_scriptless_layer_next_to_story_step(self):
+        room = {"name": "street", "dx": 1, "dy": 2,
+                "triggers": [["tile", 3, 5, 100, -1, -1, 6]]}
+        maps = {"7": {"rooms": [room], "tiles": [[3, 5, 100]]}}
+        objs = [("entity_default.json", 4, 3, 7, {"entity_id": 6, "script_id": 0})]
+        entries = {"100": {"cases": [[[], 12]]}}
+        self.assertEqual(EV.untie_layers(maps, {7}, lambda name: objs), {7: {(3, 5)}})
+        self.assertEqual(room["triggers"], [])
+        left = EV.FE.unanswered(maps, {7}, entries, {}, lambda entry: set())
+        EV.FE.answer(maps, left, lambda m, r: (10, 10), lambda name: objs, None)
+        self.assertEqual(room["steps"], [[3, 5, 100]])
+
+    def test_leave_scripts_and_unowned_rooms_alone(self):
+        triggers = [["tile", i, 1, 100, -1, -1, i] for i in (1, 2, 3)]
+        objs = [("default", 4, 0, 0, {"entity_id": i, "script_id": int(i == 1)}) for i in (1, 2, 3)]
+        objs.append(("scene", 2, 0, 0, {"entity_id": 2}))
+        rooms = [{"name": name, "triggers": triggers.copy()} for name in ("a", "b")]
+        maps = {str(i): {"rooms": [r]} for i, r in enumerate(rooms)}
+        self.assertEqual(EV.untie_layers(maps, {0}, lambda name: objs), {0: {(3, 1)}})
+        self.assertEqual(rooms[0]["triggers"], triggers[:2])
+        self.assertEqual(rooms[1]["triggers"], triggers)
+
+
 class CaseListTest(unittest.TestCase):
     def test_cases_and_texts(self):
         # switch 5 set, 7 clear -> event 10; else event 11; the NPC's own lines 3, 4
