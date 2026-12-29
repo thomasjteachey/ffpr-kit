@@ -121,6 +121,15 @@ class VanillaTest(unittest.TestCase):
             hides = [c for c in cmds if c["mnemonic"] == "SetPuppet" and c["operands"]["iValues"][1] == FC.PARTY]
             self.assertTrue(hides, name)
 
+    def test_damcyan_leaves_track_zero_free_for_the_raid(self):
+        commands = self.scripts()["sn_e_0015"]["Mnemonics"]
+        tracks = [c["operands"]["iValues"] for c in commands if c["mnemonic"] == "SetPuppet"]
+        # The port still hides the party. The PR's second puppet sent that hidden figure walking.
+        party, = [entry for _, entity, entry, *_ in tracks if entity == FC.PARTY]
+        self.assertEqual(commands[party + 1]["mnemonic"], "Hide")
+        self.assertEqual([entity for track, entity, *_ in tracks if track == 0 and entity != FC.PARTY],
+                         [161, 161, FC.CAMERA, 160])
+
     def test_every_figure_of_an_effect_has_its_block(self):
         """A row's @names are labels of its own blocks: a script with a loose one is never built, and all its scene is lost."""
         rows = [r for row in self.rows.values() for r in (row, row.get("else") or {}) if r.get("blocks")]

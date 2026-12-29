@@ -75,7 +75,10 @@ OPENS, CLOSES = "opens", "closes"       # FD 0E: the hole at Agart, as the event
 PICTURES = {
     0x00: [P("sc_e_0001")],
     0x01: [P("sc_e_0001_6")],
-    0x03: [P("sc_e_0015", layers=("ev_e_0015", "ev_e_0015_2"), loaded=("ev_e_0015_1",), hide=(1019,), camera=(125, 54))],
+    # The cut starts with the party hidden and the camera already at Damcyan. The original party's
+    # Route from the PR approach never completes here. It holds track 0 through the raid and into battle.
+    0x03: [P("sc_e_0015", layers=("ev_e_0015", "ev_e_0015_2"), loaded=("ev_e_0015_1",), hide=(1019,),
+             camera=(125, 54), drop=(PARTY,))],
     0x04: [P("sc_e_0008_1")],
     0x09: [P("sc_e_0006_2", room="Map_40001")],
     0x0E: {OPENS: [P("sc_e_0045_1")], CLOSES: [P("sc_e_0053_10")]},
