@@ -618,7 +618,7 @@ namespace PrKit.Events
         public bool Mirror(SnesEventVm vm, SnesEventInstr ins)
         {
             bool done = Splice(vm, ins);
-            if (ins.Prim == "event_bit") VehicleRows.Written(vm.Package, vm.State, ins.Arg("bit"));
+            if (ins.Prim == "event_bit") VehicleRows.Written(vm.Package, vm.State, ins.Arg("bit"), script);
             if (ins.Prim == "event_bit" && !vm.Dialect.NpcSwitchesAtLoad && Room != null && vm.SnesMap >= 0 && vm.Package.Maps.TryGetValue(vm.SnesMap, out var m))
             {
                 int bit = ins.Arg("bit");
