@@ -888,6 +888,10 @@ class Scenes:
                 if points:
                     rooms[str(pid)] = min(points)
         return {"scene_back": rooms, "vehicle_rows": ROWS, "vehicle_calls": {str(k): v for k, v in CALLS.items()}, "vehicles_stay": self.stays(),
+                # Field CheckTriggerWorld dispatches the Enterprise's script at cruising altitude.
+                # The overworld and underground scripts each choose their own event by switch.
+                "flight_entries": [[E.WORLD_MAP + world, ENTERPRISE, E.TRIGGER_BASE + script]
+                                   for world, script in enumerate((0x2D, 0x2F))],
                 "ride_off": {str(k): {"ops": [C.pr_op("SysCall", s=[OFF], comment="off the vehicle")]} for k in CALLS},
                 "native_flags": [[0, flag, bit] for bit, flag in FLAGS.items()]}
 

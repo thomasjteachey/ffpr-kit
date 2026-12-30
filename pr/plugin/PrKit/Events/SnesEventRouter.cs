@@ -818,6 +818,30 @@ namespace PrKit.Events
             return npc == null || s == null || npc.ShowBit < first || s.Stands((SnesEventRunner.Dialect?.NpcFirst ?? -1) + npc.Index, npc.ShowBit);
         }
 
+        // The SNES checks the airship at cruising altitude, even without a step.
+        // Wait for player control after boarding. Check the entry once per flight
+        // in this room so a script cannot start again as soon as it finishes.
+        static int flightFrames;
+        static void CheckFlight()
+        {
+            var p = SnesEventRunner.Package;
+            if (p.FlightEntries.Count == 0 || WalkerPlays || entranceDue || SnesEventRunner.Busy ||
+                SnesEventRunner.State is not { } state || Here() is not { } here ||
+                !p.FlightEntries.TryGetValue(here.SnesMap, out var flight)) return;
+            if (FieldMaps.MainGameState != SubSceneManagerMainGame.State.Player || MapScripts.Busy) return;
+            if (SnesEventRunner.Host.Quantity(null, "riding") is not int riding) return;
+            if (riding != flight.Row && riding != p.Vehicle(state, flight.Row)) { flightFrames = 0; return; }
+            if (flightFrames >= 3) return;
+            flightFrames++;
+            if (flightFrames < 3) return;
+            if (EventOf(flight.Entry, here.SnesMap) <= 0) return;
+            LastRoute = $"map {MapScripts.MapId}: flight {riding} -> SNES map {here.SnesMap} event {flight.Entry:X6}";
+            Kit.Info("[snesev] route " + LastRoute);
+            Routed++;
+            byStep = true;
+            SnesEventRunner.Run(flight.Entry, here.SnesMap, here.Pr);
+        }
+
         // each frame: a new room on the field -> its SNES entrance event, once the room's own load script is done
         public static void Update()
         {
@@ -835,6 +859,7 @@ namespace PrKit.Events
                 WorldReturn.Arrived(prevSnes, prevCell);
                 if (f.Value.MapId != arrivedPr) arrivedPr = arrivedSnes = -1;
                 lastRevision = f.Value.Revision;
+                flightFrames = 0;
                 events.Clear();     // a room load reads the NPCs' events from the map again
                 if (!SnesEventRunner.Busy) SnesEventRunner.State?.OnMap.Clear();     // and their switches (an event's own warp: the VM's)
                 if (settled != lastRevision) { staged.Clear(); sentOff.Clear(); }
@@ -855,6 +880,7 @@ namespace PrKit.Events
             if (stepPoll) PollStep(f.Value.Revision);
             SnesRoomSong.Update();
             if (arrivalDue != null) Underfoot();
+            CheckFlight();
             // the choice reads the field's objects: only once the room's own load script has placed them
             if (!entranceDue || UnityEngine.Time.frameCount - changedFrame < 3 || MapScripts.Busy || SnesEventRunner.Busy) return;
             entranceDue = false;

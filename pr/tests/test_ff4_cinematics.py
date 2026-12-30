@@ -215,6 +215,7 @@ class VanillaTest(unittest.TestCase):
 
     def test_the_package_s_words(self):
         x = self.scenes.extra()
+        self.assertEqual(x["flight_entries"], [[507, 3, 0x10002D], [508, 3, 0x10002F]])
         self.assertEqual({int(k) for k in x["vehicle_calls"]}, set(range(2, 12)))
         self.assertEqual({r[0] for r in x["vehicle_rows"]}, {FC.ENTERPRISE, FC.FALCON})
         self.assertEqual({(f, b) for _s, f, b in x["native_flags"]}, {(f, b) for b, f in FC.FLAGS.items()})

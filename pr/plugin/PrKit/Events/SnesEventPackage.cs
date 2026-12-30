@@ -330,6 +330,8 @@ namespace PrKit.Events
         public readonly HashSet<int> VehiclesStay = new HashSet<int>();
         // "scene_back": a PR map -> a point of it, where the party's room is loaded again after a scene on another map
         public readonly Dictionary<int, int> SceneBack = new Dictionary<int, int>();
+        // SNES map -> (base transportation, trigger entry) on taking flight.
+        public readonly Dictionary<int, (int Row, int Entry)> FlightEntries = new Dictionary<int, (int, int)>();
         // "vehicle_rows": [[transportation, story bit, the transportation it is once that is set], ...]: one vehicle of the
         // SNES's that the remaster has several of, as the story fits it out (VehicleRows). The last that holds counts.
         public readonly List<(int Row, int Bit, int Then)> VehicleRows = new List<(int, int, int)>();
@@ -767,6 +769,9 @@ namespace PrKit.Events
                 foreach (var x in vc.EnumerateObject()) p.VehicleCalls[int.Parse(x.Name)] = x.Value.GetString();
             if (e.TryGetProperty("vehicles_stay", out var vs) && vs.ValueKind == JsonValueKind.Array)
                 foreach (var x in vs.EnumerateArray()) p.VehiclesStay.Add(x.GetInt32());
+            if (e.TryGetProperty("flight_entries", out var flights))
+                foreach (var x in flights.EnumerateArray())
+                    p.FlightEntries.Add(x[0].GetInt32(), (x[1].GetInt32(), x[2].GetInt32()));
             if (e.TryGetProperty("vehicle_rows", out var vr) && vr.ValueKind == JsonValueKind.Array)
                 foreach (var x in vr.EnumerateArray()) p.VehicleRows.Add((x[0].GetInt32(), x[1].GetInt32(), x[2].GetInt32()));
             if (e.TryGetProperty("bit_cases", out var bc))
