@@ -1,0 +1,144 @@
+"""The duet's own rules (tools/duet, docs/duet.md): what a route may say, what a difference is and when it is told. No ROM, no game."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+from duet import compare, ff6_hits, port, snes  # noqa: E402
+from duet.route import Route  # noqa: E402
+
+ROUTE = """# how it starts
+leg one The first
+c3,4            # a door
+e2 answer 1 0
+port do fights off
+leg two The second
+c5,6 side=below party=0,4/5
+a7,8 skip=port the chest is a scene here
+"""
+
+
+class Routes(unittest.TestCase):
+    def test_reads(self):
+        r = Route(ROUTE)
+        self.assertEqual([x.id for x in r.legs], ["one", "two"])
+        self.assertEqual([s.id for s in r.legs[0].stops], ["one.1", "one.2"])
+        self.assertEqual(r.legs[0].stops[1].answers, [1, 0])
+        self.assertEqual(r.legs[0].steps[2], "fights off")
+        self.assertEqual(r.legs[1].stops[0].parties, [[0, 4], [5]])
+        self.assertEqual((r.legs[1].stops[1].skip, r.legs[1].stops[1].why), ("port", "the chest is a scene here"))
+
+    def test_refuses(self):
+        for text in ("c1,2", "leg a A\nx1,2", "leg a A\nc1,2 upwards", "leg a A\nleg a B", "leg a A\nc1,2 skip=port"):
+            with self.assertRaises(ValueError, msg=text):
+                Route(text)
+
+    def test_a_tape_is_stale_from_the_change_on(self):
+        a, b = Route(ROUTE).keys(b"rom", "1"), Route(ROUTE.replace("c5,6", "c5,7")).keys(b"rom", "1")
+        self.assertEqual(a["one"], b["one"])
+        self.assertNotEqual(a["two"], b["two"])
+        self.assertNotEqual(a["one"], Route(ROUTE).keys(b"other", "1")["one"])
+        self.assertEqual(a, Route(ROUTE.replace("port do fights off\n", "")).keys(b"rom", "1"))        # (the SNES game doesn't play it)
+
+
+class Differ(unittest.TestCase):
+    def test_what_changed(self):
+        a = {"map": 1, "cell": (1, 2), "flags": {1, 2}, "gil": 10, "items": {1: 2}, "party": [0], "characters": {0: {"level": 1, "hp": 5}}}
+        b = {"map": 2, "cell": (3, 2), "flags": {2, 3}, "gil": 30, "items": {1: 1, 4: 1}, "party": [0, 1], "characters": {0: {"level": 2, "hp": 5}}}
+        self.assertEqual(snes.differ(a, b), {"flags": {"+": [3], "-": [1]}, "gil": 20, "items": {"1": -1, "4": 1}, "party": [[0], [0, 1]],
+                                             "characters": {"0": {"level": [1, 2]}}})
+
+
+class Ids:
+    """Both games alike, and every song and battle numbered the same."""
+    names = {}
+
+    def facts(self, state):
+        return state
+
+    pr_facts = facts
+
+    def same_place(self, snes_at, pr_map, cell):
+        return snes_at[0] == pr_map, (cell[0] - snes_at[1], cell[1] - snes_at[2])
+
+    def battle(self, n):
+        return n
+
+    song = battle
+
+    def said(self, n):
+        return n.split()
+
+    pr_said = said
+
+    def name(self, what):
+        return what
+
+
+def stop(at, state, log=()):
+    return {"from": [1, 0, 0], "at": at, "log": [list(x) for x in log], "state": state, "how": "done"}
+
+
+def seen(at, state, fights=(), messages=(), lines=()):
+    whole = {**state, "map": at[0], "cell": at[1:]}
+    return {"how": "done", "lines": list(lines), "errors": [], "before": whole, "after": whole, "messages": list(messages),
+            "fights": [{"party": p, "end": e, "over": True} for p, e in fights]}
+
+
+class Compare(unittest.TestCase):
+    def run_it(self, snes_stops, pr_stops, accepted=()):
+        route = Route("leg a A\n" + "c1,1\n" * len(snes_stops))
+        tape = {"a": {"start": pr_stops[0]["before"], "stops": {f"a.{k + 1}": s for k, s in enumerate(snes_stops)}}}
+        rows = compare.run(Ids(), route, tape, {f"a.{k + 1}": s for k, s in enumerate(pr_stops)}, accepted)
+        return [[d.what for d in found if d.grave and not d.why] for *_, found in rows]
+
+    def test_a_difference_is_told_once(self):
+        state = lambda gil: {"gil": gil, "map": 1, "cell": [1, 1]}  # noqa: E731
+        snes_side = [stop([1, 1, 1], state(g)) for g in (100, 200, 300)]
+        self.assertEqual(self.run_it(snes_side, [seen([1, 1, 1], state(g)) for g in (100, 250, 350)]), [[], ["gil"], []])
+        self.assertEqual(self.run_it(snes_side, [seen([1, 1, 1], state(g)) for g in (100, 250, 360)]), [[], ["gil"], ["gil"]])
+
+    def test_on_the_way(self):
+        s = {"map": 1, "cell": [1, 1]}
+        mine = [stop([1, 1, 1], s, [("text", "stay a while"), ("battle", 7), ("song", 3)])]
+        self.assertEqual(self.run_it(mine, [seen([1, 1, 1], s, [(7, "Win")], ["stay a while"], ["song 3"])]), [[]])
+        found = self.run_it(mine, [seen([2, 1, 1], {**s, "map": 1}, [(8, "Lose")], ["go away now"], ["song 4"])])[0]
+        for word in ("another room", "battles differ", "ended Lose", "never says: stay", "only the port says: go", "another song"):
+            self.assertTrue(any(word in x for x in found), (word, found))
+
+    def test_a_room_drawn_two_cells_wider(self):
+        s = {}
+        off = lambda x: any("cells off" in w for w in self.run_it([stop([1, 5, 5], s)], [seen([1, x, 5], s)])[0])  # noqa: E731
+        self.assertFalse(off(7))
+        self.assertTrue(off(9))
+
+    def test_accepted_with_a_reason(self):
+        s = {"map": 1, "cell": [1, 1]}
+        mine, theirs = [stop([1, 1, 1], s, [("battle", 7)])], [seen([1, 1, 1], s, [(8, "Win")])]
+        self.assertEqual(len(self.run_it(mine, theirs)[0]), 1)
+        self.assertEqual(self.run_it(mine, theirs, [{"stop": "a.1", "what": "battles differ", "why": "one row for both"}]), [[]])
+
+
+class Port(unittest.TestCase):
+    def test_reads_a_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "run.log")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("[script message] BEFORE\n[fight] case a.1\n[picture] a.1 before " + json.dumps({"gil": 1}) + "\n[script message] HELLO\n"
+                        "[picture] a.1 after " + json.dumps({"gil": 2}) + "\n[play] play done a.1 | from 3 1,1; song 4; seconds 2.0\n")
+            got = port.read(path)["a.1"]
+        self.assertEqual((got["how"], got["before"], got["after"], got["messages"]), ("done", {"gil": 1}, {"gil": 2}, ["HELLO"]))
+
+
+class Chance(unittest.TestCase):
+    def test_only_what_chance_does_not_explain(self):
+        self.assertFalse(ff6_hits.apart(0.50, 128, 0.60, 100))
+        self.assertTrue(ff6_hits.apart(0.50, 128, 0.90, 100))
+        self.assertTrue(ff6_hits.apart(1.0, 128, 0.75, 100))
+        self.assertFalse(ff6_hits.apart(1.0, 128, 0.99, 100))
+
+
+if __name__ == "__main__":
+    unittest.main()

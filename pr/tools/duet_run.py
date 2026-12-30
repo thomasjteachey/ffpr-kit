@@ -4,6 +4,11 @@
     python tools/duet_run.py CONFIG scout [--at LEG]         from the end of a leg: what each thing within reach does
     python tools/duet_run.py CONFIG explore [--at LEG] [--minutes N] [--bit HEX | --map N]
                                                              ... and go on by itself: drafts the lines of the next leg
+    python tools/duet_run.py CONFIG play --zip ZIP [--dll DLL] [--machine laptop+LANE] [--from LEG] [--to LEG] [--dry]
+                                                             play it on the port, on a test machine, and compare
+    python tools/duet_run.py CONFIG compare [--log LOG ...]  compare again (the last run, or these logs)
+    python tools/duet_run.py CONFIG mechanics --zip ZIP [--dll DLL] [--machine laptop+LANE] [--log LOG ...]
+                                                             the rules without the story: gear, hit rates
 CONFIG: a mod's duet file (its game, ROM and route), e.g. pr/data/duet/<mod>.json in its repository."""
 import argparse
 import functools
@@ -14,7 +19,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from duet import scout, tape  # noqa: E402
+WORKSHOP = os.environ.get("FFPR_WORKSHOP", r"C:\Projects\Gamedev\ffpr\workshop")
+os.environ.setdefault("FF6PR_ROOT", os.path.join(WORKSHOP, "pr"))       # where the game's own tables are (prdata reads it as it loads)
+from duet import compare, port, scout, tape  # noqa: E402
 from duet.route import Route  # noqa: E402
 
 GAMES = {"ff6": "Ff6"}
@@ -32,6 +39,8 @@ class Duet:
         self.route_path = os.path.join(os.path.dirname(self.path), self.doc["route"])
         self.work = os.path.join(workshop, "pr", "build", "duet", self.doc["mod"])
         self.module = importlib.import_module("duet." + self.doc["game"])
+        for more in self.doc.get("tools", ()):                    # (the mod's own modules, for its ids)
+            sys.path.insert(0, os.path.join(os.path.dirname(self.path), more))
         self.make = functools.partial(getattr(self.module, GAMES[self.doc["game"]]), self.rom)
 
     @property
@@ -42,6 +51,63 @@ class Duet:
         with open(self.rom, "rb") as f:
             rom = f.read()
         return tape.record(self.make, self.route, rom, self.module.DRIVER, self.work, to)
+
+    def ids(self, zip_path=None):
+        """The SNES game's numbers as the port has them."""
+        return importlib.import_module(f"duet.{self.doc['game']}_ids").Ids(self.rom, self.doc, zip_path)
+
+    def tapes(self, to=None):
+        tapes, game = self.record(to)
+        if game:
+            game.close()
+        return tapes
+
+    def play(self, a):
+        """The route on the port -> [log]."""
+        tapes = self.tapes(a.to)
+        ids = self.ids(a.zip)
+        route, bad = port.translated(self.route, tapes, ids)
+        for b in bad:
+            print("  no place: " + b)
+        shots = os.path.join(self.work, "port", "shots")
+        os.makedirs(shots, exist_ok=True)
+        doc = port.batch(f"duet-{self.doc['mod']}", route, self.doc["game"], self.doc["mod"], getattr(a, "from"), a.to or route.legs[-1].id,
+                         shots.replace("\\", "/"), a.turbo, self.doc.get("run"))
+        if a.dry:
+            print(json.dumps(doc, indent=1))
+            return []
+        zip_path = port.package(a.zip, a.dll, os.path.join(self.work, "build.zip"))
+        logs = port.play(doc, self.work, self.workshop, a.machine, zip_path)
+        with open(os.path.join(self.work, "port", "last.json"), "w", encoding="utf-8") as f:
+            json.dump({"zip": zip_path, "logs": logs}, f)
+        return logs
+
+    def rules(self):
+        return importlib.import_module(f"duet.{self.doc['game']}_mechanics")
+
+    def mechanics(self, a):
+        """-> (report, differences)"""
+        ids, rules = self.ids(a.zip), self.rules()
+        logs = a.log
+        if not logs:
+            doc = port.plain_batch(f"duet-{self.doc['mod']}-rules", rules.requests(ids), self.doc["game"], self.doc["mod"], self.doc.get("run"))
+            zip_path = port.package(a.zip, a.dll, os.path.join(self.work, "build.zip"))
+            logs = port.play(doc, os.path.join(self.work, "rules"), self.workshop, a.machine, zip_path)
+        lines, bad = rules.compare(ids, logs)
+        return "\n".join([*lines, f"{bad} differences"]), bad
+
+    def compare(self, logs=None):
+        with open(os.path.join(self.work, "port", "last.json"), encoding="utf-8") as f:
+            last = json.load(f)
+        seen = {}
+        for path in logs or last["logs"]:
+            seen.update(port.read(path))
+        rows = compare.run(self.ids(last["zip"]), self.route, self.tapes(), seen, self.doc.get("accepted", ()))
+        said, bad = compare.text(rows)
+        said += f"\n{len(rows)} stops on both, {bad} differences"
+        with open(os.path.join(self.work, "report.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(said + "\n")
+        return said, bad
 
     def state(self, leg):
         """The machine's state at the end of a leg (None: where a New Game gives the party to the player)."""
@@ -67,10 +133,12 @@ class Duet:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
-    ap.add_argument("do", choices=("tape", "scout", "explore"))
+    ap.add_argument("do", choices=("tape", "scout", "explore", "play", "compare", "mechanics"))
     ap.add_argument("--to"), ap.add_argument("--at"), ap.add_argument("--bit"), ap.add_argument("--map", type=int)
     ap.add_argument("--minutes", type=float, default=10), ap.add_argument("--jobs", type=int, default=6)
-    ap.add_argument("--workshop", default=os.environ.get("FFPR_WORKSHOP", r"C:\Projects\Gamedev\ffpr\workshop"))
+    ap.add_argument("--zip"), ap.add_argument("--dll"), ap.add_argument("--machine", default="laptop"), ap.add_argument("--from")
+    ap.add_argument("--turbo", type=int, default=1), ap.add_argument("--dry", action="store_true"), ap.add_argument("--log", nargs="*")
+    ap.add_argument("--workshop", default=WORKSHOP)
     a = ap.parse_args(argv)
     d = Duet(a.config, a.workshop)
     if a.do == "tape":
@@ -79,6 +147,23 @@ def main(argv=None):
             game.close()
         bad = next((t["failed"] for t in tapes.values() if t.get("failed")), None)
         print(f"duet: {sum(len(t['stops']) for t in tapes.values())} stops of {len(tapes)} legs on tape" + (f"; stopped: {bad}" if bad else ""))
+        return int(bool(bad))
+    if a.do == "mechanics":
+        if not a.zip:
+            ap.error("mechanics needs --zip")
+        said, bad = d.mechanics(a)
+        print(said)
+        with open(os.path.join(d.work, "rules.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(said + "\n")
+        return int(bool(bad))
+    if a.do in ("play", "compare"):
+        if a.do == "play":
+            if not a.zip:
+                ap.error("play needs --zip")
+            if not d.play(a):
+                return 0 if a.dry else 1
+        said, bad = d.compare(a.log if a.do == "compare" else None)
+        print(said)
         return int(bool(bad))
     state = d.state(a.at)
     if a.do == "scout":

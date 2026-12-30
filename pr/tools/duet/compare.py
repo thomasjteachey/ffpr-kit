@@ -1,0 +1,134 @@
+"""Where the two runs of a route differ, stop by stop.
+
+What the party has and is (gil, items, levels, stats, gear, story flags ...) is compared as it stands after each stop, and a
+difference is told at the stop where it first shows: one that was there before and is the same size is old news. What
+happened on the way (the room it ends in, the battles, the lines, the song) is compared for the stop itself.
+
+The duet's file may hold "accepted": [{"stop": "narshe.2" or "*", "what": regex, "why": "..."}]: a difference that is
+known and fine. It stays in the report, with its reason, and isn't counted."""
+import re
+
+FAR = 2             # cells the party may stand elsewhere: rooms were redrawn a little here and there
+
+
+class Difference:
+    def __init__(self, stop, what, snes="", pr="", grave=True):
+        self.stop, self.what, self.snes, self.pr, self.grave, self.why = stop, what, snes, pr, grave, None
+
+    def __str__(self):
+        both = f": SNES {self.snes}, port {self.pr}" if self.snes != "" or self.pr != "" else ""
+        return self.what + both + (f" (accepted: {self.why})" if self.why else "")
+
+
+def state(ids, snes, pr):
+    """{what: (SNES, port)} of what differs between two states."""
+    a, b = ids.facts(snes), ids.pr_facts(pr)
+    here = {k.rsplit(" ", 1)[0] for k in a if k.startswith("character") and k.endswith(" level")}
+    out = {}
+    for k in sorted({*a, *b}):
+        if k.startswith("character ") and " ".join(k.split()[:2]) not in here:
+            continue
+        none = 0 if k.startswith("item ") or " spell " in k else None
+        x, y = a.get(k, none), b.get(k, none)
+        if x != y:
+            out[k] = (x, y)
+    return out
+
+
+def size(pair):
+    """What a difference is, for telling whether it is still the same one: numbers by how far apart they are."""
+    x, y = pair
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    return y - x if number(x) and number(y) else pair
+
+
+def happened(ids, stop, snes, pr):
+    """[Difference] of the stop itself."""
+    out = []
+    add = lambda *a, **k: out.append(Difference(stop, *a, **k))  # noqa: E731
+    if pr["how"] == "failed":
+        add("the stop can't be played on the port: " + pr["lines"][0])
+    after = pr.get("after")
+    if after:
+        room, off = ids.same_place(snes["at"], after["map"], after["cell"])
+        if not room:
+            add("the party ends in another room", f"map {snes['at'][0]} at {snes['at'][1]},{snes['at'][2]}",
+                f"{ids.names.get(after['map'], after['map'])} at {after['cell'][0]},{after['cell'][1]}")
+        elif max(map(abs, off)) > FAR:
+            add(f"the party stands {off[0]:+d},{off[1]:+d} cells off")
+    fought = [ids.battle(x[1]) for x in snes["log"] if x[0] == "battle"]
+    fights = pr.get("fights") or []
+    seen = [f["party"] for f in fights]
+    if fought != seen:
+        add("the battles differ (the port's numbers)", fought, seen)
+    for f in fights:
+        if f["over"] and f["end"] != "Win":
+            add(f"battle {f['party']} ended {f['end']}")
+    said = [ids.said(x[1]) for x in snes["log"] if x[0] == "text"]
+    heard = [ids.pr_said(k) for k in pr.get("messages") or []]
+    for mine, other, who in ((said, heard, "the port never says"), (heard, said, "only the port says")):
+        whole = " " + " ".join(w for line in other for w in line) + " "
+        for line in mine:
+            if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < 0.9:
+                add(f"{who}: {' '.join(line)[:140]}")
+    song = next((x[1] for x in reversed(snes["log"]) if x[0] == "song"), None)
+    if song is not None and ids.song(song):
+        plays = next((x.split()[1] for x in pr["lines"] if x.startswith("song ")), None)
+        if plays is not None and int(plays) != ids.song(song):
+            add("another song plays at the end", ids.song(song), plays)
+    for x in pr["errors"]:
+        add("the port logs an error: " + x)
+    if "way none" in pr["lines"]:
+        add("the port's own route search finds no way on foot to it", grave=False)
+    return out
+
+
+def overlap(line, others):
+    """The share of a line's words some other line has, in their order."""
+    import difflib
+    best = 0.0
+    for o in others:
+        m = difflib.SequenceMatcher(None, line, o, autojunk=False)
+        best = max(best, sum(b.size for b in m.get_matching_blocks()) / max(len(line), 1))
+    return best
+
+
+def run(ids, route, tapes, seen, accepted=()):
+    """-> [(stop, record on tape, record of the port, [Difference])] of every stop both games played."""
+    out, old, begun = [], {}, False
+    for leg in route.legs:
+        tape = tapes.get(leg.id)
+        if tape is None:
+            break
+        for stop in leg.stops:
+            snes, pr = tape["stops"].get(stop.id), seen.get(stop.id)
+            if snes is None or pr is None:
+                continue
+            found = happened(ids, stop.id, snes, pr)
+            if not begun and pr.get("before"):
+                # (how the two games start: told once, before the first stop; a chest's bit is the SNES game's own there)
+                begun, was = True, tape["start"] if stop is leg.stops[0] else None
+                old = state(ids, was, pr["before"]) if was else {}
+                found = [Difference(stop.id, "at the start: " + ids.name(k), *v) for k, v in old.items() if k != "chests opened"] + found
+            if pr.get("after"):
+                now = state(ids, snes["state"], pr["after"])
+                for k, pair in now.items():
+                    if k not in old or size(old[k]) != size(pair):
+                        found.append(Difference(stop.id, ids.name(k), *pair))
+                found += [Difference(stop.id, ids.name(k) + " is the same again", grave=False) for k in old if k not in now]
+                old = now
+            for d in found:
+                d.why = next((a["why"] for a in accepted if a.get("stop", "*") in ("*", stop.id, leg.id) and re.search(a["what"], str(d))), None)
+            out.append((stop, snes, pr, found))
+    return out
+
+
+def text(rows):
+    """(the report, how many differences count)."""
+    out, bad = [], 0
+    for stop, _, _, found in rows:
+        count = [d for d in found if d.grave and not d.why]
+        bad += len(count)
+        out.append(f"{stop.id} {stop.line}: " + (f"{len(count)} difference{'s' * (len(count) != 1)}" if count else "same"))
+        out += [f"    {'' if d.grave and not d.why else '. '}{d}" for d in found]
+    return "\n".join(out), bad

@@ -16,7 +16,7 @@ import snes_maps as SM  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
-DRIVER = "ff6.4"                 # raise it when the driver plays a stop another way: every tape is made again
+DRIVER = "ff6.5"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867
@@ -115,7 +115,8 @@ class Ff6(Player):
                 "max_mp": s.rd16(p + 15) & 0x3FFF, "exp": s.rd16(p + 17) | s.rd(p + 19) << 16,
                 "commands": [s.rd(p + 22 + k) for k in range(4)],
                 "vigor": s.rd(p + 26), "speed": s.rd(p + 27), "stamina": s.rd(p + 28), "magic": s.rd(p + 29), "esper": s.rd(p + 30),
-                "gear": [s.rd(p + 31 + k) for k in range(6)]}
+                "gear": [s.rd(p + 31 + k) for k in range(6)],
+                "spells": {k: v for k in range(54) for v in (s.rd(0x1A6E + 54 * i + k),) if v} if i < 12 else {}}
 
     def picture(self):
         s = self.snes
@@ -468,6 +469,8 @@ class Ff6(Player):
             cell = self.object(int(target[1:])) if target[0] == "e" else tuple(int(v) for v in target[1:].split(","))
             if cell is None:
                 raise Failed(f"absent {target}")
+            if target[0] == "e" and ("person", *cell) not in self.log:
+                self.log = [x for x in self.log if x[0] != "person"] + [("person", *cell)]     # (the last place counts: it may roam)
             stands = self.beside(cell, sides)
             if not self.walk(set(stands), wires, f"{target} at {cell}"):
                 raise Failed(f"something else began on the way to {target}")

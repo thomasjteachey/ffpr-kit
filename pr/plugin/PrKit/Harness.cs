@@ -560,6 +560,7 @@ namespace PrKit
 #if FF4_BUILD || FF5_BUILD || FF6_BUILD
             HarnessAtb.Register();
             HarnessFixture.Register();
+            HarnessPicture.Register();
             HarnessFights.Register();
             WeaponProcProbe.Register();
 #endif

@@ -16,6 +16,8 @@ namespace PrKit.Events
     // (SnesEventWalker) is its opposite: each of its cases starts from the same state, its fights are ended for it.
     //
     //   snesev play on|off                    on: the events' battles keep the monsters' own HP (off: a test's weak ones)
+    //   snesev play names on|off              on: a window that names a character takes the name it offers (off: the run's own
+    //                                         steps type one)
     //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [secs=N]
     //                                         the next stop, started once the field is the player's. Cells are the room's
     //                                         tilemap cells. TARGET:
@@ -23,6 +25,8 @@ namespace PrKit.Events
     //                       trigger, a pit)
     //       e<id>[/<id>]    somebody or something: the party beside it, turned to it by its key, the action key pressed;
     //                       an object one steps on: its cell (of several, the first that is there)
+    //       n<x>,<y>        the one who stands nearest to the cell (4 cells at most), as an entity: for a route that knows
+    //                       where somebody stood in the SNES game and not who that is here
     //       a<x>,<y>        the action key, the party beside the cell and turned to it (what has no object of its own)
     //       follow          for an entity that moves, plan again when it walks away during the approach
     //       ride            the action key at the nearest vehicle of this map
@@ -52,7 +56,8 @@ namespace PrKit.Events
         static string side, face;
         static float limit, since, started;
         static int frames, quiet, fights, tries, routed, ridingThen, inScene, engineErrors;
-        static bool inFight, failed, follow;
+        static bool inFight, failed, follow, offered;
+        static float namingSince;
         static readonly List<string> lines = new List<string>(), scripts = new List<string>();
         static readonly Queue<(int X, int Y, string Key)> stands = new Queue<(int, int, string)>();
         static (int X, int Y, string Key) at;
@@ -88,6 +93,9 @@ namespace PrKit.Events
             string sub = a.Length > 1 ? a[1] : "status";
             switch (sub)
             {
+                case "names":
+                    offered = a.Length > 2 && a[2] == "on";
+                    return "play names " + (offered ? "as offered" : "by the run");
                 case "on": case "off": On = sub == "on"; return "play " + sub;
                 case "status":
                     return phase == Phase.Idle ? "play: none" : phase == Phase.Done ? result
@@ -103,10 +111,10 @@ namespace PrKit.Events
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
             cell = stand = null; side = face = null; limit = 90f; follow = false;
-            if (target[0] is 'c' or 'a' && target.Contains(',')) cell = Cell(target.Substring(1));
+            if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
-            else if (target is not ("ride" or "land" or "climb" or "free")) return "error: play: the target is c<x>,<y>, a<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb or free";
+            else if (target is not ("ride" or "land" or "climb" or "free")) return "error: play: the target is c<x>,<y>, a<x>,<y>, n<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb or free";
             foreach (var x in a.Skip(3))
             {
                 string v = x.Substring(x.IndexOf('=') + 1);
@@ -146,6 +154,7 @@ namespace PrKit.Events
         static void Finish()
         {
             var after = SnesEventWalker.Take();
+            HarnessPicture.Log(id, "after");
             if (before != null) SnesEventWalker.Differ(before, after, lines);
             for (int i = 0; i < fights; i++) lines.Add("battle");
             foreach (var e in HarnessUnityErrors.Since(engineErrors)) lines.Add("engine error " + e.Replace(';', ','));
@@ -253,6 +262,21 @@ namespace PrKit.Events
             return hit;
         }
 
+        static FieldEntity Nearest(FieldController fc, (int X, int Y) to)
+        {
+            FieldEntity hit = null;
+            int best = 5;
+            if (fc.entityList != null)
+                foreach (var e in fc.entityList)
+                {
+                    if (e?.Property == null || e.TryCast<FieldNonPlayer>() == null || !SnesEventWalker.Shows(e)) continue;
+                    var at = SnesEventRunner.CellOf(fc, e.transform.position);
+                    int far = Math.Abs(at.X - to.X) + Math.Abs(at.Y - to.Y);
+                    if (far < best) { best = far; hit = e; }
+                }
+            return hit;
+        }
+
         // each frame (SnesEventRunner.Update)
         public static void Update()
         {
@@ -278,6 +302,13 @@ namespace PrKit.Events
             string script = MapScripts.MainCoreAlive(Integrator.Instance) ? Integrator.Instance.scriptName : null;
             if (!string.IsNullOrEmpty(script) && !script.StartsWith("sc_map_", StringComparison.Ordinal) && !scripts.Contains(script) && scripts.Count < 8) scripts.Add(script);
             float waited = now - since;
+            if (!NamingWindow.IsOpen) namingSince = now;
+            else if (offered && now - namingSince > 1.5f)
+            {
+                namingSince = now;
+                NamingWindow.TakeOffered();
+                Harness.HoldKey("action", 2);
+            }
             // a message, a choice or a window of a scene's: the player's action key. Only in a scene that has gone on for a
             // while: pressed as the party arrives somewhere, it would work what stands there (a ship's wheel under its feet)
             inScene = busy != null && Harness.FieldState() == SubSceneManagerMainGame.State.Event ? inScene + 1 : 0;
@@ -372,6 +403,7 @@ namespace PrKit.Events
         static void Begin()
         {
             before = SnesEventWalker.Take();
+            HarnessPicture.Log(id, "before");
             var from = before.Cell;
             lines.Add($"from {MapScripts.MapId} {from.X},{from.Y}");
             ridingThen = Riding;
@@ -396,7 +428,15 @@ namespace PrKit.Events
             if (ridingThen != 0) lines.Add($"aboard {ridingThen}");
             if (target == "ride" && ridingThen != 0) { Finish(); return; }     // (the way out of a place can lead onto it)
             FieldEntity who = null;
-            if (target == "ride")
+            if (target[0] == 'n')
+            {
+                who = Nearest(fc, cell.Value);
+                if (who == null) { Fail("nobody near " + target.Substring(1)); return; }
+                entities = new[] { who.Property.EntityId };
+                cell = SnesEventRunner.CellOf(fc, who.transform.position);
+                lines.Add($"e{entities[0]} at {cell.Value.X},{cell.Value.Y} is nearest");
+            }
+            else if (target == "ride")
             {
                 var best = UserDataManager.Instance()?.OwnedTransportationList?.ToArray()
                     .Where(v => v != null && v.Enable && v.MapId == MapScripts.MapId)

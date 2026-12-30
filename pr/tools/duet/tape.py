@@ -65,6 +65,7 @@ def play(game, leg, key, work, log=print):
             continue
         game.wanted = [stop.parties] if stop.parties else []
         rec = game.play(stop.target, stop.options, stop.answers)
+        rec["state"] = plain(game.picture())
         tape["stops"][stop.id] = rec
         game.snes.screenshot(os.path.join(here, f"{stop.id}.png"), scale=1)
         log(f"  {stop.id} {stop.line}: {tell(rec)}")
