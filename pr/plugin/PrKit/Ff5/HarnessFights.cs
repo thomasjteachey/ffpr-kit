@@ -13,6 +13,8 @@ namespace PrKit
         // does to them.
         const int AttackCommand = 1, MegaFlare = 191;
 
+        static partial void PreferHitAll(Fight fight) => fight.NoBlows = true;
+
         static partial void HitAll(BattlePlugManager battle, BattlePlayerData who, BattleUnitData[] foes, ref bool done)
         {
             var masters = MasterManager.Instance;
