@@ -178,6 +178,28 @@ class RoomFileTest(unittest.TestCase):
 
 
 class DoorArrivalTest(unittest.TestCase):
+    def test_return_behind_shifted_stairs(self):
+        floors = {"Ground": {(10, y) for y in range(1, 6)}}
+        doors = [(None, None, {"map_id": 98}, (10, 2))]
+        points = []
+        room = types.SimpleNamespace(grids=lambda: floors, objects=lambda kind: doors if kind == MP.DOOR else points,
+                                     is_open=lambda layer, at: at in floors[layer])
+        arrival = MP.MapPort.stair_arrival
+        self.assertEqual(arrival(room, (10, 1), {98}), (10, 3))
+        self.assertEqual(arrival(room, (10, 1), {99}), (10, 1))
+        points.append((None, None, {}, (10, 2)))
+        self.assertEqual(arrival(room, (10, 1), {99}), (10, 3))
+        self.assertEqual(arrival(room, (10, 2), {98}), (10, 2))
+        floors["Ground"].add((11, 1))
+        self.assertEqual(arrival(room, (10, 1), {98}), (10, 1))
+        floors["Ground"].remove((11, 1))
+        floors["Bottom"] = {(10, 3), (10, 4)}
+        floors["Ground"].remove((10, 4))
+        self.assertEqual(arrival(room, (10, 1), {98}), (10, 1))
+        floors["Ground"].add((10, 4))
+        doors.append((None, None, {"map_id": 99}, (10, 3)))
+        self.assertEqual(arrival(room, (10, 1), {98}), (10, 1))
+
     def test_return_through_south_exit(self):
         # A walkable pocket on the far side has no other way out.
         floor = {(3, y) for y in range(8, 13)}
