@@ -329,6 +329,7 @@ namespace PrKit.Ff4
         const int Party = 5, Foes = 8;
         static readonly Dictionary<(IntPtr, int), int> masks = new Dictionary<(IntPtr, int), int>();
         internal static int Places(Last.Battle.BattleUnitData who, int ability) => who != null && masks.TryGetValue((who.Pointer, ability), out int n) ? n : 0;
+        internal static bool Planned(Last.Battle.BattleUnitData who, int ability) => masks.ContainsKey((who.Pointer, ability));
         internal static void Forget() => masks.Clear();
 
         // E8-EF: ChangeMonsterStat
