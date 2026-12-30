@@ -801,6 +801,8 @@ class MapPort:
         if way.source is not None and any(c == at for _l, _o, _p, c in room.objects(OPENER)):
             at = self.door_arrival(room, at, face)
         at = self.stand(room, at)
+        if way.source is not None:
+            at = self.stair_arrival(room, at, {r[0] for r in self.place[m]})
         direction = 1 << face
         for _lay, o, p, c in room.objects(POINT):
             if c == at and p.get("direction") == direction:
@@ -810,6 +812,36 @@ class MapPort:
         room.add(POINT, at, {"direction": direction, "link_object_id": 0, "object_id": new, **titles})
         self.stats["arrival points added"] += 1
         return room.pid, new
+
+    @staticmethod
+    def stair_arrival(room, at, source_ids):
+        """A return stair can sit one tile farther into the room than in the original.
+        If the only step goes straight back, land across it on the same floor."""
+        x, y = at
+        exits = room.objects(DOOR)
+        if not exits or any(c == at for _l, _o, _p, c in exits):
+            return at
+        floors = [l for l in room.grids() if room.is_open(l, at)]
+        steps = {(dx, dy) for dx, dy in FW.STEPS.values()
+                 if any(room.is_open(l, (x + dx, y + dy)) for l in floors)}
+        if len(steps) != 1:
+            return at
+        dx, dy = next(iter(steps))
+        door, inside = (x + dx, y + dy), (x + 2 * dx, y + 2 * dy)
+        destinations = {p.get("map_id") for _l, _o, p, c in exits if c == door}
+        if not destinations or any(c == inside for _l, _o, _p, c in exits):
+            return at
+        # A remapped floor's door may still name its old destination when we
+        # get here. The original arrival point marks the stairs in that case.
+        if not destinations.intersection(source_ids) and not any(c == door for _l, _o, _p, c in room.objects(POINT)):
+            return at
+        gates = {c for _l, _o, _p, c in exits}
+        for layer in floors:
+            if room.is_open(layer, door) and room.is_open(layer, inside):
+                if any((c := (inside[0] + a, inside[1] + b)) not in gates and room.is_open(layer, c)
+                       for a, b in FW.STEPS.values()):
+                    return inside
+        return at
 
     @staticmethod
     def door_arrival(room, door, face):
