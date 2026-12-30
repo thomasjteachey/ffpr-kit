@@ -1,4 +1,4 @@
-#if PRKIT_PORTS && (FF4_BUILD || FF5_BUILD)
+#if PRKIT_PORTS
 using System;
 using System.Collections.Generic;
 using System.Linq;

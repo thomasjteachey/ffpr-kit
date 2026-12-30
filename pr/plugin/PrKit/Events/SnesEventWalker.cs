@@ -1,4 +1,4 @@
-#if PRKIT_PORTS && (FF4_BUILD || FF5_BUILD)
+#if PRKIT_PORTS
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -111,7 +111,7 @@ namespace PrKit.Events
         {
             try { Integrator.Instance?.ExitAll(); }
             catch (Exception e) { Kit.Warn("[walk] ExitAll: " + e.Message); }
-            Harness.EndFight();
+            HarnessUnits.KillAll?.Invoke();
         }
         static readonly List<string> lines = new List<string>();
         static readonly List<string> scripts = new List<string>();
@@ -497,7 +497,7 @@ namespace PrKit.Events
         static string End()
         {
             var o = new List<string>();
-            if (Harness.InBattle && !Harness.StaleBattle()) { if (!Harness.BattleOpening()) o.Add(Harness.EndFight()); return string.Join("; ", o); }
+            if (Harness.InBattle && !Harness.StaleBattle()) { if (!Harness.BattleOpening()) o.Add((HarnessUnits.KillAll?.Invoke() ?? "")); return string.Join("; ", o); }
             if (SnesEventRunner.Busy) o.Add(SnesEventRunner.Stop());
             if (ScriptRuns()) o.Add(InterpreterCores.EndAll());
             return string.Join("; ", o);
@@ -575,7 +575,7 @@ namespace PrKit.Events
             if (fight && !Harness.BattleOpening() && frames % 45 == 0)
             {
                 if (now - fightSince > 20f) { if (!lines.Contains("held battle")) lines.Add("held battle"); EndHard(); }
-                else Harness.EndFight();
+                else HarnessUnits.KillAll?.Invoke();
             }
             if (busy != null && frames % 12 == 0 && phase != Phase.Warp) Harness.HoldKey("action", 2);
             // the window that names a character takes no action key before a name is entered: the case's own steps may type

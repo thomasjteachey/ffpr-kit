@@ -13,8 +13,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import snes_maps as SM  # noqa: E402
 
+from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
+DRIVER = "ff6.4"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867
@@ -24,6 +26,7 @@ KEY = ("up", "right", "down", "left")
 STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))
 EDGE = (4, 1, 8, 2)             # tile property byte 2: the bit that lets one leave upwards, right, down, left
 WALL, COUNTER = 0xF7, 7
+TRANSIENT = {*range(0x1A0, 0x1D0), *range(0x1F0, 0x200)}      # the engine's own: who is here, the way one looks, the vehicle, a scene's answers
 FIELD, WORLD, BATTLE, MENU = "field", "world", "battle", "menu"
 
 
@@ -120,7 +123,7 @@ class Ff6(Player):
         for k in range(256):
             if s.rd(0x1869 + k) != 0xFF and s.rd(0x1969 + k):
                 items[s.rd(0x1869 + k)] += s.rd(0x1969 + k)
-        return {"map": self.map(), "cell": self.cell(), "flags": self.bits(0x1E80, 0xDC), "chests": self.bits(0x1E40, 0x40),
+        return {"map": self.map(), "cell": self.cell(), "flags": self.bits(0x1E80, 0xDC) - TRANSIENT, "chests": self.bits(0x1E40, 0x40),
                 "gil": s.rd16(0x1860) | s.rd(0x1862) << 16, "items": dict(items), "espers": self.bits(0x1A69, 4),
                 "party": self.party(), "characters": {i: self.character(i) for i in range(16) if s.rd(0x1600 + 37 * i) != 0xFF
                                                       and s.rd(0x1850 + i)}}
@@ -149,6 +152,8 @@ class Ff6(Player):
                 self.note("song", song)
             self._song = song
 
+    GAME_OVER = 0xCCE566                        # the event that runs when a battle is lost
+
     # --- a busy game ------------------------------------------------------------------------------------------------
     def tend(self):
         s, mode, tick = self.snes, self.mode(), self.snes.frame % 8
@@ -156,31 +161,40 @@ class Ff6(Player):
             return self.fight(tick)
         if mode == MENU:
             return self.menu()
+        if mode == FIELD and self.event() - self.GAME_OVER in range(8):
+            raise Failed("the party lost: Game Over")
         most = s.rd(0x056F)
         if mode == FIELD and most and s.rd(0xD3):               # a choice: the cursor goes to the answer first
             want = min(self.answers[0] if self.answers else 0, most - 1)
             now = s.rd(0x056E)
             if now != want:
                 return ("down" if now < want else "up",) if tick < 2 else ()
-            if tick < 2 and s.rd(0xD3) == 1 and self.answers:
-                self.answers.pop(0)
+            if tick == 0 and s.rd(0xD3) == 1:
+                self.note("choice", most, now)
+                if self.answers:
+                    self.answers.pop(0)
         return ("a",) if tick < 2 else ()
 
     def fight(self, tick):
-        """The party stands, the monsters wear down (so that what they do at an HP mark happens), its hits end them."""
+        """Nothing hurts the party or keeps it from acting; the monsters wear down (so that what they do at an HP mark
+        happens) and the party's hits end them."""
         s = self.snes
-        if self.fighting > 200 and self.fighting % 30 == 0:
+        if self.fighting > 60:
+            s.wr(0x3A3C, s.rd(0x3A3C) | 15)                          # invincible: damage is worked out, then dropped
             for k in range(4):
                 if s.rd(0x3ED8 + 2 * k) != 0xFF:
-                    most = s.rd16(0x3C1C + 2 * k)
-                    if s.rd16(0x3BF4 + 2 * k):
-                        s.wr(0x3BF4 + 2 * k, most & 255), s.wr(0x3BF5 + 2 * k, most >> 8)
+                    for at, bad in self.HARM:
+                        s.wr(at + 2 * k, s.rd(at + 2 * k) & ~bad & 255)
+        if self.fighting > 200 and self.fighting % 30 == 0:
             for k in range(4, 10):
                 hp, most = s.rd16(0x3BF4 + 2 * k), s.rd16(0x3C1C + 2 * k)
                 new = max(hp - max(1, most // 16), most // 20 + 1)
                 if hp > new:
                     s.wr(0x3BF4 + 2 * k, new & 255), s.wr(0x3BF5 + 2 * k, new >> 8)
         return ("a",) if tick < 3 else ()
+
+    # which statuses a fighter can take (a clear bit: immune): KO, stone, zombie; condemned, berserk, confused, asleep; stopped
+    HARM = ((0x331C, 0xC2), (0x331D, 0xB1), (0x3330, 0x10))
 
     # --- the menus a scene opens ------------------------------------------------------------------------------------
     PARTY_MENU, SLOTS = (0x2D, 0x2E), 0x9D8D         # its two states; its cells: 16 of the roster, then four for each party
@@ -276,9 +290,30 @@ class Ff6(Player):
                 "npcs": SM.npcs(self.rom, m, self.tables), "chests": SM.chests(self.rom, m, self.tables)}
 
     def tripwires(self):
-        """The cells of the room that set something off: an exit's, an event's."""
+        """The cells of the room that set something off: an exit's, an event's that isn't spent."""
         p = self.placed(self.map())
-        return {tuple(c) for e in p["exits"] for c in e["tiles"]} | {(e["x"], e["y"]) for e in p["events"]}
+        return {tuple(c) for e in p["exits"] for c in e["tiles"]} | {(e["x"], e["y"]) for e in p["events"] if self.live(e["event"])}
+
+    def live(self, at):
+        """Whether a trigger's script does anything now. It opens with its conditions ("if the raid is over: return")."""
+        for _ in range(16):
+            at &= 0x3FFFFF
+            op = self.rom[at]
+            if op == 0xFE:
+                return False
+            if not 0xC0 <= op <= 0xCF:
+                return True
+            n = (op & 7) + 1
+            tests = [self.rom[at + 1 + 2 * k] | self.rom[at + 2 + 2 * k] << 8 for k in range(n)]
+            if any(t & 0x7FFF in TRANSIENT for t in tests):
+                return True                                       # (it asks for the action key, or where the party looks)
+            held = [bool(self.snes.rd(0x1E80 + ((t & 0x7FFF) >> 3)) >> (t & 7) & 1) == bool(t & 0x8000) for t in tests]
+            to = at + 1 + 2 * n
+            if (any if op < 0xC8 else all)(held):
+                at = 0xA0000 + int.from_bytes(self.rom[to:to + 3], "little")
+            else:
+                at = to + 3
+        return True
 
     def reach(self, avoid=()):
         """{(x, y, level): (the state before, the way taken)} of everything the party can walk to, round `avoid`."""
@@ -354,6 +389,40 @@ class Ff6(Player):
     def quiet(self):
         """No random battle on the way: the counter that grows with each step stays at zero."""
         self.snes.wr(0x1F6E, 0), self.snes.wr(0x1F6F, 0)
+
+    # --- for the scout ----------------------------------------------------------------------------------------------
+    STORY = 0x300                       # event bits from here on only show and hide people
+
+    def offers(self):
+        """The targets within reach: a cell of each exit and event, the people, the chests not opened yet."""
+        out = []
+        if self.busy():
+            return out
+        p, wires = self.placed(self.map()), self.tripwires()
+        if self.mode() == WORLD:
+            for c in [tuple(e["tiles"][0]) for e in p["exits"]] + [(e["x"], e["y"]) for e in p["events"] if self.live(e["event"])]:
+                if self.world_path(c, wires):
+                    out.append(f"c{c[0]},{c[1]}")
+            return list(dict.fromkeys(out))
+        near = {c[:2] for c in self.reach(wires)}
+        seen = set()
+        for what, cells in [(("exit", k), e["tiles"]) for k, e in enumerate(p["exits"])] + [(e["event"], [(e["x"], e["y"])]) for e in p["events"] if self.live(e["event"])]:
+            c = next((tuple(c) for c in cells if tuple(c) in near), None)
+            if c and what not in seen:
+                seen.add(what)
+                out.append(f"c{c[0]},{c[1]}")
+        here = {n: self.object(n) for n in range(len(p["npcs"]))}
+        out += [f"e{n}" for n, c in here.items() if c and near & set(self.beside(c))]
+        taken = self.bits(0x1E40, 0x40)
+        out += [f"a{c['x']},{c['y']}" for c in p["chests"] if c["bit"] not in taken and near & set(self.beside((c["x"], c["y"])))]
+        return out
+
+    def standing(self):
+        """The room, the story's bits and which part of the room it is."""
+        flags = self.bits(0x1E80, 0x60) - TRANSIENT
+        wires = self.tripwires()
+        part = min(self.reach(wires)) if self.mode() == FIELD else 0
+        return Standing((self.map(), part, frozenset(flags), tuple(self.party())), len(flags) * 10 + 5 * len(self.party()))
 
     # --- a stop -----------------------------------------------------------------------------------------------------
     def object(self, n):

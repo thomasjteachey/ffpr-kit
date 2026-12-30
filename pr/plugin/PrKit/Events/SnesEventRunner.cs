@@ -32,7 +32,7 @@ namespace PrKit.Events
             updated = UnityEngine.Time.frameCount;
             SnesEventRouter.Update();
             ItemEvents.Update();
-#if FF4_BUILD || FF5_BUILD
+#if PRKIT_PORTS
             SnesEventWalker.Update();
             SnesEventStory.Update();
 #endif
@@ -483,7 +483,7 @@ namespace PrKit.Events
             Host.Reset();
             Host.Missing.Clear();
             Host.TestBattles = TestRun.Running;
-#if FF4_BUILD || FF5_BUILD
+#if PRKIT_PORTS
             if (SnesEventWalker.OwnFights || SnesEventStory.On) Host.TestBattles = false;     // the request fights with the monsters' own HP
 #endif
             Host.Log = l => Kit.Info("[snesev] " + l);
@@ -692,7 +692,7 @@ namespace PrKit.Events
                         // no content: the package's first item event
                         return Package == null || Package.ItemEvents.Count == 0 ? "useitem: the package has no item event"
                             : ItemEvents.UseLikeMenu(Package.ItemEvents.Keys.Min());
-#if FF4_BUILD || FF5_BUILD
+#if PRKIT_PORTS
                     case "walk":
                         return SnesEventWalker.Command(a);
                     case "play":
