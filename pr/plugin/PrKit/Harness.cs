@@ -1907,11 +1907,24 @@ namespace PrKit
         {
             var p = u?.BattleUnitDataInfo?.Parameter;
             if (p == null) return false;
+#if FF4_BUILD
+            // Several rows share a type (e.g. the four durations of Stop). Cure the actual
+            // row on the fighter. Removal mutates CurrentConditionList, so snapshot it first.
+            bool changed = false;
+            if (p.CurrentConditionList != null)
+                foreach (var c in p.CurrentConditionList.ToArray())
+                    if (c != null && (c.GameOverTarget != 0 || Disabling.Contains((Last.Defaine.ConditionType)c.ConditionType)))
+                    {
+                        cc.InterruptRemoveCondition(u, c.Id);
+                        changed = true;
+                    }
+#else
             HashSet<Last.Defaine.ConditionType> has = new HashSet<Last.Defaine.ConditionType>(), fallen = new HashSet<Last.Defaine.ConditionType>();
             if (p.CurrentConditionList != null) foreach (var c in p.CurrentConditionList) if (c != null)
                     { has.Add((Last.Defaine.ConditionType)c.ConditionType); if (c.GameOverTarget != 0) fallen.Add((Last.Defaine.ConditionType)c.ConditionType); }
             bool changed = false;
             foreach (var t in Disabling.Union(fallen)) if (has.Contains(t)) { cc.InterruptRemoveCondition(u, t); changed = true; }
+#endif
             if (p.CurrentHP < p.ConfirmedMaxHp()) { p.CurrentHP = p.ConfirmedMaxHp(); changed = true; }
             return changed;
         }
