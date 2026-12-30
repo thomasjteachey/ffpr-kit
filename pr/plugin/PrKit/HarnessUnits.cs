@@ -28,6 +28,14 @@ namespace PrKit
     public static class HarnessUnits
     {
         static bool registered;
+#if FF4_BUILD
+        const string Actor = "<unit|menu>";
+        const string MenuHelp = " (menu: confirm the current actor's turn)";
+#else
+        const string Actor = "<unit>";
+        const string MenuHelp = "";
+#endif
+        const string ActUsage = "act " + Actor + " <command> <ability|0|item:CONTENT> <unit|allp|alle> [turn] [while-active] [confirm|normal|chosen] [left]";
         // how every enemy left dies when the party cannot finish them
 #if FF6_BUILD
         internal static Func<string> KillAll;       // the AI host's own (Ff6/HarnessBattle sets it)
@@ -42,7 +50,7 @@ namespace PrKit
             Harness.Register("units", _ => Units(), "units: every fighter in the battle (p0.. party, e0.. monsters): HP, MP, conditions");
             Harness.Register("unithp", UnitHp, "unithp <unit> <hp> [mp]: set a fighter's HP (and MP); units p0.. / e0..");
             Harness.Register("cond", Cond, "cond <unit> +<ConditionType>|-<ConditionType>: add or remove a condition (name or number)");
-            Harness.Register("act", Act, "act <unit> <command> <ability|0|item:CONTENT> <unit|allp|alle> [turn] [while-active] [confirm|normal|chosen] [left]: queue an act (left: a Fight's strike with the left hand)");
+            Harness.Register("act", Act, ActUsage + ": queue an act (left: a Fight's strike with the left hand)" + MenuHelp);
             Harness.Register("equip", Equip, "equip <party 0-4|cN> <content id> [equip slot 1-6, default 5 (relic 1)]: give the item if needed and equip it (memory only)");
             Harness.Register("finishfight", FinishFight, "finishfight [hp]: a battle test's end: every enemy left at <hp> (1) and the party fit to finish them (KO and the statuses that stop a member acting removed, HP full)");
         }
@@ -252,11 +260,22 @@ namespace PrKit
 
         static string Act(string[] a)
         {
-            const string usage = "error: act <unit> <command> <ability|0|item:CONTENT> <unit|allp|alle> [turn] [while-active] [confirm|normal|chosen] [left]";
+            const string usage = "error: " + ActUsage;
             if (a.Length < 4 || !int.TryParse(a[1], out int command)) return usage;
             bool useItem = a[2].StartsWith("item:", StringComparison.OrdinalIgnoreCase);
             if (!int.TryParse(a[2].AsSpan(useItem ? 5 : 0), out int selection)) return usage;
+            var menu = Last.UI.BattleUIManager.Instance;
+            bool confirm = a.Skip(4).Contains("confirm");
+#if FF4_BUILD
+            bool current = a[0] == "menu";
+            if (current && !confirm) return "error: menu requires confirm";
+            BattleUnitData who = current ? menu?.GetSelectedTarget() : Unit(a[0]);
+            var window = current ? menu?.controller?.TryCast<Last.UI.KeyInput.BattleMenuController>() : null;
+            if (current && (who == null || window == null || window.IsPause || window.IsSpecialHelpPause || window.IsAuto))
+                return "act: waiting for the next command menu";
+#else
             var who = Unit(a[0]);
+#endif
             var targets = a[3] == "allp" ? Players() : a[3] == "alle" ? Enemies() : new List<BattleUnitData> { Unit(a[3]) };
             if (a.Skip(4).Contains("while-active") &&
                 (who?.BattleUnitDataInfo?.Parameter?.CurrentHP is not > 0 ||
@@ -270,8 +289,6 @@ namespace PrKit
             var arr = new Il2CppReferenceArray<BattleUnitData>(targets.Count);
             for (int i = 0; i < targets.Count; i++) arr[i] = targets[i];
             bool party = who.TryCast<BattlePlayerData>() != null;
-            var menu = Last.UI.BattleUIManager.Instance;
-            bool confirm = a.Skip(4).Contains("confirm");
             if (confirm && (!party || menu?.GetSelectedTarget()?.Pointer != who.Pointer))
                 return "error: confirm requires the actor's battle command menu";
             bool foes = party != (targets[0].TryCast<BattlePlayerData>() != null);
@@ -339,7 +356,13 @@ namespace PrKit
             {
                 var selected = new Il2CppSystem.Collections.Generic.List<BattleActData>();
                 selected.Add(act);
+#if FF4_BUILD
+                // As in SnesAuto, finish the command window so the next actor can choose.
+                if (window != null) window._CommandSelectingInit_b__73_0(selected);
+                else menu.OnCommandSelected(selected);
+#else
                 menu.OnCommandSelected(selected);
+#endif
             }
             else if (chosen) new BattlePlayController().ActDecisionDelegate(act);   // the controller has no state of its own
             else bm.BattleActExection.SetBattleActData(act);
