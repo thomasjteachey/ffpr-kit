@@ -6,7 +6,7 @@
                                                              ... and go on by itself: drafts the lines of the next leg
     python tools/duet_run.py CONFIG play --zip ZIP [--dll DLL] [--machine laptop+LANE] [--from LEG] [--to LEG] [--dry]
                                              [--no-pictures]   (... without screenshots: faster, and on the Deck's test copy too)
-                                             [--beside ZIP]    (... with another mod's plugins, as players run it: Extra Options)
+                                             [--beside ZIP]    (... with another mod's plugins, as players run it)
                                              [--fresh]         (... through the New Game's opening again)
                                                              play it on the port, on a test machine, and compare
     python tools/duet_run.py CONFIG compare [--log LOG ...]  compare again (the last run, or these logs)
@@ -88,8 +88,14 @@ class Duet:
         logs = port.play(doc, self.work, self.workshop, a.machine, zip_path)
         if first is None and not begun and port.began(self.work, logs):
             port.keep_opening(self.work, key)
-        with open(os.path.join(self.work, "port", "last.json"), "w", encoding="utf-8") as f:
-            json.dump({"zip": zip_path, "logs": logs}, f)
+        # (a run of some legs joins the runs before it, so the report stays whole: a stop counts as its last run played it)
+        path = os.path.join(self.work, "port", "last.json")
+        before = []
+        if first and os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                before = [log for log in json.load(f)["logs"] if os.path.exists(log)]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"zip": zip_path, "logs": before + logs}, f)
         return logs
 
     def rules(self):
@@ -198,6 +204,8 @@ def main(argv=None):
     finally:
         s.close()
     print("\n".join(["", *way]))
+    for (room, target), why in s.failed.items():
+        print(f"not tried: {target} of room {room}: {why}")
     return 0
 
 

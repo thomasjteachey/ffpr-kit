@@ -18,10 +18,10 @@ def _start(make):
     _game.snes.run(5)
 
 
-def offers(game, state):
+def offers(game, state, everything=False):
     game.snes.restore(state)
     game.frames(2)
-    return game.offers()
+    return game.offers(everything)
 
 
 def loose(game):
@@ -62,39 +62,44 @@ class Scout:
 
     def explore(self, state, standing, offered, until=None, budget=600, avoid=(), log=print):
         """Best first from `state`: the most story behind it, then the fewest stops. until(standing): it is there.
-        -> the lines of the way that got furthest, its state."""
+        -> the lines of the way that got furthest, its state. self.failed: {(room, target): why} of what couldn't be tried."""
+        self.failed = {}
         tick, began = itertools.count(), time.time()
-        seen, best = {standing.key}, (standing, [], state)
-        queue = [(-standing.score, 0, next(tick), standing, [], state, offered)]
+        # (a story sets bits and takes them back: each such change on the way is a step of it, once)
+        seen, best = {standing.key}, (0, [], state)
+        queue = [(0, 0, next(tick), standing, frozenset(), [], state, offered)]
         while queue and time.time() - began < budget:
-            _, _, _, at, way, here, targets = heapq.heappop(queue)
+            _, _, _, at, moved, way, here, targets = heapq.heappop(queue)
             for target, answers, rec, after, then, more in self.look(here, [t for t in targets if t not in avoid]):
+                if then is None:
+                    self.failed[at.key[0], target] = rec.get("why")
                 if then is None or then.key in seen:
                     continue
                 seen.add(then.key)
                 line = target + (" loose" if "switch" in targets and target[0] == "e" else "") + (f" answer {' '.join(map(str, answers))}" if answers else "")
-                now = [*way, line]
-                if then.score > best[0].score:
-                    best = (then, now, after)
-                    log(f"[{time.time() - began:.0f} s] {len(now)} stops, story {then.score}: {line}: {tape.tell(rec)}")
+                now, story = [*way, line], moved | {(b, b in then.bits) for b in then.bits ^ at.bits if b in then.bits or b not in then.fleeting}
+                if len(story) > best[0]:
+                    best = (len(story), now, after)
+                    log(f"[{time.time() - began:.0f} s] {len(now)} stops, {len(story)} story bits changed: {line}: {tape.tell(rec)}")
                 if until and until(then):
                     return now, after
-                heapq.heappush(queue, (-then.score, len(now), next(tick), then, now, after, more))
+                heapq.heappush(queue, (-len(story), len(now), next(tick), then, story, now, after, more))
         return best[1], best[2]
 
 
 class Standing:
-    """Where the story stands: a key (the same place in the same story is not gone on from twice) and how far it is."""
+    """Where the story stands: a key (the same place in the same story is not gone on from twice) and the story's bits. fleeting:
+    those a room forgets, whose going is no step of the story."""
 
-    def __init__(self, key, score):
-        self.key, self.score = key, score
+    def __init__(self, key, bits, fleeting=()):
+        self.key, self.bits, self.fleeting = key, frozenset(bits), frozenset(fleeting)
 
 
 def run(make, state, limit=None, out=print):
     """Print what each thing on offer does."""
     g = make()
     g.snes.run(5)
-    targets = offers(g, state)
+    targets = offers(g, state, True)
     s = Scout(make, min(os.cpu_count() // 2, 6))
     try:
         for target, answers, rec, _, _, _ in s.look(state, targets):

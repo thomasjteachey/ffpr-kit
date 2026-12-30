@@ -201,6 +201,20 @@ namespace PrKit
             return saveHooks;
         }
 
+        // A run that writes its own saves beside a plugin with an older copy of the kit, whose block can't tell: that copy's
+        // blocks of the slot saves come off. Only while the game's save folder is the run's sandbox.
+        internal static void LiftOtherBlocks()
+        {
+            if (!WritesSaves || Hooks.TypeByName("Last.Management.SaveSlotManager") is not { } slots) return;
+            foreach (var m in slots.GetMethods().Where(m => m.Name == "Save"))
+                foreach (var p in Harmony.GetPatchInfo(m)?.Prefixes.ToArray() ?? Array.Empty<Patch>())
+                    if (p.PatchMethod.DeclaringType is { } t && t.FullName == typeof(TestRun).FullName && t != typeof(TestRun))
+                    {
+                        new Harmony(p.owner).Unpatch(m, p.PatchMethod);
+                        Kit.Info($"[test] {t.Assembly.GetName().Name}'s block of the slot saves lifted: this run writes into its sandbox");
+                    }
+        }
+
         static bool TryPatch(Harmony h, MethodInfo m, string prefix)
         {
             try

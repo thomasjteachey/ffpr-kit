@@ -6,6 +6,7 @@ import os
 import re
 import zipfile
 
+import battle_text
 import ff6snes as S
 import idmap as M
 import prdata as P
@@ -35,7 +36,7 @@ class Ids:
         self.names = {int(r["id"]): r["map_name"] for r in P.Table("map")}
         self.captions = snes_dialog.captions(self.rom)
         self.lines = {}
-        rom = S.Rom(rom_path)
+        self.rows = rom = S.Rom(rom_path)
         self.people = {who(c.id): c.name for c in S.characters(rom) if c.name.strip("?")}
         self.monsters = {str(M.monster(e.id)): f"{e.name} {e.id}" for e in reversed(S.enemies(rom))}
         self.gear = {M.item_content(i) for i in range(255) if M.item(i)} | {M.esper_content(e) for e in range(27)}
@@ -103,7 +104,8 @@ class Ids:
         out = {"gil": state["gil"], "chests opened": len(state["chests"]), "party": sorted(state["party"])}
         # (the remaster's bag holds what is worn too, and its bare hands)
         worn = collections.Counter(g for c in state["characters"].values() for _, g in c["gear"])
-        out.update({f"item {i}": n - worn[i] for i, n in state["items"] if i in self.gear})
+        # (who left for good took it along: his gear is still on his row, and in no bag)
+        out.update({f"item {i}": max(n - worn[i], 0) for i, n in state["items"] if i in self.gear})
         on = set(state["flags"])
         for flag in self.flags.values():
             out[f"flag {flag}"] = flag in on
@@ -134,14 +136,25 @@ class Ids:
 
     # --- what is said -----------------------------------------------------------------------------------------------
     def said(self, index):
-        """The SNES line, as plain words."""
-        return words(self.captions.get(index, ""))
+        """The SNES line, as plain words. index: a caption's number, or ("scene" or "monster", number) of what is said in a
+        battle."""
+        if isinstance(index, int):
+            return words(self.captions.get(index, ""))
+        kind, n = index
+        if kind == "scene":
+            return words(battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n"))
+        return words("\n".join(battle_text.lines(self.rows, n, {})))
+
+    @staticmethod
+    def unlogged(kind, words):
+        """Whether the port says a line without a word of it in its log: a monster's, a chest's."""
+        return kind == "monster" or words[:1] == ["received"]
 
     def pr_said(self, key):
         pages = self.lines.get(key)
         if pages is None:
             pages = [P.messages().get(key, "")]
-        return words("\n".join(p or "" for p in pages))
+        return words(re.sub(r"\([A-Z]+\)", " ", "\n".join(p or "" for p in pages)))       # ("(TINA)": the ROM's have no name either)
 
     def name(self, what):
         """A fact's words with the names a reader knows."""

@@ -96,7 +96,7 @@ def tell(rec):
     ch = rec["change"]
     out = [f"map {rec['from'][0]} -> {rec['at'][0]}" if rec["from"][0] != rec["at"][0] else f"at {rec['at'][1]},{rec['at'][2]}"]
     out += [f"battle {x[1]}" for x in rec["log"] if x[0] == "battle"]
-    texts = sum(1 for x in rec["log"] if x[0] == "text")
+    texts = sum(1 for x in rec["log"] if x[0] in ("text", "speech"))
     out += [f"{texts} lines"] if texts else []
     for k, v in ch.items():
         if k == "characters":

@@ -73,9 +73,12 @@ class Ids:
         return n
 
     def said(self, n):
-        return n.split()
+        return (n if isinstance(n, str) else n[1]).split()
 
     pr_said = said
+
+    def unlogged(self, kind, line):
+        return kind == "monster"
 
     def name(self, what):
         return what
@@ -111,6 +114,14 @@ class Compare(unittest.TestCase):
         found = self.run_it(mine, [seen([2, 1, 1], {**s, "map": 1}, [(8, "Lose")], ["go away now"], ["song 4"])])[0]
         for word in ("another room", "battles differ", "ended Lose", "never says: stay", "only the port says: go", "another song"):
             self.assertTrue(any(word in x for x in found), (word, found))
+
+    def test_what_is_said_in_a_battle(self):
+        s = {"map": 1, "cell": [1, 1]}
+        scene = [stop([1, 1, 1], s, [("speech", "scene", "don t attack the shell")])]
+        self.assertEqual(self.run_it(scene, [seen([1, 1, 1], s, messages=["don t attack the shell"])]), [[]])
+        self.assertIn("never says", self.run_it(scene, [seen([1, 1, 1], s)])[0][0])
+        # the port's log doesn't have what a monster says: told, not counted
+        self.assertEqual(self.run_it([stop([1, 1, 1], s, [("speech", "monster", "i m hungry")])], [seen([1, 1, 1], s)]), [[]])
 
     def test_a_room_drawn_two_cells_wider(self):
         s = {}

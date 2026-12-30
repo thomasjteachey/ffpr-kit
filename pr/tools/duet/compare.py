@@ -48,6 +48,7 @@ def happened(ids, stop, snes, pr, loose=False):
     add = lambda *a, **k: out.append(Difference(stop, *a, **k))  # noqa: E731
     if pr["how"] == "failed":
         add("the stop can't be played on the port: " + pr["lines"][0])
+        return out                                              # (what it would have done is no news)
     after = pr.get("after")
     if after:
         room, off = ids.same_place(snes["at"], after["map"], after["cell"])
@@ -64,13 +65,14 @@ def happened(ids, stop, snes, pr, loose=False):
     for f in fights:
         if f["over"] and f["end"] != "Win":
             add(f"battle {f['party']} ended {f['end']}")
-    said = [ids.said(x[1]) for x in snes["log"] if x[0] == "text"]
+    said = [ids.said(x[1] if x[0] == "text" else tuple(x[1:])) for x in snes["log"] if x[0] in ("text", "speech")]
+    unlogged = [line for line, x in zip(said, (x for x in snes["log"] if x[0] in ("text", "speech"))) if ids.unlogged(x[1], line)]
     heard = [ids.pr_said(k) for k in pr.get("messages") or []]
     for mine, other, who in ((said, heard, "the port never says"), (heard, said, "only the port says")):
         whole = " " + " ".join(w for line in other for w in line) + " "
         for line in mine:
             if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < 0.9:
-                add(f"{who}: {' '.join(line)[:140]}")
+                add(f"{who}: {' '.join(line)[:140]}", grave=line not in unlogged)
     song = next((x[1] for x in reversed(snes["log"]) if x[0] == "song"), None)
     if song is not None and ids.song(song):
         plays = next((x.split()[1] for x in pr["lines"] if x.startswith("song ")), None)
@@ -95,7 +97,7 @@ def overlap(line, others):
 
 def run(ids, route, tapes, seen, accepted=()):
     """-> [(stop, record on tape, record of the port, [Difference])] of every stop both games played."""
-    out, old, begun = [], {}, False
+    out, old, begun, shut = [], {}, False, [set(), set()]
     for leg in route.legs:
         tape = tapes.get(leg.id)
         if tape is None:
@@ -106,12 +108,14 @@ def run(ids, route, tapes, seen, accepted=()):
                 continue
             found = happened(ids, stop.id, snes, pr, "loose" in stop.options)
             if not begun and pr.get("before"):
-                # (how the two games start: told once, before the first stop; a chest's bit is the SNES game's own there)
+                # (how the two games start: told once, before the first stop)
                 begun, was = True, tape["start"] if stop is leg.stops[0] else None
-                old = state(ids, was, pr["before"]) if was else {}
-                found = [Difference(stop.id, "at the start: " + ids.name(k), *v) for k, v in old.items() if k != "chests opened"] + found
-            if pr.get("after"):
-                now = state(ids, snes["state"], pr["after"])
+                old = {k: v for k, v in state(ids, was, pr["before"]).items() if k != "chests opened"} if was else {}
+                shut = [set(s.get("chests", ())) for s in (was or snes["state"], pr["before"])]
+                found = [Difference(stop.id, "at the start: " + ids.name(k), *v) for k, v in old.items()] + found
+            if pr.get("after") and pr["how"] != "failed":
+                # (a chest counts from where the two began: each game has bits of its own among them)
+                now = state(ids, *({**s, "chests": sorted(set(s.get("chests", ())) - b)} for s, b in zip((snes["state"], pr["after"]), shut)))
                 for k, pair in now.items():
                     if k not in old or size(old[k]) != size(pair):
                         found.append(Difference(stop.id, ids.name(k), *pair))

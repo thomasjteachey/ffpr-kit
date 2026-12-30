@@ -127,7 +127,7 @@ namespace PrKit.Events
             }
             if (side != null && !Sides.Any(s => s.Word == side)) return "error: play: side=above|below|left|right";
             if (follow && (entities.Length == 0 || stand != null)) return "error: play: follow needs an entity and no fixed stand";
-            lines.Clear(); scripts.Clear(); stands.Clear();
+            lines.Clear(); scripts.Clear(); stands.Clear(); tried.Clear(); at = default;
             fights = 0; inFight = failed = false; result = "";
             On = true;
             Harness.SkipMessages = true;
@@ -187,15 +187,16 @@ namespace PrKit.Events
 
         // the steps from one cell to another over the room's floors and stairs, by the game's own search (a tap on the
         // field walks by it); -1: no way it knows
-        static int Way(FieldController fc, (int X, int Y) from, (int X, int Y) to)
+        // overTo: the floor the last cell is on, where a stair or a bridge leads onto another than the party's
+        static int Way(FieldController fc, (int X, int Y) from, (int X, int Y) to, float? overTo = null)
         {
-            if (from == to) return 0;
+            if (from == to && overTo == null) return 0;
             var o = SnesEventRunner.Origin(fc);
             var field = fc.Cast<Last.Map.IMapAccessor>();
             float z = MapRouteSearcher.EntityWorldPositionToCellPosition(field, fc.player).z;
             try
             {
-                var way = MapRouteSearcher.Search(field, new Vector3(from.X - o.X, from.Y - o.Y, z), new Vector3(to.X - o.X, to.Y - o.Y, z), true);
+                var way = MapRouteSearcher.Search(field, new Vector3(from.X - o.X, from.Y - o.Y, z), new Vector3(to.X - o.X, to.Y - o.Y, overTo ?? z), true);
                 return way == null || way.Count == 0 ? -1 : way.Count;
             }
             catch (Exception) { return -1; }        // (a world map, or a cell off the room's edge: its search throws)
@@ -238,19 +239,48 @@ namespace PrKit.Events
             if (step && able.Count == 0 && stand == null)      // (its cell's edges say no: the key is tried all the same)
                 foreach (var s in Sides.Where(s => side == null || side == s.Word))
                     if (SnesEventRunner.Walkable(fc, fc.player, to.X + s.X, to.Y + s.Y)) able.Add((to.X + s.X, to.Y + s.Y, s.Key, Way(fc, from, (to.X + s.X, to.Y + s.Y))));
+            floor = null;
+            if (step && stand == null && !able.Any(c => c.Way >= 0) && Over(fc, from, to) is { Count: > 0 } over) able = over;
             if (follow) able.RemoveAll(c => c.Way < 0);    // each pursuit must start within walking distance
             foreach (var c in able.OrderBy(c => c.Way < 0).ThenBy(c => c.Way)) stands.Enqueue((c.X, c.Y, c.Key));
             int best = able.Where(c => c.Way >= 0).Select(c => c.Way).DefaultIfEmpty(-1).Min();
             lines.Add(best >= 0 ? $"way {best}" : "way none");
         }
 
+        // The places beside a cell on the room's other floors, the first floor the party can walk to (a bridge it goes over,
+        // a path under one): their floor is `floor`, and the party is on its own again.
+        static LayerSetting.Layers? floor;
+        static readonly List<string> tried = new List<string>();    // each place the stop was tried from, and where the party got
+        static List<(int X, int Y, string Key, int Way)> Over(FieldController fc, (int X, int Y) from, (int X, int Y) to)
+        {
+            var mine = SnesEventRunner.Floor(fc.player);
+            var field = fc.Cast<Last.Map.IMapAccessor>();
+            var able = new List<(int X, int Y, string Key, int Way)>();
+            foreach (var other in new[] { LayerSetting.Layers.GroundLayer, LayerSetting.Layers.UpperLayer, LayerSetting.Layers.BottomLayer })
+            {
+                if (other == mine || !SnesEventRunner.ToFloor(fc, other)) continue;
+                float z = MapRouteSearcher.EntityWorldPositionToCellPosition(field, fc.player).z;
+                var there = Sides.Where(s => (side == null || side == s.Word) && SnesEventRunner.OneStep(fc, (to.X + s.X, to.Y + s.Y), to)).ToArray();
+                SnesEventRunner.ToFloor(fc, mine);
+                foreach (var s in there)
+                    if (Way(fc, from, (to.X + s.X, to.Y + s.Y), z) is >= 0 and var way) able.Add((to.X + s.X, to.Y + s.Y, s.Key, way));
+                if (able.Count == 0) continue;
+                floor = other;
+                lines.Add($"over to {other}");
+                break;
+            }
+            return able;
+        }
+
         // the party on the next place of the plan. -> false: none is left
         static bool Next(FieldController fc, FieldEntity who)
         {
+            if (at.Key != null) tried.Add($"{at.Key} from {at.X},{at.Y} to {SnesEventRunner.PlayerCell()?.ToString() ?? "?"}");
             if (stands.Count == 0) return false;
             at = stands.Dequeue();
             if (SnesEventRunner.PlayerCell() != (at.X, at.Y)) SnesEventRunner.Place(fc, at.X, at.Y);
             if (who != null) SnesEventRunner.ToFloor(fc, SnesEventRunner.Floor(who));
+            else if (floor is { } on) SnesEventRunner.ToFloor(fc, on);
             routed = SnesEventRouter.Routed;
             tries = 0;
             return true;
@@ -315,7 +345,8 @@ namespace PrKit.Events
             }
             // a message, a choice or a window of a scene's: the player's action key. Only in a scene that has gone on for a
             // while: pressed as the party arrives somewhere, it would work what stands there (a ship's wheel under its feet)
-            inScene = busy != null && Harness.FieldState() == SubSceneManagerMainGame.State.Event ? inScene + 1 : 0;
+            // (a chest says what is in it in a state of the field's own)
+            inScene = busy != null && Harness.FieldState() is SubSceneManagerMainGame.State.Event or SubSceneManagerMainGame.State.Message ? inScene + 1 : 0;
             if (inScene > 90 && phase is Phase.Ready or Phase.Run && frames % 12 == 0 && !NamingWindow.IsOpen) Harness.HoldKey("action", 2);
             // a page over the whole screen (the controls' help that ends a New Game's opening) closes with Start
             noField = phase == Phase.Ready && busy == "no field map" ? noField + 1 : 0;
@@ -379,7 +410,7 @@ namespace PrKit.Events
                         if (there && quiet++ < 45) return;
                         if (there) { lines.Add("stepped, nothing answers"); Go(Phase.Run); return; }
                         if (Next(Field, null)) { Go(Phase.Step); return; }
-                        Fail($"no step onto {cell?.X},{cell?.Y} (stopped at {p?.X},{p?.Y})");
+                        Fail($"no step onto {cell?.X},{cell?.Y} (stopped at {p?.X},{p?.Y}: {string.Join(", ", tried)})");
                         return;
                     }
                 case Phase.Fly:
@@ -425,6 +456,7 @@ namespace PrKit.Events
             if (target == "switch") { walkers = Walkers(); Go(Phase.Switch); return; }
             var fc = Field;
             if (fc?.player == null) { Fail("not on the field"); return; }
+            if (Riding == 0 && SnesEventRunner.SettleFloor(fc) is { } settled) lines.Add(settled);
             if (target is "land" or "climb")
             {
                 if (ridingThen == 0) { Fail("on foot already"); return; }

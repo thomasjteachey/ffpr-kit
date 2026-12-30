@@ -94,7 +94,7 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
             m = re.match(r"until play done (\S+?)\\b", s)
             if m and shots:
                 stop = m.group(1).replace("\\", "")
-                steps.append(f"shot {shots}/{stop}.png 640")
+                steps.insert(-1, f"shot {shots}/{stop}.png 640")     # (before the check: a stop that failed has its picture too)
         if k == 0:
             steps += OWN + ([] if "load" in " ".join(steps) else [*OPENING, f"save {BEGUN}"])
         r["steps"] = steps

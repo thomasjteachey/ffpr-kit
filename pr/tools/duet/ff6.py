@@ -8,6 +8,7 @@ import functools
 import math
 import os
 import sys
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -16,7 +17,7 @@ import snes_maps as SM  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
-DRIVER = "ff6.5"                 # raise it when the driver plays a stop another way: every tape is made again
+DRIVER = "ff6.9"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867
@@ -24,9 +25,11 @@ OBJECT, STRIDE, FIRST_NPC = 0x0867, 0x29, 16
 UP, RIGHT, DOWN, LEFT = range(4)
 KEY = ("up", "right", "down", "left")
 STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))
-EDGE = (4, 1, 8, 2)             # tile property byte 2: the bit that lets one leave upwards, right, down, left
+EDGE = (8, 1, 4, 2)             # tile property byte 2: the bit that lets one leave upwards, right, down, left
 WALL, COUNTER = 0xF7, 7
-TRANSIENT = {*range(0x1A0, 0x1D0), *range(0x1F0, 0x200)}      # the engine's own: who is here, the way one looks, the vehicle, a scene's answers
+ROOM = {*range(0x1F0, 0x200)}                                 # what a scene remembers while the party is in the room (both guards have spoken)
+TRANSIENT = {*range(0x1A0, 0x1D0), *ROOM}                     # the engine's own too: who is here, the way one looks, the vehicle, a scene's answers
+STORY = {"battle", "battle_nogameover", "map", "map_fade", "esper_add", "item_add", "party_menu", "party_char", "party_set", "name_menu"}
 FIELD, WORLD, BATTLE, MENU = "field", "world", "battle", "menu"
 
 
@@ -36,7 +39,8 @@ class Ff6(Player):
         with open(rom_path, "rb") as f:
             self.rom = f.read()
         self.tables = tables
-        self._said = self._fight = self._song = None
+        self._said = self._fight = self._song = self._spoken = None
+        self.speech = self.speeches()
         self.fighting = 0
         self.loose = self.through = False       # whether somebody may walk into the party; whether people are no walls
         self.wanted = []                        # the parties for the party menus to come
@@ -150,6 +154,10 @@ class Ff6(Player):
                 self._fight = None
                 self.note("battle over")
         if mode == BATTLE:
+            now = s.rd16(0x88D7) | s.rd(0x88D9) << 16
+            if now != self._spoken and now in self.speech:
+                self.note("speech", *self.speech[now])
+            self._spoken = now
             self.fighting += 1
             if self.fighting == 240:
                 self.note("battle", s.rd16(0x3ED4), [s.rd16(0x3388 + 2 * k) for k in range(6)])
@@ -158,6 +166,18 @@ class Ff6(Player):
             if self._song is not None:
                 self.note("song", song)
             self._song = song
+
+    def speeches(self):
+        """{where a battle's line starts: ("scene" or "monster", its number)}: those of the battle events, those of the
+        monsters' own scripts. The battle keeps the line it writes in $88D7."""
+        import battle_text as B
+        out = {}
+        for kind, at in (("monster", B.table(types.SimpleNamespace(data=self.rom))), ("scene", B.SCENE_LINES)):
+            for n in reversed(range(256 if at else 0)):
+                line = at & 0xFF0000 | self.rom[at + 2 * n] | self.rom[at + 2 * n + 1] << 8
+                if self.rom[line]:
+                    out[line | 0xC00000] = (kind, n)
+        return out
 
     GAME_OVER = 0xCCE566                        # the event that runs when a battle is lost
 
@@ -275,6 +295,8 @@ class Ff6(Player):
         dx, dy = STEP[way]
         nx, ny = x + dx & self.snes.rd(0x86), y + dy & self.snes.rd(0x87)
         b = self.tile(nx, ny)[0]
+        if way == UP and b == WALL and a & 0x20:                                # (a shut door: it opens as the party comes up to it)
+            return nx, ny, z
         if not a2 & 15 & EDGE[way] or b & 7 == 7:
             return None
         if a & 4:
@@ -391,9 +413,10 @@ class Ff6(Player):
         for _ in range(patience):
             self.quiet()
             self.frame(KEY[way])
-            if self.cell() != at:
+            why = self.busy()
+            if why == "a step" or self.cell() != at:               # (held any longer, a quick party takes the next cell too)
                 break
-            if self.busy() not in (None, "a step"):
+            if why:
                 return False
         else:
             return False
@@ -411,8 +434,28 @@ class Ff6(Player):
     # --- for the scout ----------------------------------------------------------------------------------------------
     STORY = 0x300                       # event bits from here on only show and hide people
 
-    def offers(self):
-        """The targets within reach: a cell of each exit and event, the people, the chests not opened yet."""
+    @functools.cached_property
+    def program(self):
+        import snes_events as E
+        return E.Program(E.Rom(self.rom_path, E.US_DIALECT, data=self.rom)).walk_all()
+
+    def promising(self, event):
+        """Whether a script has something left to do for the story: a bit to change, a battle, another room, a gift, somebody
+        who joins. The rest is talk."""
+        import event_translate as T
+        held = self.bits(0x1E80, 0xDC)
+        for i in T.scene(self.program, (event & 0x3FFFFF) - 0x0A0000):
+            if i.name in ("bit_set", "bit_clear"):
+                bit = i.args["bit"][0]
+                if bit not in TRANSIENT - ROOM and (bit in held) != (i.name == "bit_set"):
+                    return True
+            elif i.name in STORY:
+                return True
+        return False
+
+    def offers(self, everything=False):
+        """The targets within reach: a cell of each exit and event, the people. everything: those who only talk and the
+        chests not opened yet too."""
         out = []
         if self.busy():
             return out
@@ -432,17 +475,19 @@ class Ff6(Player):
                 seen.add(what)
                 out.append(f"c{c[0]},{c[1]}")
         here = {n: self.object(n) for n in range(len(p["npcs"]))}
-        out += [f"e{n}" for n, c in here.items() if c and near & set(self.beside(c))]
+        out += [f"e{n}" for n, c in here.items() if c and near & set(self.beside(c)) and (everything or self.promising(p["npcs"][n]["event"]))]
+        if not everything:
+            return out
         taken = self.bits(0x1E40, 0x40)
         out += [f"a{c['x']},{c['y']}" for c in p["chests"] if c["bit"] not in taken and near & set(self.beside((c["x"], c["y"])))]
         return out
 
     def standing(self):
         """The room, the story's bits and which part of the room it is."""
-        flags = self.bits(0x1E80, 0x60) - TRANSIENT
+        flags = self.bits(0x1E80, 0x60) - (TRANSIENT - ROOM)
         wires = self.tripwires()
         part = min(self.reach(wires)) if self.mode() == FIELD else 0
-        return Standing((self.map(), part, frozenset(flags), tuple(self.party())), len(flags) * 10 + 5 * len(self.party()))
+        return Standing((self.map(), part, frozenset(flags), tuple(self.party())), flags, ROOM)
 
     # --- a stop -----------------------------------------------------------------------------------------------------
     def object(self, n):

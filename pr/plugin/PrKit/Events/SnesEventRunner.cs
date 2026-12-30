@@ -268,10 +268,26 @@ namespace PrKit.Events
             if (Floor(fc.player) == floor) return false;
             var at = fc.player.transform.position;
             fc.player.transform.position = new UnityEngine.Vector3(at.x, at.y, MapUtility.GetOnLayerZOrderByLayer(floor));
+            OnLayer(fc, floor);
+            return true;
+        }
+
+        static void OnLayer(Last.Map.FieldController fc, LayerSetting.Layers floor)
+        {
             int was = fc.player.gameObject.layer;
             foreach (var part in fc.player.GetComponentsInChildren<UnityEngine.Transform>(true))
                 if (part.gameObject.layer == was) part.gameObject.layer = (int)floor;
-            return true;
+        }
+
+        // A door behind a floor the party was taken to gives the party its height in the next room, not its layer: it would
+        // walk through every wall there, and set nothing off. -> what was put right, or null
+        internal static string SettleFloor(Last.Map.FieldController fc)
+        {
+            var floor = Floor(fc.player);
+            int was = fc.player.gameObject.layer;
+            if (was == (int)floor) return null;
+            OnLayer(fc, floor);
+            return $"layer {was} to {floor}";
         }
 
         // "floor": the party's, with the z and layer the game keeps it in, and those of the objects within two cells

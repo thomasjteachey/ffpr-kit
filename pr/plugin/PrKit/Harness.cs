@@ -940,6 +940,7 @@ namespace PrKit
             if (FieldBusy() is { } busy) return "error: " + busy;
             var mgr = SaveSlotManager.Instance();
             if (mgr == null) return "error: no save manager";
+            TestRun.LiftOtherBlocks();
             mgr.Save(slot, null, false);
             var sd = slot == 21 ? mgr.AutoSlot : slot == 22 ? mgr.SuspendedSlot : mgr.GetTargetSaveSlotData(slot);
             return $"saved slot {slot}: {sd?.TimeStamp} {sd?.CurrentArea}/{sd?.CurrentLocation}, map {ModSaves.MapId(sd)}";
