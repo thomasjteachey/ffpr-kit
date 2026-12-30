@@ -38,7 +38,7 @@ POINT, REGION, EVENT, DOOR, TO_LAYER, SPOT, PERSON, CHEST, OPENER, SAVE_POINT, E
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 16, 18
 NAMES = {POINT: "PointIn", REGION: "TileAnimRegion", DOOR: "GotoMap", TO_LAYER: "ToLayer", CHEST: "TreasureBox", OPENER: "OpenTrigger",
          SAVE_POINT: "SavePoint", ICON: "Icon"}
-GIDS = {POINT: 2021, DOOR: 2020, TO_LAYER: 2018, CHEST: 2047, OPENER: 2023, SAVE_POINT: 2026, ICON: 1993}     # (Tiled's pictures)
+GIDS = {POINT: 2021, EVENT: 2022, DOOR: 2020, TO_LAYER: 2018, CHEST: 2047, OPENER: 2023, SAVE_POINT: 2026, ICON: 1993}     # (Tiled's pictures)
 LAYER_NO = {"Bottom": 0, "Ground": 1, "Upper": 2}       # MapConstants.ChangeLayer
 DECOR = {REGION, OPENER, EFFECT, COUNTER}       # objects that belong to a tile of the room, whichever room it is
 OWN_PROPS = ("entity_id", "object_id", "link_object_id")

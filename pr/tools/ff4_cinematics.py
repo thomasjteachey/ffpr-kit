@@ -41,7 +41,7 @@ BITS = E.NPC_BIT + 512
 ON_MOON, SHIP, WRECK = BITS, BITS + 1, BITS + 2     # the whale is at the moon; a ship lies at Fabul; the Enterprise is down below
 # The story flags the worlds' load scripts ask for, each the remaster's own that nothing else of a port reads: {flag: event bit}
 DRILL, HOOK, LAVA, TANKS, TOWER, HOLE = 0x3D, 0x36, 0x39, 0x3E, 0x42, WD.STORY["agart"][0]
-FLAGS = {DRILL: 63, TANKS: 46, TOWER: 61, SHIP: 32, WRECK: 37}
+FLAGS = {DRILL: 63, TANKS: 46, TOWER: 61, SHIP: 32, WRECK: 37, ON_MOON: 108}
 
 # --- vehicles ----------------------------------------------------------------------------------------------------------
 # FE's vehicle on a world -> the remaster's transportation, as it is at first
@@ -370,7 +370,7 @@ class Scenes:
 
     # --- scripts and layers of the port's own ---
 
-    def script(self, rname, name, commands, puppet=None, keep=0):
+    def script(self, rname, name, commands, puppet=None, keep=0, row=False):
         """A script of ours in a room: its commands, then an Exit; puppet: [[label, [commands]]] blocks behind them; keep: the
         party's figure stays as the script left it."""
         doc = {"Mnemonics": [PS.label("Main"), *commands, op("Exit")], "SystemFlag": {"SkipInitialize": 0, "KeepPlayerPuppet": keep},
@@ -380,7 +380,7 @@ class Scenes:
             doc["Segments"].append({"Label": lb, "EntryPoint": len(doc["Mnemonics"]), "Count": len(body)})
             doc["Mnemonics"] += body
         PS._resolve(doc["Mnemonics"], 0)
-        self.mp.script(self.mp.room(rname), name, doc)
+        return self.mp.script(self.mp.room(rname), name, doc, row=row)
 
     def layer(self, rname, name, objects):
         """A layer of ours: objects [(object layer, Tiled object)], in the shape of one of the room's own."""
@@ -484,8 +484,49 @@ class Scenes:
         gets_on = lambda row: [op("ShowPlayer"), op("OnTheVehicle", (row,)), op("SysCall", s=[CALLS[row]])]     # noqa: E731
         self.script(GROUND, "sn_whale", [*gets_on(WHALE), fade])
         self.script(MOON, "sn_whale", [*gets_on(WHALE_MOON), fade])
-        self.script(MOON, "sn_whale_there", [*gets_on(WHALE_MOON), op("SysCall", s=["GPSの対象を魔導船(月面用)に"]), op("Wait", r=(1.05,)), fade])
+        self.script(MOON, "sn_whale_there", [*self.first_moon_arrival(), *gets_on(WHALE_MOON),
+                                             op("SysCall", s=["GPSの対象を魔導船(月面用)に"]), op("Wait", r=(1.05,)), fade])
         self.script(GROUND, "sn_whale_back", [*gets_on(WHALE), op("SysCall", s=["GPSの対象を魔導船に"]), op("Wait", r=(1.05,)), fade])
+
+        self.whale_exits()
+
+    def whale_exits(self):
+        """The cabin has no fixed parent. Its return doors lead to the parked
+        ship on the current world, even after loading a save inside it."""
+        scripts = self.rom.triggers_scripts()
+
+        def cabins(entry):
+            cases, _ = scripts[entry - E.TRIGGER_BASE]
+            return {m for _, event in cases for m, _, _ in self.mp.world.landings(event)}
+
+        for m in sorted(cabins(TAKE_OFF) & cabins(LANDING)):
+            backs = {cell for cell, _ in self.mp.world.backs(m)}
+            for _, name, dx, dy in self.mp.place.get(m, ()):
+                room = self.mp.room(name)
+                doors = [d for d in room.objects(MP.DOOR) if (d[3][0] - dx, d[3][1] - dy) in backs]
+                if not doors:
+                    continue
+                sid = self.script(name, "sn_whale_exit", [
+                    op("Branch", (FLAGS[ON_MOON], 1, "@moon"), ("ScenarioFlag1", "＝", "imm")),
+                    op("ChangeMap", (self.mp.ids[GROUND], 1), ("sc_ship_0007_1",)), op("Exit"),
+                    PS.label("moon"), op("ChangeMap", (self.mp.ids[MOON], 1), ("sc_ship_0008_1",))], row=True)
+                for layer, obj, props, at in doors:
+                    room.remove(obj)
+                    room.add(MP.EVENT, at, {"action_id": 2, "direction": 0, "entity_id": props["entity_id"],
+                                            "script_id": sid, "gimmick": False, "link_object_id": 0,
+                                            "ignore_route_link_object_id": -1}, layer=layer, name="WhaleExit")
+
+    def first_moon_arrival(self):
+        """The remaster first places the lunar copy of the Whale in a story scene
+        the port never runs. Give it its berth once, before OnTheVehicle can
+        read the unused slot. Later flights return to where the party parked."""
+        path, _ = self.script_file(P("sc_e_0072_8"))
+        place, = (c for c in PS.load_path(path)["Mnemonics"]
+                  if c["mnemonic"] == "SetVehicle" and c["operands"]["iValues"][0] == WHALE_MOON)
+        flag = int(self.mp.mm.table("transportation")[WHALE_MOON]["release_flag"])
+        group, bit = divmod(flag, 256)
+        return [op("Branch", (bit, 1, "@aboard"), (f"TreasureFlag{group + 1}", "＝", "imm")),
+                op("SetVehicle", place["operands"]["iValues"][:6]), PS.label("aboard")]
 
     def tunnels(self):
         """The ways through the hole at Agart: with any airship (the remaster has them for two), and the first time up through

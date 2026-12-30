@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PR = os.path.dirname(HERE)
@@ -29,6 +30,32 @@ OTHERS = {0x39, 0x3C, *E.SONG_SCENES}          # the endings, the reset (the par
 
 
 class Commands(unittest.TestCase):
+    def test_cabin_exits_follow_the_whale_and_leave_internal_doors(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "entity_default.json"), "w", encoding="utf-8") as f:
+                json.dump({"id": 1, "layers": []}, f)
+            room = MP.RoomFile("Map_1_2", 7, "map_1", folder)
+            for xy in [(2, 12), (12, 12), (7, 21)]:
+                room.add(MP.DOOR, xy, {"map_id": 100}, layer="BottomObject")
+            scenes = object.__new__(FC.Scenes)
+            scripts = {k - E.TRIGGER_BASE: ([([], k)], []) for k in (FC.TAKE_OFF, FC.LANDING)}
+            scenes.rom = SimpleNamespace(triggers_scripts=lambda: scripts)
+            world = SimpleNamespace(landings=lambda e: [(303, 3, 13)],
+                                    backs=lambda m: [((x, 13), (x, 13)) for x in (2, 12)])
+            scenes.mp = SimpleNamespace(world=world, place={303: [(7, room.name, 0, -1)]}, room=lambda n: room,
+                                        ids={FC.GROUND: 1, FC.MOON: 3},
+                                        script=lambda r, n, d, row: r.scripts.setdefault(n, d) and 501)
+            scenes.whale_exits()
+            self.assertEqual([cell for _, _, _, cell in room.objects(MP.DOOR)], [(7, 21)])
+            self.assertEqual({cell: p["script_id"] for _, _, p, cell in room.objects(MP.EVENT)},
+                             {(2, 12): 501, (12, 12): 501})
+            for _, obj, _, (_, y) in room.objects(MP.EVENT):
+                self.assertEqual((obj["gid"], obj["y"]), (2022, (y + 1) * MP.CELL))
+            ops = room.scripts["sn_whale_exit"]["Mnemonics"]
+            self.assertEqual(ops[1]["operands"]["iValues"][:3], [FC.FLAGS[FC.ON_MOON], 1, 4])
+            self.assertEqual([(c["operands"]["iValues"][0], c["operands"]["sValues"][0])
+                              for c in ops if c["mnemonic"] == "ChangeMap"], [(1, "sc_ship_0007_1"), (3, "sc_ship_0008_1")])
+
     def test_puppets(self):
         main, blocks = FC.puppets([(7, [FC.op("Hide")]), (-1001, [FC.op("Hide"), FC.op("Wait", r=(1,))])], "x", wait=False)
         self.assertEqual([(c["mnemonic"], c["operands"]["iValues"][:3]) for c in main],
@@ -215,6 +242,22 @@ class VanillaTest(unittest.TestCase):
         views = {s["script"]: s.get("view", 0) for s in scenes}
         for name, view in (("sn_whale_there", 1), ("sn_whale_back", 1), ("sn_whale", 1), ("sn_e_0001_6", 1), ("sn_ship_0003_1", 0)):
             self.assertEqual(views[name], view, name)
+
+    def test_first_lunar_flight_places_the_whale_before_boarding(self):
+        script = self.mp.room(FC.MOON).scripts["sn_whale_there"]["Mnemonics"]
+        kinds = [c["mnemonic"] for c in script]
+        place, = [i for i, kind in enumerate(kinds) if kind == "SetVehicle"]
+        board = kinds.index("OnTheVehicle")
+        self.assertLess(place, board)
+        self.assertEqual(script[place]["operands"]["iValues"][:6], [FC.WHALE_MOON, 3, 13, 51, 2, 3])
+        self.assertEqual(script[board]["operands"]["iValues"][0], FC.WHALE_MOON)
+        # A later flight must leave the saved parking position alone.
+        branch = script[kinds.index("Branch")]
+        self.assertLess(kinds.index("Branch"), place)
+        bit, value, target = branch["operands"]["iValues"][:3]
+        self.assertEqual(branch["operands"]["sValues"][:3], ["TreasureFlag4", "＝", "imm"])
+        self.assertEqual((bit, value), (142, 1))
+        self.assertTrue(place < target <= board)
 
     def test_the_way_there(self):
         """A warp to a world: the vehicle it names carries the party, or waits where an event has it get off."""
