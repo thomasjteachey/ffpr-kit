@@ -38,6 +38,18 @@ class Commands(unittest.TestCase):
         run = FC.inline(main, blocks, "@vanilla")
         self.assertEqual([c["mnemonic"] for c in run[3:6]], ["Jump", "Nop", "Hide"])
 
+    def test_effect_sounds_use_the_vm_script_local(self):
+        scenes = object.__new__(FC.Scenes)
+        scenes.sounds = {FC.EXPLODES: 109, FC.BURNS: 122}
+        self.assertEqual(scenes.sound(FC.EXPLODES)[0]["operands"]["iValues"][:3], [109, 1, 0])
+        for f, sound in ((0x06, 206), (0x07, 117), (0x08, 122)):
+            row = scenes.effect_row(f)
+            cmds = row["ops"] + [c for _, body in row["blocks"] for c in body]
+            plays = [c["operands"]["iValues"][:3] for c in cmds if c["mnemonic"] == "PlaySE"]
+            stops = [c["operands"]["iValues"][0] for c in cmds if c["mnemonic"] == "StopSE"]
+            self.assertEqual(plays, [[sound, 1, 0]])
+            self.assertEqual(stops, [0] if f == 0x07 else [])
+
     def test_who_is_nobody(self):
         part = FC.Part("sc_x", drop=(1019,))
         here = {41}

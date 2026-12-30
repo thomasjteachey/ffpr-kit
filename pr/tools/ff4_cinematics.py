@@ -863,7 +863,9 @@ class Scenes:
 
     def sound(self, n):
         se = self.sounds.get(n)
-        return [op("PlaySE", (se, 1, 2))] if isinstance(se, int) and se > 0 else []
+        # PrScriptBuilder declares only local 0. Writing a sound handle to another
+        # slot terminates the whole event script, including any party changes.
+        return [op("PlaySE", (se, 1))] if isinstance(se, int) and se > 0 else []
 
     def effect_row(self, f):
         on = lambda dx=0, dy=0: op("SetPos", (dx, dy, 3, 1, PARTY))            # noqa: E731
@@ -873,7 +875,7 @@ class Scenes:
         if f == 0x06:
             before, bodies = [op("PlaySE", (206, 1))], [(HEAL, [on(), once])]
         elif f == 0x07:
-            bodies = [(MIST, [on(), op("PlaySE", (117, 1, 1)), once, op("StopSE", (1,))])]
+            bodies = [(MIST, [on(), op("PlaySE", (117, 1)), once, op("StopSE", (0,))])]
         elif f == 0x02:
             bodies = [(BOMB, [on(), once]), (DANCE, [*wait(330), on(), always]), (PARTY, wait(380))]
         elif f == 0x08:
