@@ -798,8 +798,12 @@ class MapPort:
             mine = {r[0] for r in self.place[m]}
             found.sort(key=lambda f: not any(p.get("map_id") in mine for _l, _o, p, _c in f[0].objects(DOOR)))
         room, at = found[0]
-        if way.source is not None and any(c == at for _l, _o, _p, c in room.objects(OPENER)):
-            at = self.door_arrival(room, at, face)
+        if way.source is not None:
+            if any(c == at for _l, _o, _p, c in room.objects(OPENER)):
+                at = self.door_arrival(room, at, face)
+            elif not E.is_world(to):
+                people = {(a - x + at[0], b - y + at[1]) for _, _, a, b in self.world.rom.npcs().get(to, ())}
+                at, face = self.npc_door_arrival(room, at, face, people)
         at = self.stand(room, at)
         if way.source is not None:
             at = self.stair_arrival(room, at, {r[0] for r in self.place[m]})
@@ -812,6 +816,25 @@ class MapPort:
         room.add(POINT, at, {"direction": direction, "link_object_id": 0, "object_id": new, **titles})
         self.stats["arrival points added"] += 1
         return room.pid, new
+
+    @staticmethod
+    def npc_door_arrival(room, at, face, people):
+        """A door that fights the party can be back when the room reloads.
+        Use the room's own landing one step clear, facing away from the door."""
+        if at not in people:
+            return at, face
+        gates = {c for _l, _o, _p, c in room.objects(DOOR)}
+        if at not in gates:
+            return at, face
+        points = {(c, p.get("direction")) for _l, _o, p, c in room.objects(POINT)}
+        for d in dict.fromkeys((face, *FW.STEPS)):
+            dx, dy = FW.STEPS[d]
+            cell = (at[0] + dx, at[1] + dy)
+            if (cell, 1 << d) not in points or cell in gates or cell in people:
+                continue
+            if any(room.is_open(layer, at) and room.is_open(layer, cell) for layer in room.grids()):
+                return cell, d
+        return at, face
 
     @staticmethod
     def stair_arrival(room, at, source_ids):

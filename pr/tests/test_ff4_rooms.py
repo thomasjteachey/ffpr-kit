@@ -178,6 +178,26 @@ class RoomFileTest(unittest.TestCase):
 
 
 class DoorArrivalTest(unittest.TestCase):
+    def test_return_through_occupied_door(self):
+        door, landing = (14, 2), (14, 3)
+        floor = {door, landing}
+        doors = [(None, None, {}, door)]
+        points = [(None, None, {"direction": 1 << MP.FW.DOWN}, landing)]
+        room = types.SimpleNamespace(grids=lambda: ["Bottom"], objects=lambda kind: doors if kind == MP.DOOR else points,
+                                     is_open=lambda layer, at: at in floor)
+        arrival = MP.MapPort.npc_door_arrival
+        for face in (MP.FW.UP, MP.FW.DOWN):
+            self.assertEqual(arrival(room, door, face, {door}), (landing, MP.FW.DOWN))
+            self.assertEqual(arrival(room, door, face, set()), (door, face))
+            self.assertEqual(arrival(room, door, face, {door, landing}), (door, face))
+        floor.remove(landing)
+        self.assertEqual(arrival(room, door, MP.FW.DOWN, {door}), (door, MP.FW.DOWN))
+        floor.add(landing)
+        doors.append((None, None, {}, landing))
+        self.assertEqual(arrival(room, door, MP.FW.DOWN, {door}), (door, MP.FW.DOWN))
+        doors.clear()
+        self.assertEqual(arrival(room, door, MP.FW.DOWN, {door}), (door, MP.FW.DOWN))
+
     def test_return_behind_shifted_stairs(self):
         floors = {"Ground": {(10, y) for y in range(1, 6)}}
         doors = [(None, None, {"map_id": 98}, (10, 2))]
