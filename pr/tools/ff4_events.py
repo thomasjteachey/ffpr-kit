@@ -904,20 +904,26 @@ def line_play(text):
 
 def untie_layers(maps, owned, objects):
     """FF IV's scriptless ToLayer objects switch floors without starting an event.
-    Leave the floor change in place and let the step handler answer the SNES cell.
+    A neighboring save point can also move a scene's start by one step. Leave
+    both objects in place and let the step handler answer the original cell.
     """
     cells = {}
     for m in owned:
         for r in maps.get(str(m), {}).get("rooms", ()):
             if not any(t[0] == "tile" for t in r["triggers"]):
                 continue
-            layers, other = set(), set()
-            for _, kind, _, _, props in objects(r["name"]):
-                group = layers if kind == 4 and not props.get("script_id") else other
-                group.add(props.get("entity_id"))
-            only = layers - other - {None, 0}
+            layers, saves, other = set(), {}, set()
+            for _, kind, x, y, props in objects(r["name"]):
+                eid = props.get("entity_id")
+                if kind == 4 and not props.get("script_id"):
+                    layers.add(eid)
+                elif kind == 9 and not props.get("script_id"):
+                    saves.setdefault(eid, set()).add((x, y))
+                else:
+                    other.add(eid)
+            only = (layers | set(saves)) - other - {None, 0}
             for t in r["triggers"][:]:
-                if t[0] == "tile" and t[6] in only:
+                if t[0] == "tile" and t[6] in only and (t[6] not in saves or C.row_cell(r, t[1], t[2]) not in saves[t[6]]):
                     r["triggers"].remove(t)
                     cells.setdefault(m, set()).add((t[1], t[2]))
     return cells

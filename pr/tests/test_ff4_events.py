@@ -21,6 +21,29 @@ class LayerStepTest(unittest.TestCase):
         EV.FE.answer(maps, left, lambda m, r: (10, 10), lambda name: objs, None)
         self.assertEqual(room["steps"], [[3, 5, 100]])
 
+    def test_adjacent_save_point_does_not_move_the_start_of_a_scene(self):
+        # A scene can walk the party a fixed number of cells towards an NPC.
+        # Starting it one cell too far puts both on the same cell.
+        room = {"name": "tower", "dx": 7, "dy": 0,
+                "triggers": [["tile", 14, 20, 100, -1, -1, 35]]}
+        maps = {"7": {"rooms": [room], "tiles": [[14, 20, 100]]}}
+        objs = [("default", 9, 21, 19, {"entity_id": 35, "script_id": 0})]
+        self.assertEqual(EV.untie_layers(maps, {7}, lambda name: objs), {7: {(14, 20)}})
+        self.assertEqual(room["triggers"], [])
+        entries = {"100": {"cases": [[[], 12]]}}
+        left = EV.FE.unanswered(maps, {7}, entries, {}, lambda entry: set())
+        EV.FE.answer(maps, left, lambda m, r: (32, 32), lambda name: objs, None)
+        self.assertEqual(room["steps"], [[14, 20, 100]])
+
+    def test_keep_exact_or_scripted_save_points_and_shared_ids(self):
+        triggers = [["tile", i, 3, 100, -1, -1, i] for i in (1, 2, 3)]
+        objs = [("default", 9, i + 2, 4 if i == 1 else 5, {"entity_id": i, "script_id": int(i == 2)})
+                for i in (1, 2, 3)]
+        objs.append(("scene", 2, 5, 4, {"entity_id": 3}))
+        room = {"name": "room", "dx": 2, "dy": 1, "triggers": triggers.copy()}
+        self.assertEqual(EV.untie_layers({"7": {"rooms": [room]}}, {7}, lambda name: objs), {})
+        self.assertEqual(room["triggers"], triggers)
+
     def test_leave_scripts_and_unowned_rooms_alone(self):
         triggers = [["tile", i, 1, 100, -1, -1, i] for i in (1, 2, 3)]
         objs = [("default", 4, 0, 0, {"entity_id": i, "script_id": int(i == 1)}) for i in (1, 2, 3)]
