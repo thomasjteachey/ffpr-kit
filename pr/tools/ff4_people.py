@@ -160,7 +160,12 @@ def tile_animations(room):
                     p, at = MP.props(o), MP.cell_of(o)
                     if p.get("object_type") == REGION and at not in have:
                         have.add(at)
-                        room.add(REGION, at, {k: v for k, v in p.items() if k not in ("entity_id", "object_id")}, layer=lay["name"], name=o["name"])
+                        props = {k: v for k, v in p.items() if k not in ("entity_id", "object_id")}
+                        # A reversed story layer builds the bridge when that scene loads. In
+                        # the permanent layer it must start intact, then fall on the cue.
+                        if props.get("reverse"):
+                            props["reverse"] = False
+                        room.add(REGION, at, props, layer=lay["name"], name=o["name"])
                         n += 1
     return n
 

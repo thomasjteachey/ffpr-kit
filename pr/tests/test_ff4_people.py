@@ -186,7 +186,8 @@ class TilesThatMove(unittest.TestCase):
         """The tiles only a story layer moves are the room's own from then on, once a cell; its people stay behind."""
         def thing(kind, x, name):
             return {"id": x, "name": name, "x": 16 * x, "y": 32, "width": 16, "height": 16, "properties": [
-                {"name": "object_type", "type": "int", "value": kind}, {"name": "entity_id", "type": "int", "value": x}]}
+                {"name": "object_type", "type": "int", "value": kind}, {"name": "entity_id", "type": "int", "value": x},
+                {"name": "reverse", "type": "bool", "value": True}, {"name": "all_layers", "type": "bool", "value": True}]}
 
         class Room:
             new, added = False, []
@@ -195,7 +196,7 @@ class TilesThatMove(unittest.TestCase):
                 return [(None, None, {}, (3, 2))]            # (one the room has by itself)
 
             def add(self, kind, at, props, layer=None, name=None):
-                self.added.append((kind, at, layer, name, "entity_id" in props))
+                self.added.append((kind, at, layer, name, props))
         with tempfile.TemporaryDirectory() as d:
             for n in (1, 2):
                 with open(os.path.join(d, f"ev_e_{n:04}.json"), "w", encoding="utf-8") as f:
@@ -203,7 +204,8 @@ class TilesThatMove(unittest.TestCase):
             room = Room()
             room.source = d
             self.assertEqual(FP.tile_animations(room), 1)
-        self.assertEqual(room.added, [(FP.REGION, (4, 2), "Over", "b", False)])
+        self.assertEqual(room.added, [(FP.REGION, (4, 2), "Over", "b",
+                                      {"object_type": FP.REGION, "reverse": False, "all_layers": True})])
 
 
 if __name__ == "__main__":
