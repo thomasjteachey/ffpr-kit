@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using HarmonyLib;
 using Last.Battle;
 using Last.Defaine;
 
@@ -20,13 +21,22 @@ namespace PrKit.Ff4
         static BattleUnitData waiting;
         static HashSet<int> by = new HashSet<int>();
 
-        public static string Apply()
+        public static string Apply(Harmony h)
         {
             battles = SnesBattle.Rows("arrivals");
             if (battles.Count == 0) return "none";
             BattleLifecycle.FormationReady += Begin;
             BattleLifecycle.Exited += _ => waiting = null;
-            return $"{battles.Count} battles";
+            return $"{battles.Count} battles: " + new HookGroup(h, typeof(SnesArrivals), "FF IV late arrivals")
+                .Add(typeof(BattleProgressATBFF0), "ATBCalc", postfix: nameof(Wait_Postfix))
+                .Add(typeof(BattleProgressATBFF6), "ATBCalc", postfix: nameof(Wait_Postfix)).Apply();
+        }
+
+        // UpdateGaugeIncrease can still add time to a hidden unit on the no-update list.
+        // Keep just this member's gauge empty until the scripted entrance.
+        public static void Wait_Postfix(BattleUnitData battleUnitData, ref float __result)
+        {
+            if (waiting != null && battleUnitData?.Pointer == waiting.Pointer) __result = 0f;
         }
 
         static BattleProgressATB Gauges => BattlePlugManager.Instance()?.BattleProgress?.TryCast<BattleProgressATB>();
