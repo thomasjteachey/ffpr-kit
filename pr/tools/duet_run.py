@@ -5,6 +5,9 @@
     python tools/duet_run.py CONFIG explore [--at LEG] [--minutes N] [--bit HEX | --map N]
                                                              ... and go on by itself: drafts the lines of the next leg
     python tools/duet_run.py CONFIG play --zip ZIP [--dll DLL] [--machine laptop+LANE] [--from LEG] [--to LEG] [--dry]
+                                             [--no-pictures]   (... without screenshots: faster, and on the Deck's test copy too)
+                                             [--beside ZIP]    (... with another mod's plugins, as players run it: Extra Options)
+                                             [--fresh]         (... through the New Game's opening again)
                                                              play it on the port, on a test machine, and compare
     python tools/duet_run.py CONFIG compare [--log LOG ...]  compare again (the last run, or these logs)
     python tools/duet_run.py CONFIG mechanics --zip ZIP [--dll DLL] [--machine laptop+LANE] [--log LOG ...]
@@ -21,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 WORKSHOP = os.environ.get("FFPR_WORKSHOP", r"C:\Projects\Gamedev\ffpr\workshop")
 os.environ.setdefault("FF6PR_ROOT", os.path.join(WORKSHOP, "pr"))       # where the game's own tables are (prdata reads it as it loads)
-from duet import compare, port, scout, tape  # noqa: E402
+from duet import compare, page, port, scout, tape  # noqa: E402
 from duet.route import Route  # noqa: E402
 
 GAMES = {"ff6": "Ff6"}
@@ -71,13 +74,20 @@ class Duet:
             print("  no place: " + b)
         shots = os.path.join(self.work, "port", "shots")
         os.makedirs(shots, exist_ok=True)
-        doc = port.batch(f"duet-{self.doc['mod']}", route, self.doc["game"], self.doc["mod"], getattr(a, "from"), a.to or route.legs[-1].id,
-                         shots.replace("\\", "/"), a.turbo, self.doc.get("run"))
+        key, first = port.data_key(a.zip), getattr(a, "from")
+        first = None if first == route.legs[0].id else first
+        begun = first is None and not a.fresh and port.opening(self.work, key)
+        doc = port.batch(f"duet-{self.doc['mod']}", route, self.doc["game"], self.doc["mod"], first, a.to or route.legs[-1].id,
+                         None if a.no_pictures else shots.replace("\\", "/"), a.turbo, self.doc.get("run"), begun)
         if a.dry:
             print(json.dumps(doc, indent=1))
             return []
-        zip_path = port.package(a.zip, a.dll, os.path.join(self.work, "build.zip"))
+        zip_path = port.package(a.zip, a.dll, os.path.join(self.work, "build.zip"), a.beside)
+        if begun:
+            port.opening(self.work, key, os.path.join(self.work, "saves"))
         logs = port.play(doc, self.work, self.workshop, a.machine, zip_path)
+        if first is None and not begun and port.began(self.work, logs):
+            port.keep_opening(self.work, key)
         with open(os.path.join(self.work, "port", "last.json"), "w", encoding="utf-8") as f:
             json.dump({"zip": zip_path, "logs": logs}, f)
         return logs
@@ -91,7 +101,7 @@ class Duet:
         logs = a.log
         if not logs:
             doc = port.plain_batch(f"duet-{self.doc['mod']}-rules", rules.requests(ids), self.doc["game"], self.doc["mod"], self.doc.get("run"))
-            zip_path = port.package(a.zip, a.dll, os.path.join(self.work, "build.zip"))
+            zip_path = port.package(a.zip, a.dll, os.path.join(self.work, "build.zip"), a.beside)
             logs = port.play(doc, os.path.join(self.work, "rules"), self.workshop, a.machine, zip_path)
         lines, bad = rules.compare(ids, logs)
         return "\n".join([*lines, f"{bad} differences"]), bad
@@ -107,6 +117,8 @@ class Duet:
         said += f"\n{len(rows)} stops on both, {bad} differences"
         with open(os.path.join(self.work, "report.txt"), "w", encoding="utf-8", newline="\n") as f:
             f.write(said + "\n")
+        page.write(os.path.join(self.work, "report.html"), f"{self.doc['mod']}: SNES beside port", f"{len(rows)} stops on both, {bad} differences", rows,
+                   lambda s: os.path.join(tape.folder(self.work, s.leg), f"{s.id}.png"), lambda s: os.path.join(self.work, "port", "shots", f"{s.id}.png"))
         return said, bad
 
     def state(self, leg):
@@ -136,8 +148,9 @@ def main(argv=None):
     ap.add_argument("do", choices=("tape", "scout", "explore", "play", "compare", "mechanics"))
     ap.add_argument("--to"), ap.add_argument("--at"), ap.add_argument("--bit"), ap.add_argument("--map", type=int)
     ap.add_argument("--minutes", type=float, default=10), ap.add_argument("--jobs", type=int, default=6)
-    ap.add_argument("--zip"), ap.add_argument("--dll"), ap.add_argument("--machine", default="laptop"), ap.add_argument("--from")
+    ap.add_argument("--zip"), ap.add_argument("--dll"), ap.add_argument("--beside", nargs="*", default=()), ap.add_argument("--machine", default="laptop"), ap.add_argument("--from")
     ap.add_argument("--turbo", type=int, default=1), ap.add_argument("--dry", action="store_true"), ap.add_argument("--log", nargs="*")
+    ap.add_argument("--fresh", action="store_true"), ap.add_argument("--no-pictures", action="store_true")
     ap.add_argument("--workshop", default=WORKSHOP)
     a = ap.parse_args(argv)
     d = Duet(a.config, a.workshop)

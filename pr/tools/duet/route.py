@@ -7,8 +7,10 @@
     e3 answer 1                             talk to person 3 of the room, answer the second choice
     a20,14                                  the action key at a cell (a chest, a sign)
     ride | fly90,60 | land                  the airship
+    switch                                  the next of the parties a scene split the characters into
     free                                    only wait until the party is the player's again
     e5 party=0,4,5,6                        the party a party menu is to make (groups divided by /)
+    e2 loose                                enemies walk into the party on the way: fought, and not compared
     c5,6 port=c7,9                          where the port's cell isn't the one the room table gives
     c5,6 skip=port why the port has no such stop
     port do fights on                       a step of the port's batch language, there only
@@ -17,8 +19,8 @@ There is nothing to expect in it: what the SNES game does is what the port must 
 import hashlib
 import re
 
-TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$")
-OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+)$")
+TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$|switch$")
+OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|loose)$")
 
 
 class Stop:

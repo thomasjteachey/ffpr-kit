@@ -38,6 +38,7 @@ class Ff6(Player):
         self.tables = tables
         self._said = self._fight = self._song = None
         self.fighting = 0
+        self.loose = self.through = False       # whether somebody may walk into the party; whether people are no walls
         self.wanted = []                        # the parties for the party menus to come
 
     # --- which program runs -----------------------------------------------------------------------------------------
@@ -108,6 +109,11 @@ class Ff6(Player):
         now = s.rd(0x1A6D) & 7
         return [i for _, i in sorted((s.rd(0x1850 + i) >> 3 & 3, i) for i in range(16)
                                      if s.rd(0x1850 + i) & 7 == now and s.rd(0x1850 + i) & 0x40)]
+
+    def parties(self):
+        """The numbers of the parties the player can switch between."""
+        s = self.snes
+        return sorted({n for i in range(16) for n in (s.rd(0x1850 + i) & 7,) if n and s.rd(0x1850 + i) & 0x40}) if s.rd(0x1EB9) & 0x40 else []
 
     def character(self, i):
         s, p = self.snes, 0x1600 + 37 * i
@@ -281,7 +287,7 @@ class Ff6(Player):
             elif (a & 3 ^ 3) & b:
                 return None
         who = self.someone(nx, ny)
-        if who is not None and who * STRIDE != self.snes.rd16(0x0803) and not (b & 4 and z == 2):
+        if who is not None and not self.through and who * STRIDE != self.snes.rd16(0x0803) and not (b & 4 and z == 2):
             return None
         return nx, ny, (a & 3 if a & 7 < 3 else z)
 
@@ -347,9 +353,20 @@ class Ff6(Player):
     def walk(self, goals, avoid=frozenset(), what="", tries=40):
         """Walk to one of the cells for real. -> False when something else took the party on the way (it is busy)."""
         for _ in range(tries * 20):
+            if self.busy() not in (None, "a step"):                # (somebody walked into the party)
+                return False
             if self.cell() in goals:
                 return True
             way = self.path(goals, avoid)
+            if way is None and self.loose:                         # (through whoever stands there: up to him, and a word)
+                self.through = True
+                way = self.path(goals, avoid)
+                self.through = False
+                if way and not self.one(way[0], 12) and not self.busy():
+                    self.frames(4, "a")
+                    self.frames(12)
+                if way:
+                    continue
             if way is None:
                 tries -= 1
                 if tries <= 0:
@@ -399,6 +416,8 @@ class Ff6(Player):
         out = []
         if self.busy():
             return out
+        if len(self.parties()) > 1:
+            out.append("switch")
         p, wires = self.placed(self.map()), self.tripwires()
         if self.mode() == WORLD:
             for c in [tuple(e["tiles"][0]) for e in p["exits"]] + [(e["x"], e["y"]) for e in p["events"] if self.live(e["event"])]:
@@ -446,7 +465,21 @@ class Ff6(Player):
             out[x, y] = way
         return out
 
+    def switch(self):
+        """The next of the parties a scene split the characters into (the Y button)."""
+        s = self.snes
+        was = s.rd(0x1A6D) & 7
+        for _ in range(20):
+            self.frames(3, "y")
+            self.frames(12)
+            if s.rd(0x1A6D) & 7 != was:
+                return
+        raise Failed("no other party to switch to")
+
     def go(self, target, options=()):
+        if target == "switch":
+            return self.switch()
+        self.loose = "loose" in options
         if self.mode() == WORLD:
             return self.world_go(target, options)
         side = next((o[5:] for o in options if o.startswith("side=")), None)
@@ -465,7 +498,7 @@ class Ff6(Player):
                 raise Failed(f"no step onto {cell} from {side}")
             self.walk({cell}, wires, target)
             return
-        for _ in range(12):
+        for _ in range(40 if "loose" in options else 12):
             cell = self.object(int(target[1:])) if target[0] == "e" else tuple(int(v) for v in target[1:].split(","))
             if cell is None:
                 raise Failed(f"absent {target}")
@@ -473,7 +506,10 @@ class Ff6(Player):
                 self.log = [x for x in self.log if x[0] != "person"] + [("person", *cell)]     # (the last place counts: it may roam)
             stands = self.beside(cell, sides)
             if not self.walk(set(stands), wires, f"{target} at {cell}"):
-                raise Failed(f"something else began on the way to {target}")
+                if "loose" not in options:
+                    raise Failed(f"something else began on the way to {target}")
+                self.settle()
+                continue
             if target[0] == "e" and self.object(int(target[1:])) != cell:
                 continue                                           # (it walked away meanwhile)
             way = stands[self.cell()]

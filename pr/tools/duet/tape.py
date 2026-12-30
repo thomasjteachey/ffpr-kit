@@ -12,13 +12,13 @@ def folder(work, leg):
 
 
 def load(work, leg, key):
-    """The leg's tape, or None when there is none for that key."""
+    """The leg's tape, or None when there is none for that key, or one that stopped (somebody is at work on it)."""
     try:
         with open(os.path.join(folder(work, leg), "tape.json"), encoding="utf-8") as f:
             doc = json.load(f)
     except (OSError, ValueError):
         return None
-    return doc if doc["key"] == key else None
+    return doc if doc["key"] == key and not doc.get("failed") else None
 
 
 def boot(game):

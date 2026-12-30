@@ -2,6 +2,7 @@
 SNES game did (tape.py), and its log read back. The stops are played by the kit's story player (snesev play: the walk is skipped,
 the last step or the talk is real), so what the story runs of the audit know holds here too (audit/story.py)."""
 import collections
+import hashlib
 import json
 import os
 import re
@@ -14,8 +15,10 @@ PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
 MESSAGE = re.compile(r"\[script message\] (\S+)")
 OWN = ["scriptmessages on", "snesev play names on"]
 ANSWER = {"ff6": "answer"}                    # the harness's word for the choices to come; the others' events run on the kit's VM
-OPENING = ["snesev play opening.0 free secs=400", r"until play done opening\.0\b 420 check snesev play status every 1"]
+OPENING = ["snesev play opening.0 free secs=400", r"until play (done|failed) opening\.0\b 420 check snesev play status every 1",
+           r"until play done opening\.0\b 2 check snesev play status every 1"]
 START = ["titlesettle", "newgame"]
+BEGUN = 20                                    # the save slot a New Game's first free moment is kept in (the legs begin at 1)
 LOAD = ["titlesettle", "load SLOT title", r"until scene field.*field state Player 60 check state every 1"]
 
 
@@ -28,7 +31,7 @@ def target(stop, rec, ids):
     own = stop.option("port")
     if own:
         return own
-    if stop.target in ("ride", "land", "free"):
+    if stop.target in ("ride", "land", "free", "switch"):
         return stop.target
     kind, cell = stop.target[0], stop.target.lstrip("caefly")
     if stop.target.startswith("fly"):
@@ -37,7 +40,8 @@ def target(stop, rec, ids):
         kind, cell = "n", next((f"{x[1]},{x[2]}" for x in rec["log"] if x[0] == "person"), None)
         if cell is None:
             raise Unplaced(f"{stop.id}: the tape doesn't say where person {stop.target} stood")
-    at = ids.place(rec["from"][0], *map(int, cell.split(",")))
+    where = rec["from"][0], *map(int, cell.split(","))
+    at = kind == "c" and ids.door(*where) or ids.place(*where)
     if at is None:
         raise Unplaced(f"{stop.id}: no room of the remaster for {stop.target} on SNES map {rec['from'][0]}")
     return f"{kind}{at[1]},{at[2]}"
@@ -70,22 +74,29 @@ def translated(route, tapes, ids):
     return out, bad
 
 
-def batch(name, route, game, mod, first, last, shots, turbo, run=None):
-    doc = story.batch(name, route, START, LOAD, [], shots, {"batch": {"mod": mod}, "run": {"game": game, **(run or {})}}, first, last, turbo)
+def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=False):
+    """begun: a New Game's opening was played before with this very data: go on from its save (keep_opening)."""
+    start = [x.replace("SLOT", str(BEGUN)) for x in LOAD] if begun else START
+    frame = {"batch": {"mod": mod}, "run": {"game": game, **(run or {})}}
+    doc = story.batch(name, route, start, LOAD, [], shots, frame, first, last, turbo)
+    if not shots:
+        doc["runs"][0]["graphics"] = False                      # (a game that draws nothing: any machine can, the Deck's copies too)
     word = ANSWER.get(game, "snesev answer")
     for k, r in enumerate(doc["runs"][0]["requests"]):
         steps = []
         for s in r["steps"]:
             s = re.sub(r"^snesev answer(?=$| )", word, s)
+            if s.startswith("shot ") and not shots:
+                continue
             if s == word and word == "answer":
                 continue                                        # (FF VI's forgets by itself: each `answer` starts anew)
             steps.append(s)
             m = re.match(r"until play done (\S+?)\\b", s)
-            if m:
+            if m and shots:
                 stop = m.group(1).replace("\\", "")
                 steps.append(f"shot {shots}/{stop}.png 640")
         if k == 0:
-            steps += OWN + ([] if "load" in " ".join(steps) else OPENING)
+            steps += OWN + ([] if "load" in " ".join(steps) else [*OPENING, f"save {BEGUN}"])
         r["steps"] = steps
     return doc
 
@@ -98,21 +109,63 @@ def plain_batch(name, requests, game, mod, run=None):
                       "requests": [first, *({"id": i, "from": t, "steps": x, "fail": r"\[Error", "keep_going": True, "turbo": 1} for i, t, x in requests)]}]}
 
 
-def package(zip_path, dll, out):
-    """The player's zip with another build of its plugin in it (dll), as `out`."""
-    if not dll:
+def package(zip_path, dll, out, beside=()):
+    """The player's zip as `out`, with another build of its plugin in it (dll) and the plugins of other mods' zips (beside: what
+    a player runs with it. A test copy may hold an old build of one, with an old kit that blocks the run's own saves)."""
+    if not dll and not beside:
         return zip_path
-    name = os.path.basename(dll)
+    name = os.path.basename(dll or "")
     with zipfile.ZipFile(zip_path) as a, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as b:
-        hit = [i for i in a.namelist() if i.endswith("/" + name)]
-        if len(hit) != 1:
+        hit = [i for i in a.namelist() if dll and i.endswith("/" + name)]
+        if len(hit) != bool(dll):
             raise SystemExit(f"duet: {name} is in {zip_path} {len(hit)} times")
         for i in a.namelist():
-            if i == hit[0]:
+            if i in hit:
                 b.write(dll, i)
             else:
                 b.writestr(a.getinfo(i), a.read(i))
+        for other in beside:
+            with zipfile.ZipFile(other) as c:
+                for i in c.namelist():
+                    if i.startswith("BepInEx/plugins/") and not i.endswith("/") and i not in a.namelist():
+                        b.writestr(c.getinfo(i), c.read(i))
     return out
+
+
+def data_key(zip_path):
+    """The player's zip without its code: what a save made with it holds."""
+    with zipfile.ZipFile(zip_path) as z:
+        return hashlib.sha1(repr(sorted((i.filename, i.CRC) for i in z.infolist() if not i.filename.lower().endswith((".dll", ".pdb")))).encode()).hexdigest()
+
+
+def opening(work, key, saves=None):
+    """Whether the opening's save for this data is here. saves: put it among the port's saves."""
+    here = os.path.join(work, "opening")
+    try:
+        with open(os.path.join(here, "key.txt"), encoding="utf-8") as f:
+            fine = f.read() == key
+    except OSError:
+        fine = False
+    if fine and saves:
+        shutil.copytree(os.path.join(here, "saves"), saves, dirs_exist_ok=True)
+    return fine
+
+
+def began(work, logs):
+    """Whether a run got through the opening and its save after it came back."""
+    def through(log):
+        with open(log, encoding="utf-8", errors="replace") as f:
+            return "play done opening.0" in f.read()
+    return any(map(through, logs)) and bool(set(os.listdir(os.path.join(work, "saves"))) - {"about.txt", "writesaves"})
+
+
+def keep_opening(work, key):
+    """The saves of a run that began with a New Game, kept as the opening's."""
+    here = os.path.join(work, "opening")
+    shutil.rmtree(here, ignore_errors=True)
+    shutil.copytree(os.path.join(work, "saves"), os.path.join(here, "saves"))
+    with open(os.path.join(here, "key.txt"), "w", encoding="utf-8") as f:
+        f.write(key)
 
 
 def play(doc, work, workshop, machine, zip_path):
@@ -122,6 +175,8 @@ def play(doc, work, workshop, machine, zip_path):
         os.makedirs(saves)
         with open(os.path.join(saves, "about.txt"), "w", encoding="utf-8") as f:
             f.write("the duet's own saves of the port, one a leg\n")
+    with open(os.path.join(saves, "writesaves"), "w") as f:         # (for a mod whose own request starts its runs: TestRun.cs)
+        f.write("1")
     logs = story.play(doc, work, os.path.join(workshop, "pr"), machine, saves, {"TEST_BATCH_NO_REUSE": "1"}, zip_path=zip_path)
     keep = os.path.join(work, "port")
     os.makedirs(keep, exist_ok=True)

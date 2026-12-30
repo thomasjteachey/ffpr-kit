@@ -45,7 +45,7 @@ namespace PrKit.Events
     // (when it isn't clear), and "here" as the walker's.
     public static class SnesEventStory
     {
-        enum Phase { Idle, Ready, Turn, Act, Step, Fly, Run, Done }
+        enum Phase { Idle, Ready, Turn, Act, Step, Fly, Switch, Run, Done }
 
         public static bool On { get; private set; }
 
@@ -55,7 +55,7 @@ namespace PrKit.Events
         static (int X, int Y)? cell, stand;
         static string side, face;
         static float limit, since, started;
-        static int frames, quiet, fights, tries, routed, ridingThen, inScene, engineErrors;
+        static int frames, quiet, fights, tries, routed, ridingThen, inScene, noField, engineErrors;
         static bool inFight, failed, follow, offered;
         static float namingSince;
         static readonly List<string> lines = new List<string>(), scripts = new List<string>();
@@ -114,7 +114,7 @@ namespace PrKit.Events
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
-            else if (target is not ("ride" or "land" or "climb" or "free")) return "error: play: the target is c<x>,<y>, a<x>,<y>, n<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb or free";
+            else if (target is not ("ride" or "land" or "climb" or "free" or "switch")) return "error: play: the target is c<x>,<y>, a<x>,<y>, n<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb, switch or free";
             foreach (var x in a.Skip(3))
             {
                 string v = x.Substring(x.IndexOf('=') + 1);
@@ -173,6 +173,10 @@ namespace PrKit.Events
             Kit.Info("[play] " + result);
             phase = Phase.Done;
         }
+
+        static readonly string[] SwitchKeys = { "shortcut", "select", "pageup", "pagedown" };
+        static string walkers;
+        static string Walkers() => string.Join(",", PartyState.Members().Select(c => c.characterStatusId));
 
         // the screen when it isn't clear: a fade that was left on
         static string Screen()
@@ -313,6 +317,9 @@ namespace PrKit.Events
             // while: pressed as the party arrives somewhere, it would work what stands there (a ship's wheel under its feet)
             inScene = busy != null && Harness.FieldState() == SubSceneManagerMainGame.State.Event ? inScene + 1 : 0;
             if (inScene > 90 && phase is Phase.Ready or Phase.Run && frames % 12 == 0 && !NamingWindow.IsOpen) Harness.HoldKey("action", 2);
+            // a page over the whole screen (the controls' help that ends a New Game's opening) closes with Start
+            noField = phase == Phase.Ready && busy == "no field map" ? noField + 1 : 0;
+            if (noField > 150 && noField % 40 == 0) Harness.HoldKey("start", 2);
             switch (phase)
             {
                 case Phase.Ready:
@@ -324,6 +331,12 @@ namespace PrKit.Events
                     // the way it faces: one tap of the key (a wall, a person or a counter stops the step itself)
                     if (frames == (follow ? 1 : 5) && at.Key != null) Harness.HoldKey(at.Key, 2);
                     if (frames >= (follow ? 3 : 25) && !(Field?.player?.IsMovingDestPosition ?? false)) Go(Phase.Act);
+                    return;
+                case Phase.Switch:
+                    // the next of the parties a scene split the characters into: the game's own key for it
+                    if (busy == null && Walkers() != walkers) { lines.Add("party " + Walkers()); Go(Phase.Run); return; }
+                    if (busy == null && frames % 60 == 1) Harness.HoldKey(SwitchKeys[frames / 180 % SwitchKeys.Length], 3);
+                    if (waited > 20f) Fail("no other party to switch to");
                     return;
                 case Phase.Act:
                     if (Took(busy)) return;
@@ -409,6 +422,7 @@ namespace PrKit.Events
             ridingThen = Riding;
             routed = SnesEventRouter.Routed;
             if (target == "free") { Finish(); return; }
+            if (target == "switch") { walkers = Walkers(); Go(Phase.Switch); return; }
             var fc = Field;
             if (fc?.player == null) { Fail("not on the field"); return; }
             if (target is "land" or "climb")

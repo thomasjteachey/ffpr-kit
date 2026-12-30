@@ -164,7 +164,7 @@ namespace PrKit
             Active = true;
             Port = port;
             harmony = h;
-            TestRun.Publish(TestRun.Settings);   // other plugins' kit copies join the run (TestRun.JoinIfRunning)
+            TestRun.Publish(TestRun.Shared);   // other plugins' kit copies join the run (TestRun.JoinIfRunning)
             RegisterBuiltIns();
             int n = HookInput(h);
             HookMessages(h);

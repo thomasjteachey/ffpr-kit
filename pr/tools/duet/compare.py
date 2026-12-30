@@ -42,8 +42,8 @@ def size(pair):
     return y - x if number(x) and number(y) else pair
 
 
-def happened(ids, stop, snes, pr):
-    """[Difference] of the stop itself."""
+def happened(ids, stop, snes, pr, loose=False):
+    """[Difference] of the stop itself. loose: only its last battle is the story's, those before it are chance."""
     out = []
     add = lambda *a, **k: out.append(Difference(stop, *a, **k))  # noqa: E731
     if pr["how"] == "failed":
@@ -56,11 +56,11 @@ def happened(ids, stop, snes, pr):
                 f"{ids.names.get(after['map'], after['map'])} at {after['cell'][0]},{after['cell'][1]}")
         elif max(map(abs, off)) > FAR:
             add(f"the party stands {off[0]:+d},{off[1]:+d} cells off")
-    fought = [ids.battle(x[1]) for x in snes["log"] if x[0] == "battle"]
+    fought = [ids.battle(x[2]) for x in snes["log"] if x[0] == "battle"]
     fights = pr.get("fights") or []
-    seen = [f["party"] for f in fights]
-    if fought != seen:
-        add("the battles differ (the port's numbers)", fought, seen)
+    seen = [ids.pr_battle(f) for f in fights]
+    if fought != seen if not loose else fought and fought[-1] not in seen:
+        add("the battles differ", fought, seen)
     for f in fights:
         if f["over"] and f["end"] != "Win":
             add(f"battle {f['party']} ended {f['end']}")
@@ -104,7 +104,7 @@ def run(ids, route, tapes, seen, accepted=()):
             snes, pr = tape["stops"].get(stop.id), seen.get(stop.id)
             if snes is None or pr is None:
                 continue
-            found = happened(ids, stop.id, snes, pr)
+            found = happened(ids, stop.id, snes, pr, "loose" in stop.options)
             if not begun and pr.get("before"):
                 # (how the two games start: told once, before the first stop; a chest's bit is the SNES game's own there)
                 begun, was = True, tape["start"] if stop is leg.stops[0] else None

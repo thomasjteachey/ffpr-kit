@@ -24,13 +24,18 @@ def offers(game, state):
     return game.offers()
 
 
+def loose(game):
+    """With several parties on the map somebody hunts them: the battles on the way are chance."""
+    return ("loose",) if "switch" in game.offers() else ()
+
+
 def _try(job):
     state, target, answers = job
     g = _game
     g.snes.restore(state)
     g.frames(2)
     g.wanted = []
-    rec = g.play(target, ("secs=300",), answers)
+    rec = g.play(target, ("secs=300", *loose(g)), answers)
     asked = max((x[1] for x in rec["log"] if x[0] == "choice"), default=0)
     return target, answers, rec, asked, g.snes.state(), g.standing() if rec["how"] == "done" else None, g.offers() if rec["how"] == "done" else []
 
@@ -67,7 +72,7 @@ class Scout:
                 if then is None or then.key in seen:
                     continue
                 seen.add(then.key)
-                line = target + (f" answer {' '.join(map(str, answers))}" if answers else "")
+                line = target + (" loose" if "switch" in targets and target[0] == "e" else "") + (f" answer {' '.join(map(str, answers))}" if answers else "")
                 now = [*way, line]
                 if then.score > best[0].score:
                     best = (then, now, after)

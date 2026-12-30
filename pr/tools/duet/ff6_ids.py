@@ -1,10 +1,12 @@
 """FF VI: the SNES game's rooms, items, characters, flags and lines as the remaster numbers them (snes_maps.py, idmap.py,
 data/snes_event_maps.json, snes_dialog.py), for a mod's ROM and its port."""
+import collections
 import json
 import os
 import re
 import zipfile
 
+import ff6snes as S
 import idmap as M
 import prdata as P
 import snes_dialog
@@ -12,6 +14,8 @@ import snes_maps as SM
 
 EMPTY = 0xFF
 STATS = ("vigor", "speed", "stamina", "magic")
+GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
+DOOR = 8                                # cells a remaster's door may be from the SNES game's
 
 
 class Ids:
@@ -30,7 +34,11 @@ class Ids:
         self.songs = {int(k): v[0] for k, v in maps["bgm"].items()}
         self.names = {int(r["id"]): r["map_name"] for r in P.Table("map")}
         self.captions = snes_dialog.captions(self.rom)
-        self.lines, self.people = {}, {}
+        self.lines = {}
+        rom = S.Rom(rom_path)
+        self.people = {who(c.id): c.name for c in S.characters(rom) if c.name.strip("?")}
+        self.monsters = {str(M.monster(e.id)): f"{e.name} {e.id}" for e in reversed(S.enemies(rom))}
+        self.gear = {M.item_content(i) for i in range(255) if M.item(i)} | {M.esper_content(e) for e in range(27)}
         if zip_path and doc.get("dialog"):
             name, part = doc["dialog"]
             with zipfile.ZipFile(zip_path) as z:
@@ -41,6 +49,19 @@ class Ids:
         """SNES (map, cell) -> (PR map name, x, y), or None."""
         return SM.to_pr(m, x, y)
 
+    def door(self, m, x, y):
+        """The remaster's own door for a SNES exit: (PR map name, x, y) of the one nearest to the cell that leads to a room
+        of the same place; None when the cell is no exit or no such door is near."""
+        out = next((e for e in SM.exits(self.rom, m) if (x, y) in map(tuple, e["tiles"])), None)
+        here = self.place(m, x, y)
+        if out is None or here is None:
+            return None
+        there = {mt.pr for d in ((0, 1) if out["dest"] & 0x1FF >= 0x1FE else (out["dest"] & 0x1FF,)) for mt in SM.pr_maps(d)}
+        doors, _ = SM.pr_links(SM.pr_map_dirs()[here[0]])
+        far = lambda d: abs(d[0] - here[1]) + abs(d[1] - here[2])  # noqa: E731
+        best = min((d for d in doors if self.names.get(d[2]) in there), key=far, default=None)
+        return (here[0], best[0], best[1]) if best and far(best) <= DOOR else None
+
     def same_place(self, snes, pr_map, cell):
         """(whether the PR map is a room of the SNES map's, how far the cell is off, or None)."""
         name = self.names.get(pr_map)
@@ -50,9 +71,15 @@ class Ids:
         return True, (cell[0] - snes[1] - hit.dx, cell[1] - snes[2] - hit.dy)
 
     # --- what the party has -----------------------------------------------------------------------------------------
+    @staticmethod
+    def actor(state, i):
+        """Who is in one of the SNES game's sixteen places, as the remaster numbers him."""
+        c = state["characters"].get(str(i))
+        return who(c["actor"] if c else int(i))
+
     def facts(self, state):
         """The SNES state as the remaster's: {what: value}. Only what both games have."""
-        out = {"gil": state["gil"], "chests opened": len(state["chests"]), "party": sorted(M.character(i) for i in state["party"])}
+        out = {"gil": state["gil"], "chests opened": len(state["chests"]), "party": sorted(self.actor(state, i) for i in state["party"])}
         for i, n in state["items"].items():
             if M.item(int(i)):
                 out[f"item {M.item_content(int(i))}"] = n
@@ -62,39 +89,45 @@ class Ids:
         for bit, flag in self.flags.items():
             out[f"flag {flag}"] = bit in on
         for i, c in state["characters"].items():
-            who = f"character {M.character(int(i))} "
+            name = f"character {self.actor(state, i)} "
             for k in ("level", "exp", "max_hp", "max_mp", *STATS):
-                out[who + k] = c[k]
-            out[who + "gear"] = sorted(M.item_content(g) for g in c["gear"] if g != EMPTY and M.item(g))
-            out[who + "esper"] = 0 if c["esper"] == EMPTY else M.esper_content(c["esper"])
+                out[name + k] = c[k]
+            out[name + "gear"] = sorted(M.item_content(g) for g in c["gear"] if g != EMPTY and M.item(g))
+            out[name + "esper"] = 0 if c["esper"] == EMPTY else M.esper_content(c["esper"])
             for s, v in c["spells"].items():
                 if M.spell(int(s)):
-                    out[who + f"spell {M.spell(int(s))}"] = 100 if v == 255 else v
+                    out[name + f"spell {M.spell(int(s))}"] = 100 if v == 255 else v
         return out
 
     def pr_facts(self, state):
         out = {"gil": state["gil"], "chests opened": len(state["chests"]), "party": sorted(state["party"])}
-        out.update({f"item {i}": n for i, n in state["items"]})
+        # (the remaster's bag holds what is worn too, and its bare hands)
+        worn = collections.Counter(g for c in state["characters"].values() for _, g in c["gear"])
+        out.update({f"item {i}": n - worn[i] for i, n in state["items"] if i in self.gear})
         on = set(state["flags"])
         for flag in self.flags.values():
             out[f"flag {flag}"] = flag in on
         magic = {M.spell(k) for k in range(54)}
         for i, c in state["characters"].items():
-            who = f"character {i} "
-            self.people[int(i)] = c["name"]
+            name = f"character {i} "
             if "level" not in c:
                 continue
             for k in ("level", "exp", "max_hp", "max_mp"):
-                out[who + k] = c[k]
+                out[name + k] = c[k]
             for k, v in zip(STATS, c["own"]):
-                out[who + k] = v
-            out[who + "gear"] = sorted(g for _, g in c["gear"] if g)
-            out[who + "esper"] = c["esper"]
-            out.update({who + f"spell {s}": min(v, 100) for s, v in c["skills"] if s in magic and v})
+                out[name + k] = v
+            out[name + "gear"] = sorted(g for _, g in c["gear"] if g in self.gear)
+            out[name + "esper"] = c["esper"]
+            out.update({name + f"spell {s}": min(v, 100) for s, v in c["skills"] if s in magic and v})
         return out
 
-    def battle(self, formation):
-        return M.party(formation)
+    def battle(self, monsters):
+        """A battle by who stands in it (the remaster has rows of its own for the story's)."""
+        return sorted(self.monsters.get(str(M.monster(m)), str(m)) for m in monsters if m != 0xFFFF)
+
+    def pr_battle(self, fight):
+        first = next((f["monsters"] for f in fight.get("forms") or [] if f["monsters"]), [])
+        return sorted(self.monsters.get(str(m["id"]), f"PR {m['id']}") for m in first)
 
     def song(self, n):
         return self.songs.get(n)
@@ -122,7 +155,13 @@ class Ids:
             row = P.Table("ability").rows.get(n) or {}
             key = next((r["mes_id_name"] for r in P.Table("content") if r["type_id"] == "4" and r["type_value"] == str(n)), "")
             return "spell " + (re.sub(r"<[^>]*>", "", P.messages().get(key, "")) or str(n)) if row else m.group(0)
-        return re.sub(r"\b(character|item|spell) (\d+)", one, what)
+        said = re.sub(r"\b(character|item|spell) (\d+)", one, what)
+        bit = next((b for b, f in self.flags.items() if said == "flag " + f), None)
+        return said if bit is None else f"{said} (SNES bit {bit:X})"
+
+
+def who(actor):
+    return GUESTS.get(actor, actor + 1)
 
 
 def words(text):

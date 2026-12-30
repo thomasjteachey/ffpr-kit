@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from duet import compare, ff6_hits, port, snes  # noqa: E402
+from duet import compare, ff6_growth, ff6_hits, page, port, snes  # noqa: E402
 from duet.route import Route  # noqa: E402
 
 ROUTE = """# how it starts
@@ -63,10 +63,14 @@ class Ids:
     def same_place(self, snes_at, pr_map, cell):
         return snes_at[0] == pr_map, (cell[0] - snes_at[1], cell[1] - snes_at[2])
 
-    def battle(self, n):
-        return n
+    def battle(self, monsters):
+        return monsters
 
-    song = battle
+    def pr_battle(self, fight):
+        return fight["party"]
+
+    def song(self, n):
+        return n
 
     def said(self, n):
         return n.split()
@@ -102,7 +106,7 @@ class Compare(unittest.TestCase):
 
     def test_on_the_way(self):
         s = {"map": 1, "cell": [1, 1]}
-        mine = [stop([1, 1, 1], s, [("text", "stay a while"), ("battle", 7), ("song", 3)])]
+        mine = [stop([1, 1, 1], s, [("text", "stay a while"), ("battle", 257, 7), ("song", 3)])]
         self.assertEqual(self.run_it(mine, [seen([1, 1, 1], s, [(7, "Win")], ["stay a while"], ["song 3"])]), [[]])
         found = self.run_it(mine, [seen([2, 1, 1], {**s, "map": 1}, [(8, "Lose")], ["go away now"], ["song 4"])])[0]
         for word in ("another room", "battles differ", "ended Lose", "never says: stay", "only the port says: go", "another song"):
@@ -116,7 +120,7 @@ class Compare(unittest.TestCase):
 
     def test_accepted_with_a_reason(self):
         s = {"map": 1, "cell": [1, 1]}
-        mine, theirs = [stop([1, 1, 1], s, [("battle", 7)])], [seen([1, 1, 1], s, [(8, "Win")])]
+        mine, theirs = [stop([1, 1, 1], s, [("battle", 257, 7)])], [seen([1, 1, 1], s, [(8, "Win")])]
         self.assertEqual(len(self.run_it(mine, theirs)[0]), 1)
         self.assertEqual(self.run_it(mine, theirs, [{"stop": "a.1", "what": "battles differ", "why": "one row for both"}]), [[]])
 
@@ -138,6 +142,34 @@ class Chance(unittest.TestCase):
         self.assertTrue(ff6_hits.apart(0.50, 128, 0.90, 100))
         self.assertTrue(ff6_hits.apart(1.0, 128, 0.75, 100))
         self.assertFalse(ff6_hits.apart(1.0, 128, 0.99, 100))
+
+
+class Growth(unittest.TestCase):
+    def test_what_a_level_is_worth(self):
+        g = ff6_growth.Growth.__new__(ff6_growth.Growth)
+        g.people = {0: type("Someone", (), {"hp": 60, "mp": 45})()}
+        g.hp, g.mp, g.exp, g.top = [12, 12, 14], [1, 1, 1], [8, 16, 24], 4
+        self.assertEqual(g.at(0, 4), {"max HP": 98, "max MP": 48, "experience": 384})
+        self.assertEqual(g.levels, [4])
+        row = {"level": 4, "max_hp": 98, "max_mp": 50, "exp": 384}
+        self.assertEqual(ff6_growth.differences(g, {(0, 4): row}), [(0, 4, "max MP", 48, 50)])
+
+
+class Page(unittest.TestCase):
+    def test_a_stop_with_a_picture_missing(self):
+        leg = Route(ROUTE).legs[0]
+        with tempfile.TemporaryDirectory() as d:
+            shot = os.path.join(d, "one.1.png")
+            open(shot, "wb").close()
+            path = os.path.join(d, "report.html")
+            page.write(path, "a <b>", "two", [(leg.stops[0], None, None, []), (leg.stops[1], None, None, [compare.Difference("one.2", "gil", 1, 2)])],
+                       lambda s: shot if s.n == 1 else None, lambda s: None)
+            with open(path, encoding="utf-8") as f:
+                said = f.read()
+        self.assertIn('src="one.1.png"', said)
+        self.assertIn("gil: SNES 1, port 2", said)
+        self.assertEqual(said.count('class="ok"'), 1)
+        self.assertIn("a &lt;b&gt;", said)
 
 
 if __name__ == "__main__":

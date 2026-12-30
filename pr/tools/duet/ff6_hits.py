@@ -21,17 +21,17 @@ ONE = re.compile(r"monster (\d+) (\d+)/(\d+)")
 
 
 def monsters(game, few=3):
-    """Ordinary monsters met alone, of unlike magic evade: [(monster, formation)]."""
+    """Ordinary monsters met among their own kind only, as unlike as can be in level and evasion: [(monster, formation)]."""
     seen = {}
     for m in range(384):
         r = game._record(m)
-        if any(r[0x14:0x17]) or r[0x13] & 4 or r[8] == 0:         # (immune to something, or KO never takes on it)
+        if any(r[0x14:0x17]) or r[0x13] & 4 or r[8] | r[9] << 8 < 40:          # (immune to something or to KO; a prop)
             continue
         f = game.formation_of(m)
-        if f is not None and game._monsters_of(f) == [m]:
-            seen.setdefault(r[4], (m, f))                         # its magic evade
+        if f is not None and set(game._monsters_of(f)) == {m}:
+            seen.setdefault((r[4], r[3], r[0x10]), (m, f))                         # magic evade, evade, level
     ranks = sorted(seen)
-    return [seen[ranks[k * (len(ranks) - 1) // max(few - 1, 1)]] for k in range(min(few, len(ranks)))] if ranks else []
+    return [seen[ranks[k * (len(ranks) - 1) // max(few - 1, 1)]] for k in range(min(few, len(ranks)))]
 
 
 def rom_rates(rom_path, fights, caster, attacks=ATTACKS, tries=TRIES, seed=1):

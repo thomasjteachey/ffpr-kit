@@ -1,8 +1,9 @@
-"""FF VI's rules side by side, without a story: what gear makes of everybody (ff6_sheet.py) and how often each attack takes
-(ff6_hits.py). The damage of each attack is the ROM judge's (docs/rom-judge.md), offline."""
+"""FF VI's rules side by side, without a story: what gear makes of everybody (ff6_sheet.py), what levels are
+worth (ff6_growth.py) and how often each attack takes (ff6_hits.py). The damage of each attack is the ROM judge's (docs/rom-judge.md), offline."""
 import idmap as M
 from romjudge.ff6 import Game, Unit
 
+from . import ff6_growth as growth
 from . import ff6_hits as hits
 from . import ff6_sheet as sheet
 
@@ -12,7 +13,12 @@ CASTER = Unit(level=20, magic=40, actor=0)
 def requests(ids):
     """[(id, title, steps)] of the batch, from a free field with the New Game's party."""
     fights = hits.monsters(Game(ids.rom_path))
+    grown, levels = growth.Growth(ids), []
+    for i in sheet.PEOPLE:
+        who = M.character(i)
+        levels += [f"fixture join {who}", *growth.steps(grown, i), *([f"fixture leave {who}"] if i else [])]
     return [("sheet", "each character in each piece of gear", sheet.steps(ids)),
+            ("growth", "each character at a few levels", levels),
             ("hits", "how often each attack takes", [f"fixture level 1 {CASTER.level}", *hits.steps(fights)])]
 
 
@@ -22,10 +28,11 @@ def compare(ids, logs):
     rom = S.Rom(ids.rom_path)
     items, spells = {i.id: i.name for i in S.items(rom)}, S.spell_names(rom)
     monsters = {e.id: e.name for e in S.enemies(rom)}
-    out, bad, rows, took = [], 0, {}, {}
+    out, bad, rows, took, grown = [], 0, {}, {}, {}
     for path in logs:
         rows.update(sheet.read(path))
         took.update(hits.read(path))
+        grown.update(growth.read(path))
     if rows:
         found = sheet.differences(ids, rows)
         bad += len(found)
@@ -35,6 +42,11 @@ def compare(ids, logs):
             by.setdefault((what, item, mine if isinstance(mine, bool) else theirs - mine), []).append((who, mine, theirs))
         out += [f"    {items[item]}: {what} SNES {some[0][1]}, port {some[0][2]}" + f" (characters {', '.join(str(w) for w, _, _ in some)})"
                 for (what, item, _), some in by.items()]
+    if grown:
+        found = growth.differences(growth.Growth(ids), grown)
+        bad += len(found)
+        out.append(f"growth: {len(grown)} levels of characters, {len(found)} differences")
+        out += [f"    character {who} at level {level}: {what} SNES {x}, port {y}" for who, level, what, x, y in found]
     if took:
         rates = hits.rom_rates(ids.rom_path, hits.monsters(Game(ids.rom_path)), CASTER)
         both = [k for k in rates if (M.spell(k[0]), M.monster(k[1])) in took]

@@ -14,6 +14,7 @@ namespace PrKit
     // is, the story and chest flags, gil, items, espers, and each character's level, experience, stats, gear, commands
     // and abilities. Ids are the game's own; the tool turns the SNES game's into them.
     //   picture              one line of JSON
+    //   picture note NAME    the same, logged as "[picture] NAME note {...}"
     //   picture sheet WHO CONTENT:SLOT [...]
     //                        what gear makes of a character (status id): each item put on in turn (equip slots 1-6), its Status
     //                        page logged as "[sheet] {...}", what the slot held put back. Memory only, for a run of its own
@@ -27,10 +28,12 @@ namespace PrKit
         {
             if (registered) return;
             registered = true;
-            Harness.Register("picture", a => a.Length > 0 && a[0] == "sheet" ? Sheet(a) : "picture " + Text(),
-                "picture: the game's state as a line of JSON: map, cell, flags, chests, gil, items, party, characters; " +
+            Harness.Register("picture", a => a.Length > 0 && a[0] == "sheet" ? Sheet(a) : a.Length == 2 && a[0] == "note" ? Note(a[1]) : "picture " + Text(),
+                "picture: the game's state as a line of JSON: map, cell, flags, chests, gil, items, party, characters; picture note NAME: the same in the log; " +
                 "picture sheet WHO CONTENT:SLOT ..: each item worn in turn by the character with that status id, and the Status page then ([sheet] lines)");
         }
+
+        static string Note(string name) { Log(name, "note"); return "picture note " + name; }
 
         internal static void Log(string id, string when) => Kit.Info($"[picture] {id} {when} {Text()}");
 
@@ -69,7 +72,11 @@ namespace PrKit
             // own: without gear; the rest is what the Status page shows
             row["own"] = new[] { p.BasePower + p.AddtionalPower, p.BaseAgility + p.AddtionalAgility, p.BaseVitality + p.AddtionalVitality, p.BaseMagic + p.AddtionalMagic };
             row["shown"] = new[] { p.ConfirmedPower(), p.ConfirmedAgility(), p.ConfirmedVitality(), p.ConfirmedMagic() };
+#if FF6_BUILD
             row["attack"] = new[] { p.GetArmConfirmedAttack(Last.Battle.BattleActData.ArmType.Right), p.GetArmConfirmedAttack(Last.Battle.BattleActData.ArmType.Left) };
+#else
+            row["attack"] = new[] { p.ConfirmedAttack() };
+#endif
             row["evasion"] = p.ConfirmedEvasionRate(false); row["magic_evasion"] = p.ConfirmedAbilityEvasionRate(false);
             row["defense"] = p.ConfirmedDefense(); row["magic_defense"] = p.ConfirmedAbilityDefense();
             row["conditions"] = p.CurrentConditionList == null ? Array.Empty<int>() : p.CurrentConditionList.ToArray().Where(x => x != null).Select(x => x.Id).ToArray();

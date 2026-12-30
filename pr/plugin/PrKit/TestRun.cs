@@ -16,7 +16,8 @@ namespace PrKit
     // Every run blocks all saves (slots, autosaves, the bestiary, the config) and mutes the game
     // every frame; if the save hooks can't be installed the run quits instead of risking a save.
     //   savesandbox=DIR writesaves=1   a run that plays on from its own saves: slots and autosaves are written, into
-    //                            that folder only (ModSaves.Sandbox); the bestiary and the config still aren't
+    //                            that folder only (ModSaves.Sandbox); the bestiary and the config still aren't. A mod
+    //                            whose own request starts its runs says it with a file "writesaves" in that folder
     // FeatureHost.ApplyAll starts it and FeatureHost.Update ticks it.
     public static class TestRun
     {
@@ -156,7 +157,14 @@ namespace PrKit
         public static bool SavesBlocked => saveHooks > 0;
 
         // This run writes its own slots and autosaves, in its sandbox (never while the save folder is the player's)
-        public static bool WritesSaves => Running && Settings.TryGetValue("writesaves", out var v) && v == "1" && ModSaves.InSandbox;
+        public static bool WritesSaves => ModSaves.InSandbox && (Running && Settings.TryGetValue("writesaves", out var v) && v == "1" || SandboxSays);
+
+        static bool SandboxSays => !string.IsNullOrEmpty(ModSaves.Sandbox) && System.IO.File.Exists(System.IO.Path.Combine(ModSaves.Sandbox, "writesaves"));
+
+        // What the other plugins' copies of the kit are told of this run (their save blocks are hooked too): its settings, or
+        // the sandbox of a run a mod's own request started
+        internal static Dictionary<string, string> Shared => Running || !SandboxSays ? Settings
+            : new Dictionary<string, string>(Settings, StringComparer.OrdinalIgnoreCase) { ["savesandbox"] = ModSaves.Sandbox, ["writesaves"] = "1" };
 
         // The number of save methods hooked (0: the slot saves couldn't be, so nothing is safe).
         public static int BlockSaves(Harmony h)
