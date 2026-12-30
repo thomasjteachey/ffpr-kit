@@ -32,6 +32,28 @@ def whole(rom, van, monsters=None):
     return p
 
 
+class EquipmentOrder(unittest.TestCase):
+    def test_power_wins_over_the_template_without_mixing_bows_or_arrows(self):
+        def weapon(key, attack, category):
+            return dict(type_id="1", sort_id=str(key), attack=str(attack), category_type=str(category))
+
+        rows = {1: weapon(703, 112, 1), 2: weapon(792, 7, 1), 3: weapon(801, 112, 6),
+                4: weapon(90, 125, 13), 5: weapon(100, 10, 13), 6: weapon(210, 5, 12)}
+        self.assertEqual(dict(R.equipment_order(rows, "attack")), {1: 792, 2: 703, 4: 100, 5: 90})
+
+    def test_defense_and_empty_slots(self):
+        rows = {1: dict(type_id="1", sort_id="1011", defense="30"),
+                2: dict(type_id="1", sort_id="1020", defense="5"),
+                3: dict(type_id="2", sort_id="1030", defense="0")}
+        self.assertEqual(dict(R.equipment_order(rows, "defense")), {1: 1020, 2: 1011})
+
+    @unittest.skipUnless(data.GameData("ff4").extracted, "no FF IV PR tables")
+    def test_vanilla_already_has_this_order(self):
+        gd = data.GameData("ff4")
+        for table, stat in (("weapon", "attack"), ("armor", "defense")):
+            self.assertEqual(list(R.equipment_order(gd.table(table).rows, stat)), [])
+
+
 @unittest.skipUnless(READY, "no vanilla ROM or FF IV PR tables")
 class WholeVanilla(unittest.TestCase):
     @classmethod

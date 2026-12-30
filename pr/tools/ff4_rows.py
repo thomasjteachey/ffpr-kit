@@ -8,7 +8,7 @@ gave the ids new meanings (its item 57 is another weapon, its attack 81 a creatu
     WholePort(rom, "MyMod", items=ITEMS, spells=SPELLS, ...).run()
 
 Is(row): the thing is the PR's own row and keeps its name and look; Like(row, name): a new row with that row's look (icon,
-animation, menu sound, sort). Everything else in the row is what the ROM's record says (ff4_effects for what an attack or
+animation, menu sound, initial sort order). Everything else in the row is what the ROM's record says (ff4_effects for what an attack or
 consumable does), so a test can read each row back and compare it with the ROM.
 
 New rows have fixed ids, so other tools and saves can rely on them: FIRST + the SNES id (content CONTENT + ability id, or
@@ -107,6 +107,26 @@ def kinds(mask, plural, say=listed):
         rest = [n for bit, n in SPECIES_NAMES.items() if not mask & bit]
         return "all but " + say([PLURAL.get(n, n + "s") for n in rest]) if plural else "all but " + say(rest)
     return say([PLURAL.get(n, n + "s") for n in names] if plural else names)
+
+
+def equipment_order(rows, stat):
+    """Optimize prefers the highest sort_id. Reuse the existing keys, with ties in their original order.
+
+    The original tables rank armor by defense and weapons by attack, except that arrows and bows each
+    have their own range. A copied item's look is not a guide to its strength. Leave empty slots alone.
+    """
+    groups = {}
+    for i, r in rows.items():
+        if int(r["type_id"]) != 1:
+            continue
+        category = int(r.get("category_type", 0))
+        group = category if stat == "attack" and category in (12, 13) else 0
+        groups.setdefault(group, []).append((int(r[stat]), int(r["sort_id"]), i))
+    for group in groups.values():
+        keys = sorted(key for _, key, _ in group)
+        for (_, old, i), key in zip(sorted(group), keys):
+            if old != key:
+                yield i, key
 
 
 class WholePort(Port):
@@ -497,6 +517,10 @@ class WholePort(Port):
             t = self.mm.table(kind)
             for k, v in {"weapon": self.weapon_row, "armor": self.armor_row, "item": self.item_row}[kind](i).items():
                 t.set(row, k, v)
+        for kind, stat in (("weapon", "attack"), ("armor", "defense")):
+            table = self.mm.table(kind)
+            for row, key in equipment_order(table.rows, stat):
+                table.set(row, "sort_id", key)
         for i, (kind, row) in sorted(self.idm.items.items()):
             x = self.item_specs[i]
             if x.text:
