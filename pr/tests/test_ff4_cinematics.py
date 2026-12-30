@@ -160,6 +160,27 @@ class VanillaTest(unittest.TestCase):
         self.assertEqual(self.scenes.stays(), [])               # (the chocobos go home)
         self.assertIsNone(self.scenes.renaming())
 
+    def test_wreck_leaves_the_underground_arrival_open(self):
+        layer = self.mp.room(FC.UNDER).scripts["ev_sn_wreck"]
+        obj, = [o for lay in MP.walk(layer["layers"]) for o in lay.get("objects", [])
+                if MP.props(o).get("entity_id") == FC.WRECK_FIGURE]
+        at = next((x, y) for v, _, x, y, _ in self.scenes.vehicle_writes(FC.WRECK_COMMAND) if v == FC.ENTERPRISE)
+        x, y = self.scenes.cell(1, *at)
+        u, v = MP.cell_of(obj)
+        self.assertEqual(abs(x - u) + abs(y - v), 1)
+        foot = next(l for l in WD.tile_layers(self.mp.room(FC.UNDER).doc("transportation", False))
+                    if l["name"] == "Transportation01")
+        # All four sides are open in the original terrain. On an altered coast,
+        # prefer a blocked cell so the only route past the wreck stays open.
+        self.assertEqual((u, v), (x, y - 1))
+        i = y * foot["width"] + x + 1
+        old = foot["data"][i]
+        try:
+            foot["data"][i] = 1
+            self.assertEqual(self.scenes.wreck_cell(), (x + 1, y))
+        finally:
+            foot["data"][i] = old
+
     def test_where_the_whale_is(self):
         """The flights begin and end where the whale is, not at the point their map opens on: the vehicles stay for them, and the
         landing opens in the airships' view."""

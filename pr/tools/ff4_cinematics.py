@@ -425,13 +425,36 @@ class Scenes:
 
     # --- the worlds: their layers, their load scripts, what the vehicles start ---
 
+    def wreck_cell(self):
+        """The wreck is a solid figure in the PR. Keep it off the party's disembarkation cell."""
+        at = next((x, y) for v, _s, x, y, _w in self.vehicle_writes(WRECK_COMMAND) if v == ENTERPRISE)
+        x, y = self.cell(1, *at)
+        for e, k, _, f in self.pictures():
+            if f != WRECK_COMMAND:
+                continue
+            for pos, op, size in self.events[e][k + 1:]:
+                warp = E.warp_at(self.rom.code, pos, op, size)
+                if not warp:
+                    continue
+                if warp == (E.WORLD_MAP + 1, *at):
+                    # Use the cliff by the crash site so every approach stays open, even on reload.
+                    foot = next(l for l in WD.tile_layers(self.mp.room(UNDER).doc("transportation", False))
+                                if l["name"] == "Transportation01")
+                    # Some worlds have a plain instead. Prefer the north side there.
+                    width, height = foot["width"], foot["height"]
+                    around = [(u, v) for u, v in ((x, y - 1), (x + 1, y), (x, y + 1), (x - 1, y))
+                              if 0 <= u < width and 0 <= v < height]
+                    return next(((u, v) for u, v in around if foot["data"][v * width + u]), around[0])
+                break
+        return x, y
+
     def worlds(self):
         from ff4_people import EFFECT
         ship = self.of_layer(GROUND, "ev_e_0023", lambda e, p: e == 193)
         self.layer(GROUND, "ev_sn_ship", [(lay, self.put(o, self.cell(0, *SHIP_AT), entity_id=SHIP_FIGURE)) for lay, o in ship])
         wreck = self.of_layer(UNDER, "ev_e_0046", lambda e, p: e == 75)
-        at = next((x, y) for v, _s, x, y, _w in self.vehicle_writes(WRECK_COMMAND) if v == ENTERPRISE)
-        self.layer(UNDER, "ev_sn_wreck", [(lay, self.put(o, self.cell(1, *at), entity_id=WRECK_FIGURE)) for lay, o in wreck])
+        at = self.wreck_cell()
+        self.layer(UNDER, "ev_sn_wreck", [(lay, self.put(o, at, entity_id=WRECK_FIGURE)) for lay, o in wreck])
         self.tunnels()
         self.layer(UNDER, "ev_sn_tower", self.of_layer(UNDER, "ev_e_0060", lambda e, p: p["object_type"] == EFFECT))
         fight = {k: self.of_layer(UNDER, "ev_e_0048", lambda e, p, k=k: e and (e in range(41, 46) or e in range(157, 162)) == k and p["object_type"] != 2)
