@@ -274,7 +274,7 @@ namespace PrKit.Ai
             Attacker = UnitOf(b, c.GetRecevieUser()),
             Ability = c.GetRecevieAbilityId(),
             Item = c.GetRecevieItemId(),
-            Elements = c.GetReceiveAttributeIds()?.ToArray()?.ToArray(),
+            Elements = SnesAiPort.Dialect.ReadsHitElements ? c.GetReceiveAttributeIds()?.ToArray()?.ToArray() : null,
             Damaged = c.IsDamaged(),
         };
 

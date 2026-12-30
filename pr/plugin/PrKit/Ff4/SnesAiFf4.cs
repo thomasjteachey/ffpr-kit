@@ -50,6 +50,10 @@ namespace PrKit.Ff4
 
         public string Game => "ff4";
 
+        // Struck uses the SNES command and element tables. The remaster's attribute
+        // lookup enumerates a player's weapons even when a monster struck its ally.
+        public bool ReadsHitElements => false;
+
         static byte[] Hex(string h)
         {
             var b = new byte[h.Length / 2];

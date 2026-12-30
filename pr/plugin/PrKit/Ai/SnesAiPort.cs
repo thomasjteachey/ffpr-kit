@@ -97,6 +97,7 @@ namespace PrKit.Ai
     public interface ISnesAiDialect
     {
         string Game { get; }                                     // "ff4", "ff5", "ff6": the package's game
+        bool ReadsHitElements => true;                           // opt out when the script derives elements from its own tables
         void Load(JsonElement dialectData);                      // the package's "dialect" object
         bool Runs(int prMonster);                                // the port gave this monster a SNES script
         void Start(SnesAiBattle b);                              // a new battle (slots, variables)
