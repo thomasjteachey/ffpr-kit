@@ -111,6 +111,7 @@ namespace PrKit.Ff4
             }
             var report = new HookGroup(h, typeof(SnesActs), "FF IV SNES acts")
                 .Add(typeof(BattleActExection), "InitFinishingState", prefix: nameof(Finishing_Prefix), postfix: nameof(Finished_Postfix))
+                .Add(typeof(Last.Battle.Function.TargetFunction), "ExtractTarget", prefix: nameof(MonsterSide_Prefix))
                 .Add(typeof(BattleProgressATB), "ActLimitEnemey", prefix: nameof(Limit_Prefix), finalizer: nameof(Limit_Finalizer))
                 .Add(typeof(ActSelectAuto), "CreateActDataAuto", postfix: nameof(AutoTarget_Postfix), args: new[] { typeof(BattleActData) })
                 .Apply();
@@ -170,6 +171,25 @@ namespace PrKit.Ff4
             var foes = BattleProbes.Enemies().Where(Stands).ToList();
             if (foes.Count == 0 || !foes.All(u => Has(u, SnesFight.Jump))) return;
             __result.ChangeTargetUnits(Array(new List<BattleUnitData> { foes[0] }));
+        }
+
+        // The remaster infers AllMember from an array of players and AllEnemy
+        // from monsters. ExtractTarget reads those sides relative to the caster.
+        // Give it the side the FF IV monster selected before it builds the live
+        // target list and handles forced targets, Reflect and spell absorption.
+        public static void MonsterSide_Prefix(BattleActData __0)
+        {
+            if (__0 == null || !CombatRules.Snes || Ai.SnesAiPort.Dialect is not SnesAiFf4) return;
+            var side = __0.CurrentTargetType;
+            if (side != BattleActData.TargetType.AllMember && side != BattleActData.TargetType.AllEnemy) return;
+            var who = __0.AttackUnitData;
+            if (who?.TryCast<BattleEnemyData>() == null || !SnesAiFf4.Planned(who, AbilityOf(__0))) return;
+            var at = Targets(__0);
+            if (at.Count == 0) return;
+            if (side == BattleActData.TargetType.AllMember && at.All(u => u.TryCast<BattlePlayerData>() != null))
+                __0.SetTargetType(BattleActData.TargetType.AllEnemy);
+            else if (side == BattleActData.TargetType.AllEnemy && at.All(u => u.TryCast<BattleEnemyData>() != null))
+                __0.SetTargetType(BattleActData.TargetType.AllMember);
         }
 
         static int AbilityOf(BattleActData act)
