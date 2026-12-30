@@ -622,6 +622,9 @@ class Scenes:
         table = self.mp.mm.table("transportation")
         if BLACK in self.stays():
             table.set(BLACK, "start_takeoff", 0)
+        # The Tower of Babil take-off puts the camera in flight but can leave
+        # the party on foot after the drill is fitted. Use ordinary boarding.
+        table.set(9, "start_takeoff", 0)
         self.log("rooms: pictures and vehicles: " + ", ".join(f"{n} {k}" for k, n in sorted(self.stats.items())) + f", {len(self.sails)} passages at sea")
 
     def dwarves(self):

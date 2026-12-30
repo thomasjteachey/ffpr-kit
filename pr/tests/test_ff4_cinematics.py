@@ -172,6 +172,15 @@ class VanillaTest(unittest.TestCase):
         self.assertEqual(self.scenes.stays(), [])               # (the chocobos go home)
         self.assertIsNone(self.scenes.renaming())
 
+    def test_falcon_with_drill_boards_normally(self):
+        vehicles = self.mp.mm.table("transportation")
+        original = self.mp.gd.table("transportation").rows
+        drill, = [row for first, bit, row in FC.ROWS if first == FC.FALCON and bit == FC.DRILL]
+        self.assertEqual(int(vehicles[drill]["start_takeoff"]), 0)
+        self.assertEqual(vehicles[drill]["start_landing"], original[drill]["start_landing"])
+        for other in (FC.FALCON, 8, FC.ENTERPRISE, 10):
+            self.assertEqual(vehicles[other]["start_takeoff"], original[other]["start_takeoff"])
+
     def test_wreck_leaves_the_underground_arrival_open(self):
         layer = self.mp.room(FC.UNDER).scripts["ev_sn_wreck"]
         obj, = [o for lay in MP.walk(layer["layers"]) for o in lay.get("objects", [])
