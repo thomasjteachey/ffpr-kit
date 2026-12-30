@@ -20,6 +20,7 @@ static class Program
         if (args.Length == 2 && args[0] == "snesai") return SnesAiFf5Checks.Judge(args[1]);      // tools/romjudge/ai_ff5.py
         if (args.Length == 2 && args[0] == "snesblow") return SnesBlowFf5Checks.Judge(args[1]);  // tools/romjudge/blow_ff5.py
         Test("game from process name", GameNames);
+        Test("field choices keep the message beside Select", ChoiceQuestions);
         Test("area music gives a reused track its volume back once", AreaMusic);
         Test("request file parsing", Requests);
         Test("request file is taken once", RequestTakenOnce);
@@ -402,6 +403,17 @@ static class Program
         public int PrevAttacker(int unit) => -1;
         public int TargettingTarget(int unit) => -1;
         public void ClearTargettingTarget(int unit) { }
+    }
+
+    static void ChoiceQuestions()
+    {
+        const string rest = "S9999_999_a_04";
+        foreach (string key in new[] { rest, "S9998_999_a_01", "E0077_00_048_c_01", "E0218_00_375_a_01",
+                                       "E0474_00_999_a_25", "E0781_00_020_a_01", "S0012_999_a_01" })
+            Eq(true, ChoicePrompts.Repeated(key, key, "Select"), key);
+        Eq(false, ChoicePrompts.Repeated("intro", rest, "Select"), "two different lines");
+        Eq(false, ChoicePrompts.Repeated(rest, rest, "Wait"), "no choice");
+        Eq(false, ChoicePrompts.Repeated("story", "story", "Select"), "unrelated dialogue");
     }
 
     static void Test(string name, Action body)

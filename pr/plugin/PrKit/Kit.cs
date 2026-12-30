@@ -17,7 +17,7 @@ namespace PrKit
     // The kit is source, compiled into each plugin (PrKit.props adds plugin/PrKit/*.cs), so plugins
     // never share its state or its version: mods stay independent of each other. Nothing here is
     // registered with IL2CPP (no injected classes), so any number of kit plugins load side by side.
-    public static class Kit
+    public static partial class Kit
     {
         public const string Version = "1.0.0";
         public static ManualLogSource Log { get; private set; }
@@ -28,7 +28,10 @@ namespace PrKit
             Log = log;
             ModName = modName ?? "mod";
             Info($"[kit] PrKit {Version} in {ModName}; game: {Game.Describe()}");
+            InitGame();
         }
+
+        static partial void InitGame();
 
         public static void Info(string text) => Log?.LogInfo(text);
         public static void Warn(string text) => Log?.LogWarning(text);
