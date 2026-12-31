@@ -37,6 +37,7 @@ namespace PrKit.Ff6
             if (registered) return;
             registered = true;
             harmony = h;
+            Events.SnesEventStory.VeldtStep = () => VeldtWalk(Array.Empty<string>());
             Harness.Register("answer", Answer, "answer [N ...]: the next script menus (Select) answered N... at once, as the player " +
                 "would pick (0 = the first choice); no argument: the menus answered so far and the answers left");
             Harness.Register("story", Story, "story [flags CAT:I=V ... | undo | join ID ... | leave ID ...]: a story-state fixture: set story flags " +

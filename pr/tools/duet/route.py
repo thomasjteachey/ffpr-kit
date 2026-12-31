@@ -9,11 +9,13 @@
     ride | fly90,60 | land                  the airship
     switch                                  the next of the parties a scene split the characters into
     free                                    only wait until the party is the player's again
+    veldt                                   fights on the Veldt until one brings Gau (FF VI), who gets dried meat
     wait                                    do nothing until something begins by itself (a scene on a clock), and watch it
     e5 party=0,4,5,6                        the party a party menu is to make (groups divided by /)
     e2 loose                                enemies walk into the party on the way: the port fights the same ones
     e0 does=5                               the party does this in the stop's battles, no blows: a SNES command (5: Steal), or a
                                             command and its attack (2:16)
+    e0 buy=254x3,232                        a shop's keeper: this is bought (SNES items; every shop's goods and prices are compared)
     c5,6 port=c7,9                          where the port's cell isn't the one the room table gives
     c5,6 skip=port why the port has no such stop
     port do fights on                       a step of the port's batch language, there only
@@ -22,13 +24,19 @@ There is nothing to expect in it: what the SNES game does is what the port must 
 import hashlib
 import re
 
-TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$|wait$|switch$")
-OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|loose)$")
+TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$|wait$|veldt$|switch$")
+OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|loose)$")
 
 
 def does(options):
     words = next((o[5:] for o in options if o.startswith("does=")), "").split(":")
     return (int(words[0]), int(words[1]) if words[1:] else 0xFF) if words[0] else None
+
+
+def buys(options):
+    """[(item, how many)] a stop buys."""
+    words = next((o[4:] for o in options if o.startswith("buy=")), "")
+    return [(int(i), int(n or 1)) for i, _, n in (x.partition("x") for x in words.split(",") if x)]
 
 
 class Stop:

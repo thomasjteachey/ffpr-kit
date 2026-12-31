@@ -23,6 +23,8 @@ namespace PrKit
     //                        whoever can act, in turn: one whose script waits for a certain skill. Till the next case
     //   fights skill first <command>:<ability> ...   (auto) ... from the battle's first turn on, and no blows with it: a
     //                        theft a scene asks about. After a dozen the party fights as always
+    //   fights feed <monster>:<item content> ...   (auto) when that monster stands there alive, it gets the item from the
+    //                        party, and no blows (Gau's stand-in on the Veldt). Till the next case
     //   fights off           no more
     //   fights               the battle under way as JSON, else the last one ("none" before any)
     //   fights clear         the count starts again
@@ -123,6 +125,7 @@ namespace PrKit
                 case "case":
                     caseName = a.Length > 1 ? a[1] : "";
                     skills.Clear();
+                    feeds.Clear();
                     skillFirst = false;
                     wanted.Clear();
                     if (now != null) now.Held = true;
@@ -134,6 +137,10 @@ namespace PrKit
                 case "flee":
                     flee = a.Length < 2 || a[1] != "off";
                     return "fights: " + (flee ? "the party runs" : "the party fights");
+                case "feed":
+                    feeds.Clear();
+                    foreach (var x in a.Skip(1).Select(x => x.Split(':')).Where(x => x.Length == 2)) feeds[int.Parse(x[0])] = x[1];
+                    return "fights: feeds " + string.Join(" ", feeds.Select(x => x.Key + ":" + x.Value));
                 case "skill":
                     skills.Clear();
                     skillFirst = a.Length > 1 && a[1] == "first";
@@ -259,6 +266,7 @@ namespace PrKit
             string script = MapScripts.MainCoreAlive(integ) ? integ.scriptName ?? "" : "";
             if (script.Length > 0 && !f.Scripts.Contains(script)) f.Scripts.Add(script);
             if (flee) { if (Time.frameCount % 20 == 0) Harness.HoldKey("switchleft+switchright", 24); }   // (BattleMenuController.UpdateController; not with auto battle on)
+            else if (auto && feeds.Count > 0 && Feed(f)) { }
             else if (auto && Time.frameCount % 20 == 0 && !SkillsFirst(f)) FightOn(!f.NoBlows);
             if (auto && !flee && skills.Count > 0) UseSkill(f);
             f.StillNow += Time.deltaTime;
@@ -358,6 +366,23 @@ namespace PrKit
             f.StandsAt = f.Acts;
             f.Skilled++;
             Harness.Note($"fight {f.N}: {(first ? "the skill first" : "it stands with its last point")}: " + HarnessUnits.Act(new[] { "p" + who, skill[0], skill[1], "e" + k, "turn" }));
+        }
+
+        static readonly Dictionary<int, string> feeds = new Dictionary<int, string>();
+
+        // somebody the party feeds stands there: the item goes to them, and nobody strikes. -> whether that is so
+        static bool Feed(Fight f)
+        {
+            var foes = HarnessUnits.Enemies();
+            int k = foes.FindIndex(u => Alive(u) && u.TryCast<BattleEnemyData>()?.MonsterMaster is { } m && feeds.ContainsKey(m.Id));
+            if (k < 0) return false;
+            if (Time.frameCount % 20 == 0) FightOn(false);
+            if (f.Game < f.SkillAt) return true;
+            f.SkillAt = f.Game + Between * 2;
+            int who = HarnessUnits.Players().FindIndex(Alive);
+            string item = feeds[foes[k].TryCast<BattleEnemyData>().MonsterMaster.Id];
+            if (who >= 0) Harness.Note($"fight {f.N}: fed: " + HarnessUnits.Act(new[] { "p" + who, "3", "item:" + item, "e" + k, "turn" }));
+            return true;
         }
 
         static bool SkillsFirst(Fight f) => skillFirst && skills.Count > 0 && f.Skilled < SkillTries;

@@ -251,6 +251,13 @@ class Ids:
     def pr_battle(self, fight):
         return self.pr_monsters(m["id"] for m in next((f["monsters"] for f in fight.get("forms") or [] if f["monsters"]), []))
 
+    def item(self, i):
+        return M.item_content(i)
+
+    def wares(self, goods):
+        """{the remaster's item: its price} of a SNES shop's goods, in their order."""
+        return {M.item_content(i): price for i, price in goods}
+
     def song(self, n):
         return self.songs.get(n)
 
@@ -275,7 +282,7 @@ class Ids:
         if pages is None:
             # (a line the mod leaves alone is the remaster's own)
             pages = [re.sub(r"<[^>]*>", " ", P.messages("story_mes").get(key) or P.messages().get(key, ""))]
-        return words(re.sub(r"\([A-Z]+\)", " ", "\n".join(p or "" for p in pages)))       # ("(TINA)": the ROM's have no name either)
+        return words(re.sub(r"\([A-Z]+\)", " ", "\n".join(p or "" for p in pages).replace("\\n", "\n")))       # ("(TINA)": the ROM's have no name either)
 
     def skill(self, command, attack):
         """A battle command and its attack as the harness takes them ("15:132"); None where the port has no such command."""

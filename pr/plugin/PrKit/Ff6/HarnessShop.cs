@@ -7,9 +7,25 @@ namespace PrKit.Ff6
     {
         public static void Register()
         {
+            Events.SnesEventStory.ShopWares = Wares;
+            Events.SnesEventStory.ShopBuy = id =>
+            {
+                string said = Buy(new[] { id.ToString(), "buy" });
+                return said.Contains(", received 1") ? null : said;
+            };
             Harness.Register("shopbuy", Buy, "shopbuy <content id> [buy]: read the open shop's product and optionally buy one");
             Harness.Register("shopopen", Open, "shopopen <product group>: open that shop on the field, as its keeper would");
             Harness.Register("shoplist", _ => List(), "shoplist: the open shop's wares: content id, name, price");
+        }
+
+        // the open shop's wares, "content:price ..."; "" while it opens, null when none is open
+        static string Wares()
+        {
+            var shop = ShopUIManager.Instance;
+            if (shop == null || !shop.IsOpen) return null;
+            var told = new System.Collections.Generic.List<string>();
+            if (shop.controller?.productDataList is { } wares) foreach (var p in wares) told.Add($"{p.ContentId}:{p.Buy}");
+            return string.Join(" ", told);
         }
 
         static string Open(string[] args) =>

@@ -11,6 +11,8 @@ import zipfile
 
 from audit import story
 
+from .route import buys
+
 PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
 MESSAGE = re.compile(r"\[script message\] (\S+)")
 OWN = ["scriptmessages on", "snesev play names on", "kitmenu off"]    # (nobody closes a menu a scene opens)
@@ -18,6 +20,7 @@ ANSWER = {"ff6": "answer"}                    # the harness's word for the choic
 OPENING = ["snesev play opening.0 free secs=400", r"until play (done|failed) opening\.0\b 420 check snesev play status every 1",
            r"until play done opening\.0\b 2 check snesev play status every 1"]
 START = ["titlesettle", "newgame"]
+GAU, MEAT = 549, 24                            # who stands in for Gau after a fight on the Veldt, and the dried meat
 BEGUN = 20                                    # the save slot a New Game's first free moment is kept in (the legs begin at 1)
 LOAD = ["titlesettle", "load SLOT title", r"until scene field.*field state Player 60 check state every 1"]
 
@@ -36,7 +39,7 @@ def target(stop, rec, ids):
     own = stop.option("port")
     if own:
         return own
-    if stop.target in ("ride", "land", "free", "wait", "switch"):
+    if stop.target in ("ride", "land", "free", "wait", "veldt", "switch"):
         return stop.target
     kind, cell = stop.target[0], stop.target.lstrip("caefly")
     if stop.target.startswith("fly"):
@@ -109,6 +112,7 @@ def translated(route, tapes, ids):
             stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
             if step.does:
                 stop.skills = ["first", *filter(None, [ids.skill(*step.does)])]
+            stop.options += ["buy=" + ",".join(f"{ids.item(i)}x{n}" for i, n in buys(step.options))] * bool(step.option("buy"))
             stop.draws = draws(rec, ids) if rec else []
             if "loose" in step.options and rec:
                 stop.before, missing = chance_fights(rec, ids)
@@ -128,6 +132,7 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
     word = ANSWER.get(game, "snesev answer")
     skills = {f"fights case {s.id}": s.skills for leg in route.legs for s in leg.stops if getattr(s, "skills", None)}
     drawn = {f"fights case {s.id}": s.draws for leg in route.legs for s in leg.stops if getattr(s, "draws", None)}
+    veldt = {f"fights case {s.id}": s.id for leg in route.legs for s in leg.stops if s.target == "veldt"}
     before = {f"fights case {s.id}": s.before for leg in route.legs for s in leg.stops if getattr(s, "before", None)}
     for k, r in enumerate(doc["runs"][0]["requests"]):
         steps = []
@@ -140,11 +145,15 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
             steps.append(s)
             if s in skills:
                 steps.append("fights skill " + " ".join(skills[s]))
+            if s in veldt:
+                steps += ["veldtopen", f"fights feed {GAU}:{MEAT}", "fights random on"]     # (the port's party has met few of its fights)
             if s in drawn:
                 steps.append("fights next " + " ".join(drawn[s]))
             for party in before.get(s, ()):
                 steps += [f"encount {party}", "until in battle 60 check state every 0.5", "sleep 5", "endfight",
                           r"until scene field.*field state Player 60 check state every 0.5 repeat press action"]
+            if any(s.startswith(f"until play done {re.escape(i)}\\b") for i in veldt.values()):
+                steps.append("fights random off")
             m = re.match(r"until play done (\S+?)\\b", s)
             if m and shots:
                 stop = m.group(1).replace("\\", "")

@@ -324,6 +324,9 @@ def unsaid(pre):
     return {k for k in pre if re.match(r"E\d+_\w+_a_\d+$", k) and k not in said}
 
 
+TRAP = "T0001_04_01"      # "Monster-in-a-box!"
+
+
 class Placement:
     """Where each PR story line sits in the SNES script (dialog_map.load_map: the line map with the kit's
     corrections) and how it takes a mod's text. A mod's own exceptions are data:
@@ -357,6 +360,7 @@ class Placement:
             if "♪" in v or any(r in lyric for r in rows if r) or \
                     (k.split("_")[-2:-1] == ["c"] and len(norm(v)) >= 8 and any(l.startswith(norm(v)) for l in lyric)):
                 mode[k] = None
+        mode[TRAP] = "plain"      # (a chest's own line: its centering and pace are kept by whoever shows it)
         self.unsaid = unsaid(pre)
         option = {k for k in pre if re.search(r"_c_\d+$", k)}   # choice options: options() gives their text
         cha, self.names = {}, {}      # {PR key: speaker}: as compared, as shown

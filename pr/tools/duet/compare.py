@@ -7,6 +7,7 @@ happened on the way (the room it ends in, the battles, the lines, the song) is c
 The duet's file may hold "accepted": [{"stop": "narshe.2" or "*", "what": regex, "why": "..."}]: a difference that is
 known and fine. It stays in the report, with its reason, and isn't counted."""
 import re
+from itertools import zip_longest
 
 TAKEN = {"got", "took", "found", "received", "obtained"}      # the word of a notice of something taken: each game has its own
 SHORT = 10                                                   # ... and it is no more than so many words
@@ -101,6 +102,8 @@ def happened(ids, stop, snes, pr):
     for f in fights:
         if f["over"] and f["end"] != "Win":
             add(f"battle {f['party']} ended {f['end']}", grave=not f["end"].startswith("Forced"))   # (forced: its own scene ended it)
+    # (a choice's options may show as a line of the port's: they are its list)
+    pr = {**pr, "messages": [k for k in pr.get("messages") or [] if "_c_" not in k]}
     said = [ids.said(x[1] if x[0] == "text" else tuple(x[1:])) for x in snes["log"] if x[0] in ("text", "speech")]
     heard = [ids.pr_said(k) for k in pr.get("messages") or []]
     # (a monster says some lines only when a fight goes on for long: one the SNES fight was too short for is no fault)
@@ -110,8 +113,20 @@ def happened(ids, stop, snes, pr):
     for mine, other, who in ((said, heard + found, "the port never says"), (heard, said, "only the port says")):
         whole = " " + " ".join(w for line in other for w in line) + " "
         for line in mine:
-            if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < (0.5 if TAKEN & {*line} and len(line) <= SHORT else 0.9):
+            if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < 0.9 and \
+                    not (notice(line) and any(map(notice, other))):
                 add(f"{who}: {' '.join(line)[:140]}", grave=mine is said or line not in chance)
+    for mine, theirs in zip_longest([x[2] for x in snes["log"] if x[0] == "shop"],
+                                    [x[5:].split() for x in pr["lines"] if x.startswith("shop ")]):
+        if mine is None or theirs is None:
+            add(f"only {'the port' if mine is None else 'the SNES'} opens a shop")
+            continue
+        mine, theirs = ids.wares(mine), dict(map(int, x.split(":")) for x in theirs)
+        for i in {**mine, **theirs}:
+            if mine.get(i) != theirs.get(i):
+                add("the shop's " + ids.name(f"item {i}")[5:], *("not sold" if w.get(i) is None else w[i] for w in (mine, theirs)))
+        if mine.keys() == theirs.keys() and [*mine] != [*theirs]:
+            add("the shop's goods lie in another order", grave=False)
     song = next((x[1] for x in reversed(snes["log"]) if x[0] == "song"), None)
     if song is not None and ids.song(song):
         plays = next((x.split()[1] for x in pr["lines"] if x.startswith("song ")), None)
@@ -122,6 +137,11 @@ def happened(ids, stop, snes, pr):
     if "way none" in pr["lines"]:
         add("the port's own route search finds no way on foot to it", grave=False)
     return out
+
+
+def notice(line):
+    """Whether a line only says that something was taken (what, the picture tells)."""
+    return bool(TAKEN & {*line}) and len(line) <= SHORT
 
 
 def overlap(line, others):
