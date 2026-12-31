@@ -74,6 +74,8 @@ A new step that edits the remaster's scenes breaks three things that no single p
   the script where it lives (`port_unequip.port(others=)`, `port_events.refight(folders)`).
 - **A seed made without the ROM lacks the step's files**: the player's generator only has the game files its bundle lists. The
   step names what it reads (`game_files()`), and the bundle's list takes that in.
+- **A room newly paired with a SNES map takes its events too**: two people may share one spot of the SNES map at different
+  times (the Phantom Train's ghosts, one map for two cars). A scene that tells the other one's event stays theirs.
 - **The audit calls new lines "without text"**, because a plugin's lines aren't in the game's message files. Every table of lines
   a plugin adds goes into the audit's `extra_keys`.
 
@@ -101,7 +103,8 @@ Look here before "fixing" one of these.
   the SNES one always on the first. The port is given what the SNES party picked.
 - **Extra gear in the bag** while there are several parties: the ones that wait wear theirs too.
 - **A timed question** (the opera's) goes on without a press: its answer still counts as given.
-- **"No way" in a corridor**: somebody stands in it. `loose` on the stop talks past them.
+- **"No way" in a corridor**: somebody stands in it. `loose` on the stop talks past them. `explore` looks again for two seconds,
+  because people walk about.
 - **A run's saves are gone**: a reinstall after the last case wiped them. The runner no longer reinstalls with nothing left to run.
 - **A tool reports faults that are long fixed**: it read an older copy of the kit's tables. A tool outside the porter sets
   `prdata.KIT_FIRST = True` before it loads the others.

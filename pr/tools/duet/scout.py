@@ -26,7 +26,16 @@ def _start(make):
 def offers(game, state, everything=False):
     game.snes.restore(state)
     game.frames(2)
-    return game.offers(everything)
+    return offered(game, everything)
+
+
+def offered(game, everything=False):
+    """What is on offer in the next second or two: somebody who walks about may stand in the only way at first."""
+    out = game.offers(everything)
+    for _ in range(4):
+        game.frames(30)
+        out += [t for t in game.offers(everything) if t not in out]
+    return out
 
 
 def after(make, state, lines, out=print, shot=None, keep=None):
@@ -89,7 +98,9 @@ def _try(job):
     except ValueError:                          # (somebody to talk to, and the party stands on the world by now)
         return target, answers, {"how": "failed", "why": "no longer there", "log": []}, 0, state, None, []
     asked = max((x[1] for x in rec["log"] if x[0] == "choice"), default=0)
-    return target, answers, rec, asked, g.snes.state(), g.standing() if rec["how"] == "done" else None, g.offers() if rec["how"] == "done" else []
+    if rec["how"] != "done":
+        return target, answers, rec, asked, g.snes.state(), None, []
+    return target, answers, rec, asked, g.snes.state(), g.standing(), offered(g)
 
 
 class Scout:
