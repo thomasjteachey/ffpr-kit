@@ -303,6 +303,12 @@
     "dx": 1,
     "dy": 0,
     "note": "2026-11-21: a mod's event spots no pair placed; tiles 0.82/0.66, coverage 0.94"
+   },
+   {
+    "pr": "Map_30441_15",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31, played beside the SNES game: the engine's cabin"
    }
   ],
   "151": [
@@ -343,6 +349,12 @@
     "dx": 0,
     "dy": 0,
     "note": "2026-12-31, played beside the SNES game: the upper right compartment of the second car (Map_30441_11's left door); the first car's is Map_30441_10"
+   },
+   {
+    "pr": "Map_30441_15",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31, played beside the SNES game: the engine's cabin"
    }
   ],
   "159": [

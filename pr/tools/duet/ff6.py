@@ -42,7 +42,7 @@ class Ff6(Player):
         self.tables = tables
         self._said = self._fight = self._song = self._spoken = None
         self.speech = self.speeches()
-        self.fighting, self.stood = 0, {}
+        self.fighting, self.stood, self.clocks = 0, {}, []
         self.hunting = False                    # whether a random battle is what it wants
         self.buys = []                          # what it buys in a shop
         self.does = None                        # what the party does in a stop's battles, instead of its Fights
@@ -154,6 +154,7 @@ class Ff6(Player):
         if (mode == BATTLE) != (self._fight is not None):
             if mode == BATTLE:
                 self._fight, self.fighting, self.stood = True, 0, {}
+                self.clocks = [self.snes.rd16(0x1189 + 6 * k) for k in range(4)]
             else:
                 self._fight = None
                 if self.fighting < 240:
@@ -165,6 +166,8 @@ class Ff6(Player):
                 self.note("speech", *self.speech[now])
             self._spoken = now
             self.fighting += 1
+            for k, left in enumerate(self.clocks):               # (a scene's clock waits: these fights take longer than a player's)
+                self.snes.wr(0x1189 + 6 * k, left & 255), self.snes.wr(0x118A + 6 * k, left >> 8)
             if self.fighting == 240:
                 self.who_fights()
         # (what the sound program was last told to play. $1F80 is the room's or the event's: no water, no wind)
@@ -728,6 +731,8 @@ class Ff6(Player):
         for _ in range(40 if "loose" in options else 12):
             someone = target[0] in "ep"
             cell = self.object(target) if someone else tuple(int(v) for v in target[1:].split(","))
+            if cell is None and self.loose and any(x[0] == "battle" for x in self.log):
+                return                                             # (an enemy that came along itself, and is beaten)
             if cell is None:
                 raise Failed(f"absent {target}")
             if someone and ("person", *cell) not in self.log:
@@ -747,11 +752,11 @@ class Ff6(Player):
                     break
                 self.frame(KEY[way])
             self.frames(4)
-            bits = self.bits(0x1E80, 0xDC)
+            bits = self.bits(0x1E80, 0xDC) - TRANSIENT
             self.frames(4, "a")
             self.frames(4)
             now = self.object(target) if someone else cell
-            if self.busy() or self.bits(0x1E80, 0xDC) != bits or now is None or abs(now[0] - cell[0]) + abs(now[1] - cell[1]) > 1:
+            if self.busy() or self.bits(0x1E80, 0xDC) - TRANSIENT != bits or now is None or abs(now[0] - cell[0]) + abs(now[1] - cell[1]) > 1:
                 return                                             # (or a short event, over already: a switch, a thing picked up)
         raise Failed(f"nothing answers at {target}")
 
