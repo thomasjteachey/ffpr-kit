@@ -111,6 +111,14 @@ def mode_of(pr):
     return "plain"
 
 
+def centered_speech(dmap, pre, mode, option, speaker):
+    """The short centered lines that belong to somebody's speech (the last word of a tirade), not to the place captions
+    mode_of keeps: spoken by someone, and of the dialogue that other lines of their scene say."""
+    spoken = {(x[0], k.rsplit("_", 1)[0]) for k, x in dmap.items() if k not in option and mode.get(k)}
+    return [k for k, x in dmap.items() if k in pre and mode.get(k) is None and pre[k].startswith("<CT>") and "\u266a" not in pre[k]
+            and "(ITEM_N)" not in pre[k] and "(NUM)" not in pre[k] and speaker.get(k) and (x[0], k.rsplit("_", 1)[0]) in spoken]
+
+
 def obtained(pr, caption):
     """An esper's "Obtained X magicite!": the mod's name for it (the menus show the mod's names); items stay
     the PR's (the PR's script gives its own item)."""
@@ -378,6 +386,7 @@ class Placement:
                 if "\t" in line:
                     k, v = line.split("\t", 1)
                     cha[k], self.names[k] = speaker_key(v), v
+        mode.update(dict.fromkeys(centered_speech(dmap, pre, mode, option, cha), "lines"))
         by_dlg = collections.defaultdict(list)
         for k, (d, a, b, score, how) in dmap.items():
             if k in pre and mode.get(k) and k not in option and k not in self.touch:

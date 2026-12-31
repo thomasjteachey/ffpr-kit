@@ -178,6 +178,12 @@ class Place(unittest.TestCase):
         self.assertEqual(p.silent({1: "Hi there", 7: "<A0>: Nobody<EOP>says this", 8: "Got [Potion]!", 9: "<D>_"}),
                          {7: ": Nobody says this"})
 
+    def test_the_last_word_of_a_speech_is_not_a_caption(self):
+        pre = {"S_a_01": "You are a...", "S_a_02": "<CT>BRAT!", "S_a_03": "<CT>Later...", "T_a_01": "<CT>BRAT!"}
+        dmap = {"S_a_01": [5, 0, 0, 1.0, "jp"], "S_a_02": [5, 1, 1, 1.0, "jp"], "S_a_03": [5, 2, 2, 1.0, "jp"], "T_a_01": [5, 1, 1, 1.0, "jp"]}
+        self.assertEqual(DP.centered_speech(dmap, pre, {k: DP.mode_of(v) for k, v in pre.items()}, set(),
+                                            {k: "Kefka" for k in pre if k != "S_a_03"}), ["S_a_02"])
+
 
 if __name__ == "__main__":
     unittest.main()

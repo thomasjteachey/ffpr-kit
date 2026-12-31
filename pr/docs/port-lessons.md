@@ -114,6 +114,9 @@ to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
 - **An answer does another one's thing.** Two mods list the airship's choices in another order and word them anew, so "Lift off"
   stood on the answer that flies to the Floating Continent. `dialog_place.as_asked` puts a mod's answers back into vanilla's
   order, whose branches the remaster's scene has; it knows reworded ones by their words now.
+- **A tirade ended in the original's words.** Short centered lines are left alone, as signs and captions; the last word of a
+  speech is centered too. `dialog_place.centered_speech` gives those the mod's page: somebody says them, and other lines of
+  their scene say the same dialogue.
 - **A question with answers of its own shows Yes and No.** Some scenes ask with a window that can only say those two, whatever
   the texts beside the question are: a riddle ("Geshtal" or "Gestahl") could not be answered. `dialog_boxes.name_answers`
   makes such a menu list the mod's answers, and turns the branches round where the SNES lists No first.
