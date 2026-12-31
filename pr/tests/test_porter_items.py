@@ -515,9 +515,11 @@ class ItemTables(unittest.TestCase):
         # one item of the original game for each effect it looks for
         game = [self.item(f"g{i}", "weapon" if e[0] == "special" else "armor", 100 + i,
                           **({"b27": e[1] << 4} if e[0] == "special" else {f"b{e[1]}": 1 << e[2]}))
-                for i, e in enumerate(dict.fromkeys(t[6] for t in T.TABLES))]
+                for i, e in enumerate(dict.fromkeys(t[6] for t in T.TABLES if t[6][0] != "any"))]
         mod = [self.item("staff", "weapon", 60, b27=12 << 4), self.item("katana", "weapon", 53, b27=15 << 4, b9=1),
-               self.item("ring", "armor", 7, b9=1), self.item("horn", "armor", 8, b12=1 << 7)]
+               self.item("ring", "armor", 7, b9=1), self.item("horn", "armor", 8, b12=1 << 7),
+               self.item("kunai", "weapon", 39, b12=1 << 4), self.item("dart", "weapon", 109, b12=1 << 0),
+               self.item("glove", "armor", 112, b12=1 << 4), self.item("robes", "armor", 9, b11=1 << 5)]
         content = {(k, r): 1000 + r for _, k, r in game + mod}
         out = {(t["member"], t.get("key")): t for t in
                T.tables(game, mod, {"multi_jump": ("bit", 12, 7), "hp_drain_cap": None}, content)}
@@ -527,9 +529,27 @@ class ItemTables(unittest.TestCase):
         self.assertEqual(["ring"], names("PhysicalCorrectionAccessoryIds", 2))    # accessories only: not the katana
         self.assertEqual(["horn"], names("ArmorIdHornOfDragon"))                  # the mod's own bit
         self.assertEqual([], names("bloodSwordId"))
+        # a weapon whose own bit lets its holder carry two strikes with both, as the Genji Glove's wearer does; the
+        # glove's damage rule stays the accessories' own
+        self.assertEqual(["kunai", "glove"], names("IsSecondlyAttack"))
+        self.assertEqual(["glove"], names("PhysicalCorrectionAccessoryIds", 1))
+        self.assertEqual(["dart"], names("IsDisorderlyShootAttack"))
+        self.assertEqual(["dart"], names("ProofOfEveryoneBiographyContentId"))
+        self.assertEqual(["kunai", "glove"], names("SettingStrongestEquipContentId"))
+        self.assertEqual(["robes"], names("GetMPDiameter.Half"))
         self.assertTrue(all(t["game"] for t in out.values()))
         with self.assertRaises(ValueError):
             T.tables(game, mod, {"no such effect": None}, content)
+
+    def test_no_effect_of_the_item_tables_is_forgotten(self):
+        # every place item_tables.py knows is in this list too, but those the mod that uses it has rules of its own for
+        import item_tables as I
+        import port_item_tables as T
+        own = {"better_steal", "better_sketch", "umaro_ring", "umaro_orb"}
+        same = {"heavy_gear", "double_exp", "double_gil"}          # no mod of this list has moved them
+        here = {(t[1], t[2], t[4]) for t in T.TABLES}
+        missing = {effect for effect, (_, places) in I.EFFECTS.items() if any((c, m, k) not in here for c, m, _, k in places)}
+        self.assertEqual(own | same, missing)
 
 
 class ItemIdentity(unittest.TestCase):
