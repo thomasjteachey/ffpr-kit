@@ -50,11 +50,30 @@ def place(image, width, height, pivot):
     return canvas, [left / canvas.width, below / canvas.height]
 
 
+PINHOLE = 8
+
+
+def _region(wall, start):
+    """The cells reached from start, sideways and up and down, without crossing the wall; from (0, 0) the
+    whole edge counts as reached."""
+    grown = np.pad(wall, 1) if start == (0, 0) else np.pad(wall, 1, constant_values=True)
+    reached = np.zeros_like(grown)
+    stack = [(0, 0) if start == (0, 0) else (start[0] + 1, start[1] + 1)]
+    while stack:
+        y, x = stack.pop()
+        if 0 <= y < grown.shape[0] and 0 <= x < grown.shape[1] and not grown[y, x] and not reached[y, x]:
+            reached[y, x] = True
+            stack += [(y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)]
+    return reached[1:-1, 1:-1]
+
+
 def on_black(image):
     """A battle picture as the NES shows it: on black. Its colour 0 is see-through in the ROM and the
     battle screen behind it is always black, so faces, eyes and the gaps between limbs are black there.
     The pixels that are see-through but touch the picture, and those it encloses, are drawn black, with
-    a margin of one pixel so the edge has room; the rest stays see-through for the remaster's backgrounds."""
+    a margin of one pixel so the edge has room; the rest stays see-through for the remaster's backgrounds.
+    A gap of up to PINHOLE pixels that only this outline closes (a Black Mage's collar, a cape: 50 of
+    FF III's 411 battle poses) is black too; a larger one (a monster's wing or tail) stays open."""
     image = np.ascontiguousarray(image)
     padded = np.zeros((image.shape[0] + 2, image.shape[1] + 2, 4), np.uint8)
     padded[1:-1, 1:-1] = image
@@ -63,15 +82,15 @@ def on_black(image):
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
             near |= np.roll(np.roll(solid, dy, 0), dx, 1)
-    outside = np.zeros_like(solid)
-    stack = [(y, x) for y in range(solid.shape[0]) for x in (0, solid.shape[1] - 1)]
-    stack += [(y, x) for x in range(solid.shape[1]) for y in (0, solid.shape[0] - 1)]
-    while stack:
-        y, x = stack.pop()
-        if 0 <= y < solid.shape[0] and 0 <= x < solid.shape[1] and not solid[y, x] and not outside[y, x]:
-            outside[y, x] = True
-            stack += [(y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)]
+    outside = _region(solid, (0, 0))
     black = ~solid & (near | ~outside)
+    closed = solid | black
+    rest = ~closed & ~_region(closed, (0, 0))
+    while rest.any():
+        gap = _region(~rest, tuple(np.argwhere(rest)[0]))
+        if gap.sum() <= PINHOLE:
+            black |= gap
+        rest &= ~gap
     padded[black] = (0, 0, 0, 255)
     return padded
 
