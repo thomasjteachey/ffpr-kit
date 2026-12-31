@@ -269,6 +269,11 @@ namespace PrKit
 #if FF4_BUILD
             bool current = a[0] == "menu";
             if (current && !confirm) return "error: menu requires confirm";
+            // If the last command won, there is no next menu in this battle.
+            // Report the victory before the next fight can take this input.
+            if (current && a.Skip(4).Contains("while-active") &&
+                BattlePlugManager.Instance()?.BattleEndJugment?.GetEndJugment() == BattleEndJugment.ResultType.Win)
+                return "act: battle won";
             BattleUnitData who = current ? menu?.GetSelectedTarget() : Unit(a[0]);
             var window = current ? menu?.controller?.TryCast<Last.UI.KeyInput.BattleMenuController>() : null;
             if (current && (who == null || window == null || window.IsPause || window.IsSpecialHelpPause || window.IsAuto))
