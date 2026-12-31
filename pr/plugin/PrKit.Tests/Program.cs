@@ -64,6 +64,13 @@ static class Program
         Test("Track: chests by their treasure flags, and every address", TrackChecks.Chests);
         Test("event package: a room's cut objects and moved parts", EventPackageRooms);
         Test("event package: the people a port put in", PeopleChecks.Reads);
+        Test("event package: a timed line of several speakers and pages lasts as long as on the SNES", () =>
+        {
+            string[] said = { "Yes, Elder.", "Where is he?<P>\nAgain!", "" };
+            int letters = said.Sum(t => t.Length);
+            double all = PrKit.Events.SnesEventPackage.PageSeconds(9, said[0], letters) + 2 * PrKit.Events.SnesEventPackage.PageSeconds(9, said[1], letters);
+            Eq("9.00 9", $"{all.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)} {PrKit.Events.SnesEventPackage.PageSeconds(9, "One.", 4)}", "seconds in all");
+        });
         Test("event package: who stands for whoever is away", PeopleChecks.WhoIsAway);
         Test("event actors: what each action takes, together and one after the other", ActorChecks.Times);
         Test("event actors: jumps and turns by the game's numbers", ActorChecks.Numbers);

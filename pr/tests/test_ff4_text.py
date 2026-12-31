@@ -70,6 +70,19 @@ class Compose(unittest.TestCase):
         self.assertGreater(len(pages), 1)
         self.assertTrue(all(len(p) <= FT.PAGE and p.endswith("?") for p in pages), pages)
 
+    def test_who_speaks_goes_on_the_name_plate(self):
+        def said(t):
+            return FT.speeches(t.replace("|", FT.TURN), {"Cecil": "(CECIL)"})
+        self.assertEqual(said("(CECIL): Stop!|Now!|Dr. Lugae: No.|(CECIL): ..."),
+                         [("(CECIL)", "Stop!" + FT.TURN + "Now!"), ("Dr. Lugae", "No."), ("(CECIL)", "...")])
+        self.assertEqual(said("Cecil: Hm.|(ROZA)'s Mom: Hm?|High Monk (YANG) joined!|It is dark."),
+                         [("(CECIL)", "Hm."), ("(ROZA)'s Mom", "Hm?"), ("", "High Monk (YANG) joined!" + FT.TURN + "It is dark.")])
+        self.assertEqual(said("Cecil: Thanks!|The King\\n- Raiden -\\nReady!")[1][0], "")
+        self.assertEqual(said("Cecil: Take it.|Staff of Light - Nirvana - Obtained!")[1][0], "")
+        self.assertEqual(said("(PALOM) and (POLOM): Break!"), [("(PALOM) and (POLOM)", "Break!")])
+        for nobody in ("I'm studying the three Cs of magic: Cure!", "NOTE: He won't gain levels.", "Hello."):
+            self.assertEqual(said(nobody), [("", nobody)])
+
     def test_faults(self):
         for bad in ("a \\key", "Oh,no", "al-\\nright", "x" * 200, "(?) here", "A\u2026"):
             self.assertTrue(FT.faults(bad), bad)

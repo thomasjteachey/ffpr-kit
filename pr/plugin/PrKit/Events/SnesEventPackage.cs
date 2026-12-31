@@ -19,6 +19,15 @@ namespace PrKit.Events
             public string Text, Key; public string[] Keys; public int Choices; public string[] ChoiceKeys;
             public int Song = -1, Frames; public bool Jingle;
         }
+        // Seconds each page of `text` stays when a line of `letters` letters closes by itself after `seconds`: the game's Msg
+        // takes the time of one page, and the line can be several messages (one a speaker) of several pages
+        public static double PageSeconds(double seconds, string text, int letters)
+        {
+            if (string.IsNullOrEmpty(text) || letters <= 0) return seconds;
+            int pages = 1;
+            for (int at = text.IndexOf("<P>", StringComparison.Ordinal); at >= 0; at = text.IndexOf("<P>", at + 3, StringComparison.Ordinal)) pages++;
+            return seconds * text.Length / letters / pages;
+        }
         // where a New Game of the port starts (package "start"; PortStart): the event it runs first, on the SNES map it
         // stands on, and the PR map and arrival point the game starts on (the port's initialize_data rows say the same)
         // (Again: the story bit an event sets to have it run once more, for a New Game+; Ff4/StoryAgain)
