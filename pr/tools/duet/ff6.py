@@ -215,14 +215,16 @@ class Ff6(Player):
         """Nothing hurts the party or keeps it from acting; the monsters wear down (so that what they do at an HP mark
         happens) and the party's hits end them."""
         s = self.snes
+        foes = [k for k in range(4) if s.rd(0x3A40) >> k & 1]        # characters who fight for the other side (Kefka at the camp)
         if self.fighting > 60:
-            s.wr(0x3A3C, s.rd(0x3A3C) | 15)                          # invincible: damage is worked out, then dropped
+            mine = sum(1 << k for k in range(4) if k not in foes)
+            s.wr(0x3A3C, s.rd(0x3A3C) & 0xF0 | mine)                 # invincible: damage is worked out, then dropped
             for k in range(4):
-                if s.rd(0x3ED8 + 2 * k) != 0xFF:
+                if k not in foes and s.rd(0x3ED8 + 2 * k) != 0xFF:
                     for at, bad in self.HARM:
                         s.wr(at + 2 * k, s.rd(at + 2 * k) & ~bad & 255)
         if self.fighting > 200 and self.fighting % 30 == 0:
-            for k in range(4, 10):
+            for k in (*foes, *range(4, 10)):
                 hp, most = s.rd16(0x3BF4 + 2 * k), s.rd16(0x3C1C + 2 * k)
                 new = max(hp - max(1, most // 16), most // 20 + 1)
                 if hp > new:

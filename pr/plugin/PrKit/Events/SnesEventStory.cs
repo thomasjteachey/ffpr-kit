@@ -294,9 +294,29 @@ namespace PrKit.Events
             if (SnesEventRunner.PlayerCell() != (at.X, at.Y)) SnesEventRunner.Place(fc, at.X, at.Y);
             if (who != null) SnesEventRunner.ToFloor(fc, SnesEventRunner.Floor(who));
             else if (floor is { } on) SnesEventRunner.ToFloor(fc, on);
+            else if (target[0] == 'a' && OnCell(fc) is { Count: > 0 } things && !things.Any(e => SnesEventRunner.Floor(e) == SnesEventRunner.Floor(fc.player)))
+                SnesEventRunner.ToFloor(fc, SnesEventRunner.Floor(things[0]));       // (a chest on the ground under a gallery the party came along)
             routed = SnesEventRouter.Routed;
             tries = 0;
             return true;
+        }
+
+        // who and what is on the target's cell
+        static List<FieldEntity> OnCell(FieldController fc)
+        {
+            var here = new List<FieldEntity>();
+            if (cell is { } to && fc?.entityList != null)
+                foreach (var e in fc.entityList)
+                    if (e?.Property != null && e.Pointer != fc.player.Pointer && SnesEventRunner.CellOf(fc, e.transform.position) == to) here.Add(e);
+            return here;
+        }
+
+        // the same in words, for a stop that found nothing there
+        static string There(FieldController fc)
+        {
+            if (cell is not { } to || fc?.player == null) return "no room";
+            var here = OnCell(fc).Select(e => $"{e.GetIl2CppType().Name} {e.Property.EntityId}{(SnesEventWalker.Shows(e) ? "" : " hidden")} on {SnesEventRunner.Floor(e)}");
+            return $"at {to.X},{to.Y}: {string.Join(", ", here.DefaultIfEmpty("nothing"))}; the party on {SnesEventRunner.Floor(fc.player)}";
         }
 
         static FieldEntity Find(FieldController fc)
@@ -426,7 +446,7 @@ namespace PrKit.Events
                         Plan(room, gone, false);
                         if (Next(room, walker)) { Go(Phase.Turn); return; }
                     }
-                    Fail("nothing answers the action key" + (SnesEventRouter.Routed == routed ? $" ({SnesEventRouter.LastRoute})" : ""));
+                    Fail("nothing answers the action key" + (SnesEventRouter.Routed == routed ? $" ({SnesEventRouter.LastRoute})" : "") + $" (tried: {string.Join(", ", tried)}; {There(Field)})");
                     return;
                 case Phase.Step:
                     {

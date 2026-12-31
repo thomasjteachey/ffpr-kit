@@ -45,7 +45,7 @@ class Duet:
         self.workshop = workshop
         self.rom = os.path.join(workshop, self.doc["rom"])
         self.route_path = os.path.join(os.path.dirname(self.path), self.doc["route"])
-        self.work = os.path.join(workshop, "pr", "build", "duet", self.doc["mod"])
+        self.work = os.path.join(workshop, "pr", "build", "duet", self.doc.get("work", self.doc["mod"]))
         self.module = importlib.import_module("duet." + self.doc["game"])
         for more in self.doc.get("tools", ()):                    # (the mod's own modules, for its ids)
             sys.path.insert(0, os.path.join(os.path.dirname(self.path), more))
@@ -193,7 +193,7 @@ def main(argv=None):
         return int(bool(bad))
     state = d.state(a.at)
     if a.then:
-        state = scout.after(d.make, state, a.then)
+        state = scout.after(d.make, state, a.then, shot=os.path.join(d.work, "stopped.png"))
         if state is None:
             return 1
     if a.do == "scout":

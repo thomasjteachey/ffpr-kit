@@ -1,5 +1,19 @@
 {
- "_doc": "Corrections to tools/dialog_map.py's line map (PR story key -> SNES dialogue), for every port that places SNES dialogue on PR lines (tools/dialog_place.py). place: {key: [dialogue, first turn, last turn]} in the Japanese ROM's turns (build/dialog/jp_turns.json). keep_pr: {key: why}: no SNES dialogue says this line, so the PR's text stays. reviewed_scene: {key: why}: weak matches tools/dialog_lint.py flags as out of their scene that are right (the PR moved or merged the line). Found with tools/dialog_lint.py, 2026-12-17; E0036_01_021_b_*: the Figaro scene where Edgar and Locke see Terra's magic, battle dialogues 189-197 (3084 + n), which the map leaves unplaced. The short lines added 2026-12-30: too few letters for the map to place by itself, taken from the dialogues beside their scene's other lines, each read against the SNES script (found by playing both games in parallel). The battle scenes' lines added 2026-12-30 (battle dialogues 34-230): what the Japanese ROM writes with a name's own code decoded to nothing, so the map had no text to compare; each stands between two lines the map does place.",
+ "_doc": "Corrections to tools/dialog_map.py's line map (PR story key -> SNES dialogue), for every port that places SNES dialogue on PR lines (tools/dialog_place.py). place: {key: [dialogue, first turn, last turn]} in the Japanese ROM's turns (build/dialog/jp_turns.json). keep_pr: {key: why}: no SNES dialogue says this line, so the PR's text stays. reviewed_scene: {key: why}: weak matches tools/dialog_lint.py flags as out of their scene that are right (the PR moved or merged the line). Found with tools/dialog_lint.py, 2026-12-17; E0036_01_021_b_*: the Figaro scene where Edgar and Locke see Terra's magic, battle dialogues 189-197 (3084 + n), which the map leaves unplaced. The short lines added 2026-12-30: too few letters for the map to place by itself, taken from the dialogues beside their scene's other lines, each read against the SNES script (found by playing both games in parallel). The battle scenes' lines added 2026-12-30 (battle dialogues 34-230): what the Japanese ROM writes with a name's own code decoded to nothing, so the map had no text to compare; each stands between two lines the map does place. speech: what monsters say from their own scripts, as [monster, which of its messages]; entry i is dialogue SPEECH + i of tools/dialog_map.py, for the remaster's battle scenes that say it themselves.",
+ "speech": [
+  [
+   315,
+   0
+  ],
+  [
+   370,
+   0
+  ],
+  [
+   370,
+   1
+  ]
+ ],
  "place": {
   "N006_C00_180_04_05": [
    1944,
@@ -430,12 +444,50 @@
    3314,
    1,
    1
+  ],
+  "E0067_02_062_a_01": [
+   2937,
+   0,
+   0
+  ],
+  "E0067_01_062_b_04": [
+   3340,
+   0,
+   0
+  ],
+  "E0071_01_062_b_04": [
+   3340,
+   0,
+   0
+  ],
+  "E0239_00_001_b_02": [
+   3341,
+   0,
+   0
+  ],
+  "E0241_00_001_b_01": [
+   3342,
+   0,
+   0
+  ],
+  "E0241_00_001_b_02": [
+   3342,
+   1,
+   1
+  ],
+  "E0241_00_001_b_03": [
+   3342,
+   2,
+   2
+  ],
+  "E0065_00_347_a_01": [
+   322,
+   0,
+   0
   ]
  },
  "keep_pr": {
   "E0055_02_343_b_18": "Vargas mid-battle \"Your time's almost up!\": mapped to an unrelated battle message (3295)",
-  "E0256_06_020_b_01": "Terra at the Narshe esper: mapped to the guard's \"Hey, lady...\" (416)",
-  "E0256_06_020_b_02": "Terra at the Narshe esper: mapped to her much later \"Funny, isn't it...\" (1908)",
   "E0318_00_118_a_02": "the opera script's \"The next line is...\": mapped to the Phoenix Cave bone carving (1524)",
   "N008_C00_383_02_01": "a Zozo liar: mapped to Shadow's \"People call me...\" (998)"
  },

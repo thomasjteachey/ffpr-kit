@@ -25,8 +25,9 @@ def offers(game, state, everything=False):
     return game.offers(everything)
 
 
-def after(make, state, lines, out=print):
-    """The machine's state after these lines of a route, each told; None where one can't be played."""
+def after(make, state, lines, out=print, shot=None):
+    """The machine's state after these lines of a route, each told; None where one can't be played (shot: where the
+    screen it stopped at goes)."""
     g = make()
     try:
         g.snes.run(5)
@@ -37,6 +38,9 @@ def after(make, state, lines, out=print):
             rec = g.play(stop.target, stop.options, stop.answers)
             out(f"  {stop.line}: {tape.tell(rec)}")
             if rec["how"] != "done":
+                if shot:
+                    g.snes.screenshot(shot, scale=2)
+                    out(f"  the screen: {shot}")
                 return None
         return g.snes.state()
     finally:

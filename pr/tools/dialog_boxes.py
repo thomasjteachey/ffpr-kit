@@ -46,7 +46,7 @@ def heard(data):
     the battle events. A few too many (any two bytes behind such a value count), none too few."""
     at, end = 0x0A0000, 0x0CE600
     return {(data[i + 1] | data[i + 2] << 8) & 0x3FFF for i in range(at, end) if data[i] in (0x48, 0x4B)} | \
-        set(range(DP.M.BATTLE, DP.M.BATTLE + 256))
+        set(range(DP.M.BATTLE, DP.M.SPEECH + len(DP.M.corrections()["speech"])))
 
 
 def _said(m):

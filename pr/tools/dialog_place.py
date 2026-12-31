@@ -337,6 +337,10 @@ class Placement:
         self.dmap = dmap = M.load_map(rebuild_map)
         with open(os.path.join(M.OUT, "jp_turns.json"), encoding="utf-8") as f:
             self.jp = jp = json.load(f)
+        for d, _, last in M.corrections()["place"].values():        # (what monsters say has no text of its own there)
+            jp += [["."] * (last + 1) for _ in range(len(jp), d + 1)]
+            if d >= M.SPEECH:
+                jp[d] = ["."] * max(len(jp[d]), last + 1)
         for k, d in (dialogues or {}).items():
             dmap[k] = [d, 0, max(0, len(jp[d]) - 1), 1.0, "pinned"]
         pre = M.pr_lines("en")

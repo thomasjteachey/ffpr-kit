@@ -86,6 +86,17 @@ class SharedCorrections(unittest.TestCase):
         self.assertIn("E0055_02_343_b_18", c["keep_pr"])
         self.assertFalse(set(c["keep_pr"]) & set(c["place"]))
 
+    def test_what_a_monster_says_is_found_by_its_script(self):
+        # (a mod renumbers the messages: the second of monster 3's is number 9 here)
+        import battle_text as B
+        rom = bytearray(0x110000)
+        rom[B.CODE_AT:B.CODE_AT + 4] = bytes([0xBF, 0xE0, 0xDF, 0xCF])
+        rom[B.AI + 6:B.AI + 8] = (0x40).to_bytes(2, "little")
+        rom[B.AI_BANK + 0x40:B.AI_BANK + 0x4C] = bytes([0xF3, 5, 0, 0xFC, 0xFF, 0xF3, 1, 0xF3, 9, 0, 0xFF, 0xFF])
+        rom[0x0FDFE0 + 18:0x0FDFE0 + 20] = (0xF000).to_bytes(2, "little")
+        rom[0x0FF000:0x0FF004] = bytes([0xD3, 0x81, 0x9A, 0xD3])          # "Ba" in quotes
+        self.assertEqual(B.speech_captions(bytes(rom), [[3, 1], [3, 2]]), {0: "Ba"})
+
     def test_shared_review_covers_scene_findings_only(self):
         dmap = {"E0959_00_314_a_05": [831, 0, 1, 0.88, "jp"], "E0959_00_314_a_06": [2328, 1, 1, 0.4, "order"]}
         lines = {"E0959_00_314_a_06": ["a", "b"]}
