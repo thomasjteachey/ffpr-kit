@@ -99,6 +99,9 @@ to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
 
 - **A fix belongs in the porter, not in one mod's build.** When a mod's own tool calls a new shared step, let the porter call it
   for a port from the ROM alone too, and run one: `python tools/port.py --rom <changed ROM> --name Fresh --ignore-moved`.
+- **A room the remaster keeps twice needs a changed scene in both copies** (a train's car before and after a scene). The step that
+  binds changed events took a second fitting room for doubt and bound neither, so naming more of the rooms' pairs lost events. It
+  binds every copy now, and removes and adds people in each (`event_autobind.confident`, `rooms_for`).
 - The plugin of such a port calls `StoryBoxes.Apply` and `Load`, and `FieldEquip.Enable`.
 
 ## Not faults: where the remaster differs on purpose

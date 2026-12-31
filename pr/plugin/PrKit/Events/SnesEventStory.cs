@@ -145,6 +145,7 @@ namespace PrKit.Events
                 else return $"error: play: {x}?";
             }
             if (side != null && !Sides.Any(s => s.Word == side)) return "error: play: side=above|below|left|right";
+            if (mine.Length > 0 && entities.Length > 0 && stand == null) (follow, misses) = (true, 5);     // (they roam; out of reach at the start is no reason to wait)
             if (follow && (entities.Length == 0 || stand != null)) return "error: play: follow needs an entity and no fixed stand";
             lines.Clear(); scripts.Clear(); stands.Clear(); tried.Clear(); at = default; floor = null; doors = 0;
             fights = 0; inFight = failed = false; result = "";
