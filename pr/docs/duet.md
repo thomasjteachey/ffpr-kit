@@ -38,9 +38,11 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     switch                                  the next of the parties a scene split the characters into
 
 The rest (the airship, the parties for a party menu, a cell that is elsewhere on the port, a stop only one of them has) is in
-`tools/duet/route.py`. A door is found on the port by where it leads, so a redrawn room rarely needs a cell of its own.
+`tools/duet/route.py`. A door is found on the port by where it leads (an event that is a door too, and a room's whole edge), and
+a cell is told for each of the rooms the remaster has for the SNES one, so a redrawn room rarely needs a cell of its own.
 The party on the SNES side can't be killed, and enemies die to a player's ordinary commands: a story battle is there for
-what it does to the story. How battles are fought is the mechanics pass.
+what it does to the story. A boss that stands at 0 HP until a certain skill hits it gets that skill, as its own script names it.
+How battles are fought is the mechanics pass.
 
 ## What may differ
 
@@ -49,16 +51,19 @@ Cells are allowed to be two off, as rooms were redrawn. Everything else counts u
     "accepted": [{"stop": "mines.3", "what": "stands \\+3", "why": "the remaster's room is wider"}]
 
 `stop` is a stop, a leg or `*`; `what` is a regular expression on the difference as the report words it. It stays in the
-report, greyed out, and isn't counted. A lasting difference (an item too many) is told once, at the stop where it begins.
+report, greyed out, and isn't counted. A lasting difference (an item too many) is told once, at the stop where it begins, and
+those of one character are one. When the party ends in another room than on the SNES, that is told, and the stops after it aren't
+compared until both are in the same room again.
 
 ## The mechanics pass
 
 `mechanics` needs no story. On FF VI it has three parts:
 
 - **Gear**: every character in every piece of gear they can wear. The ROM's own routine works the stats out, the port shows its
-  Status page. The ROM is given the very gear the port had on.
+  Status page. The ROM is given the very gear the port had on. Evade is a share of 256 on the SNES and of 100 on the port; the
+  attack isn't compared, as the two games add the same things to it at different moments.
 - **Growth**: max HP, max MP and experience of every character at a few levels, up to the last one the ROM has.
-- **Hit rates**: every attack on ordinary monsters, 128 throws of the dice through the ROM's own battle code, 100 through the
+- **Hit rates**: every attack on three ordinary monsters both games have, 128 throws of the dice through the ROM's own battle code, 100 through the
   port's own check. Only a gap that chance doesn't explain is told.
 
 What attacks deal is the ROM judge's (`docs/rom-judge.md`): offline, for every attack.

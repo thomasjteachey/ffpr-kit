@@ -22,7 +22,8 @@ class Growth:
 
     @property
     def levels(self):
-        return [x for x in SOME if x < self.top] + [self.top]
+        # (a hack's own cap can be a level below its rows' end)
+        return [x for x in SOME if x < self.top or self.top > STEPS]
 
     def at(self, actor, level):
         c = self.people[actor]
@@ -53,6 +54,8 @@ def differences(growth, rows):
     """[(actor, level, what, SNES, port)]"""
     out = []
     for (actor, level), row in rows.items():
+        if row["level"] > level:
+            continue                                            # (who joins at the party's level can't be shown lower)
         theirs = {"level": row["level"], "max HP": row["max_hp"], "max MP": row["max_mp"], "experience": row["exp"]}
         out += [(actor, level, what, x, theirs[what]) for what, x in {"level": level, **growth.at(actor, level)}.items() if theirs[what] != x]
     return out

@@ -11,7 +11,7 @@ import re
 import struct
 
 import idmap as M
-from romjudge.ff6 import Attack, Game, Unit
+from romjudge.ff6 import FORMATION_COUNT, Attack, Game, Unit
 
 TRIES = 128
 MISSED, STATUS = 0x3A5A, (0x3EE4, 0x3EF8)
@@ -20,16 +20,24 @@ LINE = re.compile(r"skillhits (\d+): (.*)$")
 ONE = re.compile(r"monster (\d+) (\d+)/(\d+)")
 
 
-def monsters(game, few=3):
-    """Ordinary monsters met among their own kind only, as unlike as can be in level and evasion: [(monster, formation)]."""
-    seen = {}
+def monsters(game, parties, few=3):
+    """Ordinary monsters both games meet among their own kind only, as unlike as can be in level and evasion: [(monster, SNES
+    formation, the port's battle)]. parties: ids.parties()."""
+    seen, alone = {}, {}
+    for party, inside in parties.items():
+        if len(set(inside)) == 1:
+            alone.setdefault(inside[0], party)
+    formations = {}
+    for f in reversed(range(FORMATION_COUNT)):
+        inside = set(game._monsters_of(f))
+        if len(inside) == 1:
+            formations[inside.pop()] = f
     for m in range(384):
         r = game._record(m)
         if any(r[0x14:0x17]) or r[0x13] & 4 or r[8] | r[9] << 8 < 40:          # (immune to something or to KO; a prop)
             continue
-        f = game.formation_of(m)
-        if f is not None and set(game._monsters_of(f)) == {m}:
-            seen.setdefault((r[4], r[3], r[0x10]), (m, f))                         # magic evade, evade, level
+        if m in formations and M.monster(m) in alone:
+            seen.setdefault((r[4], r[3], r[0x10]), (m, formations[m], alone[M.monster(m)]))                         # magic evade, evade, level
     ranks = sorted(seen)
     return [seen[ranks[k * (len(ranks) - 1) // max(few - 1, 1)]] for k in range(min(few, len(ranks)))]
 
@@ -39,7 +47,7 @@ def rom_rates(rom_path, fights, caster, attacks=ATTACKS, tries=TRIES, seed=1):
     game = Game(rom_path)
     game.rom.stubs = {k: v for k, v in game.rom.stubs.items() if v != "clc"}          # (the hit roll is the question)
     dice, out = random.Random(seed), {}
-    for monster, formation in fights:
+    for monster, formation, _ in fights:
         key = (caster.actor, 0xFF, formation)
         game._start([key])
         ram = game._battles[key]
@@ -83,8 +91,8 @@ def steps(fights, attacks=ATTACKS):
     """The batch steps that ask the port: from the field, a battle with each monster."""
     out = []
     ids = [M.spell(a) for a in attacks if M.spell(a) is not None]
-    for _, formation in fights:
-        out += [f"encount {M.party(formation)}", "until in battle 60 check state every 1", "sleep 4"]
+    for _, _, party in fights:
+        out += [f"encount {party}", "until in battle 60 check state every 1", "sleep 4"]
         out += [f"skillhits {i} 100" for i in ids]
         out += ["endfight", r"until scene field.*field state Player 60 check state every 1 repeat press action"]
     return out

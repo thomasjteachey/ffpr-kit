@@ -177,11 +177,22 @@ class Growth(unittest.TestCase):
     def test_what_a_level_is_worth(self):
         g = ff6_growth.Growth.__new__(ff6_growth.Growth)
         g.people = {0: type("Someone", (), {"hp": 60, "mp": 45})()}
-        g.hp, g.mp, g.exp, g.top = [12, 12, 14], [1, 1, 1], [8, 16, 24], 4
+        g.hp, g.mp, g.exp, g.top = [12, 12, 14], [1, 1, 1], [8, 16, 24], 12
         self.assertEqual(g.at(0, 4), {"max HP": 98, "max MP": 48, "experience": 384})
-        self.assertEqual(g.levels, [4])
+        self.assertEqual(g.levels, [5, 10])                          # (the rows end at 12)
         row = {"level": 4, "max_hp": 98, "max_mp": 50, "exp": 384}
         self.assertEqual(ff6_growth.differences(g, {(0, 4): row}), [(0, 4, "max MP", 48, 50)])
+        self.assertEqual(ff6_growth.differences(g, {(0, 3): row}), [])
+
+
+class Hits(unittest.TestCase):
+    def test_a_battle_both_games_have(self):
+        import idmap as M
+        record = bytearray(32)
+        record[8] = 100
+        game = type("Game", (), {"_record": lambda self, m: bytes(record), "_monsters_of": lambda self, f: {5: [7, 7], 9: [7, 8]}.get(f, [])})()
+        self.assertEqual(ff6_hits.monsters(game, {40: [M.monster(7), M.monster(8)], 41: [M.monster(7)] * 3}), [(7, 5, 41)])
+        self.assertEqual(ff6_hits.monsters(game, {40: [M.monster(8)]}), [])
 
 
 class Awaited(unittest.TestCase):

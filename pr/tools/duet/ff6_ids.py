@@ -1,6 +1,8 @@
 """FF VI: the SNES game's rooms, items, characters, flags and lines as the remaster numbers them (snes_maps.py, idmap.py,
 data/snes_event_maps.json, snes_dialog.py), for a mod's ROM and its port."""
 import collections
+import csv
+import io
 import json
 import os
 import re
@@ -42,20 +44,42 @@ class Ids:
         self.people = {who(c.id): c.name for c in S.characters(rom) if c.name.strip("?")}
         self.monsters = {str(M.monster(e.id)): f"{e.name} {e.id}" for e in reversed(S.enemies(rom))}
         self.gear = {M.item_content(i) for i in range(255) if M.item(i)} | {M.esper_content(e) for e in range(27)}
+        self.zip_path = zip_path
         if zip_path and doc.get("dialog"):
             name, part = doc["dialog"]
             with zipfile.ZipFile(zip_path) as z:
                 self.lines = json.loads(z.read(name))[part]
 
-    # --- places -----------------------------------------------------------------------------------------------------
-    def place(self, m, x, y):
-        """SNES (map, cell) -> (PR map name, x, y), or None."""
-        return SM.to_pr(m, x, y)
+    def parties(self):
+        """{the port's battle: [its monsters]}: the remaster's own, with the rows the player's zip replaces. (A port sorts its
+        battles anew, so a formation's number says little: who is in it does.)"""
+        rows = {int(r["id"]): r for r in P.Table("monster_party")}
+        if self.zip_path:
+            with zipfile.ZipFile(self.zip_path) as z:
+                for name in z.namelist():
+                    if name.endswith("/Master/monster_party.csv"):
+                        rows.update({int(r["id"]): r for r in csv.DictReader(io.StringIO(z.read(name).decode("utf-8-sig")))})
+        return {i: sorted(int(v) for k in range(1, 10) if (v := r.get(f"monster{k}") or "0") != "0") for i, r in rows.items()}
 
-    def edge(self, m, tiles, near):
+    # --- places -----------------------------------------------------------------------------------------------------
+    def place(self, m, x, y, room=None):
+        """SNES (map, cell) -> (PR map name, x, y), or None. room: in this one of the remaster's."""
+        return SM.to_pr(m, x, y, room)
+
+    def everywhere(self, step, m, x, y, near=None, to=None):
+        """{PR map id: (x, y)}: the cell in each of the remaster's rooms for the SNES one (it has a room of its own for some
+        parts of the story, and may have drawn that a little aside). step: the party walks onto it, so a door counts."""
+        out = {}
+        for mt in SM.pr_maps(m):
+            at = step and self.door(m, x, y, near, to, mt.pr) or self.place(m, x, y, mt.pr)
+            if at:
+                out.update({i: at[1:] for i, name in self.names.items() if name == mt.pr})
+        return out
+
+    def edge(self, m, tiles, near, room=None):
         """The remaster's own way over a room's edge, for a SNES exit that is a whole strip of cells: a row of triggers that
         run one script beside the strip -> the cell of it nearest to `near` (the party's, on the SNES), or None."""
-        here = {self.place(m, *t) for t in tiles} - {None}
+        here = {self.place(m, *t, room) for t in tiles} - {None}
         rooms = {h[0] for h in here}
         if len(tiles) < 3 or len(rooms) != 1:
             return None
@@ -69,17 +93,17 @@ class Ids:
                 at = int(o["x"] // 16), int(o["y"] // 16) - ("gid" in o)
                 if any((room, at[0] + dx, at[1] + dy) in here for dx in range(-2, 3) for dy in range(-2, 3)):
                     rows[p["script_id"]].append(at)
-        start = self.place(m, *near)
+        start = self.place(m, *near, room)
         cells = [c for row in rows.values() if len(row) >= 3 for c in row]
         best = min(cells, key=lambda c: abs(c[0] - start[1]) + abs(c[1] - start[2]), default=None) if start else None
         return best and (room, *best)
 
-    def door(self, m, x, y, near=None, to=None):
+    def door(self, m, x, y, near=None, to=None, room=None):
         """The remaster's own door for a SNES exit: (PR map name, x, y) of the one nearest to the cell that leads to a room
         of the same place; None when the cell is no exit or no such door is near. to: the SNES room the step led to, for a
         cell whose event is the door."""
         out = next((e for e in SM.exits(self.rom, m) if (x, y) in map(tuple, e["tiles"])), None)
-        here = self.place(m, x, y)
+        here = self.place(m, x, y, room)
         if here is None or out is None and to in (None, m):
             return None
         dest = to if out is None else out["dest"] & 0x1FF
@@ -91,7 +115,7 @@ class Ids:
             return here[0], best[0], best[1]
         if out is None:
             return None
-        return self.edge(m, [tuple(t) for t in out["tiles"]], near or (x, y))
+        return self.edge(m, [tuple(t) for t in out["tiles"]], near or (x, y), room)
 
     def same_place(self, snes, pr_map, cell):
         """(whether the PR map is a room of the SNES map's, how far the cell is off, or None)."""

@@ -5,7 +5,8 @@ equipment", which every hack of the game still answers at), beside what the port
     read(log)                   what the port showed
     differences(ids, rows)      [(character, item, what, SNES, port)]: the ROM is given the very gear the port had on
 
-What an item does in a battle beside its numbers (an element, a status, an effect) is the port's tables' business (the audits
+The attack isn't compared: the remaster adds the character's own to it and half more for a two-handed grip, the SNES game does
+that in its damage, which is the ROM judge's. What an item does in a battle beside its numbers (an element, a status, an effect) is the port's tables' business (the audits
 `columns` and `damage`); this is what the numbers come to once the game has added them up, plugins included."""
 import json
 import re
@@ -19,7 +20,9 @@ RECORD, SIZE = 0x1600, 37
 OUT = 0x11A0                              # its answer, to $11DF
 WEAPON, ARMOR, SHIELD, HELMET, RELIC = 1, 2, 3, 4, 5                      # an item's type
 SLOT = {WEAPON: 0, SHIELD: 1, HELMET: 2, ARMOR: 3, RELIC: 4}              # its place in the character's record
-PR_SLOT = {WEAPON: 1, SHIELD: 2, HELMET: 3, ARMOR: 4, RELIC: 5}           # and the remaster's equip slot
+PR_SLOT = {WEAPON: 1, SHIELD: 2, ARMOR: 3, HELMET: 4, RELIC: 5}           # and the remaster's equip slot
+HALF_MORE = 0x1C, 0x10                    # the bit for "vigor and a half", which the SNES game reckons when a battle starts
+SHARE = ("evade", "magic evade")          # of 256 on the SNES, of 100 on the remaster
 FIELDS = {"vigor": 6, "speed": 4, "stamina": 2, "magic": 0, "defense": 0x1A, "magic defense": 0x1B, "evade": 8, "magic evade": 10}
 WIDE = ("vigor", "evade", "magic evade")
 SHOWN = {"vigor": ("shown", 0), "speed": ("shown", 1), "stamina": ("shown", 2), "magic": ("shown", 3), "defense": ("defense",),
@@ -67,7 +70,10 @@ def rom_sheets(ids, asked):
             raise RuntimeError(f"{key}: {a.error}")
         b = a.read[0]
         row = {k: b[at] | (b[at + 1] << 8 if k in WIDE else 0) for k, at in FIELDS.items()}
-        out[key] = {**row, "attack": max(b[0x0C], b[0x0D])}
+        row.update({k: min(row[k] * 100 // 256, 100) for k in SHARE})
+        if b[HALF_MORE[0]] & HALF_MORE[1]:
+            row["vigor"] = row["vigor"] * 3 // 2
+        out[key] = row
     return out
 
 
@@ -99,6 +105,6 @@ def differences(ids, rows):
     for key, mine in rom_sheets(ids, asked).items():
         row = rows[key]
         theirs = {what: row[path[0]] if len(path) == 1 else row[path[0]][path[1]] for what, path in SHOWN.items()}
-        theirs["attack"] = max(row["attack"])
-        out += [(key[0], item_of[key[1]], what, mine[what], theirs[what]) for what in theirs if theirs[what] != mine[what]]
+        out += [(key[0], item_of[key[1]], what, mine[what], theirs[what]) for what in theirs
+                if abs(theirs[what] - mine[what]) > (what in SHARE)]              # (a share of 256 is rounded on the way)
     return out

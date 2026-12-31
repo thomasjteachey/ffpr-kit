@@ -18,7 +18,7 @@ namespace PrKit.Events
     //   snesev play on|off                    on: the events' battles keep the monsters' own HP (off: a test's weak ones)
     //   snesev play names on|off              on: a window that names a character takes the name it offers (off: the run's own
     //                                         steps type one)
-    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [secs=N]
+    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [secs=N] [in=MAP:X,Y ..]
     //                                         the next stop, started once the field is the player's. Cells are the room's
     //                                         tilemap cells. TARGET:
     //       c<x>,<y>        the party beside the cell, then a step onto it with the direction key held (a door, a step
@@ -107,11 +107,11 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [in=MAP:X,Y ..] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; follow = false;
+            cell = stand = null; side = face = null; limit = 90f; follow = false; rooms.Clear();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -123,6 +123,7 @@ namespace PrKit.Events
                 else if (x.StartsWith("face=")) face = v;
                 else if (x == "follow") follow = true;
                 else if (x.StartsWith("stand=")) stand = Cell(v);
+                else if (x.StartsWith("in=")) rooms[int.Parse(v.Split(':')[0])] = Cell(v.Split(':')[1]);
                 else if (x.StartsWith("secs=")) limit = float.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
                 else return $"error: play: {x}?";
             }
@@ -261,6 +262,7 @@ namespace PrKit.Events
         // a path under one): their floor is `floor`, and the party is on its own again.
         static LayerSetting.Layers? floor;
         static int doors;
+        static readonly Dictionary<int, (int X, int Y)> rooms = new Dictionary<int, (int X, int Y)>();     // in=MAP:X,Y: the target's cell in that room
         static readonly List<string> tried = new List<string>();    // each place the stop was tried from, and where the party got
         static List<(int X, int Y, string Key, int Way)> Over(FieldController fc, (int X, int Y) from, (int X, int Y) to)
         {
@@ -474,6 +476,11 @@ namespace PrKit.Events
             if (target == "switch") { walkers = Walkers(); Go(Phase.Switch); return; }
             var fc = Field;
             if (fc?.player == null) { Fail("not on the field"); return; }
+            if (rooms.TryGetValue(MapScripts.MapId, out var here) && cell is { } usual)
+            {
+                cell = here;
+                target = target.Replace($"{usual.X},{usual.Y}", $"{here.X},{here.Y}");
+            }
             if (Riding == 0 && SnesEventRunner.SettleFloor(fc) is { } settled) lines.Add(settled);
             if (target is "land" or "climb")
             {

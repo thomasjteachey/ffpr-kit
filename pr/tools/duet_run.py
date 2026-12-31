@@ -106,9 +106,11 @@ class Duet:
         ids, rules = self.ids(a.zip), self.rules()
         logs = a.log
         if not logs:
-            doc = port.plain_batch(f"duet-{self.doc['mod']}-rules", rules.requests(ids), self.doc["game"], self.doc["mod"], self.doc.get("run"))
+            work, key = os.path.join(self.work, "rules"), port.data_key(a.zip)
+            begun = not a.fresh and port.opening(self.work, key, os.path.join(work, "saves"))
+            doc = port.plain_batch(f"duet-{self.doc['mod']}-rules", rules.requests(ids), self.doc["game"], self.doc["mod"], self.doc.get("run"), begun)
             zip_path = port.package(a.zip, a.dll, os.path.join(self.work, "build.zip"), a.beside)
-            logs = port.play(doc, os.path.join(self.work, "rules"), self.workshop, a.machine, zip_path)
+            logs = port.play(doc, work, self.workshop, a.machine, zip_path)
         lines, bad = rules.compare(ids, logs)
         return "\n".join([*lines, f"{bad} differences"]), bad
 
