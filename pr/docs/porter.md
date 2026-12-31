@@ -275,6 +275,12 @@ goes back to the party, the party waits where the scene's picture begins (`Scene
 and every scene ends on a black picture of its own, so the party's place isn't seen after it. `CheckPicture`
 reports a view that jumps and a room seen too early as faults of the event (`fault:` in the log, `stuck` in a walk's record).
 
+FF V's events say what they do to the light each time, so nothing is guessed there: a dialect row's `light` is `in` (C3, E0, a menu,
+a shop, a fight, the map's title), `out` (C4, E3) or `keep` (E1: the new room comes up on the screen as it was). A room loaded in the
+dark stays black until the event's own C3. After an E1 on a lit screen the first command that takes time shows the room;
+`rooms_open_black` names the ones that take none (`{"set_up": ["tiles"]}`). E0 lights the room before the event goes on, as the
+remaster's own map change does. A seed made before the rows had `light` plays as it did.
+
 **Pictures.** The FD commands run code of the game's own: an airship's flight, a hole that opens, a town that burns. The remaster has
 scripts for nearly all of them, on maps of their own, with its story in them. `ff4_cinematics.Scenes` makes cuts of these (`PICTURES`
 says which): story flags, items, lines, songs and its party's figures are taken out, what a scene leaves on (a tremor, a sound that
