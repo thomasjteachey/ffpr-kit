@@ -206,6 +206,28 @@ class Awaited(unittest.TestCase):
         self.assertEqual(g.awaited(4), [])
 
 
+class Batch(unittest.TestCase):
+    def test_the_skill_goes_to_the_port_too(self):
+        class Here(Ids):
+            def door(self, *a, **k):
+                return None
+
+            def place(self, m, x, y):
+                return m, x, y
+
+            def everywhere(self, *a, **k):
+                return {}
+
+            def skill(self, command, attack):
+                return f"{command + 5}:{attack}"
+        rec = {"from": [7, 1, 1], "at": [7, 1, 1], "log": [["person", 9, 9], ["skill", 10, 93]]}
+        route, bad = port.translated(Route("leg a A\nc3,4\ne0"), {"a": {"stops": {"a.1": {**rec, "log": []}, "a.2": rec}}}, Here())
+        self.assertEqual(bad, [])
+        steps = [s for r in port.batch("x", route, "ff6", "m", None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
+        self.assertEqual(steps[steps.index("fights case a.2") + 1], "fights skill 15:93")
+        self.assertEqual(sum(s.startswith("fights skill") for s in steps), 1)
+
+
 class Page(unittest.TestCase):
     def test_a_stop_with_a_picture_missing(self):
         leg = Route(ROUTE).legs[0]

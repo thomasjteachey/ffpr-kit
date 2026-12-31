@@ -80,6 +80,8 @@ def happened(ids, stop, snes, pr, loose=False):
                 f"{ids.names.get(after['map'], after['map'])} at {after['cell'][0]},{after['cell'][1]}")
         elif max(map(abs, off)) > FAR:
             add(f"the party stands {off[0]:+d},{off[1]:+d} cells off")
+    if "stepped, nothing answers" in pr["lines"] and (snes["log"] or any((snes.get("change") or {}).values())):
+        add("the step sets nothing off on the port, and something on the SNES (another cell there? port=c<x>,<y>)")
     fought = [ids.battle(x[2]) for x in snes["log"] if x[0] == "battle"]
     fights = pr.get("fights") or []
     seen = [ids.pr_battle(f) for f in fights]
@@ -87,7 +89,7 @@ def happened(ids, stop, snes, pr, loose=False):
         add("the battles differ", fought, seen)
     for f in fights:
         if f["over"] and f["end"] != "Win":
-            add(f"battle {f['party']} ended {f['end']}", grave=f["end"] != "Forced")       # (forced: its own scene ended it)
+            add(f"battle {f['party']} ended {f['end']}", grave=not f["end"].startswith("Forced"))   # (forced: its own scene ended it)
     said = [ids.said(x[1] if x[0] == "text" else tuple(x[1:])) for x in snes["log"] if x[0] in ("text", "speech")]
     unlogged = [line for line, x in zip(said, (x for x in snes["log"] if x[0] in ("text", "speech"))) if ids.unlogged(x[1], line)]
     heard = [ids.pr_said(k) for k in pr.get("messages") or []]

@@ -17,7 +17,7 @@ import snes_maps as SM  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
-DRIVER = "ff6.10"                 # raise it when the driver plays a stop another way: every tape is made again
+DRIVER = "ff6.12"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867
@@ -41,7 +41,7 @@ class Ff6(Player):
         self.tables = tables
         self._said = self._fight = self._song = self._spoken = None
         self.speech = self.speeches()
-        self.fighting = 0
+        self.fighting, self.stood = 0, {}
         self.loose = self.through = False       # whether somebody may walk into the party; whether people are no walls
         self.wanted = []                        # the parties for the party menus to come
 
@@ -149,7 +149,7 @@ class Ff6(Player):
             self._said = said
         if (mode == BATTLE) != (self._fight is not None):
             if mode == BATTLE:
-                self._fight, self.fighting = True, 0
+                self._fight, self.fighting, self.stood = True, 0, {}
             else:
                 self._fight = None
                 self.note("battle over")
@@ -218,12 +218,17 @@ class Ff6(Player):
                 new = max(hp - max(1, most // 16), most // 20 + 1)
                 if hp > new:
                     s.wr(0x3BF4 + 2 * k, new & 255), s.wr(0x3BF5 + 2 * k, new >> 8)
-        if self.fighting > 900:
+        if self.fighting > 200:
             for k in range(4, 10):
-                if s.rd16(0x3C1C + 2 * k) not in (0, 0xFFFF) and s.rd16(0x3BF4 + 2 * k) == 0:
+                stands = s.rd16(0x3C1C + 2 * k) not in (0, 0xFFFF) and s.rd16(0x3BF4 + 2 * k) == 0
+                self.stood[k] = self.stood.get(k, 0) + 1 if stands else 0
+                if self.stood[k] > 900:                          # (its own turn comes first: it may have a scene to play)
                     awaited = self.awaited(k)
                     if awaited:
-                        self.use(*awaited[self.fighting // 300 % len(awaited)])
+                        skill = awaited[self.fighting // 300 % len(awaited)]
+                        self.use(*skill)
+                        if ["skill", *skill] not in [list(x) for x in self.log]:
+                            self.note("skill", *skill)
         return ("a",) if tick < 3 else ()
 
     def use(self, command, attack):

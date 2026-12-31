@@ -348,6 +348,7 @@ namespace PrKit.Events
             if (fight) { since = now; return; }         // (the run's own steps fight it; what follows gets its whole time)
             string script = MapScripts.MainCoreAlive(Integrator.Instance) ? Integrator.Instance.scriptName : null;
             if (!string.IsNullOrEmpty(script) && !script.StartsWith("sc_map_", StringComparison.Ordinal) && !scripts.Contains(script) && scripts.Count < 8) scripts.Add(script);
+            if (script == "sc_game_over") { Fail("the party lost: Game Over"); return; }
             float waited = now - since;
             if (!NamingWindow.IsOpen) namingSince = now;
             else if (offered && now - namingSince > 1.5f)

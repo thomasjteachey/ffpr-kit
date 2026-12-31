@@ -40,8 +40,10 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
 The rest (the airship, the parties for a party menu, a cell that is elsewhere on the port, a stop only one of them has) is in
 `tools/duet/route.py`. A door is found on the port by where it leads (an event that is a door too, and a room's whole edge), and
 a cell is told for each of the rooms the remaster has for the SNES one, so a redrawn room rarely needs a cell of its own.
+Where one does, the report says the step sets nothing off on the port: `c11,32 port=c11,31` gives the port's cell.
 The party on the SNES side can't be killed, and enemies die to a player's ordinary commands: a story battle is there for
-what it does to the story. A boss that stands at 0 HP until a certain skill hits it gets that skill, as its own script names it.
+what it does to the story. A boss that stands at 0 HP until a certain skill hits it gets that skill, as its own script names it,
+on both games (`fights skill`). A battle the port's party loses fails the stop.
 How battles are fought is the mechanics pass.
 
 ## What may differ

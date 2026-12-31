@@ -26,6 +26,11 @@ class Unplaced(Exception):
     """A stop whose cell no room of the remaster stands for: the route has to say where (port=)."""
 
 
+def person(rec):
+    """Where the person a stop talks to stood, "x,y"; None when the tape doesn't say."""
+    return next((f"{x[1]},{x[2]}" for x in rec["log"] if x[0] == "person"), None)
+
+
 def target(stop, rec, ids):
     """The story player's target of a stop, with its cells in the remaster's room."""
     own = stop.option("port")
@@ -37,7 +42,7 @@ def target(stop, rec, ids):
     if stop.target.startswith("fly"):
         kind = "fly"
     if kind == "e":
-        kind, cell = "n", next((f"{x[1]},{x[2]}" for x in rec["log"] if x[0] == "person"), None)
+        kind, cell = "n", person(rec)
         if cell is None:
             raise Unplaced(f"{stop.id}: the tape doesn't say where person {stop.target} stood")
     where = rec["from"][0], *map(int, cell.split(","))
@@ -49,10 +54,10 @@ def target(stop, rec, ids):
 
 def elsewhere(stop, rec, ids, where):
     """["in=<map>:<x>,<y>"]: the target's cell in the remaster's other rooms for the SNES one, where it isn't the same."""
-    kind = stop.target[0]
-    if stop.option("port") or kind not in "ca" or "," not in where or stop.target.startswith("climb"):
+    kind = where[0]
+    if stop.option("port") or kind not in "can" or "," not in where:
         return []
-    cells = ids.everywhere(kind == "c", rec["from"][0], *map(int, stop.target[1:].split(",")), near=rec["from"][1:], to=rec["at"][0])
+    cells = ids.everywhere(kind == "c", rec["from"][0], *map(int, (person(rec) if kind == "n" else stop.target[1:]).split(",")), near=rec["from"][1:], to=rec["at"][0])
     return [f"in={m}:{x},{y}" for m, (x, y) in sorted(cells.items()) if f"{kind}{x},{y}" != where]
 
 
@@ -78,6 +83,8 @@ def translated(route, tapes, ids):
                 bad.append(str(e))
                 continue
             stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs="))] + elsewhere(step, rec, ids, where), step.answers, None, step.number)
+            # (what the SNES party ended a monster with that waits for it: `fights skill`)
+            stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
             mine.steps.append(stop)
         out.legs.append(mine)
     return out, bad
@@ -91,6 +98,7 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
     if not shots:
         doc["runs"][0]["graphics"] = False                      # (a game that draws nothing: any machine can, the Deck's copies too)
     word = ANSWER.get(game, "snesev answer")
+    skills = {f"fights case {s.id}": s.skills for leg in route.legs for s in leg.stops if getattr(s, "skills", None)}
     for k, r in enumerate(doc["runs"][0]["requests"]):
         steps = []
         for s in r["steps"]:
@@ -100,6 +108,8 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
             if s == word and word == "answer":
                 continue                                        # (FF VI's forgets by itself: each `answer` starts anew)
             steps.append(s)
+            if s in skills:
+                steps.append("fights skill " + " ".join(skills[s]))
             m = re.match(r"until play done (\S+?)\\b", s)
             if m and shots:
                 stop = m.group(1).replace("\\", "")

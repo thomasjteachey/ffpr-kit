@@ -18,6 +18,8 @@ import snes_maps as SM
 EMPTY = 0xFF
 STATS = ("vigor", "speed", "stamina", "magic")
 GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
+ROOMS, MAP_PROPS, MAP_SIZE, MAP_SONG = 415, 0x2D8F00, 33, 28
+SURE = 3                                # votes a song needs more than, to be known
 STEPPED_ON = 2                          # the remaster's kind of object a step onto its cell sets off
 BESIDE = 2                              # ... from the cell of an event that is a door
 DOOR = 8                                # cells a remaster's door may be from the SNES game's
@@ -36,7 +38,14 @@ class Ids:
         with open(P.data_file("snes_event_maps.json"), encoding="utf-8") as f:
             maps = json.load(f)
         self.flags = {int(k, 16): f"{re.sub(r'[^0-9]', '', v[0])}:{v[1]}" for k, v in maps["flags"].items() if v[0].startswith("ScenarioFlag")}
-        self.songs = {int(k): v[0] for k, v in maps["bgm"].items()}
+        # (the songs by what the rooms play, else by what the events play: a song few of them have is anybody's guess)
+        self.songs = {int(k): v[0] for k, v in maps["bgm"].items() if v[1] > SURE}
+        own, rooms = {r["map_name"]: int(r["bgm_id"] or 0) for r in P.Table("map")}, collections.defaultdict(collections.Counter)
+        for m in range(3, ROOMS):
+            for mt in SM.pr_maps(m)[:1]:
+                if own.get(mt.pr):
+                    rooms[self.rom[MAP_PROPS + MAP_SIZE * m + MAP_SONG]][own[mt.pr]] += 1
+        self.songs.update({song: c.most_common(1)[0][0] for song, c in rooms.items() if c.most_common(1)[0][1] > SURE})
         self.names = {int(r["id"]): r["map_name"] for r in P.Table("map")}
         self.captions = snes_dialog.captions(self.rom)
         self.lines = {}
@@ -197,7 +206,7 @@ class Ids:
             return line[:-2] if line[-2:] == ["yes", "no"] else line      # (the answers are a list of their own on the port)
         kind, n = index
         if kind == "scene":
-            return words(battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n"))
+            return words(re.sub(r"\([A-Z]+\)", " ", battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n")))
         return words("\n".join(battle_text.lines(self.rows, n, {})))
 
     @staticmethod
@@ -211,6 +220,12 @@ class Ids:
             # (a line the mod leaves alone is the remaster's own)
             pages = [re.sub(r"<[^>]*>", " ", P.messages("story_mes").get(key) or P.messages().get(key, ""))]
         return words(re.sub(r"\([A-Z]+\)", " ", "\n".join(p or "" for p in pages)))       # ("(TINA)": the ROM's have no name either)
+
+    def skill(self, command, attack):
+        """A battle command and its attack as the harness takes them ("15:132"); None where the port has no such command."""
+        from port import SNES_CMD
+        own = SNES_CMD.get(command)
+        return own and f"{own}:{M.spell(attack) if attack != 0xFF else 0}"
 
     def name(self, what):
         """A fact's words with the names a reader knows."""
