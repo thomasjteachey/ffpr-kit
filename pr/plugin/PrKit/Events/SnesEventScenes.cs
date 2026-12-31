@@ -30,7 +30,7 @@ namespace PrKit.Events
         const int StartTries = 120;                     // frames a scene's script may take to start once its map is there
         const double SceneFade = 0.5;
 
-        bool IsBlack(SnesEventVm vm) => away != null ? black : vm.Dark;
+        bool IsBlack(SnesEventVm vm) => away != null ? black : curtain.Down || vm.Dark;
 
         void Picture(bool lit) => script.Add(lit ? "FadeIn" : "FadeOut", new object[] { 0, 0, 0, 255 }, r: new[] { SceneFade });
 
@@ -157,6 +157,8 @@ namespace PrKit.Events
                         go = ToMap(vm, (s.Map, s.Point, -1), $"the scene {name}", true, () => SnesRoomSong.Entered(-1, true), s.View);
                         return false;
                     }
+                    if (s.Map < 0 && curtain.Down) { Open(); return false; }     // (played in the event's room: that is seen first)
+                    curtain.Lift();                                             // (a scene of the game's own fades in by itself)
                     Aim(true);
                     string why = MapScripts.Start(name);
                     if (why != null)
@@ -201,6 +203,7 @@ namespace PrKit.Events
             if (away == null) return;
             away = null;
             SnesEventRouter.Offstage = false;
+            if (vm.Dialect.RoomsOpenBlack) return;                              // (behind the curtain)
             if (black != vm.Dark) Picture(!vm.Dark);
         }
 

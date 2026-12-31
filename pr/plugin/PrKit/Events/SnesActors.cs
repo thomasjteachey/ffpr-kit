@@ -170,6 +170,7 @@ namespace PrKit.Events
         }
 
         // the party's figure: the puppet the script that runs has for it, else the player
+        internal static FieldEntity Figure() => Party();
         static FieldEntity Party()
         {
             foreach (var e in new[] { Puppet(), FieldMaps.Controller?.player?.TryCast<FieldEntity>() })

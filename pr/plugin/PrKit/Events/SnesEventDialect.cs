@@ -120,6 +120,10 @@ namespace PrKit.Events
 
         // The view goes where the party's object goes, shown or hidden, in a scene too (no object of its own moves it).
         public bool ViewFollows;
+        // The event itself decides when a room it warps to is seen ("rooms_open_black"): the room loads behind a black picture,
+        // whoever the event turns, shows or hides first does so there, and only then does it fade in (SnesEventCurtain). Without
+        // it the remaster lights each room by itself, as it is without the event.
+        public bool RoomsOpenBlack;
 
         // Object queues the script doesn't wait for go on beside what comes next, as on the SNES ("queues_beside"). Off: each is
         // waited for, as in every release so far; a game's scenes want a look in the game before theirs is turned on.
@@ -189,6 +193,7 @@ namespace PrKit.Events
             if (e.TryGetProperty("map_set_keeps", out var mk)) d.MapSetKeeps = mk.EnumerateArray().Select(v => v.GetInt32()).ToArray();
             d.NpcSwitchesAtLoad = e.TryGetProperty("npc_switches_at_load", out var sw) && sw.ValueKind == JsonValueKind.True;
             d.EventKeepsSong = e.TryGetProperty("event_keeps_song", out var ks) && ks.ValueKind == JsonValueKind.True;
+            d.RoomsOpenBlack = e.TryGetProperty("rooms_open_black", out var rb) && rb.ValueKind == JsonValueKind.True;
             d.EventState = e.TryGetProperty("event_state", out var es) && es.ValueKind == JsonValueKind.True;
             d.PartyStaysHidden = e.TryGetProperty("party_stays_hidden", out var ph) && ph.ValueKind == JsonValueKind.True;
             d.TriggerRearms = e.TryGetProperty("trigger_rearms", out var ta) && ta.ValueKind == JsonValueKind.True;
