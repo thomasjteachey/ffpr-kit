@@ -1,8 +1,9 @@
 """FF VI: how often each attack takes on real monsters, by the ROM's own battle code and by the port's.
 
 The SNES side runs the ROM (romjudge.ff6) with its hit roll as it is and dice thrown `TRIES` times: the attack took when it
-isn't among the missed targets ($3A5A), dealt something or left a status. The port side is the harness's `skillhits`: the game's
-own check asked a hundred times in a battle with the same monster, nothing applied.
+dealt something or left a status. A throw that isn't among the missed targets ($3A5A) and did neither says nothing (Escape, or
+Dispel on a monster with nothing to lose: the remaster calls that a miss), so an attack that mostly ends like that isn't compared. The port side
+is the harness's `skillhits`: the game's own check asked a hundred times in a battle with the same monster, nothing applied.
 
 The two are samples, so only a gap that chance doesn't explain is a difference (`apart`)."""
 import math
@@ -72,16 +73,17 @@ def rom_rates(rom_path, fights, caster, attacks=ATTACKS, tries=TRIES, seed=1):
                 r = next(answers)
                 if r.error:
                     continue
-                fine += 1
                 now = r.read[0] + r.read[1]
                 dealt = any(struct.unpack_from("<H", c[0], at + side)[0] != 0xFFFF for c in r.captured for side in (0, 20))
                 missed = r.read[2][1] >> (at - 8) // 2 & 1
-                if (dealt or now != was) or not missed and r.captured and not dealt:
-                    took += 1
+                if not (dealt or now != was or missed):
+                    continue
+                fine += 1
+                took += dealt or now != was
                 for k in range(32):
                     if (now[k // 8] ^ was[k // 8]) >> k % 8 & 1:
                         left[k] = left.get(k, 0) + 1
-            if fine:
+            if fine > tries // 2:
                 out[a, monster] = took / fine, {k: v / fine for k, v in left.items()}
     game.rom.ram = {}
     return out

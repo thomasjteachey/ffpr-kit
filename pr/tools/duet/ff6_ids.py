@@ -13,12 +13,16 @@ import ff6snes as S
 import idmap as M
 import prdata as P
 import snes_dialog
+import pr_flags
 import snes_maps as SM
 
 EMPTY = 0xFF
+ITEMS = 0x185000
+SCRIPTS_OWN = 900                       # from here on the remaster's chest flags are notes of its scripts, no chests
 STATS = ("vigor", "speed", "stamina", "magic")
 GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
 ROOMS, MAP_PROPS, MAP_SIZE, MAP_SONG = 415, 0x2D8F00, 33, 28
+SHOWS = 0x300                           # the first SNES bit that shows somebody in a room (the story's are below it)
 SURE = 3                                # votes a song needs more than, to be known
 STEPPED_ON = 2                          # the remaster's kind of object a step onto its cell sets off
 BESIDE = 2                              # ... from the cell of an event that is a door
@@ -37,7 +41,7 @@ class Ids:
             getattr(__import__(module), function)()
         with open(P.data_file("snes_event_maps.json"), encoding="utf-8") as f:
             maps = json.load(f)
-        self.flags = {int(k, 16): f"{re.sub(r'[^0-9]', '', v[0])}:{v[1]}" for k, v in maps["flags"].items() if v[0].startswith("ScenarioFlag")}
+        self.flags, self.kept = story_flags(maps["flags"], pr_flags.catalog())
         # (the songs by what the rooms play, else by what the events play: a song few of them have is anybody's guess)
         self.songs = {int(k): v[0] for k, v in maps["bgm"].items() if v[1] > SURE}
         own, rooms = {r["map_name"]: int(r["bgm_id"] or 0) for r in P.Table("map")}, collections.defaultdict(collections.Counter)
@@ -57,7 +61,9 @@ class Ids:
         if zip_path and doc.get("dialog"):
             name, part = doc["dialog"]
             with zipfile.ZipFile(zip_path) as z:
-                self.lines = json.loads(z.read(name))[part]
+                told = json.loads(z.read(name))
+            # (the boxes a port adds to its scenes: tools/dialog_boxes.py)
+            self.lines = {**told[part], **{k: page for k, (_, page) in ((told.get("boxes") or {}).get(part) or {}).items()}}
 
     def parties(self):
         """{the port's battle: [its monsters]}: the remaster's own, with the rows the player's zip replaces. (A port sorts its
@@ -150,12 +156,16 @@ class Ids:
         for e in state["espers"]:
             out[f"item {M.esper_content(e)}"] = 1
         on = set(state["flags"])
-        for bit, flag in self.flags.items():
-            out[f"flag {flag}"] = bit in on
+        for flag, bits in self.flags.items():
+            out[f"flag {flag}"] = any(b in on for b in bits)
         for i, c in state["characters"].items():
             name = f"character {self.actor(state, i)} "
             for k in ("level", "exp", "max_hp", "max_mp", *STATS):
                 out[name + k] = c[k]
+            worn = [self.rom[ITEMS + 30 * g + 9] for g in c["gear"] if g != EMPTY]
+            for k, first, most in (("max_hp", 0, 9999), ("max_mp", 3, 999)):       # (the SNES adds a gear's share when it needs it)
+                share = max((n for g in worn for bit, n in enumerate((4, 2, 8)) if g >> 2 + first + bit & 1), key=lambda n: -n, default=0)
+                out[name + k] = min(c[k] + (c[k] // share if share else 0), most)
             out[name + "gear"] = sorted(M.item_content(g) for g in c["gear"] if g != EMPTY and M.item(g))
             out[name + "esper"] = 0 if c["esper"] == EMPTY else M.esper_content(c["esper"])
             for s, v in c["spells"].items():
@@ -163,14 +173,19 @@ class Ids:
                     out[name + f"spell {M.spell(int(s))}"] = 100 if v == 255 else v
         return out
 
+    def stays(self, fact):
+        """Whether a fact is a flag the remaster never clears: once the SNES has had it on, it may be on in the port alone."""
+        return fact.startswith("flag ") and fact[5:] in self.kept
+
     def pr_facts(self, state):
-        out = {"gil": state["gil"], "chests opened": len(state["chests"]), "party": sorted(state["party"])}
+        out = {"gil": state["gil"], "party": sorted(state["party"]),
+               "chests opened": sum(int(c) < SCRIPTS_OWN for c in state["chests"])}
         # (the remaster's bag holds what is worn too, and its bare hands)
         worn = collections.Counter(g for c in state["characters"].values() for _, g in c["gear"])
         # (who left for good took it along: his gear is still on his row, and in no bag)
         out.update({f"item {i}": max(n - worn[i], 0) for i, n in state["items"] if i in self.gear})
         on = set(state["flags"])
-        for flag in self.flags.values():
+        for flag in self.flags:
             out[f"flag {flag}"] = flag in on
         magic = {M.spell(k) for k in range(54)}
         for i, c in state["characters"].items():
@@ -240,8 +255,22 @@ class Ids:
             key = next((r["mes_id_name"] for r in P.Table("content") if r["type_id"] == "4" and r["type_value"] == str(n)), "")
             return "spell " + (re.sub(r"<[^>]*>", "", P.messages().get(key, "")) or str(n)) if row else m.group(0)
         said = re.sub(r"\b(character|item|spell) (\d+)", one, what)
-        bit = next((b for b, f in self.flags.items() if said == "flag " + f), None)
-        return said if bit is None else f"{said} (SNES bit {bit:X})"
+        bits = self.flags.get(said[5:], ()) if said.startswith("flag ") else ()
+        return f"{said} (SNES bit {' or '.join(f'{b:X}' for b in bits)})" if bits else said
+
+
+def story_flags(maps, used):
+    """({the remaster's flag: the SNES bits it stands for}, the flags the remaster never clears). maps: snes_event_maps.json's
+    "flags"; used: pr_flags.catalog(). Only flags a script of the remaster asks for: one that nothing reads can't be wrong.
+    Bits from SHOWS on say who stands in a room, which the remaster has no flags for. Several bits can share a flag, which is
+    on when one of them is; where events that set just that one name some of them, the bits found by votes are left out."""
+    found = collections.defaultdict(list)
+    for k, v in maps.items():
+        if v[0].startswith("ScenarioFlag") and int(k, 16) < SHOWS and used.get((v[0], v[1]), {}).get("test"):
+            found[v[0], v[1]].append((int(k, 16), v[5].endswith("single")))
+    name = lambda at: f"{re.sub(r'[^0-9]', '', at[0])}:{at[1]}"
+    return ({name(at): [b for b, sure in bits if sure] or [b for b, _ in bits] for at, bits in found.items()},
+            {name(at) for at in found if not used[at]["reset"]})
 
 
 def who(actor):

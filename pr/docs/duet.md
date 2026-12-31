@@ -54,7 +54,8 @@ Cells are allowed to be two off, as rooms were redrawn. Everything else counts u
 
 `stop` is a stop, a leg or `*`; `what` is a regular expression on the difference as the report words it. It stays in the
 report, greyed out, and isn't counted. A lasting difference (an item too many) is told once, at the stop where it begins, and
-those of one character are one. When the party ends in another room than on the SNES, that is told, and the stops after it aren't
+those of one character are one. A story flag is compared when a script of the remaster asks for it, and one the remaster never
+clears may stay on after the SNES has cleared it. When the party ends in another room than on the SNES, that is told, and the stops after it aren't
 compared until both are in the same room again.
 
 ## The mechanics pass
@@ -66,7 +67,8 @@ compared until both are in the same room again.
   attack isn't compared, as the two games add the same things to it at different moments.
 - **Growth**: max HP, max MP and experience of every character at a few levels, up to the last one the ROM has.
 - **Hit rates**: every attack on three ordinary monsters both games have, 128 throws of the dice through the ROM's own battle code, 100 through the
-  port's own check. Only a gap that chance doesn't explain is told.
+  port's own check. Only a gap that chance doesn't explain is told. An attack that can do nothing to that monster (Escape,
+  or Dispel with nothing to dispel) isn't compared: the ROM reports no miss, the remaster does.
 
 What attacks deal is the ROM judge's (`docs/rom-judge.md`): offline, for every attack.
 

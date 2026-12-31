@@ -127,7 +127,7 @@ def person(ids, k, first=""):
 
 def run(ids, route, tapes, seen, accepted=()):
     """-> [(stop, record on tape, record of the port, [Difference])] of every stop both games played."""
-    out, old, begun, shut = [], {}, False, [set(), set()]
+    out, old, begun, shut, been = [], {}, False, [set(), set()], set()       # been: what the SNES has had on
     for leg in route.legs:
         tape = tapes.get(leg.id)
         if tape is None:
@@ -150,6 +150,8 @@ def run(ids, route, tapes, seen, accepted=()):
             if pr.get("after") and pr["how"] != "failed":
                 # (a chest counts from where the two began: each game has bits of its own among them)
                 now = state(ids, *({**s, "chests": sorted(set(s.get("chests", ())) - b)} for s, b in zip((snes["state"], pr["after"]), shut)))
+                been |= {k for k, v in ids.facts(snes["state"]).items() if v is True}
+                now = {k: v for k, v in now.items() if not (k in been and v == (False, True) and ids.stays(k))}
                 now.update({k: v for k, v in old.items() if away(ids, k, snes["state"])})
                 for k, pair in now.items():
                     if k not in old or size(old[k]) != size(pair):

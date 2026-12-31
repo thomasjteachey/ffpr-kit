@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from duet import compare, ff6_growth, ff6_hits, page, port, snes  # noqa: E402
+from duet import compare, ff6_growth, ff6_hits, ff6_ids, page, port, snes  # noqa: E402
 from duet.route import Route  # noqa: E402
 
 ROUTE = """# how it starts
@@ -83,6 +83,9 @@ class Ids:
     def name(self, what):
         return what
 
+    def stays(self, fact):
+        return fact == "flag kept"
+
 
 def stop(at, state, log=()):
     return {"from": [1, 0, 0], "at": at, "log": [list(x) for x in log], "state": state, "how": "done"}
@@ -134,6 +137,22 @@ class Compare(unittest.TestCase):
         level = {"character 0 level": 1, "map": 1, "cell": [1, 1]}
         found = self.run_it([stop([1, 1, 1], {**was, **level})] * 2, [seen([1, 1, 1], {**was, **level}), seen([1, 1, 1], {**now, **level})])
         self.assertEqual(found, [[], ["character 0: speed: SNES 1, port 3; vigor: SNES 1, port 2"]])
+
+    def test_a_flag_the_remaster_never_clears(self):
+        here = {"map": 1, "cell": [1, 1]}
+        on, off = ({**here, "flag kept": v, "flag x": v} for v in (True, False))
+        found = self.run_it([stop([1, 1, 1], on), stop([1, 1, 1], off)], [seen([1, 1, 1], on), seen([1, 1, 1], on)])
+        self.assertEqual(found, [[], ["flag x"]])
+        early = self.run_it([stop([1, 1, 1], off)] * 2, [seen([1, 1, 1], off), seen([1, 1, 1], on)])       # (the SNES never had it on)
+        self.assertEqual(early, [[], ["flag kept", "flag x"]])
+
+    def test_story_flags(self):
+        maps = {"004": ["ScenarioFlag1", 15, 1, 1, 1, "set-single"], "253": ["ScenarioFlag1", 15, 2, 2, 3, "set-votes"],
+                "64F": ["ScenarioFlag1", 15, 1, 1, 1, "set-single"], "029": ["ScenarioFlag3", 45, 1, 1, 1, "set-order"],
+                "030": ["ScenarioFlag1", 16, 3, 3, 3, "set-votes"], "031": ["TreasureFlag1", 1, 1, 1, 1, "set-single"]}
+        used = {("ScenarioFlag1", 15): {"test": [1], "reset": []}, ("ScenarioFlag3", 45): {"test": [], "reset": []},
+                ("ScenarioFlag1", 16): {"test": [1], "reset": [1]}}
+        self.assertEqual(ff6_ids.story_flags(maps, used), ({"1:15": [4], "1:16": [0x30]}, {"1:15"}))
 
     def test_chance_battles_pay_what_they_pay(self):
         route = Route("leg a A\nc1,1 loose\n")
