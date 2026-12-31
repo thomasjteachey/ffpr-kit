@@ -199,7 +199,9 @@ class Ids:
         out = {"gil": state["gil"], "party": sorted(state["party"]),
                "chests opened": sum(int(c) < SCRIPTS_OWN for c in state["chests"])}
         # (the remaster's bag holds what is worn too, and its bare hands)
-        worn = collections.Counter(g for c in state["characters"].values() for _, g in c["gear"])
+        # (the guests' rows keep their gear when they leave the party, and the game has taken it by then)
+        here = {i: c for i, c in state["characters"].items() if int(i) <= HEROES or int(i) in map(int, state["party"])}
+        worn = collections.Counter(g for c in here.values() for _, g in c["gear"])
         # (who left for good took it along: his gear is still on his row, and in no bag)
         out.update({f"item {i}": max(n - worn[i], 0) for i, n in state["items"] if i in self.gear})
         on = set(state["flags"])

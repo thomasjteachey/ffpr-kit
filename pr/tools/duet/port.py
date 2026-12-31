@@ -13,7 +13,7 @@ from audit import story
 
 PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
 MESSAGE = re.compile(r"\[script message\] (\S+)")
-OWN = ["scriptmessages on", "snesev play names on"]
+OWN = ["scriptmessages on", "snesev play names on", "kitmenu off"]    # (nobody closes a menu a scene opens)
 ANSWER = {"ff6": "answer"}                    # the harness's word for the choices to come; the others' events run on the kit's VM
 OPENING = ["snesev play opening.0 free secs=400", r"until play (done|failed) opening\.0\b 420 check snesev play status every 1",
            r"until play done opening\.0\b 2 check snesev play status every 1"]

@@ -280,6 +280,10 @@ class Ff6(Player):
             if self.wanted:
                 self.choose(self.wanted.pop(0))
             self.note("party menu", [s.rd(self.SLOTS + 0x10 + k) for k in range(4 * max(1, s.rd(0x0201) & 7))])
+        if s.rd(0x0200) == 0:                       # the party's own menu, which a mod's scene may open before a fight
+            if ("own menu",) not in self.log:
+                self.note("own menu")
+            return ("b",) if now < 4 else ()
         return ("start",) if now < 4 else ("a",) if s.rd(0x0200) != 4 and now in range(24, 28) else ()
 
     def choose(self, parties):

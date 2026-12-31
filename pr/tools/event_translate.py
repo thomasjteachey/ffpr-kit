@@ -1850,6 +1850,8 @@ class Translator:
             if ops is None:
                 return self.left(ins, f"shop {a['shop']}")
             return ok(ops)
+        if n == "main_menu":                                    # a mod's own command (event_layout.grow_commands)
+            return ok([op("SysCall", s=["KIT:menu"])])           # FieldMenuStop.cs
         if n in ("hp_restore", "mp_restore", "status_remove", "status_add", "status_toggle"):
             return self.condition(ins)
         if n in ("tiles_set", "tiles_set_later", "tiles_refresh") and self.pr_map:

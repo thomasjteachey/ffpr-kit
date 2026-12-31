@@ -14,6 +14,7 @@ The "Unequip those who aren't in your party" people (SNES map 189, and in the ai
 import json
 import os
 
+import event_layout
 import port_chests as C
 import pr_script as S
 import prdata as P
@@ -66,14 +67,15 @@ def insert(sc, key, who):
 def port(out_dir, rom, log=print):
     """The scenes the ROM's events still run the command in. A script an earlier step changed is changed further."""
     akeys, registered, done, gone, wrote = C.asset_keys(), {}, [], [], []
+    if rom is not None:
+        event_layout.grow_code_ranges(rom)                          # (a mod's events go on in banks of their own)
     runs = {at for at, *_ in SCENES} if rom is None else \
         {off for (off, _), i in E.Program(rom).walk_all().code.items() if i.name == "char_unequip"}
     shift = max((0, JP), key=lambda by: sum(at + by in runs for at, *_ in SCENES))
-    files = {os.path.splitext(os.path.basename(rel))[0]: rel for rel in S._script_files()}
     for at, who, name, key in SCENES:
         if at + shift not in runs:
             continue
-        rel = files[name]
+        rel = os.path.relpath(S.path(name), P.VANILLA)
         mine = os.path.join(out_dir, rel)
         with open(mine if os.path.exists(mine) else os.path.join(P.VANILLA, rel), encoding="utf-8") as f:
             sc = json.load(f)

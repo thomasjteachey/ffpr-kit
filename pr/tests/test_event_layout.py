@@ -183,5 +183,33 @@ class EventLayout(unittest.TestCase):
         self.assertEqual(rom.tables.tile_data, E.Tables().tile_data)
 
 
+class GrowCommandsTest(unittest.TestCase):
+    """A mod's own event commands, read from the engine's table of handlers (event_layout.grow_commands)."""
+
+    def rom(self, handlers):
+        """{command: its handler's code}: every other unused number points where vanilla's do."""
+        import types
+        data = bytearray(0x10000)
+        for number in range(0x35, 0x100):
+            at = L.COMMANDS + (number - 0x35) * 2
+            data[at:at + 2] = L.NO_COMMAND.to_bytes(2, "little")
+        for k, (number, code) in enumerate(handlers.items()):
+            where, at = 0xD600 + k * 0x40, L.COMMANDS + (number - 0x35) * 2
+            data[at:at + 2] = where.to_bytes(2, "little")
+            data[where:where + len(code)] = code
+        return types.SimpleNamespace(data=bytes(data), dialect=E.Dialect("test"))
+
+    def test_length_and_menu(self):
+        rom = self.rom({0x66: bytes.fromhex("A5EB A902 4C5C9B"),                       # a character's level: two bytes
+                        0x9E: bytes.fromhex("9C0002 9C0102 20CAC6 A901 4C709B"),       # the party's menu
+                        0x67: bytes.fromhex("EA60")})                                  # one that ends another way: not known
+        self.assertEqual(L.grow_commands(rom), {0x66: "mod_66", 0x9E: "main_menu"})
+        self.assertEqual((rom.dialect.ops[0x66].size, rom.dialect.ops[0x9E].size), (2, 1))
+        self.assertNotIn(0x9E, E.Dialect("other").ops)
+
+    def test_vanilla_has_none(self):
+        self.assertEqual(L.grow_commands(self.rom({})), {})
+
+
 if __name__ == "__main__":
     unittest.main()

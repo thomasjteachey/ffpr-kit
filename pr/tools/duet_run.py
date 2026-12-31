@@ -26,8 +26,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 WORKSHOP = os.environ.get("FFPR_WORKSHOP", r"C:\Projects\Gamedev\ffpr\workshop")
 os.environ.setdefault("FF6PR_ROOT", os.path.join(WORKSHOP, "pr"))       # where the game's own tables are (prdata reads it as it loads)
+import prdata  # noqa: E402
 from duet import compare, page, port, scout, tape  # noqa: E402
 from duet.route import Route  # noqa: E402
+
+prdata.KIT_FIRST = True         # the room, flag and line tables beside these tools
 
 GAMES = {"ff6": "Ff6"}
 
