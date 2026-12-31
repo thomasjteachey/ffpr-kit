@@ -53,9 +53,12 @@ namespace PrKit.Events
             {
                 if (Time.frameCount - playedFrame < 2 || MapScripts.MainCoreAlive(integ)) { HoldEventState(); FollowFigure(); return; }
                 playing = false;
-                Watch(false);
+                viewKept = true;
                 if (startedInPlayer && !eventState) FieldMaps.EndEventState();
             }
+            // (a script that is over but still held hasn't put the player on its figure's cell yet: the view waits for that)
+            if (viewKept && SnesEventRunner.Dialect?.ActorFrames > 0 && InterpreterCores.Held() != null) FollowFigure();
+            else ReturnView();
             if (script.Empty || integ == null || MapScripts.Busy || StillHeld()) return;
             if (StepsEnding()) return;
             try { BeforeScript?.Invoke(script); }
@@ -86,6 +89,15 @@ namespace PrKit.Events
             playedFrame = Time.frameCount;
         }
 
+        // the view is the player's again after a script
+        bool viewKept;
+        void ReturnView()
+        {
+            if (!viewKept) return;
+            viewKept = false;
+            Watch(false);
+        }
+
         // A script that ended in an error (or with a map that is gone, as when a save is loaded under it) can keep the
         // interpreter, which then takes no other script: after half a second it is let go of.
         const int HeldFrames = 30;
@@ -97,6 +109,7 @@ namespace PrKit.Events
             if (Time.frameCount - heldFrom < HeldFrames) return true;
             heldFrom = 0;
             InterpreterCores.Held(free: true);
+            ReturnView();
             Log?.Invoke($"the interpreter still held {name}, which is over: let go");
             return false;
         }
@@ -134,6 +147,7 @@ namespace PrKit.Events
         // the event is over: the field is the player's again
         public void EndEventState()
         {
+            ReturnView();
             if (!eventState) return;
             eventState = false;
             LiftNow();
@@ -229,7 +243,8 @@ namespace PrKit.Events
             steppedOff = null;
             returning = null;
             HandedOver = false;
-            if (playing) Watch(false);
+            if (playing) viewKept = true;
+            ReturnView();
             playing = false;
             Together();
             battleError = null;
@@ -250,7 +265,7 @@ namespace PrKit.Events
 
         readonly SnesEventCurtain curtain = new SnesEventCurtain();
         public bool CurtainDown => curtain.Down;
-        const float BlackTime = 1;                      // seconds a picture may take to go black
+        const float BlackTime = 2;                      // seconds a picture may take to go black
         const double CurtainFade = 0.5;                 // the game's own fade into a room (FieldMap.StartFadeIn)
 
         // (IsStateFadeOut wants the drawn alpha to be the picture's to the last bit, which a finished fade need not reach)
