@@ -120,7 +120,7 @@ namespace PrKit.Events
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; idle = 0f; follow = loose = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
+            cell = stand = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -326,10 +326,11 @@ namespace PrKit.Events
                     }
             floor = null;
             if (step && stand == null && !able.Any(c => c.Way >= 0) && Over(fc, from, to) is { Count: > 0 } over) able = over;
-            if (follow) able.RemoveAll(c => c.Way < 0);    // each pursuit must start within walking distance
+            // each pursuit must start within walking distance, unless none has for a while (the way search knows one floor)
+            if (follow && (misses = able.Any(c => c.Way >= 0) ? 0 : misses + 1) is > 0 and < 6) able.RemoveAll(c => c.Way < 0);
             foreach (var c in able.OrderBy(c => c.Way < 0).ThenBy(c => c.Way)) stands.Enqueue((c.X, c.Y, c.Key));
             int best = able.Where(c => c.Way >= 0).Select(c => c.Way).DefaultIfEmpty(-1).Min();
-            lines.Add(best >= 0 ? $"way {best}" : "way none");
+            if ((best >= 0 ? $"way {best}" : "way none") is var way && lines.LastOrDefault() != way) lines.Add(way);
         }
 
         // The places beside a cell on the room's other floors, the first floor the party can walk to (a bridge it goes over,
@@ -396,6 +397,7 @@ namespace PrKit.Events
             return true;
         }
 
+        static int misses;
         static (int X, int Y)[] others = Array.Empty<(int, int)>();
         // whether something waits for a step onto the cell
         static bool Waits(FieldController fc, (int X, int Y) at)

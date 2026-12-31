@@ -94,10 +94,14 @@ class Player:
                         raise Failed("nothing begins by itself")
                 self.settle(secs)
             elif target != "free":
-                led = self.go(target, options)
-                # (the battles somebody walked into the party for, before the stop's own began)
-                out["came"] = sum(x[0] == "battle" for x in self.log) - (led == "beaten")
-                self.settle(secs)
+                for _ in range(8):
+                    led = self.go(target, options)
+                    # (the battles somebody walked into the party for, before the stop's own began)
+                    out["came"] = sum(x[0] == "battle" for x in self.log) - (led == "beaten")
+                    self.settle(secs)
+                    # (a word to somebody who had just walked on: nothing said, nothing changed. Once more)
+                    if target[0] not in "ep" or any(x[0] != "person" for x in self.log) or differ(before, self.picture()):
+                        break
         except Failed as e:
             out.update(how="failed", why=str(e))
         finally:

@@ -141,6 +141,12 @@ class Profile:
         return {}
 
 
+# what a port made from a ROM alone (port.py --rom) takes from it too. A mod's profile switches each on once somebody has looked
+# at its cells; an unknown mod has nobody who would notice what stayed the remaster's
+FROM_ROM = {"port_exp_table": True, "event_fights": True, "sync_monster_copies": True, "monster_names": True, "character_names": True,
+            "hit_flags": "mod", "defense_flags": "mod", "runic_flags": "mod", "split_flags": "mod"}
+
+
 RENAMED = {"tool_rules": "drill_saps"}   # a setting of an older kit -> its name now
 
 

@@ -1871,6 +1871,8 @@ if __name__ == "__main__":
         prof.mod_media, prof.sprite_images = True, "snes"
         prof.port_maps = not a.no_maps
         prof.bind_events = prof.port_maps and not a.no_events
+        for name, value in profiles.FROM_ROM.items():
+            setattr(prof, name, value)
     if not prof.rom or not os.path.exists(prof.rom):
         sys.exit(f"ROM not found for profile {a.profile}: {prof.rom}")
     if a.ignore_moved:
