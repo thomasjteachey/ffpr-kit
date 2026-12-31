@@ -1,6 +1,6 @@
 """port_chests.box_look: a box's copy of a party on the box's own background gets its place in the feet file too. The
-copy of one of the game's own parties had none (Brave New World's 2256, 2290 and 2409), so Extra Options' SNES battle
-backgrounds, which know the game's parties only, left its monsters on the remaster's places. Offline, seconds.
+copy of one of the game's own parties had none, so an add-on that draws the SNES battle backgrounds, which knows the
+game's own parties only, left its monsters on the remaster's places. Offline, seconds.
 
     .venv/Scripts/python -m unittest tests.test_box_party_feet -v
 """
