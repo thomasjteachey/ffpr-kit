@@ -356,6 +356,8 @@ def read_log(path):
             if m and m.group(1).startswith("case "):
                 now, at = m.group(1)[5:], at + 1
                 out[now]["at"] = at
+            elif m and m.group(1).startswith("next "):
+                continue
             elif m and m.group(1).startswith("step "):
                 if now:
                     out[now]["step"] = m.group(1)[5:]

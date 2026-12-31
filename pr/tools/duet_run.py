@@ -1,7 +1,9 @@
 """Play one route on the SNES game and on its Pixel Remaster port, and tell where they differ (docs/duet.md).
 
     python tools/duet_run.py CONFIG tape [--to LEG]          record the SNES side (only what changed since the last time)
-    python tools/duet_run.py CONFIG scout [--at LEG]         from the end of a leg: what each thing within reach does
+    python tools/duet_run.py CONFIG scout [--at LEG] [--then LINE ...]
+                                                             from the end of a leg (and these route lines): what each thing within
+                                                             reach does
     python tools/duet_run.py CONFIG explore [--at LEG] [--minutes N] [--bit HEX | --map N]
                                                              ... and go on by itself: drafts the lines of the next leg
     python tools/duet_run.py CONFIG play --zip ZIP [--dll DLL] [--machine laptop+LANE] [--from LEG] [--to LEG] [--dry]
@@ -154,7 +156,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
     ap.add_argument("do", choices=("tape", "scout", "explore", "play", "compare", "mechanics"))
-    ap.add_argument("--to"), ap.add_argument("--at"), ap.add_argument("--bit"), ap.add_argument("--map", type=int)
+    ap.add_argument("--to"), ap.add_argument("--at"), ap.add_argument("--bit"), ap.add_argument("--map", type=int), ap.add_argument("--then", nargs="*")
     ap.add_argument("--minutes", type=float, default=10), ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--zip"), ap.add_argument("--dll"), ap.add_argument("--beside", nargs="*", default=()), ap.add_argument("--machine", default="laptop"), ap.add_argument("--from")
     ap.add_argument("--turbo", type=int, default=1), ap.add_argument("--dry", action="store_true"), ap.add_argument("--log", nargs="*")
@@ -187,6 +189,10 @@ def main(argv=None):
         print(said)
         return int(bool(bad))
     state = d.state(a.at)
+    if a.then:
+        state = scout.after(d.make, state, a.then)
+        if state is None:
+            return 1
     if a.do == "scout":
         scout.run(d.make, state)
         return 0

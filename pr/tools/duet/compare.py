@@ -65,6 +65,14 @@ def size(pair):
     return y - x if number(x) and number(y) else pair
 
 
+def roams(snes, pr):
+    """Whether both parties stand beside the person of the stop, wherever that one had walked to."""
+    where = next((x[1:] for x in snes["log"] if x[0] == "person"), None)
+    there = next((m.groups() for x in pr["lines"] if (m := re.fullmatch(r"[en]\d+ at (\d+),(\d+) is nearest", x))), None)
+    beside = lambda a, b: max(abs(int(p) - int(q)) for p, q in zip(a, b)) <= FAR  # noqa: E731
+    return bool(where and there) and beside(where, snes["at"][1:]) and beside(there, pr["after"]["cell"])
+
+
 def happened(ids, stop, snes, pr):
     """[Difference] of the stop itself."""
     out = []
@@ -78,7 +86,7 @@ def happened(ids, stop, snes, pr):
         if not room:
             add("the party ends in another room", f"map {snes['at'][0]} at {snes['at'][1]},{snes['at'][2]}",
                 f"{ids.names.get(after['map'], after['map'])} at {after['cell'][0]},{after['cell'][1]}")
-        elif max(map(abs, off)) > FAR:
+        elif max(map(abs, off)) > FAR and not roams(snes, pr):
             add(f"the party stands {off[0]:+d},{off[1]:+d} cells off")
     if "stepped, nothing answers" in pr["lines"] and (snes["log"] or any((snes.get("change") or {}).values())):
         add("the step sets nothing off on the port, and something on the SNES (another cell there? port=c<x>,<y>)")
@@ -94,9 +102,9 @@ def happened(ids, stop, snes, pr):
     heard = [ids.pr_said(k) for k in pr.get("messages") or []]
     # (a monster says some lines only when a fight goes on for long: one the SNES fight was too short for is no fault)
     chance = [line for k, line in zip(pr.get("messages") or [], heard) if ids.by_monster(k)]
-    if any(x.startswith("chest +") for x in pr["lines"]):
-        heard.append(["received"])                              # (its window isn't a script's: the chest tells)
-    for mine, other, who in ((said, heard, "the port never says"), (heard, said, "only the port says")):
+    # (a chest's window isn't a script's: the chest tells. The story sets some without a word)
+    found = [["received"]] if any(x.startswith("chest +") for x in pr["lines"]) else []
+    for mine, other, who in ((said, heard + found, "the port never says"), (heard, said, "only the port says")):
         whole = " " + " ".join(w for line in other for w in line) + " "
         for line in mine:
             if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < 0.9:

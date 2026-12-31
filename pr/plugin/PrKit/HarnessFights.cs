@@ -87,6 +87,8 @@ namespace PrKit
         static string caseName = "";
         static Fight now, last;
         static readonly List<string[]> skills = new List<string[]>();
+        static readonly List<int[]> wanted = new List<int[]>();     // the battles a scene is to draw, in order: each the rows with the same monsters
+        static bool draws;
         const int Standing = 4;             // so many actions while a monster stands with its last point before it gets the skill, and
                                             // between two of them (a scene has none, and mustn't be broken into)
 
@@ -96,7 +98,7 @@ namespace PrKit
             registered = true;
             Harness.Register("fights", Run, "fights [on [auto] | off | clear | case NAME | flee on|off | second on|off|draw | step]: every battle from now on written down (who came, " +
                 "whether each was drawn, forms, scripts, the end, what it gave) as a [fight] line in the log; auto: the party fights by auto " +
-                "battle; case: whose battles the next ones are; flee: the party runs from each battle; second: which formation of a battle group is fought; step: the party walks one cell; no argument: the last battle");
+                "battle; case: whose battles the next ones are; flee: the party runs from each battle; second: which formation of a battle group is fought; next: which of its battles a scene draws, one after another (each by its rows with the same monsters); step: the party walks one cell; no argument: the last battle");
             BattleLifecycle.Entered += _ =>
             {
                 if (!on) return;
@@ -118,6 +120,7 @@ namespace PrKit
                 case "case":
                     caseName = a.Length > 1 ? a[1] : "";
                     skills.Clear();
+                    wanted.Clear();
                     if (now != null) now.Held = true;
 #if PRKIT_PORTS && (FF4_BUILD || FF5_BUILD)
                     Events.SnesEventWalker.Command(new[] { "walk", "stop" });      // (the case before never came to its end)
@@ -131,6 +134,12 @@ namespace PrKit
                     skills.Clear();
                     skills.AddRange(a.Skip(1).Select(x => x.Split(':')).Where(x => x.Length == 2));
                     return "fights: skills " + string.Join(" ", skills.Select(x => string.Join(":", x)));
+                case "next":
+                    if (!draws) draws = ScriptedEncounters.Register(new HarmonyLib.Harmony("prkit.harness.draws"), Drawn, int.MaxValue).Installed > 0;
+                    if (!draws) return "error: fights next: a scene's battles can't be hooked";
+                    wanted.Clear();
+                    foreach (var x in a.Skip(1)) wanted.Add(x.Split(',').Select(int.Parse).ToArray());
+                    return "fights: next " + string.Join(" ", a.Skip(1));
                 case "step": return StepAway(tick);
                 case "menu": return GameOverMenu(a.Length > 1 ? a[1] : null);
                 case "random":
@@ -145,8 +154,20 @@ namespace PrKit
                     Events.SnesEventPackage.Pack.Second = a[1] == "draw" ? (bool?)null : a[1] == "on";
                     return "fights: second formations " + a[1];
 #endif
-                default: return "error: fights [on [auto] | off | clear | case NAME | flee on|off | skill C:A .. | second on|off|draw | random on|off | step | menu [load|title]]";
+                default: return "error: fights [on [auto] | off | clear | case NAME | flee on|off | skill C:A .. | next P[,P] .. | second on|off|draw | random on|off | step | menu [load|title]]";
             }
+        }
+
+        // a scene that draws one of several battles: the first wanted one that is among them (those before it were another scene's)
+        static (int[] Parties, Action Completed)? Drawn(bool boss, IReadOnlyList<int> parties)
+        {
+            var own = parties.Where(p => p > 0).Distinct().ToArray();
+            int n = own.Length < 2 ? -1 : wanted.FindIndex(w => w.Any(own.Contains));
+            if (n < 0) return null;
+            int party = wanted[n].First(own.Contains);
+            wanted.RemoveRange(0, n + 1);
+            Kit.Info($"[fight] next {party} of {string.Join(" ", own)}");
+            return (Enumerable.Repeat(party, parties.Count).ToArray(), null);
         }
 
         static int menuAsked;

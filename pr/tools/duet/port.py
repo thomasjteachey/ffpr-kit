@@ -72,6 +72,17 @@ def chance_fights(rec, ids):
     return found, missing
 
 
+def draws(rec, ids):
+    """["92,310"]: the port's battles with the monsters of each battle of the SNES stop, for a scene that draws one of several."""
+    fights, out = [x[2] for x in rec["log"] if x[0] == "battle"], []
+    parties = ids.parties() if fights else {}
+    for monsters in fights:
+        inside = ids.battle(monsters)
+        same = [str(i) for i, m in sorted(parties.items()) if ids.pr_monsters(m) == inside]
+        out += [",".join(same)] if same else []
+    return out
+
+
 def translated(route, tapes, ids):
     """The route as the story runner's: (Route, [problem])."""
     out, bad = story.Route(""), []
@@ -96,6 +107,7 @@ def translated(route, tapes, ids):
             stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs="))] + elsewhere(step, rec, ids, where), step.answers, None, step.number)
             # (what the SNES party ended a monster with that waits for it: `fights skill`)
             stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
+            stop.draws = draws(rec, ids) if rec else []
             if "loose" in step.options and rec:
                 stop.before, missing = chance_fights(rec, ids)
                 bad += [f"{stop.id}: the port has no battle of {', '.join(m)}" for m in missing]
@@ -113,6 +125,7 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
         doc["runs"][0]["graphics"] = False                      # (a game that draws nothing: any machine can, the Deck's copies too)
     word = ANSWER.get(game, "snesev answer")
     skills = {f"fights case {s.id}": s.skills for leg in route.legs for s in leg.stops if getattr(s, "skills", None)}
+    drawn = {f"fights case {s.id}": s.draws for leg in route.legs for s in leg.stops if getattr(s, "draws", None)}
     before = {f"fights case {s.id}": s.before for leg in route.legs for s in leg.stops if getattr(s, "before", None)}
     for k, r in enumerate(doc["runs"][0]["requests"]):
         steps = []
@@ -125,8 +138,10 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
             steps.append(s)
             if s in skills:
                 steps.append("fights skill " + " ".join(skills[s]))
+            if s in drawn:
+                steps.append("fights next " + " ".join(drawn[s]))
             for party in before.get(s, ()):
-                steps += [f"encount {party}", "until in battle 60 check state every 0.5", "sleep 2", "endfight",
+                steps += [f"encount {party}", "until in battle 60 check state every 0.5", "sleep 5", "endfight",
                           r"until scene field.*field state Player 60 check state every 0.5 repeat press action"]
             m = re.match(r"until play done (\S+?)\\b", s)
             if m and shots:

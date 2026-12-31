@@ -58,20 +58,32 @@ class Ids:
         self.people = {who(c.id): c.name for c in S.characters(rom) if c.name.strip("?")}
         self.monsters = {str(M.monster(e.id)): f"{e.name} {e.id}" for e in reversed(S.enemies(rom))}
         self.gear = {M.item_content(i) for i in range(255) if M.item(i)} | {M.esper_content(e) for e in range(27)}
-        self.zip_path = zip_path
+        self.zip_path, self._parties = zip_path, None
         if zip_path and doc.get("dialog"):
             name, part = doc["dialog"]
             with zipfile.ZipFile(zip_path) as z:
-                told = json.loads(z.read(name))
+                told, names = json.loads(z.read(name)), dict(P.messages())
                 # (what its monsters say in a fight is among the game's own messages)
                 for file in z.namelist():
                     if file.endswith("/Message/story_mes_en.txt"):
                         rows = (x.split("\t", 1) for x in z.read(file).decode("utf-8-sig").splitlines() if "\t" in x)
                         self.lines.update({k: [text] for k, text in rows})
+                    if file.endswith("/Message/system_en.txt"):
+                        names.update(x.split("\t", 1) for x in z.read(file).decode("utf-8-sig").splitlines() if "\t" in x)
             # (the boxes a port adds to its scenes: tools/dialog_boxes.py)
-            self.lines = {**self.lines, **told[part], **{k: [page] for k, (_, page) in ((told.get("boxes") or {}).get(part) or {}).items()}}
+            own = lambda what: ((told.get(what) or {}).get(part) or {}).items()  # noqa: E731
+            self.lines = {**self.lines, **told[part], **{k: [page] for k, (_, page) in own("boxes")}, **{k: x[1:] for k, x in own("added")}}
+            # (the notice of an item names it as the mod does)
+            for k, keys in (told.get("names") or {}).items():
+                self.lines[k] = ["Got " + " ".join(re.sub(r"<[^>]*>", "", names.get(x, "")) for x in keys)]
 
     def parties(self):
+        """{the port's battle: [its monsters]}, read once (read_parties)."""
+        if self._parties is None:
+            self._parties = self.read_parties()
+        return self._parties
+
+    def read_parties(self):
         """{the port's battle: [its monsters]}: the remaster's own, with the rows the player's zip replaces. (A port sorts its
         battles anew, so a formation's number says little: who is in it does.)"""
         rows = {int(r["id"]): r for r in P.Table("monster_party")}
@@ -228,9 +240,8 @@ class Ids:
             line = words(self.captions.get(index, ""))
             return line[:-2] if line[-2:] == ["yes", "no"] else line      # (the answers are a list of their own on the port)
         kind, n = index
-        if kind == "scene":
-            return words(re.sub(r"\([A-Z]+\)", " ", battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n")))
-        return words("\n".join(battle_text.lines(self.rows, n, {})))
+        line = battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n") if kind == "scene" else "\n".join(battle_text.lines(self.rows, n, {}))
+        return words(re.sub(r"\([A-Z]+\)", " ", line))
 
     @staticmethod
     def by_monster(key):

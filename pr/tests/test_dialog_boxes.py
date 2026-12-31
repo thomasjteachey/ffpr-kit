@@ -88,6 +88,35 @@ class Boxes(unittest.TestCase):
         self.assertEqual(add, [("E1_00_001_a_01", "after", 7, 1)])
         self.assertEqual(DB.texts({7: "<A4>: You will?<EOP>\n<A5>: Of course."}, add), {"BOX_0007_01": ["(MASH)", "Of course."]})
 
+    def test_a_reply_comes_between_the_halves_of_a_speech(self):
+        # (one line of the remaster's for what the mod's speaker says before and after somebody else)
+        pre = {"E1_00_001_a_01": "They've found us!", "E1_00_001_a_02": "Right."}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"], "E1_00_001_a_02": [8, 0, 0, 1.0, "jp"]},
+                   {"E1_00_001_a_01": "Banon", "E1_00_001_a_02": "(EDGAR)"})
+        p.turn_overrides = {"E1_00_001_a_01": [0, 2]}
+        p.jp[7] = ["x", "y", "z"]
+        caps = {7: "Banon: They've found us!<EOP>\n<A4>: What of the town?<EOP>\nBanon: We are doomed.<EOP>\nAll of us.", 8: "<A4>: Right."}
+        lines, add, _ = self.shown(p, caps)
+        self.assertEqual(lines["E1_00_001_a_01"], ["They've found us!"])
+        self.assertEqual(add, [("E1_00_001_a_01", "after", 7, 1), ("E1_00_001_a_01", "after", 7, 2), ("E1_00_001_a_01", "after", 7, 3)])
+        self.assertEqual(DB.texts(caps, add, p.named)["BOX_0007_03"], ["Banon", "All of us."])
+
+    def test_a_line_inside_a_dialogue_that_says_none_of_it_is_hidden(self):
+        pre = {"E1_00_001_a_01": "A chat with an esper.", "E1_00_001_a_02": "With an esper!?", "E1_00_001_a_03": "It may wake up.", "E1_00_001_a_04": "Esper?",
+               "E1_00_001_a_05": "Yes."}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"], "E1_00_001_a_03": [7, 1, 1, 1.0, "jp"], "E1_00_001_a_05": [7, 2, 2, 1.0, "jp"]},
+                   {"E1_00_001_a_01": "Banon", "E1_00_001_a_02": "(ROCK)", "E1_00_001_a_03": "Banon", "E1_00_001_a_04": "(TINA)", "E1_00_001_a_05": "(EDGAR)"})
+        p.turn_overrides = {"E1_00_001_a_01": [0], "E1_00_001_a_03": [1], "E1_00_001_a_05": [3]}
+        lines, add, hide = self.shown(p, {7: "Banon: A chat with an esper.<EOP>\nBanon: It may wake up.<EOP>\n<A0>: _<EOP>\n<A4>: Yes."})
+        self.assertEqual((add, hide), ([], {"E1_00_001_a_02"}))
+        self.assertEqual(lines["E1_00_001_a_04"], ["..."])             # (its speaker's turn, though it is only dots)
+
+    def test_a_line_whose_dialogue_is_an_items_notice_is_hidden(self):
+        pre = {"E1_00_001_a_01": "I want you to have this.", "E1_00_001_a_02": "<CT>Obtained Gauntlet!"}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"]})
+        p.mode["E1_00_001_a_02"] = "obtained"
+        self.assertEqual(self.shown(p, {7: "Got [Safety Glove]"})[2], {"E1_00_001_a_01"})
+
     def test_a_line_nothing_says_takes_no_turn(self):
         # (the touch screen's wording of an explanation: the said one has it all)
         pre = {"E1_00_999_a_02": "Tap the button. Defeat him!", "E1_00_999_a_03": "Press the button. Defeat him!"}

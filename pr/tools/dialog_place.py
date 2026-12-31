@@ -433,8 +433,11 @@ class Placement:
           * go to the lines beside them that still have the PR's own text and the turn's speaker;
           * a page with no speaker of its own joins the line before it, where the page before went;
           * the rest are boxes to add: [(PR key, "before" | "after", dialogue, turn), ...], in the order they show.
-        A line nothing says (unsaid()) shows nothing: its turns count as missing.
-        A PR line of a dialogue the scene's other lines say whole is a box to hide: {PR key, ...}.
+        A line nothing says (unsaid()) shows nothing: its turns count as missing. A line with turns from before and after
+        another speaker's missing one keeps the ones before it: the others count as missing too, so each comes in its place.
+        A PR line of a dialogue the scene's other lines say whole is a box to hide: {PR key, ...}. So is one that stands
+        between two lines of one dialogue and says none of it, and one whose dialogue is the notice of an item its scene
+        gives with a notice of its own.
         keep: PR keys left as they are. heard: the dialogues the mod's events show (dialog_boxes.heard), None for all: no box
         for a text its ROM holds and no scene says. Returns (add, hide): tools/dialog_boxes.py puts them into the scripts."""
         def number(k):
@@ -486,13 +489,31 @@ class Placement:
             if k in self.unsaid:
                 continue
             shown[M.scene(k)] |= {flat(p) for p in pages}
-        add, whole = [], set()
+        def cut(k, d, bt, owner, scene):
+            """Leaves line k its turns up to the first gap where somebody else has something to say that nothing shows."""
+            idx = [j for j in self.said[k][1] if convert(bt[j])]
+            if k in keep or self.mode.get(k) != "plain" or k.split("_")[-2] != "a" or choices(caps.get(d, "")) or \
+                    lines[k] != [convert(bt[j]) for j in idx]:
+                return
+            for n in range(1, len(idx)):
+                if any(j not in owner and speaker_name(bt[j]) and flat(convert(bt[j]) or "") and
+                       flat(convert(bt[j])) not in shown[scene] for j in range(idx[n - 1] + 1, idx[n])):
+                    lines[k] = lines[k][:n]
+                    for j in idx[n:]:
+                        shown[scene].discard(flat(convert(bt[j])))
+                        if owner.get(j) == k:
+                            del owner[j]
+                    return
+
+        add, whole, between = [], set(), set()
         for (d, scene), keys in sorted(groups.items(), key=lambda g: (g[0][1], g[0][0])):
             bt = turns(caps.get(d, ""))
             owner = {j: k for k in sorted(keys, key=number, reverse=True) if k in lines for j in self.said[k][1]}
             if not owner:
                 continue
             whole.add((d, scene))
+            for k in sorted(set(owner.values()), key=number):
+                cut(k, d, bt, owner, scene)
             runs, run = [], []
             for j in range(len(bt) + 1):
                 if j < len(bt) and j not in owner:
@@ -504,25 +525,41 @@ class Placement:
                 before, after = owner.get(run[0] - 1), owner.get(run[-1] + 1)
                 spots = beside(before, 1) if before else beside(after, -1)
                 at, side = (before, "after") if before else (after, "before")
-                joined = before                      # the line the turn before this one is in
+                joined, last = before, ""            # the line the turn before this one is in, or who has the box it is in
                 for j in run:
                     page, name = convert(bt[j]), speaker_name(bt[j])
-                    if not page or not re.search(r"\w", page) or flat(page) in shown[scene]:
+                    if not page or flat(page) and flat(page) in shown[scene]:
                         continue
                     who = turn_speaker(bt[j])
                     n = next((i for i, k in enumerate(spots) if self.cha.get(k, "") == who), None)
-                    if n is not None:
+                    if n is not None and (flat(page) or who in NAMED):
                         lines[spots[n]] = [page]
                         self.speakers[spots[n]] = {who}
+                        owner[j] = spots[n]
                         at, side, joined, spots = spots[n], "after", spots[n], spots[n + 1:]
-                    elif not name:
+                    elif not flat(page):             # (only dots: no box of its own for them)
+                        continue
+                    elif not name and not last:
                         if joined in lines and joined not in keep and self.mode[joined] == "plain":
                             lines[joined] = lines[joined] + [page]
                         continue
                     elif at not in keep and at.split("_")[-2] == "a":
                         add.append((at, side, d, j))
-                        joined = None
+                        joined, last = None, name or last
+                        if not name:
+                            self.named[d, j] = last
                     shown[scene].add(flat(page))
+            stems = collections.defaultdict(list)
+            for k in set(owner.values()):
+                stems[number(k)[0], len(k)].append(number(k)[1])
+            for (stem, width), ns in stems.items():
+                rest = (f"{stem}{i:0{width - len(stem)}d}" for i in range(min(ns) + 1, max(ns)))
+                between |= {x for x in rest if x not in self.dmap or x in self.said and not self.said[x][1]}
+        for (d, scene), keys in groups.items():
+            notice = [t for t in turns(caps.get(d, "")) if t.strip()]
+            if notice and all(re.fullmatch(r"\s*(Got|Received|Found|Obtained)\b[^\[]*\[[^\]]*\]\W*", t) for t in notice) and \
+                    any(M.scene(k) == scene and m == "obtained" for k, m in self.mode.items()):
+                between |= set(keys)
         for (d, scene), keys in sorted(lost.items(), key=lambda g: (g[0][1], g[0][0])):
             if (d, scene) in groups:                 # said by the scene's other lines, above
                 continue
@@ -537,6 +574,7 @@ class Placement:
                         add.append((*near, d, j))
                         shown[scene].add(flat(page))
         hide = {k for g in whole for k in groups[g] if free(k) and k.split("_")[-2] == "a" and self.dmap[k][3] >= 0.6}
+        hide |= {k for k in between if free(k) and k.split("_")[-2] == "a"}
         return [b for b in add if heard is None or b[2] in heard], hide
 
     def lint(self, lines, reviewed=None):

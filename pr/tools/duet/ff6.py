@@ -17,7 +17,7 @@ import snes_maps as SM  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
-DRIVER = "ff6.12"                 # raise it when the driver plays a stop another way: every tape is made again
+DRIVER = "ff6.14"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867
@@ -152,6 +152,8 @@ class Ff6(Player):
                 self._fight, self.fighting, self.stood = True, 0, {}
             else:
                 self._fight = None
+                if self.fighting < 240:
+                    self.who_fights()
                 self.note("battle over")
         if mode == BATTLE:
             now = s.rd16(0x88D7) | s.rd(0x88D9) << 16
@@ -160,12 +162,17 @@ class Ff6(Player):
             self._spoken = now
             self.fighting += 1
             if self.fighting == 240:
-                self.note("battle", s.rd16(0x3ED4), [s.rd16(0x2001 + 2 * k) for k in range(6)])
-        song = s.rd(0x1F80)
-        if song != self._song:
+                self.who_fights()
+        # (what the sound program was last told to play. $1F80 is the room's or the event's: no water, no wind)
+        song = s.rd(0x1305) if s.rd(0x1304) in (0x10, 0x14) else self._song
+        if song != self._song and mode == FIELD:
             if self._song is not None:
                 self.note("song", song)
             self._song = song
+
+    def who_fights(self):
+        s = self.snes
+        self.note("battle", s.rd16(0x3ED4), [s.rd16(0x2001 + 2 * k) for k in range(6)])
 
     def speeches(self):
         """{where a battle's line starts: ("scene" or "monster", its number)}: those of the battle events, those of the
