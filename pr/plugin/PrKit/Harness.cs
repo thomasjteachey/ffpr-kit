@@ -2116,6 +2116,7 @@ namespace PrKit
             }
             if (logScriptMessages && __0?.op?.sValues is { Length: > 0 } values && UnsaidMessage?.Invoke(values[0]) != true)
                 Kit.Info("[script message] " + values[0]);
+            if (!messageUp) messageUp = BoxOpen();
             if (messageUp)
             {
                 ConfirmMessage();
@@ -2128,7 +2129,15 @@ namespace PrKit
         // A box that was up when skipping came on: only the last message of a run closes it, and closing it is what lets
         // the field's people move again (a walk after a dropped box never ended: Zozo's bridge, Sabin at Gerad's). So
         // that run plays to its end, each page confirmed as soon as it waits for the button.
+        // The same for a box a scene opened empty for its next line (the fight where Relm joins): a battle stands still while
+        // a box is open.
         static bool messageUp;
+
+        static bool BoxOpen()
+        {
+            try { return Last.Management.MessageWindowClient.Instance()?.IsPlaying() == true; }
+            catch (Exception e) { Kit.Warn("[harness] skipmsg: " + e.Message); return false; }
+        }
 
         static void ConfirmMessage()
         {

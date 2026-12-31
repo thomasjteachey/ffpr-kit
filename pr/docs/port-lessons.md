@@ -219,6 +219,9 @@ Look here before "fixing" one of these.
 - **The original game goes black**: a mod's own script can be broken where it was never tried. Three guards in one room point
   two bytes before their script, and the first touch stops the SNES. `tame` keeps out of it; the port does what was meant.
 - **The last stop "never ends"**: the ending runs for over half an hour. `secs=5000`.
+- **A fight stands still after a scene in it**: the game lets nobody act while its message window is open. A scene had opened an
+  empty one for its next line, and the test player skips lines. It plays them out now when a window is open already. The
+  report of a stuck fight names what an attack is still loading; if it names nothing, look at the window.
 - **The same fight again and again**: a trap that throws the party back never leaves it on its cell. A stop on a cell is done once
   a scene began while the leader stood there.
 - **A dream, a visitor, a find that only one side has**: look for a random jump in the SNES's script and `SetRandomValue` in the

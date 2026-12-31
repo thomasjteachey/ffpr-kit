@@ -12,6 +12,7 @@ from itertools import takewhile, zip_longest
 
 TAKEN = {"got", "took", "found", "received", "obtained"}      # the word of a notice of something taken: each game has its own
 SHORT = 10                                                   # ... and it is no more than so many words
+WALKED = "others walked into the party"
 FAR = 2             # cells the party may stand elsewhere: rooms were redrawn a little here and there
 
 
@@ -120,7 +121,7 @@ def happened(ids, stop, snes, pr, loose=False):
     if fought != seen and not (came and seen[-len(fought[came:]):] == fought[came:]):
         add("the battles differ", fought, seen)
     elif fought != seen:
-        add("others walked into the party", fought[:came], seen[:len(seen) - len(fought) + came], grave=False)
+        add(WALKED, fought[:came], seen[:len(seen) - len(fought) + came], grave=False)
     for f in fights:
         if f["over"] and f["end"] != "Win":
             add(f"battle {f['party']} ended {f['end']}", grave=not f["end"].startswith("Forced"))   # (forced: its own scene ended it)
@@ -199,6 +200,12 @@ def overlap(line, others):
     return best
 
 
+def earned(k, now):
+    """Whether fights pay the fact: money, and somebody's experience with what a level brings."""
+    who = re.match(r"character \d+ ", k)
+    return k == "gil" or bool(who) and f"{who.group()}exp" in now and bool(re.search(r" (exp|level|max_hp|max_mp|spell \d+)$", k))
+
+
 def person(ids, k, first=""):
     """Whose a fact is, by name; None when it is nobody's."""
     return first + ids.name(" ".join(k.split()[:2])) if k.startswith("character ") else None
@@ -216,6 +223,7 @@ def together(first, more):
 def run(ids, route, tapes, seen, accepted=()):
     """-> [(stop, record on tape, record of the port, [Difference])] of every stop both games played."""
     out, old, begun, shut, been = [], {}, False, [set(), set()], set()       # been: what the SNES has had on
+    luck = False    # whether chance gave one side more fights than the other: what they paid differs from there on
     kept = lambda k, v: k in been and v == (False, True) and ids.stays(k)  # noqa: E731
     for leg in route.legs:
         tape = tapes.get(leg.id)
@@ -235,6 +243,7 @@ def run(ids, route, tapes, seen, accepted=()):
                 out.append((stop, snes, pr, [Difference(stop.id, "not compared: the party isn't in the room the stop begins in", grave=False)]))
                 continue
             found = happened(ids, stop.id, snes, pr, "loose" in stop.options)
+            luck = luck or any(d.what == WALKED for d in found)
             if not begun and pr.get("before"):
                 # (how the two games start: told once, before the first stop)
                 begun, was = True, tape["start"] if stop is leg.stops[0] else None
@@ -248,7 +257,8 @@ def run(ids, route, tapes, seen, accepted=()):
                 now.update({k: v for k, v in old.items() if away(ids, k, snes["state"])})
                 for k, pair in now.items():
                     if k not in old or size(old[k]) != size(pair):
-                        found.append(Difference(stop.id, ids.name(k), *pair, of=person(ids, k)))
+                        by_luck = luck and earned(k, now)
+                        found.append(Difference(stop.id, ids.name(k), *pair, grave=not by_luck, of="by the fights that came by chance" if by_luck else person(ids, k)))
                 found += [Difference(stop.id, ids.name(k), grave=False, of="the same again") for k in old if k not in now]
                 old = now
             for d in found:
