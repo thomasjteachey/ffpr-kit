@@ -319,6 +319,7 @@ namespace PrKit
             MeasureClock();
             KeepAliveTick();
             HarnessTasks.Tick();
+            CloseLeftBox();
 #if FF4_BUILD || FF5_BUILD || FF6_BUILD
             HarnessFights.Update();
 #endif
@@ -2137,6 +2138,21 @@ namespace PrKit
         {
             try { return Last.Management.MessageWindowClient.Instance()?.IsPlaying() == true; }
             catch (Exception e) { Kit.Warn("[harness] skipmsg: " + e.Message); return false; }
+        }
+
+        // A box that stays up in a fight while lines are skipped: nobody is there to close it, and the fight waits for that.
+        static float boxSince = -1f;
+
+        static void CloseLeftBox()
+        {
+            if (!SkipMessages || !InBattle || !BoxOpen()) { boxSince = -1f; return; }
+            float now = Time.realtimeSinceStartup;
+            if (boxSince < 0f) boxSince = now;
+            if (now - boxSince < 4f) { if (now - boxSince > 1f) ConfirmMessage(); return; }
+            var box = Last.Management.MessageWindowClient.Instance();
+            Kit.Info($"[harness] a message window nobody closes in a fight: shut (waits for a page {box.IsNewPageInputWaiting()}, for its end {box.IsEndWaiting()}, whole {box.IsCompleteMessage()})");
+            box.Stop();
+            boxSince = -1f;
         }
 
         static void ConfirmMessage()

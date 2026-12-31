@@ -18,7 +18,7 @@ namespace PrKit.Ff6
             try
             {
                 var state = execution.stateMachine?.Current;
-                summary = $"executor {state}, auto-battle {BattleUIManager.Instance?.IsAuto()}, scale {Time.timeScale:0.00}, " +
+                summary = $"executor {state}{(Last.Management.MessageWindowClient.Instance()?.IsPlaying() == true ? ", which waits for an open message window" : "")}, auto-battle {BattleUIManager.Instance?.IsAuto()}, scale {Time.timeScale:0.00}, " +
                           $"queue {execution.BattleActDataStack?.Count}, interrupts {execution.BattleActDataStackInterrupt?.Count}";
                 var function = execution.GetActFunction();
                 var action = function?.BattleActData ?? execution.InStagingBattleActData;
