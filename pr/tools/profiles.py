@@ -94,6 +94,8 @@ class Profile:
                           # (its own scripts or dialog tool) or keeps the PR's
     native_bits = True    # changes to event bits the PR keeps in its own scripts and items (tools/port_native_bits.py);
                           # False: the mod brings its own
+    scene_checks = True   # a check of the story the mod took out of a scene goes from the remaster's scene too (same tool);
+                          # False: the mod's own tools and plugin run its scenes (a randomizer's)
     dialog_reviewed = {}  # tools/dialog_lint.py findings on the mod's dialogue looked at and kept ({PR key: why});
                           # an open error (a page count that can soft-lock a scene) stops the port
     seed = None           # a randomized seed's own rules (seed_rules.SeedRules), set by its seed tool

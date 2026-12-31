@@ -191,7 +191,7 @@ def rule_until(bit, flag, game="ff6", script=None):
     return r["pr_script"], script
 
 
-def port(rom_path, out, log=print, game="ff6", van_rom=None):
+def port(rom_path, out, log=print, game="ff6", van_rom=None, scene_checks=True):
     """Stage the remaster's scripts and chests for the mod's native-bit changes; return the SNES triggers handled
     [(SNES map, entry)] (the event binder leaves those alone)."""
     spec = rules(game)
@@ -233,7 +233,10 @@ def port(rom_path, out, log=print, game="ff6", van_rom=None):
         log(f"events: battle bit {r['bit']} never set: {r['what']} off ({r['pr_script']})")
 
     # story conditions the mod took out: the remaster's scene doesn't ask either
-    gone = conditions_gone(van, mod)
+    gone = conditions_gone(van, mod) if scene_checks else []
+    if gone and not os.path.exists(T.DIALOG_MAP):
+        log(f"events: {len(gone)} checks the mod took out of its scenes stay: no line map here (tools/dialog_map.py)")
+        gone = []
     if gone:
         scenes, known = Scenes(van), {int(r["bit"], 16): r for r in spec.get("story_bits", ())}
         for off, bit, value, end in gone:

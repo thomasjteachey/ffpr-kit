@@ -54,7 +54,8 @@ def resume(game, work, leg):
     game.frames(2)
 
 
-LATER, BACK = (20, 45, 75, 110, 150, 200, 260), 3     # how many frames later a deadly stop is tried again, and how many stops back
+LATER, BACK = (20, 45, 75, 110, 150, 200, 260), 3     # how many frames later a stop that chance spoiled is tried again, and how many stops back
+CHANCE = "Game Over", "no way to"
 
 
 def play(game, leg, key, work, log=print):
@@ -79,9 +80,10 @@ def play(game, leg, key, work, log=print):
             continue
         done.append((stop, game.snes.state()))
         rec = one(stop)
-        # (killed under something that comes down on a clock of its own: this stop a moment later, then the one before, ...)
+        # (killed under something that comes down on a clock of its own, or shut in by people who walk about: this stop a moment
+        # later, then the one before, ...)
         for back, later in ((b, n) for b in range(1, min(BACK, len(done)) + 1) for n in LATER):
-            if rec["how"] != "failed" or "Game Over" not in rec["why"]:
+            if rec["how"] != "failed" or not any(w in rec["why"] for w in CHANCE):
                 break
             game.snes.restore(done[-back][1])
             for k in range(len(done) - back, len(done)):

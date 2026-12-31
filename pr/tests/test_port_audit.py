@@ -108,6 +108,9 @@ class Lint(Tmp):
         script(self.port, "Map_1_1", "sc_e_0002", asks)
         keys = [f["key"] for f in lint.run(model.Port(self.port, self.van))]
         self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0002.json:2:cursor"])
+        for where in (self.van, self.port):                     # (the game's own, which has no names: not the port's business)
+            script(where, "Map_1_1", "sc_e_0002", [op("Select", i=[0, 0, 1])])
+        self.assertEqual(lint.run(model.Port(self.port, self.van)), [])
 
     def test_a_fight_needs_its_party(self):
         self.table(self.van, "monster_party", [{"id": 1, "monster1": 5}])

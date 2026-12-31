@@ -1798,7 +1798,7 @@ def _main(profile):
     native = tuple(port_native_counters.port(profile.rom, OUT, log))
     # SNES bits the remaster keeps natively (a battle rule, an important item): data/snes_native_bits.json
     if getattr(profile, "native_bits", True):
-        native += tuple(port_native_bits.port(profile.rom, OUT, log))
+        native += tuple(port_native_bits.port(profile.rom, OUT, log, scene_checks=getattr(profile, "scene_checks", True)))
     bind_events(profile, native)
     # what the port kept from its templates or left behind (tools/port_misses.py): the list a gate compares
     port_misses.finish(OUT, profile.mod_name, sp, tables, log, M, P)

@@ -46,6 +46,7 @@ entry. Name no mod here.
 - **A check the mod took out.** The mod blanks a condition with nops, so a line is always said or a stair always there; the
   remaster's scene still asks. `port_native_bits` finds each one and takes the remaster's check out too. Where the check
   guarded no dialogue, the bit needs a row in `data/snes_native_bits.json` (`story_bits`); the port's log names those without one.
+  A randomizer whose own tools run its scenes sets `scene_checks = False` in its profile.
 
 ## Dialogue that keeps the remaster's words
 

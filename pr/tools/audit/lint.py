@@ -139,7 +139,7 @@ def run(port):
             if op in AFTER and strs and strs[0].startswith("sc_") and strs[0] not in names:
                 out.append(finding(AUDIT, "script", f"{short(path)}:{i}:script", "high",
                                    f"{rel(path)} command {i} ({op}): no script {strs[0]}"))
-            if op == "Select" and any(ints[2:3]):
+            if op == "Select" and any(ints[2:3]) and (strs or (op, None) not in theirs):       # (without a name: its line's own answers)
                 out.append(finding(AUDIT, "script", f"{short(path)}:{i}:cursor", "medium",
                                    f"{rel(path)} command {i} (Select): a question the game doesn't have starts on choice {ints[2] + 1}; the SNES's all start on the first"))
             if op in LINES and strs and strs[0] not in texts:
