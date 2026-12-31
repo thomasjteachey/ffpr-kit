@@ -46,7 +46,7 @@ def target(stop, rec, ids):
         if cell is None:
             raise Unplaced(f"{stop.id}: the tape doesn't say where person {stop.target} stood")
     where = rec["from"][0], *map(int, cell.split(","))
-    at = kind == "c" and ids.door(*where, near=rec["from"][1:], to=rec["at"][0]) or ids.place(*where)
+    at = ids.place(*where) if kind != "c" else ids.door(*where, near=rec["from"][1:], to=rec["at"][0]) or ids.step(*where)
     if at is None:
         raise Unplaced(f"{stop.id}: no room of the remaster for {stop.target} on SNES map {rec['from'][0]}")
     return f"{kind}{at[1]},{at[2]}"
@@ -107,6 +107,8 @@ def translated(route, tapes, ids):
             stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs="))] + elsewhere(step, rec, ids, where), step.answers, None, step.number)
             # (what the SNES party ended a monster with that waits for it: `fights skill`)
             stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
+            if step.does:
+                stop.skills = ["first", *filter(None, [ids.skill(*step.does)])]
             stop.draws = draws(rec, ids) if rec else []
             if "loose" in step.options and rec:
                 stop.before, missing = chance_fights(rec, ids)

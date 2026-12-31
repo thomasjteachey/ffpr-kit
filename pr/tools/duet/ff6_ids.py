@@ -20,6 +20,7 @@ EMPTY = 0xFF
 ITEMS = 0x185000
 SCRIPTS_OWN = 900                       # from here on the remaster's chest flags are notes of its scripts, no chests
 STATS = ("vigor", "speed", "stamina", "magic")
+HEROES = 14                             # the rows of those who stay in the party's list (1 on), guests after them
 GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
 ROOMS, MAP_PROPS, MAP_SIZE, MAP_SONG = 415, 0x2D8F00, 33, 28
 SHOWS = 0x300                           # the first SNES bit that shows somebody in a room (the story's are below it)
@@ -104,10 +105,34 @@ class Ids:
         parts of the story, and may have drawn that a little aside). step: the party walks onto it, so a door counts."""
         out = {}
         for mt in SM.pr_maps(m):
-            at = step and self.door(m, x, y, near, to, mt.pr) or self.place(m, x, y, mt.pr)
+            at = self.place(m, x, y, mt.pr) if not step else self.door(m, x, y, near, to, mt.pr) or self.step(m, x, y, mt.pr)
             if at:
                 out.update({i: at[1:] for i, name in self.names.items() if name == mt.pr})
         return out
+
+    def stepped_on(self, room):
+        """[(cell, script)]: what a step sets off in a room of the remaster."""
+        out = []
+        with open(os.path.join(SM.pr_map_dirs()[room], "entity_default.json"), encoding="utf-8") as f:
+            for o in (o for lay in json.load(f).get("layers", []) for o in lay.get("objects") or []):
+                p = {q["name"]: q["value"] for q in o.get("properties", [])}
+                if p.get("object_type") == STEPPED_ON and p.get("script_id"):
+                    out.append(((int(o["x"] // 16), int(o["y"] // 16) - ("gid" in o)), p["script_id"]))
+        return out
+
+    def step(self, m, x, y, room=None):
+        """The cell a step onto the SNES cell is for the remaster: `place`, or, where an event of the SNES room is and the
+        remaster has none, the one trigger next to it that no other event of the room has (a raft moored one cell on)."""
+        here = self.place(m, x, y, room)
+        events = {(t["x"], t["y"]) for t in SM.event_tiles(self.rom, m)}
+        if here is None or (x, y) not in events:
+            return here
+        triggers = {at for at, _ in self.stepped_on(here[0])}
+        if here[1:] in triggers:
+            return here
+        taken = {at[1:] for e in events - {(x, y)} if (at := self.place(m, *e, here[0]))}
+        near = [t for t in triggers - taken if abs(t[0] - here[1]) + abs(t[1] - here[2]) == 1]
+        return (here[0], *near[0]) if len(near) == 1 else here
 
     def edge(self, m, tiles, near, room=None):
         """The remaster's own way over a room's edge, for a SNES exit that is a whole strip of cells: a row of triggers that
@@ -117,15 +142,10 @@ class Ids:
         if len(tiles) < 3 or len(rooms) != 1:
             return None
         room = rooms.pop()
-        with open(os.path.join(SM.pr_map_dirs()[room], "entity_default.json"), encoding="utf-8") as f:
-            objects = [o for lay in json.load(f).get("layers", []) for o in lay.get("objects") or []]
         rows = collections.defaultdict(list)
-        for o in objects:
-            p = {q["name"]: q["value"] for q in o.get("properties", [])}
-            if p.get("object_type") == STEPPED_ON and p.get("script_id"):
-                at = int(o["x"] // 16), int(o["y"] // 16) - ("gid" in o)
-                if any((room, at[0] + dx, at[1] + dy) in here for dx in range(-2, 3) for dy in range(-2, 3)):
-                    rows[p["script_id"]].append(at)
+        for at, script in self.stepped_on(room):
+            if any((room, at[0] + dx, at[1] + dy) in here for dx in range(-2, 3) for dy in range(-2, 3)):
+                rows[script].append(at)
         start = self.place(m, *near, room)
         cells = [c for row in rows.values() if len(row) >= 3 for c in row]
         best = min(cells, key=lambda c: abs(c[0] - start[1]) + abs(c[1] - start[2]), default=None) if start else None

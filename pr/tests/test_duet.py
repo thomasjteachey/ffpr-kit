@@ -233,6 +233,8 @@ class Batch(unittest.TestCase):
             def place(self, m, x, y):
                 return m, x, y
 
+            step = place
+
             def everywhere(self, *a, **k):
                 return {}
 
@@ -252,6 +254,8 @@ class Batch(unittest.TestCase):
 
             def place(self, m, x, y):
                 return m, x, y
+
+            step = place
 
             def everywhere(self, *a, **k):
                 return {}
@@ -275,6 +279,33 @@ class Batch(unittest.TestCase):
                 return sorted(rows)
         rec = {"log": [["battle", 9, [1, 2]], ["battle over"], ["battle", 9, [5]], ["battle", 9, [3]]]}
         self.assertEqual(port.chance_fights(rec, Here()), ([40], [[5]]))      # (the last one is the story's)
+
+
+class Gear(unittest.TestCase):
+    def test_a_guest_who_left_has_no_gear(self):
+        ids = ff6_ids.Ids.__new__(ff6_ids.Ids)
+        ids.gear, ids.flags = {5}, []
+        who = lambda: {"gear": [[1, 5]]}  # noqa: E731
+        state = {"gil": 0, "party": [1], "chests": [], "items": [[5, 3]], "flags": [], "characters": {"1": who(), "31": who()}}
+        self.assertEqual(ids.pr_facts(state)["item 5"], 2)
+        self.assertEqual(ids.pr_facts({**state, "party": [1, 31]})["item 5"], 1)
+
+
+class Steps(unittest.TestCase):
+    def test_a_trigger_one_cell_on(self):
+        ids = ff6_ids.Ids.__new__(ff6_ids.Ids)
+        ids.rom = b""
+        ids.place = lambda m, x, y, room=None: ("Room", x, y)
+        ids.stepped_on = lambda room: [((6, 16), 172), ((20, 24), 5), ((9, 9), 6), ((9, 11), 7)]
+        tiles = ff6_ids.SM.event_tiles
+        ff6_ids.SM.event_tiles = lambda rom, m: [{"x": x, "y": y} for x, y in ((6, 15), (20, 24), (20, 23), (9, 10), (6, 13))]
+        try:
+            self.assertEqual(ids.step(1, 6, 15), ("Room", 6, 16))
+            self.assertEqual(ids.step(1, 20, 23), ("Room", 20, 23))     # (that one is another event's)
+            self.assertEqual(ids.step(1, 9, 10), ("Room", 9, 10))       # (two: no telling)
+            self.assertEqual(ids.step(1, 6, 14), ("Room", 6, 14))       # (no event there)
+        finally:
+            ff6_ids.SM.event_tiles = tiles
 
 
 class Page(unittest.TestCase):

@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import snes_maps as SM  # noqa: E402
 
+from .route import does  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
@@ -42,6 +43,7 @@ class Ff6(Player):
         self._said = self._fight = self._song = self._spoken = None
         self.speech = self.speeches()
         self.fighting, self.stood = 0, {}
+        self.does = None                        # what the party does in a stop's battles, instead of its Fights
         self.loose = self.through = False       # whether somebody may walk into the party; whether people are no walls
         self.wanted = []                        # the parties for the party menus to come
 
@@ -225,6 +227,8 @@ class Ff6(Player):
                 new = max(hp - max(1, most // 16), most // 20 + 1)
                 if hp > new:
                     s.wr(0x3BF4 + 2 * k, new & 255), s.wr(0x3BF5 + 2 * k, new >> 8)
+        if self.does:
+            self.use(*self.does)
         if self.fighting > 200:
             for k in range(4, 10):
                 stands = s.rd16(0x3C1C + 2 * k) not in (0, 0xFFFF) and s.rd16(0x3BF4 + 2 * k) == 0
@@ -351,7 +355,7 @@ class Ff6(Player):
         if not a2 & 15 & EDGE[way] or b & 7 == 7:
             return None
         if a & 4:
-            if z & 1 and b & 2 and not b & 1 or not z & 1 and b & 1 and not b & 2:
+            if b & (2 if z & 1 else 1):
                 return None
         elif b & 3 != 3:
             if a & 3 == 3:
@@ -488,7 +492,10 @@ class Ff6(Player):
     @functools.cached_property
     def program(self):
         import snes_events as E
-        return E.Program(E.Rom(self.rom_path, E.US_DIALECT, data=self.rom)).walk_all()
+        import event_layout
+        rom = E.Rom(self.rom_path, E.US_DIALECT, E.Tables(), data=self.rom)
+        event_layout.grow_code_ranges(rom)                           # (a mod's events go on in banks of their own)
+        return E.Program(rom).walk_all()
 
     def promising(self, event):
         """Whether a script has something left to do for the story: a bit to change, a battle, another room, a gift, somebody
@@ -578,6 +585,7 @@ class Ff6(Player):
         if target == "switch":
             return self.switch()
         self.loose = "loose" in options
+        self.does = does(options)
         if self.mode() == WORLD:
             return self.world_go(target, options)
         side = next((o[5:] for o in options if o.startswith("side=")), None)

@@ -42,6 +42,7 @@ namespace PrKit.Ff6
             Harness.Register("skillhits", SkillHits, "skillhits <ability> [n]: how often it would hit each monster here by the game's own hit check (nothing applied)");
             HarnessHits.Register();   // hits on: each hit's inputs in the log
             HarnessSwdTech.Register();   // swdtech <1-8>: a Bushido technique's charge against the mod's SNES
+            HarnessStory.Register();   // (its `answer` in every mod: another plugin's older copy answered for one that had none)
             Harness.Register("endfight", _ => SnesAiHost.KillAllForTest("endfight"), "endfight: every enemy left dies the game's way");
             Harness.Register("bodies", _ => SnesAiHost.BodiesForTest(), "bodies: each monster's sprite as drawn: renderers, fade, material alpha/dissolve/tint, position");
             Harness.Register("aitimer", _ =>

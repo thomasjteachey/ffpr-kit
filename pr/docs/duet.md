@@ -35,6 +35,7 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     a55,30                                  the action key at a cell (a chest, a sign)
 
     e2 loose                                enemies walk into the party on the way: the port fights the same ones first
+    e0 does=5                               the party does this in the stop's battles, no blows (a SNES command; 5: Steal)
     switch                                  the next of the parties a scene split the characters into
 
 The rest (the airship, the parties for a party menu, a cell that is elsewhere on the port, a stop only one of them has) is in
