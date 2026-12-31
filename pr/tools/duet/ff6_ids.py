@@ -179,7 +179,8 @@ class Ids:
             if any((room, at[0] + dx, at[1] + dy) in here for dx in range(-2, 3) for dy in range(-2, 3)):
                 rows[script].append(at)
         start = self.place(m, *near, room)
-        cells = [c for row in rows.values() if len(row) >= 3 for c in row]
+        # (the way out is the longest: a scene may have a few of its own just inside a gate)
+        cells = max((row for row in rows.values() if len(row) >= 3), key=len, default=[])
         best = min(cells, key=lambda c: abs(c[0] - start[1]) + abs(c[1] - start[2]), default=None) if start else None
         return best and (room, *best)
 

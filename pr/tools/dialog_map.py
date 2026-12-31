@@ -163,6 +163,22 @@ def load_map(rebuild=False):
     return dmap
 
 
+def closest(dialogues, dmap, least=0.28):
+    """{dialogue: (PR key, how alike)}: for a dialogue no line is placed on, the remaster's line whose Japanese is most like it,
+    a line without a dialogue or on a weak guess before one that is sure of its own. {} without the built map."""
+    path = os.path.join(OUT, "jp_turns.json")
+    if not os.path.exists(path):
+        return {}
+    turns, out = json.load(open(path, encoding="utf-8")), {}
+    free = {k: grams(skeleton(clean_ja(v))) for k, v in pr_lines("ja").items() if k not in dmap or dmap[k][3] < 0.8}
+    for d in dialogues:
+        own = grams(skeleton("".join(turns[d]))) if d < len(turns) else set()
+        like, key = max(((len(own & g) / len(own | g), k) for k, g in free.items() if own and g), default=(0, None))
+        if like >= least:
+            out[d] = key, like
+    return out
+
+
 def scene(k):
     return k.rsplit("_", 1)[0] if k[0] == "E" else k.rsplit("_", 2)[0]
 

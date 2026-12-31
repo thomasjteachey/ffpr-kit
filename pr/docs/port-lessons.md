@@ -57,7 +57,7 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 | A soldier's shout in a scene the mod moved to another map | The number counted as "given to another scene" | Built in for the mod that had it: only when the words changed too |
 | "Food! Chop chop!" | The mod's event shows another number's line at that spot; the old number is left over in the ROM | Built in: `rom_dialog.other_lines` reads both games' events. A mod with its own text step has to call it |
 | One person says the other's half | One box for a dialogue of two speakers | Built in: the box keeps its speaker's part, the other gets a box |
-| A scene ends with a sentence that belongs elsewhere, or says its last line twice | The remaster gives each speaker a line, the SNES has them in one dialogue: a short answer ("Where's she?", "What!?") found no pair or a weak guess, and its half of the dialogue became an extra box | Data: 22 lines placed. Built in: `dialog_lint.passed_over` finds a line beside a turn nobody says; its test keeps the shared map clean |
+| A scene ends with a sentence that belongs elsewhere, or says its last line twice | The remaster gives each speaker a line, the SNES has them in one dialogue: a short answer ("Where's she?", "What!?") found no pair or a weak guess, and its half of the dialogue became an extra box | Data: 35 lines placed. The dialogue check names the likeliest line for each "unsaid" dialogue. Built in: `dialog_lint.passed_over` finds a line beside a turn nobody says; its test keeps the shared map clean |
 | "Biff!" "...biff?" loses its echo | The same words twice running counted as a repeat | Built in |
 
 ## Rooms

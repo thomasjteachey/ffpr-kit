@@ -55,10 +55,11 @@ def pr_pages(text):
 ICON = re.compile(r"\b(?:press|hold|push|tap)(?:ing)?(?:\s*[^\w\s\x22'(<\[.,!?\u2026-]+|\s+(?:to|twice|when)\b|\s\s)", re.I)
 
 
-def unsaid(changed, where=None, reviewed=None):
+def unsaid(changed, where=None, reviewed=None, closest=None):
     """A finding for each changed dialogue the mod shows just where vanilla does and no line of the PR's says: the PR's scene
-    keeps its own words there. {dialogue: the mod's text}; reviewed {"dialogue N": why}."""
-    return [Finding("unsaid", "warning", f"dialogue {d}", f"no line of the remaster is mapped to it: {text[:70]!r}",
+    keeps its own words there. {dialogue: the mod's text}; reviewed {"dialogue N": why}; closest (dialog_map.closest): the line that may be its own."""
+    guess = lambda d: f"; {closest[d][0]} is the most like it ({closest[d][1]:.0%})" if closest and d in closest else ""  # noqa: E731
+    return [Finding("unsaid", "warning", f"dialogue {d}", f"no line of the remaster is mapped to it: {text[:70]!r}{guess(d)}",
                     (reviewed or {}).get(f"dialogue {d}", "")) for d, text in sorted(changed.items())]
 
 

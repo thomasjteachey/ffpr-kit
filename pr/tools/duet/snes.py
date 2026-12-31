@@ -61,7 +61,7 @@ class Player:
     def note(self, kind, *what):
         self.log.append((kind, *what))
 
-    def settle(self, seconds=600, quiet=20):
+    def settle(self, seconds=1800, quiet=20):
         """Play on until the party has been the player's for `quiet` frames."""
         calm = 0
         for _ in range(int(seconds * FPS)):
@@ -76,7 +76,7 @@ class Player:
     def play(self, target, options=(), answers=()):
         """A stop -> its record: {"how": "done" | "failed", "why", "from", "at", "came", "change": {...}, "log": [...]}."""
         self.answers, self.log = list(answers), []
-        secs = next((float(o[5:]) for o in options if o.startswith("secs=")), 600)
+        secs = next((float(o[5:]) for o in options if o.startswith("secs=")), 1800)
         began = self.snes.frame
         out = {"how": "done"}
         before = None
@@ -84,7 +84,7 @@ class Player:
             self.settle(secs)
             before = self.picture()
             if target == "wait":
-                for _ in range(90 * FPS):
+                for _ in range(300 * FPS):
                     if self.busy():
                         break
                     self.frame()

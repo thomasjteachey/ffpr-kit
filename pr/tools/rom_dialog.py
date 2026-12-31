@@ -146,7 +146,7 @@ def build(mod, van, prefix, placement=None, reviewed=None):
     for k, pages in lines.items():
         res.story[k] = compose(place.pre[k], [unquote(p) for p in pages])
     silent = place.silent({n: mod_caps[n] for n in kept & same})
-    res.lint += dialog_lint.unsaid(silent, reviewed=reviewed)
+    res.lint += dialog_lint.unsaid(silent, reviewed=reviewed, closest=DP.M.closest(silent, place.dmap))
     st["changed, but no line of the PR says it"] = len(silent)
     st["changed, same scene: onto the PR's lines"] = len(placed_dlg)
     st["PR lines given the mod's text"] = len(lines)

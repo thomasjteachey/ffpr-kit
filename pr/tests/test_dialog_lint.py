@@ -109,6 +109,16 @@ class SharedCorrections(unittest.TestCase):
         # (a name asked for before the SNES dialogue's six pages of names: none of them is it)
         self.assertEqual([k for k, *_ in found], ["E0956_00_600_a_04"])
 
+    def test_an_unsaid_dialogue_names_the_line_most_like_it(self):
+        import dialog_map as M
+        with tempfile.TemporaryDirectory() as d:
+            json.dump([[], ["\u5b9d\u306f\u3069\u3053\u3060"], ["\u4f55"]], open(os.path.join(d, "jp_turns.json"), "w"))
+            ja = {"A": "\u5b9d\u306f\u3069\u3053\uff1f", "B": "\u5b9d\u306f\u3069\u3053\u3060"}
+            with mock.patch.object(M, "OUT", d), mock.patch.object(M, "pr_lines", lambda lang: ja):
+                got = M.closest([1, 2], {"B": [7, 0, 0, 1.0, "jp"]})
+        self.assertEqual([(k, v[0]) for k, v in got.items()], [(1, "A")])
+        self.assertIn("A is the most like it", L.unsaid({1: "Where's the loot?"}, closest=got)[0].detail)
+
     def test_what_a_monster_says_is_found_by_its_script(self):
         # (a mod renumbers the messages: the second of monster 3's is number 9 here)
         import battle_text as B

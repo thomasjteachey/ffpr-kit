@@ -230,6 +230,9 @@ class Ff6(Player):
                 self.told, self.asking = True, None
             return ("a",) if tick < 2 else ()
         self.told = False
+        # (only while a window is up: a press as the scene ends would talk to the same person again)
+        if mode == FIELD and not (s.rd(0xBA) or s.rd(0x0564)):
+            return ()
         return ("a",) if tick < 2 else ()
 
     POISON = 0x04

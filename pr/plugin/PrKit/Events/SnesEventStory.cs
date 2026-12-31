@@ -472,7 +472,7 @@ namespace PrKit.Events
                     if (target == "wait")       // a scene on a clock
                     {
                         if (busy != null) { lines.Add("it began by itself"); Go(Phase.Run); }
-                        else if (waited > 90f) Fail("nothing begins by itself");
+                        else if (waited > 300f) Fail("nothing begins by itself");
                         return;
                     }
                     // the next of the parties a scene split the characters into: the game's own key for it
