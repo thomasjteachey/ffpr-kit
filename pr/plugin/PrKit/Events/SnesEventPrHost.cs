@@ -858,6 +858,7 @@ namespace PrKit.Events
                         if (keep) WorldReturn.Keep();
                         ep.EventGotoMap(ld, blind, false);          // (skipFade: the room stays black, as for the game's own scenes)
                         if (blind) curtain.Lower();
+                        else curtain.Lift();                        // (the one before it may have been left unseen)
                         Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}" +
                             (black >= BlackTime ? $": the screen wasn't black after {black:0.0} s: {Harness.FadeInfo()}" : ""));
                         stage = 1; frame = 0; asked = Time.realtimeSinceStartup;
