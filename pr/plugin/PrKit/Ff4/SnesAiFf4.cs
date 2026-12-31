@@ -117,6 +117,7 @@ namespace PrKit.Ff4
         sealed class Mon
         {
             public int Pair = -1, Ptr, ChainRest = -1;
+            public byte[] AfterChain;
             public readonly List<(SnesAiUnit Attacker, int Command, int Element)> Retal = new List<(SnesAiUnit, int, int)>();
             public bool Damaged;
             public int Shown = -1, Back;     // where the chunk stands whose picture has just been shown; the picture to go back to
@@ -500,7 +501,17 @@ namespace PrKit.Ff4
             {
                 plan.Acts.Add(new SnesAiAct { Ability = me.Back, Targets = new List<SnesAiUnit> { self } });
                 me.Back = 0;
+                plan.Again = me.AfterChain != null;
+                S(b).Chain = plan.Again ? self : null;
                 plan.Trace = "the usual picture";
+                return plan;
+            }
+            if (me.ChainRest < 0 && me.AfterChain is byte[] response)
+            {
+                me.AfterChain = null;
+                S(b).Chain = null;
+                Play(b, self, response, plan, why, true);
+                plan.Trace = $"monster {mon.Snes} counter after chain: {BitConverter.ToString(response)} | {string.Join(" ", why)}";
                 return plan;
             }
             if (me.ChainRest < 0 && Flees(b, self))
@@ -553,7 +564,7 @@ namespace PrKit.Ff4
             else After(act, stop + 1, me);          // FC: the last act of the turn
             Play(b, self, chunk, plan, why, false);   // a missing target costs this act only: the chain goes on (03/BB89 leaves its counter $3877 alone)
             if (me.ChainRest < 0 && chunk.LastOrDefault(x => x < 0xC0) is byte last && last > 0 && back.TryGetValue(last, out int usual)) me.Back = usual;
-            plan.Again = me.ChainRest >= 0 || me.Back > 0;
+            plan.Again = me.ChainRest >= 0 || me.Back > 0 || me.AfterChain != null;
             S(b).Chain = plan.Again ? self : null;
             plan.Trace = $"monster {mon.Snes} script {script} pair {me.Pair} @{start}: {BitConverter.ToString(chunk)} | {string.Join(" ", why)}";
             return plan;
@@ -620,13 +631,25 @@ namespace PrKit.Ff4
             if (me.Retal.Count > 4) me.Retal.RemoveAt(0);
             me.Damaged = hit.Damaged;
             int counters = SnesMonsters.Of(self.Pr) is SnesMonsters.Monster own && own.Counter >= 0 ? own.Counter : mon.Counter;
-            if (S(b).Chain is SnesAiUnit busy && busy.Alive) return null;
+            // The remaster can release the party while a scripted turn is still running.
+            // Preserve a guard-breaking item's response without interrupting the turn
+            // or replaying the hit. Ordinary counters stay suppressed during chains.
+            var busy = S(b).Chain;
+            bool chained = busy != null && busy.Alive;
+            if (chained && (busy != self || me.AfterChain != null || hit.Attacker?.Party != true ||
+                            !SnesForms.PiercesGuard(hit.Item))) return null;
             if (counters == 0 || Status(self, 0, 0xC0) || Status(self, 1, 0x3C) || Status(self, 2, 0x40)) return null;
             var why = new List<string>();
             int k = Choose(b, self, counters, false, why);
             if (k < 0) return null;
             var plan = new SnesAiPlan();
             var act = Action(b, ActionOf(counters, k));
+            if (chained)
+            {
+                me.AfterChain = act;
+                SnesBattle.Tell(() => $"monster {mon.Snes} deferred counter {counters} pair {k} until chain ends");
+                return null;
+            }
             Play(b, self, act, plan, why, true);
             plan.Trace = $"monster {mon.Snes} counter {counters} pair {k}: {BitConverter.ToString(act)} | {string.Join(" ", why)}";
             return plan;

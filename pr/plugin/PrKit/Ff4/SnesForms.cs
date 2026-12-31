@@ -45,6 +45,10 @@ namespace PrKit.Ff4
 
         public static bool Guarded => guards > 0;
 
+        // The AI gets an item row, while the guard list holds content IDs.
+        internal static bool PiercesGuard(int itemRow) => Guarded && itemRow > 0 &&
+            items.Any(id => PrKit.Master.Get<Content>(id)?.TypeValue == itemRow);
+
         public static string Apply(Harmony h)
         {
             if (SnesBattle.Part("forms") is not JsonElement forms) return "none";

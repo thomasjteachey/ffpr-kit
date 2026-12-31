@@ -28,15 +28,13 @@ namespace PrKit.Ff4
         sealed class Script { public List<JsonElement> Acts, Own; public int Who, Agility, Next, OwnNext; }
 
         const float MonsterPace = 16f;
-        const int Gap = 5;                      // frames without the window: the next one that opens is another turn's
 
         static readonly Dictionary<int, Script> scripts = new Dictionary<int, Script>();
         static readonly Dictionary<int, int> had = new Dictionary<int, int>();         // what the inventory held of a used item
         static readonly Dictionary<int, int> power = new Dictionary<int, int>();       // the fighters' MP
         static Script playing;
         internal static bool Playing => playing != null;
-        static int seen = -100;
-        static bool done;
+        static SnesAutoWindow window;
 
         public static string Apply(Harmony h)
         {
@@ -57,6 +55,7 @@ namespace PrKit.Ff4
             had.Clear(); power.Clear();
             int party = BattleLedger.PartyId(battle) ?? 0;
             if (!scripts.TryGetValue(party, out playing)) return;
+            window = default;
             (playing.Next, playing.OwnNext) = (0, 0);
             Kit.Info($"[ff4battle] battle {party} plays itself: {playing.Acts.Count} acts, {playing.Own.Count} of character {playing.Who}");
         }
@@ -111,13 +110,10 @@ namespace PrKit.Ff4
             if (playing == null) return;
             try
             {
-                if (Time.frameCount - seen > Gap) done = false;
-                seen = Time.frameCount;
-                if (done) return;
                 var who = BattleUIManager.Instance?.GetSelectedTarget();
+                if (who == null) return;
                 var menu = UnityEngine.Object.FindObjectOfType<BattleMenuController>();
-                if (who == null || menu == null || menu.IsPause) return;
-                done = true;                                      // one act a window, whatever comes of it
+                if (menu == null || menu.IsPause || !window.Take(who.Pointer, Time.frameCount)) return;
                 if (Next(who) is not BattleActData act) return;
                 var acts = new Il2CppSystem.Collections.Generic.List<BattleActData>();
                 acts.Add(act);
