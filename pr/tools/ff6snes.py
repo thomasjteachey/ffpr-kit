@@ -231,6 +231,22 @@ def items(rom):
     return out
 
 
+IMP_LOAD = bytes.fromhex("0A0AA5FEB00249208920D003A901")   # C2/1021: marked gear on anyone but an Imp counts for 1
+
+
+def imp_gear(rom):
+    """The items a ROM marks as Imp gear (bit 14 of the equip word), worth 1 attack or defense on anyone but an Imp:
+    [item id], empty where the mod marks none or its equipment load skips the check (the bytes before it aren't the read
+    of that word any more); None when the load isn't there to be read."""
+    at = rom.data.find(IMP_LOAD, 0x20F00, 0x21100)
+    if at < 0:
+        return None
+    if rom.data[at - 5:at - 3] != b"\xEB\xBF":     # XBA, LDA long,X
+        return []
+    marks = int.from_bytes(rom.data[at - 3:at], "little") & 0x3FFFFF   # the load's own address: a mod may have moved the items
+    return [i for i in range(256) if rom.data[marks + 30 * i] & 0x40]
+
+
 # --- spells -----------------------------------------------------------------
 SPELLS = 0x046AC0, 14, 256
 SPELL_NAMES = [(0x26F567, 7, 54), (0x26F6E1, 8, 27), (0x26F7B9, 10, 175)]  # magic, espers, skills
