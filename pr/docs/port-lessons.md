@@ -67,6 +67,7 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 | A friend's short line is a boss's taunt | "Everyone's here..." matched on its English alone, 1300 dialogues away. The same guess put story lines on battle messages | Built in: a match on the English alone counts only near the other lines of its event. Data: 9 lines |
 | "...nice going. Idiot." in a scene that hasn't it | The line was placed by hand on a dialogue vanilla never shows, and the mod put a joke of another scene there | Data: placed again. A dialogue no event of vanilla shows is no place for a line |
 | "Biff!" "...biff?" loses its echo | The same words twice running counted as a repeat | Built in |
+| The remaster's second half of a line follows the mod's | The mod made one line of two, and the leftover was a loose match, so it was left alone | Built in: the rest of a dialogue whose text is gone is hidden | the duet ("only the port says") |
 
 ## Rooms
 
@@ -125,6 +126,11 @@ Look here before "fixing" one of these.
 - **A flag "differs" that both games used rightly**: the SNES uses bits 170 to 19F for one scene after another, where the
   remaster has a flag for each. `ff6_ids.reused` leaves them out; a table that ties such a bit to one flag is right in one place only.
 - **Nothing begins** at a `wait`: the remaster ended the scene with the talk before it. The stop counts as done where it leads.
+- **The wrong one of several who walk about** (soldiers to talk to at a banquet): the nearest was taken. The stop now names the
+  script that sets the remaster's flag for the SNES one's story bit (`ff6_ids.doers`, `by=`).
+- **A room can't be left** where the SNES exit is a wide strip: walls close most of it, and the remaster has its trigger on the
+  one open cell. `ff6_ids.edge` takes that one.
+- **A battle only one game has**, with nobody in it who has a name: a scene drawn as a battle. Such battles aren't compared.
 - **The port goes another way after a question**: the remaster's cursor starts on the second choice in a third of its questions,
   the SNES one always on the first. The port is given what the SNES party picked.
 - **Extra gear in the bag** while there are several parties: the ones that wait wear theirs too.

@@ -80,6 +80,9 @@ class Ids:
     def used(self, *a):
         return None
 
+    def doers(self, *a):
+        return []
+
     def answer(self, *a):
         return []
 
@@ -512,6 +515,35 @@ class Steps(unittest.TestCase):
             self.assertIsNone(ids.used(1, 5, 5))            # (no event there)
         finally:
             ff6_ids.SM.event_tiles = tiles
+
+    def test_a_wide_exit_with_a_trigger_on_one_cell(self):
+        ids = ff6_ids.Ids.__new__(ff6_ids.Ids)
+        ids.place = lambda m, x, y, room=None: ("Room", x, y)
+        ids.stepped_on = lambda room, kind=2: [((12, 30), 7), ((40, 40), 8)]
+        exit = [(x, 30) for x in range(10, 15)]
+        self.assertEqual(ids.edge(1, exit, (10, 28)), ("Room", 12, 30))
+        self.assertIsNone(ids.edge(1, [(x, 5) for x in range(10, 15)], (10, 7)))
+
+    def test_which_of_those_who_walk_about(self):
+        ids = ff6_ids.Ids.__new__(ff6_ids.Ids)
+        ids.flags = {"1:7": [0x30], "1:8": [0x31, 0x32]}
+        ids.place = lambda m, x, y, room=None: ("Room", x, y)
+        sets = lambda n: {"Mnemonics": [{"mnemonic": "SetFlag", "operands": {"iValues": [n, 0], "sValues": ["ScenarioFlag1"]}}]}  # noqa: E731
+        people = [{"properties": [{"name": "script_id", "value": s}, {"name": "object_type", "value": 1}]} for s in (11, 12)]
+        dirs, name = ff6_ids.SM.pr_map_dirs, ff6_ids.port_chests.script_name
+        with tempfile.TemporaryDirectory() as d:
+            for file, data in (("ev_e_0001", {"layers": [{"objects": people}]}), ("sc_a", sets(7)), ("sc_b", sets(8))):
+                with open(os.path.join(d, file + ".json"), "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=1)
+            ff6_ids.SM.pr_map_dirs, ff6_ids.port_chests.script_name = lambda: {"Room": d}, {11: "sc_a", 12: "sc_b"}.get
+            try:
+                self.assertEqual(ids.doers([1, 5, 5], [0x30]), [11])
+                self.assertEqual(ids.doers([1, 5, 5], [0x31]), [])      # (a flag that stands for two bits tells nothing)
+            finally:
+                ff6_ids.SM.pr_map_dirs, ff6_ids.port_chests.script_name = dirs, name
+
+    def test_nobody_with_a_name(self):
+        self.assertEqual(ff6_ids.Ids.named([" 372", "(Event) Kid", "Guard"]), ["Guard"])
 
     def test_a_crate_to_jump_on(self):
         ids = ff6_ids.Ids.__new__(ff6_ids.Ids)

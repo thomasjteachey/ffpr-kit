@@ -17,6 +17,7 @@ import idmap as M
 import prdata as P
 import snes_dialog
 import snes_events as E
+import port_chests
 import pr_flags
 import snes_maps as SM
 
@@ -153,6 +154,40 @@ class Ids:
                         out.append(one)
         return out
 
+    def doers(self, at, bits):
+        """The scripts of the room's people that set the remaster's flag for one of the SNES story bits: of several who walk
+        about, the one the stop is with. (Only flags that stand for one bit; none when half the room does it.)"""
+        want = {k for k, own in self.flags.items() if len(own) == 1 and own[0] in bits}
+        here = self.place(*at) if want else None
+        if here is None:
+            return []
+        out, folder = set(), SM.pr_map_dirs()[here[0]]
+        people = {one["script_id"] for name in os.listdir(folder) if name.startswith(("entity_default", "ev_")) and name.endswith(".json")
+                  for one in self.objects(os.path.join(folder, name)) if one.get("script_id") and one.get("object_type") != STEPPED_ON}
+        for i in people:
+            texts = [t for t in [self.script_text(folder, port_chests.script_name(i))] if t]
+            for name in re.findall(r'"(sc_\w+)"', texts[0]) if texts else ():
+                texts.append(self.script_text(folder, name) or "")
+            sets = {f"{re.sub(r'[^0-9]', '', c)}:{k}" for t in texts for k, c in
+                    re.findall(r'"mnemonic":\s*"SetFlag",\s*"operands":\s*\{\s*"iValues":\s*\[\s*(\d+)[^\]]*\][^}]*?"(ScenarioFlag\d)"', t)}
+            if sets & want:
+                out.add(i)
+        return sorted(out) if len(out) <= 3 else []
+
+    @staticmethod
+    def objects(path):
+        """The objects of a room's file as {property: value}."""
+        with open(path, encoding="utf-8") as f:
+            return [{q["name"]: q["value"] for q in o.get("properties", [])} for lay in json.load(f).get("layers", []) for o in lay.get("objects") or []]
+
+    @staticmethod
+    def script_text(folder, name):
+        path = os.path.join(folder, f"{name}.json")
+        if not name or not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
     def step(self, m, x, y, room=None):
         """The cell a step onto the SNES cell is for the remaster: `place`, or, where an event of the SNES room is and the
         remaster has none, the one trigger next to it that no other event of the room has (a raft moored one cell on)."""
@@ -209,7 +244,8 @@ class Ids:
 
     def edge(self, m, tiles, near, room=None):
         """The remaster's own way over a room's edge, for a SNES exit that is a whole strip of cells: a row of triggers that
-        run one script beside the strip -> the cell of it nearest to `near` (the party's, on the SNES), or None."""
+        run one script beside the strip, or a trigger on just some of its cells (walls close the rest) -> the cell of it nearest
+        to `near` (the party's, on the SNES), or None."""
         here = {self.place(m, *t, room) for t in tiles} - {None}
         rooms = {h[0] for h in here}
         if len(tiles) < 3 or len(rooms) != 1:
@@ -221,7 +257,7 @@ class Ids:
                 rows[script].append(at)
         start = self.place(m, *near, room)
         # (the way out is the longest: a scene may have a few of its own just inside a gate)
-        cells = max((row for row in rows.values() if len(row) >= 3), key=len, default=[])
+        cells = max((row for row in rows.values() if len(row) >= 3), key=len, default=[]) or [at for row in rows.values() for at in row if (room, *at) in here]
         best = min(cells, key=lambda c: abs(c[0] - start[1]) + abs(c[1] - start[2]), default=None) if start else None
         return best and (room, *best)
 
@@ -332,8 +368,12 @@ class Ids:
 
     def battle(self, monsters):
         """A battle by who stands in it (the remaster has rows of its own for the story's)."""
-        names = [self.monsters.get(str(M.monster(m)), str(m)) for m in monsters if m != 0xFFFF]
-        return sorted(n for n in names if not n.startswith("(Event)"))
+        return self.named(self.monsters.get(str(M.monster(m)), str(m)) for m in monsters if m != 0xFFFF)
+
+    @staticmethod
+    def named(monsters):
+        """Those with a name: who only acts in a scene, "(Event)", and who has a bare number for one are no opponents."""
+        return sorted(n for n in monsters if not n.startswith("(Event)") and not n.strip().isdigit())
 
     def home(self, m, k):
         """The cell the room gives its person k, or None."""
@@ -355,7 +395,7 @@ class Ids:
         for form in fight.get("forms") or []:
             seen |= collections.Counter(m["id"] for m in form["monsters"])
         row = collections.Counter(self.parties().get(fight.get("party"), ()))
-        return [m for m in self.pr_monsters((row if seen <= row else seen).elements()) if not m.startswith("(Event)")]
+        return self.named(self.pr_monsters((row if seen <= row else seen).elements()))
 
     def item(self, i):
         return M.item_content(i)

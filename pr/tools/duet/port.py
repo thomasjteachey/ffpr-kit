@@ -171,6 +171,8 @@ def translated(route, tapes, ids):
             if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):
                 stop.options += ["or=" + "/".join(f"{x},{y}" for x, y in other)]
             stop.options += begins(rec, ids)
+            if where[0] == "n" and (own := ids.doers(rec["from"], ((rec.get("change") or {}).get("flags") or {}).get("+", ()))):
+                stop.options += ["by=" + "/".join(map(str, own))]
             stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in groups(step, rec))] * bool(groups(step, rec))
             stop.draws = draws(rec, ids) if rec else []
             stop.hunts = stop.draws.pop().split(",")[0] if step.target == "hunt" and stop.draws else None

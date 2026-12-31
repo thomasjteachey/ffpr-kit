@@ -2103,8 +2103,12 @@ namespace PrKit
         // the script messages a plugin passes over without showing them: not in the log as said
         internal static Func<string, bool> UnsaidMessage;
 
+        // the message a script showed last: a menu without names has its question's own answers (HarnessStory)
+        internal static string LastMessage;
+
         public static bool Msg_Prefix(Last.Interpreter.Core __0, ref int __result)
         {
+            if (__0?.op?.sValues is { Length: > 0 } said && !string.IsNullOrEmpty(said[0])) LastMessage = said[0];
             if (!SkipMessages)
             {
                 messageUp = true;

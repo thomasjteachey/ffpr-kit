@@ -19,7 +19,7 @@ from .route import bets, buys, does  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
-DRIVER = "ff6.14"                 # raise it when the driver plays a stop another way: every tape is made again
+DRIVER = "ff6.15"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867

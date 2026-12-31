@@ -349,8 +349,16 @@ namespace PrKit.Ff6
             var choices = new List<string>();
             try { if (mc?.op?.sValues is { } keyed) for (int i = 0; i < keyed.Length; i++) if (!string.IsNullOrEmpty(keyed[i])) choices.Add(keyed[i]); }
             catch (Exception e) { Kit.Warn("[harness] the menu's choices: " + e.Message); }
+            // (a menu without names: the answers of its question, by the question's number, or the plain "Yes / No")
+            if (choices.Count == 0 && Harness.LastMessage is { } question && question.LastIndexOf('_') is > 2 and int cut)
+                for (int i = 1; i < 10; i++)
+                {
+                    string own = question.Substring(0, cut - 1) + $"c_{i:00}";
+                    if (string.IsNullOrEmpty(Last.Management.MessageManager.Instance?.GetMessage(own, false))) break;
+                    choices.Add(own);
+                }
             // (the remaster lists some choices the other way round)
-            if (choices.FindIndex(keys.Contains) is >= 0 and int own) pick = own;
+            if (choices.FindIndex(keys.Contains) is >= 0 and int at) pick = at;
             Events.SnesEventStory.Note($"asked {string.Join("/", choices)} {pick}");
             Last.Interpreter.DataStorage.Instance?.SetMessageSelection(pick);
             answered.Add(string.Join("/", choices) + $" -> {pick}");

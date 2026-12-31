@@ -98,14 +98,16 @@ def happened(ids, stop, snes, pr, loose=False):
         changed = {}                                            # (a hatch left open: the remaster has no flag for it)
     if "stepped, nothing answers" in pr["lines"] and (any(x[0] != "song" for x in snes["log"]) or changed):
         add("the step sets nothing off on the port, and something on the SNES (another cell there? port=c<x>,<y>)")
-    fought = [ids.battle(x[2]) for x in snes["log"] if x[0] == "battle"]
-    fights = pr.get("fights") or []
+    # (a battle of nobody with a name is a scene drawn as one: the other game may have it in a room)
+    battles = [x for x in snes["log"] if x[0] == "battle" and ids.battle(x[2])]
+    fought = [ids.battle(x[2]) for x in battles]
+    fights = [f for f in pr.get("fights") or [] if ids.pr_battle(f)]
     seen = [ids.pr_battle(f) for f in fights]
     # (who walks into the party on the way, and how often, is chance on both: what counts is the stop's own)
     came = snes.get("came", 0) if loose else 0
     # (monsters that come in waves until a clock runs out: as many as the clock lets come)
     waves = lambda a, b, f: a == b or len(f.get("forms") or []) > 1 and set(a) == set(b)  # noqa: E731
-    held = [ids.held_back(x[1], x[2]) for x in snes["log"] if x[0] == "battle"]
+    held = [ids.held_back(x[1], x[2]) for x in battles]
     # (monsters somebody calls in when a fight goes on: a quick one on either side ends without them)
     def late(a, b, back):
         a, b = Counter(a), Counter(b)
@@ -151,7 +153,7 @@ def happened(ids, stop, snes, pr, loose=False):
                     not (notice(line) and any(map(notice, other))):
                 add(f"{who}: {' '.join(line)[:140]}", grave=line not in (taunts if mine is said else chance))
     lists = [ids.options(line[1]) for line, x in zip(snes["log"], snes["log"][1:]) if line[0] == "text" and x[0] == "choice"]
-    # (a menu without names of its own is the remaster's plain "Yes / No")
+    # (a menu whose question has no answers of its own is the remaster's plain "Yes / No")
     plain = [["yes"], ["no"]]
     for mine, theirs in zip(lists, [plain if x.startswith("asked  ") else [ids.pr_said(k) for k in x.split()[1].split("/")] for x in pr["lines"] if x.startswith("asked ")]):
         if sorted(mine) != sorted(theirs):

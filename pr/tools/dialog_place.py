@@ -630,7 +630,13 @@ class Placement:
                     self.named[d, j] = speaker_name(turn)
                     add.append((ks[0], "before", d, j))
                     shown[scene].add(flat(page))
-        hide = {k for g in whole for k in groups[g] if free(k) and k.split("_")[-2] == "a" and self.dmap[k][3] >= 0.6}
+        def left_over(k):
+            """Whether the line right before this one says the rest of the dialogue, which a mod made shorter (a loose match by
+            itself, but no other dialogue is between them)."""
+            stem, n = number(k)
+            x = f"{stem}{n - 1:0{len(k) - len(stem)}d}"
+            return not self.said[k][1] and x in lines and x not in self.unsaid and self.said.get(x, (None,))[0] == self.said[k][0]
+        hide = {k for g in whole for k in groups[g] if free(k) and k.split("_")[-2] == "a" and (self.dmap[k][3] >= 0.6 or left_over(k))}
         hide |= {k for k in between if free(k) and k.split("_")[-2] == "a"}
         return [b for b in add if heard is None or b[2] in heard], hide
 

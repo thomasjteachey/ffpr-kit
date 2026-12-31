@@ -124,6 +124,14 @@ class Boxes(unittest.TestCase):
         self.assertEqual((add, hide), ([], {"E1_00_001_a_02"}))
         self.assertEqual(lines["E1_00_001_a_04"], ["..."])             # (its speaker's turn, though it is only dots)
 
+    def test_the_rest_of_a_dialogue_the_mod_made_shorter_is_hidden(self):
+        pre = {"E1_00_001_a_01": "That's odd...", "E1_00_001_a_02": "There aren't any guards...", "E1_00_001_a_03": "Let's go."}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 0.57, "order"], "E1_00_001_a_02": [7, 1, 1, 0.55, "order"], "E1_00_001_a_03": [8, 0, 0, 1.0, "jp"]},
+                   dict.fromkeys(pre, "(TINA)"))
+        p.turn_overrides = {"E1_00_001_a_02": []}
+        _, _, hide = self.shown(p, {7: "<A0>: That's odd_ <D>where are the soldiers?", 8: "<A0>: Let's get this over with."})
+        self.assertEqual(hide, {"E1_00_001_a_02"})
+
     def test_a_line_whose_dialogue_is_an_items_notice_is_hidden(self):
         pre = {"E1_00_001_a_01": "I want you to have this.", "E1_00_001_a_02": "<CT>Obtained Gauntlet!"}
         p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"]})

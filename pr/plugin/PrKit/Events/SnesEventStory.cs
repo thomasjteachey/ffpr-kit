@@ -116,11 +116,11 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [idle=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y/..] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [idle=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y/..] [by=SCRIPT/..] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; idle = 0f; follow = loose = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>();
+            cell = stand = null; side = face = null; limit = 90f; idle = 0f; follow = loose = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -137,6 +137,7 @@ namespace PrKit.Events
                 else if (x.StartsWith("from=")) starts.Add((int.Parse(v.Split(':')[0]), Cell(v.Split(':')[1])));
                 else if (x.StartsWith("buy="))
                     foreach (var one in v.Split(',')) { var c = one.Split('x'); buys.Add((int.Parse(c[0]), c.Length > 1 ? int.Parse(c[1]) : 1)); }
+                else if (x.StartsWith("by=")) mine = v.Split('/').Select(int.Parse).ToArray();
                 else if (x.StartsWith("or=")) others = v.Split('/').Select(Cell).ToArray();
                 else if (x.StartsWith("party=")) parties = v.Split('/').Select(g => g.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray()).ToArray();
                 else if (x.StartsWith("idle=")) { idle = float.Parse(v, System.Globalization.CultureInfo.InvariantCulture); idled = 0f; }
@@ -434,14 +435,16 @@ namespace PrKit.Events
         }
 
         const int Near = 5, Strolled = 12;      // cells from where somebody stands on the other game, or, if they walk about, may have walked
+        static int[] mine = Array.Empty<int>();  // the scripts that do to the story what the stop does on the other game (by=)
+
         static FieldEntity Nearest(FieldController fc, (int X, int Y) to) =>
-            Nearest(fc, to, Near, true) ?? Nearest(fc, to, Strolled, true) ?? Nearest(fc, to, Near, false) ?? Nearest(fc, to, Strolled, false);
+            (mine.Length > 0 ? Nearest(fc, to, 100, true, mine) : null) ?? Nearest(fc, to, Near, true) ?? Nearest(fc, to, Strolled, true) ?? Nearest(fc, to, Near, false) ?? Nearest(fc, to, Strolled, false);
 
         // Whether somebody does anything when spoken to: the soldiers of a play on the stage below stand nearer than the rat.
         static bool Answers(FieldEntity e) =>
             e.Property.TryCast<PropertyEvent>() is not { } p || p.ActionId > 0 || p.ScriptId > 0 || p.TryCast<PropertyTalk>()?.MessageKey is { Length: > 0 };
 
-        static FieldEntity Nearest(FieldController fc, (int X, int Y) to, int best, bool answering)
+        static FieldEntity Nearest(FieldController fc, (int X, int Y) to, int best, bool answering, int[] by = null)
         {
             FieldEntity hit = null;
             if (fc.entityList != null)
@@ -451,6 +454,7 @@ namespace PrKit.Events
                     // (who is a person on the other game can be a thing here that answers when spoken to: a stone, a sign)
                     if (e.TryCast<FieldNonPlayer>() == null && e.Property.TryCast<PropertyDefaultEntity>() is not { ScriptId: > 0 }) continue;
                     if (answering && !Answers(e)) continue;
+                    if (by != null && !(e.Property.TryCast<PropertyEvent>() is { } p && by.Contains(p.ScriptId))) continue;
                     var at = SnesEventRunner.CellOf(fc, e.transform.position);
                     int far = Math.Abs(at.X - to.X) + Math.Abs(at.Y - to.Y);
                     if (far < best) { best = far; hit = e; }
