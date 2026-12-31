@@ -129,6 +129,7 @@ static class Program
         Test("FF V monster scripts: what a monster reacts to, and its fall", SnesAiFf5Checks.Reactions);
         Test("colors: a randomizer's palette rule", ColorChecks.Swaps);
         Test("colors: one change after another, a weapon's", ColorChecks.Chains);
+        Test("numbers too long for their places: digits, texts, sizes", WideNumberChecks.Rules);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
     }

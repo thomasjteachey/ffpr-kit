@@ -275,7 +275,6 @@ namespace PrKit
                 Safe("switch rows", SwitchRows.Update);
                 Safe("command lists", CommandLists.Update);
                 Safe("battle tally", BattleTally.Update);
-                Safe("wide numbers", WideNumbers.Update);
                 UpdateGameHosts();
             }
             Safe("room overlays", Events.RoomOverlays.Update);
