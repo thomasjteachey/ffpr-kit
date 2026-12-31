@@ -233,7 +233,8 @@ class Ff6(Player):
         if self.fighting > 200 and self.fighting % 30 == 0:
             for k in (*foes, *range(4, 10)):
                 hp, most = s.rd16(0x3BF4 + 2 * k), s.rd16(0x3C1C + 2 * k)
-                new = max(hp - max(1, most // 16), most // 20 + 1)
+                mark = most // 20 >> max(0, self.fighting - 3600) // 600       # (one that heals more than the hits take: lower and lower)
+                new = max(hp - max(1, most // 16), mark + 1)
                 if hp > new:
                     s.wr(0x3BF4 + 2 * k, new & 255), s.wr(0x3BF5 + 2 * k, new >> 8)
         if self.does:
@@ -629,6 +630,10 @@ class Ff6(Player):
                 out.append(f"c{c[0]},{c[1]}")
         here = {n: self.object(n) for n in range(len(p["npcs"]))}
         out += [f"e{n}" for n, c in here.items() if c and near & set(self.beside(c)) and (everything or self.promising(p["npcs"][n]["event"]))]
+        for n in range(FIRST_NPC - 2):                             # (characters of the story who aren't with the party)
+            c, event = self.object(f"p{n}"), self.snes.rd16(0x0889 + STRIDE * n) | self.snes.rd(0x088B + STRIDE * n) << 16
+            if c and not self.snes.rd(OBJECT + STRIDE * n) & 7 and near & set(self.beside(c)) and self.live(event) and (everything or self.promising(event)):
+                out.append(f"p{n}")
         if not everything:
             return out
         taken = self.bits(0x1E40, 0x40)
@@ -639,13 +644,14 @@ class Ff6(Player):
         """The room, the story's bits and where the party can go from there."""
         flags = self.bits(0x1E80, 0x60) - (TRANSIENT - ROOM)
         # (by what can be reached: a guard who steps aside opens the way on, and people who roam change nothing)
-        part = (self.riding(), *(t for t in self.offers() if t[0] != "e"))
+        part = (self.riding(), *(t for t in self.offers() if t[0] not in "ep"))
         return Standing((self.map(), part, frozenset(flags), tuple(self.party())), flags, ROOM)
 
     # --- a stop -----------------------------------------------------------------------------------------------------
-    def object(self, n):
-        """NPC n of the room: (x, y), or None when it isn't there."""
-        s, p = self.snes, STRIDE * (FIRST_NPC + n)
+    def object(self, who):
+        """Person n of the room (n or "e<n>"), or character n of the story ("p<n>"): (x, y), or None when it isn't there."""
+        n = int(str(who).lstrip("ep"))
+        s, p = self.snes, STRIDE * (n if str(who)[0] == "p" else FIRST_NPC + n)
         if s.rd(OBJECT + p) & 0xC0 != 0xC0:
             return None
         return (s.rd16(0x086A + p) >> 4 & 0xFF, s.rd16(0x086D + p) >> 4 & 0xFF)
@@ -697,13 +703,23 @@ class Ff6(Player):
                 if self.walk(stand, wires, target) and self.one(sides[0]):
                     return
                 raise Failed(f"no step onto {cell} from {side}")
-            self.walk({cell}, wires, target)
-            return
+            here = self.map()
+            for _ in range(30 if self.loose else 1):              # (a word with somebody in the way is no part of the stop)
+                told = len(self.log)
+                if self.walk({cell}, wires, target) or not self.loose:
+                    return
+                self.settle()
+                if self.map() != here or self.cell() == cell:
+                    return
+                if not any(x[0] == "battle" for x in self.log[told:]):
+                    del self.log[told:]
+            raise Failed(f"kept from {target} by whoever stands there")
         for _ in range(40 if "loose" in options else 12):
-            cell = self.object(int(target[1:])) if target[0] == "e" else tuple(int(v) for v in target[1:].split(","))
+            someone = target[0] in "ep"
+            cell = self.object(target) if someone else tuple(int(v) for v in target[1:].split(","))
             if cell is None:
                 raise Failed(f"absent {target}")
-            if target[0] == "e" and ("person", *cell) not in self.log:
+            if someone and ("person", *cell) not in self.log:
                 self.log = [x for x in self.log if x[0] != "person"] + [("person", *cell)]     # (the last place counts: it may roam)
             stands = self.beside(cell, sides)
             if not self.walk(set(stands), wires, f"{target} at {cell}"):
@@ -711,7 +727,7 @@ class Ff6(Player):
                     raise Failed(f"something else began on the way to {target}")
                 self.settle()
                 continue
-            if target[0] == "e" and self.object(int(target[1:])) != cell:
+            if someone and self.object(target) != cell:
                 continue                                           # (it walked away meanwhile)
             way = stands[self.cell()]
             me = self.snes.rd16(0x0803)

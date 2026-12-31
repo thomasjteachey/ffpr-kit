@@ -269,6 +269,34 @@
     "note": "2026-12-24: The Phantom Train leaving the platform (CB/BE7F, the PR's sc_e_0214): arrival (12,10) = (13,9), the person at (15,11) = (16,10)"
    }
   ],
+  "141": [
+   {
+    "pr": "Map_30440",
+    "dx": -21,
+    "dy": -3,
+    "note": "2026-12-31: as the build has it, named here so that it comes before its twin"
+   },
+   {
+    "pr": "Map_30440_1",
+    "dx": -21,
+    "dy": -3,
+    "note": "2026-12-31, played beside the SNES game: the Phantom Train's roofs at (117,8), where the way back from map 149 leads, are this room's (96,5)"
+   }
+  ],
+  "145": [
+   {
+    "pr": "Map_30441_1",
+    "dx": 3,
+    "dy": 3,
+    "note": "2026-12-31: as the build has it, named here so that it comes before its twin"
+   },
+   {
+    "pr": "Map_30441_5",
+    "dx": 3,
+    "dy": 3,
+    "note": "2026-12-31, played beside the SNES game: the third car on the train's first half; the SNES has one map for three alike"
+   }
+  ],
   "146": [
    {
     "pr": "Map_30441_14",
@@ -283,6 +311,12 @@
     "dx": 3,
     "dy": 2,
     "note": "2026-11-21: the 11-20 table's tiles pair, which the door-pass rebuild dropped because 321 owns the room by exits (321 has other layouts, the same graphics). 151 is an event-only scene map (no exits); at (3,2): tiles 0.87/0.75, coverage 0.81, walk 0.98 over 108 cells, 6 of 12 SNES entities on PR objects (a merchant CB/AD3A, NPC 3)"
+   },
+   {
+    "pr": "Map_30441_8",
+    "dx": 3,
+    "dy": 2,
+    "note": "2026-12-31, played beside the SNES game: the car before the last, entered from map 141 at (100,8); Map_30441_11 is the same car further on"
    }
   ],
   "153": [
@@ -297,6 +331,12 @@
     "dx": 0,
     "dy": 0,
     "note": "2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 5 of the 8 SNES entities no pair placed; PR-side tiles 0.73, coverage 1.0, walk 1.0 over 26 cells"
+   },
+   {
+    "pr": "Map_30441_12",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31, played beside the SNES game: the upper right compartment of the second car (Map_30441_11's left door); the first car's is Map_30441_10"
    }
   ],
   "159": [
@@ -548,6 +588,14 @@
     "dx": 0,
     "dy": 0,
     "note": "2026-11-21 (maps a mod gives songs): Thamasa: a SNES door lands on a PR door to it; tiles 0.83/0.37, coverage 1.0, walk 0.99 over 1173 cells, 19 of 36 entities on PR objects"
+   }
+  ],
+  "351": [
+   {
+    "pr": "Map_30541_1",
+    "dx": 3,
+    "dy": 3,
+    "note": "2026-12-31: by its doors, all of its floor (28 cells); was a door room only"
    }
   ],
   "354": [

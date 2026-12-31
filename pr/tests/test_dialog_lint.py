@@ -50,6 +50,13 @@ class Check(unittest.TestCase):
                       doubled={}, named=NAMED)
         self.assertEqual(got, [])
 
+    def test_a_hint_without_its_button(self):
+        for text, bad in (("Press \xb1 to switch parties.", True), ("Press  to switch.", True), ("Press to switch.", True),
+                          ("Press the L button to switch.", False), ("We must press on!", False), ("Hold the line.", False),
+                          ("Hold it...", False), ("Press left to defend.", False)):
+            got = [f.kind for f in L.check({"E0959_00_314_a_01": [text]}, PRE, CHA, DMAP, doubled={})]
+            self.assertEqual("icon" in got, bad, text)
+
     def test_reviewed_keys_are_kept_but_not_counted(self):
         lines = {"E0959_00_314_a_06": ["a", "b"]}
         got = L.check(lines, PRE, CHA, {}, doubled=DOUBLED, reviewed={"E0959_00_314_a_06": "checked in game"})

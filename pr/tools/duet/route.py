@@ -5,6 +5,7 @@
     c38,38                                  step onto the cell (a door, a trigger, a stair)
     c14,12 side=below                       ... from that side
     e3 answer 1                             talk to person 3 of the room, answer the second choice
+    p6                                      talk to a character of the story who stands there and isn't with the party (FF VI: 6 is Celes)
     a20,14                                  the action key at a cell (a chest, a sign)
     ride | fly90,60 | land                  the airship
     switch                                  the next of the parties a scene split the characters into
@@ -24,7 +25,7 @@ There is nothing to expect in it: what the SNES game does is what the port must 
 import hashlib
 import re
 
-TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$|wait$|veldt$|switch$")
+TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|land$|free$|wait$|veldt$|switch$")
 OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|loose)$")
 
 

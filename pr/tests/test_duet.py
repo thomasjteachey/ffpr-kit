@@ -63,6 +63,9 @@ class Ids:
     def same_place(self, snes_at, pr_map, cell):
         return snes_at[0] == pr_map, (cell[0] - snes_at[1], cell[1] - snes_at[2])
 
+    def also(self, *a, **k):
+        return []
+
     def battle(self, monsters):
         return monsters
 
@@ -246,6 +249,28 @@ class Batch(unittest.TestCase):
         steps = [s for r in port.batch("x", route, "ff6", "m", None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
         self.assertEqual(steps[steps.index("fights case a.2") + 1], "fights skill 15:93")
         self.assertEqual(sum(s.startswith("fights skill") for s in steps), 1)
+
+    def test_a_scene_that_starts_a_cell_away(self):
+        """The port may start a scene on a neighbour of the SNES's cell: the walk is given both."""
+        class Here(Ids):
+            def door(self, *a, **k):
+                return None
+
+            def place(self, m, x, y):
+                return m, x, y
+
+            step = place
+
+            def everywhere(self, *a, **k):
+                return {}
+
+            def also(self, m, x, y, room=None):
+                return [(x, y - 1)]
+        rec = {"from": [7, 1, 1], "at": [7, 1, 1], "log": []}
+        route, bad = port.translated(Route("leg a A\nc3,4"), {"a": {"stops": {"a.1": rec}}}, Here())
+        self.assertEqual(bad, [])
+        steps = [s for r in port.batch("x", route, "ff6", "m", None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
+        self.assertTrue(any("or=3,3" in s for s in steps), steps)
 
     def test_a_scene_that_draws_its_battle_draws_the_same(self):
         class Here(Ids):

@@ -41,10 +41,10 @@ def target(stop, rec, ids):
         return own
     if stop.target in ("ride", "land", "free", "wait", "veldt", "switch"):
         return stop.target
-    kind, cell = stop.target[0], stop.target.lstrip("caefly")
+    kind, cell = stop.target[0], stop.target.lstrip("caepfly")
     if stop.target.startswith("fly"):
         kind = "fly"
-    if kind == "e":
+    if kind in "ep":
         kind, cell = "n", person(rec)
         if cell is None:
             raise Unplaced(f"{stop.id}: the tape doesn't say where person {stop.target} stood")

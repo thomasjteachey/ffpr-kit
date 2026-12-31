@@ -40,7 +40,7 @@ SCENE_SPREAD = 15              # dialogue numbers a weak match may lie outside i
 
 @dataclass
 class Finding:
-    kind: str                  # pages | speaker | scene
+    kind: str                  # pages | speaker | scene | icon | unsaid
     level: str                 # error | warning
     key: str
     detail: str
@@ -49,6 +49,17 @@ class Finding:
 
 def pr_pages(text):
     return len(PAGE_BREAK.findall(text or "")) + 1
+
+
+# a control hint that lost its button: the SNES font's icon was dropped ("Press  to switch") or left as a stray character
+ICON = re.compile(r"\b(?:press|hold|push|tap)(?:ing)?(?:\s*[^\w\s\x22'(<\[.,!?\u2026-]+|\s+(?:to|twice|when)\b|\s\s)", re.I)
+
+
+def unsaid(changed, where=None, reviewed=None):
+    """A finding for each changed dialogue the mod shows just where vanilla does and no line of the PR's says: the PR's scene
+    keeps its own words there. {dialogue: the mod's text}; reviewed {"dialogue N": why}."""
+    return [Finding("unsaid", "warning", f"dialogue {d}", f"no line of the remaster is mapped to it: {text[:70]!r}",
+                    (reviewed or {}).get(f"dialogue {d}", "")) for d, text in sorted(changed.items())]
 
 
 def scene(key):
@@ -125,6 +136,11 @@ def check(lines, pre, cha, dmap, speakers=None, reviewed=None, doubled=None, nam
             out.append(Finding("scene", "warning", k,
                                f"{v[4]} match ({v[3]}) on dialogue {v[0]}, its scene's strong matches "
                                f"are {min(nums)}-{max(nums)}"))
+    for k, pages in lines.items():
+        for page in pages:
+            if ICON.search(page):
+                out.append(Finding("icon", "warning", k, f"a control hint without its button's name: {page[:70]!r}"))
+                break
     shared = shared_reviewed()
     for f in out:
         f.reviewed = reviewed.get(f.key, "") or (shared.get(f.key, "") if f.kind == "scene" else "")

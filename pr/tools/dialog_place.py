@@ -55,7 +55,7 @@ def convert(turn, mode="plain", centered_width=34):
     SNES's waits (<E$hh>) as the PR's <WAIThh> (letters, the opera's lyrics: the PR kept the SNES's
     timing values, so the singing stays with the music)."""
     s = turn
-    if "<I>" in s or re.match(r"\s*(Got|Received|Found|Obtained)\b", s):
+    if "<I>" in s or re.match(r"\s*(Got|Received|Found|Obtained)\b(?=[^.!?]*([\[\x22\d]|magicite))", s):    # (not "Got 'em!")
         return None
     if "<C>" in s:
         s = s.split("<C>")[0]
@@ -103,7 +103,7 @@ def mode_of(pr):
             return "obtained"
         plain = re.sub(r"<[^>]*>|\([A-Z_]+\)|\\n", " ", pr)
         return "lines" if len(re.findall(r"[A-Za-z]", plain)) >= 35 else None
-    if re.search(r"<WAIT[0-9a-f]+>\\n", pr):
+    if re.search(r"<WAIT(?!00)[0-9a-f]+>\\n", pr):        # (timed rows; <WAIT00> is a pause in plain talk)
         return "lyrics"
     if "(FULL_SPACE)" in pr:
         return "formatted"
@@ -234,6 +234,11 @@ def distribute(keys, jp_turns, mod_turns, key_speaker=None, pr_text=None):
     fraction of the dialogue's length, falls in one key's range)."""
     keys = sorted(keys)
     out = _place(keys, jp_turns, mod_turns)
+    if len(keys) == 1 and (key_speaker or {}).get(keys[0][2]) in NAMED:
+        # (one line for a dialogue of two: it takes its own speaker's turns, and boxes() adds the other's)
+        k, who = keys[0][2], [turn_speaker(t) for t in mod_turns]
+        if key_speaker[k] in who:
+            return {k: [j for j in out[k] if who[j] in ("", key_speaker[k])]}
     if pr_text and len(keys) > 1 and mod_turns:
         same = len(mod_turns) == len(jp_turns)
         return _segment([k for a, b, k in keys], pr_text, mod_turns, key_speaker or {}, out, 0.2 if same else 0.05)
@@ -334,6 +339,8 @@ class Placement:
       turn_overrides {PR key: [turn, ...]}: the dialogue's turns for a line, where the mod's turns can't be told apart;
       centered_widths {PR key: characters}: where a long centered row wraps (34)."""
 
+    touch, _van, asked = {}, None, frozenset()
+
     def __init__(self, rebuild_map=False, dialogues=None, turn_overrides=None, centered_widths=None):
         self.turn_overrides, self.centered_widths = turn_overrides or {}, centered_widths or {}
         self.speakers = {}   # {PR key: {speaker of each SNES turn placed on it}}, for tools/dialog_lint.py
@@ -344,6 +351,7 @@ class Placement:
             jp += [["."] * (last + 1) for _ in range(len(jp), d + 1)]
             if d >= M.SPEECH:
                 jp[d] = ["."] * max(len(jp[d]), last + 1)
+        self.touch = {k: v for k, v in M.corrections().get("touch", {}).items() if not k.startswith("_")}
         for k, d in (dialogues or {}).items():
             dmap[k] = [d, 0, max(0, len(jp[d]) - 1), 1.0, "pinned"]
         pre = M.pr_lines("en")
@@ -371,7 +379,7 @@ class Placement:
                     cha[k], self.names[k] = speaker_key(v), v
         by_dlg = collections.defaultdict(list)
         for k, (d, a, b, score, how) in dmap.items():
-            if k in pre and mode.get(k) and k not in option:
+            if k in pre and mode.get(k) and k not in option and k not in self.touch:
                 by_dlg[d].append((a, b, k))
         self.pre, self.mode, self.option, self.cha, self.by_dlg = pre, mode, option, cha, by_dlg
 
@@ -433,6 +441,10 @@ class Placement:
                     else:
                         st["key without text"] += 1
         _give_back_first_pages(lines, self.pre, self.mode, st)
+        for t, k in self.touch.items():      # the same hint for touch controls says what the gamepad's says
+            if k in lines:
+                lines[t], self.said[t] = list(lines[k]), self.said[k]
+                self.speakers[t] = self.speakers.get(k, set())
         return lines
 
     def boxes(self, caps, lines, reused=(), keep=(), heard=None):
@@ -536,7 +548,8 @@ class Placement:
                 joined, last = before, ""            # the line the turn before this one is in, or who has the box it is in
                 for j in run:
                     page, name = convert(bt[j]), speaker_name(bt[j])
-                    if not page or flat(page) and flat(page) in shown[scene]:
+                    echo = j and flat(convert(bt[j - 1]) or "") == flat(page)      # ("Biff!" "...biff?")
+                    if not page or flat(page) and flat(page) in shown[scene] and not echo:
                         continue
                     who = turn_speaker(bt[j])
                     n = next((i for i, k in enumerate(spots) if self.cha.get(k, "") == who), None)
@@ -599,6 +612,14 @@ class Placement:
         hide |= {k for k in between if free(k) and k.split("_")[-2] == "a"}
         return [b for b in add if heard is None or b[2] in heard], hide
 
+    def silent(self, changed):
+        """{dialogue: text}: of the changed dialogues ({dialogue: caption}), those with words that no line or choice of the PR
+        is mapped to (after lines() and options()); an item notice is the chest's or the event's own."""
+        said = {self.dmap[k][0] for k in self.dmap if k in self.pre} | self.asked
+        out = {d: re.sub(r"<[^>]*>|\s+", " ", t).strip() for d, t in changed.items() if d not in said}
+        return {d: re.sub(" +", " ", t) for d, t in out.items()
+                if re.search(r"[A-Za-z]{2}", t) and not re.match(r"(Got|Found|Received|Obtained)\b[^.!?]*[\[\x22\d]", t)}
+
     def lint(self, lines, reviewed=None):
         """tools/dialog_lint.py's findings for lines this placement made (the last lines() call)."""
         import dialog_lint
@@ -617,11 +638,27 @@ class Placement:
         d = placed.pop() if len(placed) == 1 else None
         return d if d is not None and len(choices(caps.get(d, "")) or ()) == len(ks) else None
 
+    def as_asked(self, d, opts):
+        """A mod's options in the order the PR's scene takes them: the same answers in another order (No/Yes for Yes/No) go
+        back to vanilla's, whose branches the scene has."""
+        if self._van is None:
+            import snes_dialog
+            self._van = {}
+            if P.VANILLA_ROM and os.path.exists(P.VANILLA_ROM):
+                with open(P.VANILLA_ROM, "rb") as f:
+                    self._van = snes_dialog.captions(f.read())
+        def key(o):
+            return re.sub(r"\W", "", o).lower()
+        was = [key(o) for o in choices(self._van.get(d, "")) or ()]
+        now = {key(o): o for o in opts or ()}
+        return [now[w] for w in was] if len(now) == len(opts or ()) and sorted(was) == sorted(now) else opts
+
     def options(self, caps, st, extra_options=None):
         """({PR key: [option]}, {key the PR lacks: ["", option]}): each PR option group from the mod's choice in its
         question's dialogue (in its own, where the scene has no question), when they have as many options. extra_options
         {PR option group: [key, ...]}: options the mod adds after the PR's own."""
         lines, extra = {}, {}
+        self.asked = set()   # the dialogues whose choices are placed
         stem_dlg = collections.defaultdict(set)
         for k, (d, a, b, score, how) in self.dmap.items():
             if k in self.pre and k not in self.option:
@@ -633,8 +670,9 @@ class Placement:
                 continue   # an option that quotes the opera's lyrics: the PR's choice stays
             asked = sorted(stem_dlg.get("_".join(ks[0].split("_")[:3]), ()))
             for d in asked + [own] * (own is not None and own not in asked):
-                opts = choices(caps.get(d, ""))
+                opts = self.as_asked(d, choices(caps.get(d, "")))
                 if opts and len(opts) == len(ks):
+                    self.asked.add(d)
                     for k, o in zip(ks, opts):
                         if k in self.pre:
                             lines[k] = [o]
@@ -642,4 +680,10 @@ class Placement:
                             extra[k] = ["", o]
                     st["choice options"] += len(ks)
                     break
+        for k, (d, a, b, score, how) in self.dmap.items():    # an option placed on its own: [dialogue, option, option]
+            opts = self.as_asked(d, choices(caps.get(d, ""))) if how == "corrected" and k in self.option and k not in lines else None
+            if opts and a < len(opts):
+                lines[k] = [opts[a]]
+                self.asked.add(d)
+                st["choice options"] += 1
         return lines, extra

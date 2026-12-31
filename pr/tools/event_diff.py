@@ -34,9 +34,9 @@ STATE_COMMANDS = ("bit_set", "bit_clear", "battle_bit_set", "battle_bit_clear", 
 ADDRESS_ARGS = ("event",)
 
 
-def rom_for(path, extra_ranges=(), name=None):
+def rom_for(path, extra_ranges=(), name=None, data=None):
     tables = E.Tables(code_ranges=[(0, 0x2E600)] + list(extra_ranges))
-    rom = E.Rom(path, E.US_DIALECT, tables=tables, name=name or os.path.basename(path))
+    rom = E.Rom(path, E.US_DIALECT, tables=tables, name=name or os.path.basename(path), data=data)
     rom.dialog_choices = E._choices_us(rom)
     from event_layout import grow_commands
     grow_commands(rom)                      # (a script is only read up to a command nobody knows)

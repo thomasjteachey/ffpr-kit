@@ -369,6 +369,6 @@ def who(actor):
 
 
 def words(text):
-    text = re.sub(r"<[^>]*>", " ", text)
+    text = re.sub(r"<[^>]*>|\(FULL_SPACE\)", " ", text)       # (an indent in the remaster's letters)
     text = re.sub(r"(?m)^\s*[\w ?.'-]{2,16}:", " ", text)          # who speaks
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).split()
