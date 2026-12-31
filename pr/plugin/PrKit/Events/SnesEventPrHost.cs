@@ -250,10 +250,12 @@ namespace PrKit.Events
 
         readonly SnesEventCurtain curtain = new SnesEventCurtain();
         public bool CurtainDown => curtain.Down;
-        const float BlackTime = 3;                      // seconds a picture may take to go black
+        const float BlackTime = 1;                      // seconds a picture may take to go black
         const double CurtainFade = 0.5;                 // the game's own fade into a room (FieldMap.StartFadeIn)
 
-        internal static bool ScreenBlack => Il2CppSystem.Fade.FadeManager.Instance is { } f && f.IsStateFadeOut();
+        // (IsStateFadeOut wants the drawn alpha to be the picture's to the last bit, which a finished fade need not reach)
+        internal static bool ScreenBlack => Il2CppSystem.Fade.FadeManager.Instance is { } f
+            && (f.IsStateFadeOut() || f.fadeImage is { } i && i.isActiveAndEnabled && f.canvasRenderer is { } r && i.color.a > 0.99f && r.GetAlpha() > 0.99f);
 
         // a new game's first event: nothing is on the screen before it shows something itself
         public void StartBlack(SnesEventVm vm)
@@ -797,7 +799,7 @@ namespace PrKit.Events
         {
             int stage = 0, frame = 0, from = -1;
             float asked = 0;
-            bool off = false, dark = false;
+            bool off = false, dark = false, blind = vm.Dialect.RoomsOpenBlack;
             return new SnesEventWait(() =>
             {
                 frame++;
@@ -815,13 +817,13 @@ namespace PrKit.Events
                             Raw(vm, down, $"{why}: off vehicle {ridden}");
                             return false;
                         }
-                        bool blind = vm.Dialect.RoomsOpenBlack;
                         if (blind && !dark)
                         {
                             (dark, asked) = (true, Time.realtimeSinceStartup);
                             if (!ScreenBlack) { Picture(false); return false; }
                         }
                         if (blind && !ScreenBlack && Time.realtimeSinceStartup - asked < BlackTime) return false;
+                        float black = blind ? Time.realtimeSinceStartup - asked : 0;
                         if (Object.FindObjectOfType<MainGame>()?.eventProcedure is not { } ep) return frame > 600;
                         from = FieldMaps.Active?.Revision ?? -1;
                         var ld = new LoadData();
@@ -830,7 +832,8 @@ namespace PrKit.Events
                         if (keep) WorldReturn.Keep();
                         ep.EventGotoMap(ld, blind, false);          // (skipFade: the room stays black, as for the game's own scenes)
                         if (blind) curtain.Lower();
-                        Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}");
+                        Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}" +
+                            (black >= BlackTime ? $": the screen wasn't black after {black:0.0} s: {Harness.FadeInfo()}" : ""));
                         stage = 1; frame = 0; asked = Time.realtimeSinceStartup;
                         return false;
                     default:
@@ -844,6 +847,7 @@ namespace PrKit.Events
                             Faults.Add(open.Replace(';', ','));
                             return true;
                         }
+                        if (blind) Log?.Invoke($"warp: PR map {w.PrMap} there after {Time.realtimeSinceStartup - asked:0.0} s");
                         arrived();
                         return true;
                 }
