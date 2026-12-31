@@ -27,6 +27,7 @@ entry. Name no mod here.
 | A scene's fight has the wrong monster of that name | Several monsters share a name, and the first was taken | Built in: matched by the SNES battle | the duet (who fights) |
 | Gear for imps works wrongly | It went by item number, and mods move items | Built in: it goes by the item's own mark | `mechanics` |
 | A skill that removes a target fails in some fights | The remaster refuses it in more fights than the SNES | Built in | the duet, in a fight ended that way |
+| A boss stands still for a long time under poison, sap or regen | The remaster starts no turn while a tick's effect and its three-second line are on screen, and with several of them that never ends | Built in: a tick holds no turn (`TicksHoldNoTurn`) | the duet, in long boss fights |
 | What bosses say is the remaster's | Their lines sit in the monsters' own scripts, which the line map left out | Data, and the porter reads them | the duet (speech) |
 
 ## Scenes
@@ -164,6 +165,19 @@ Look here before "fixing" one of these.
 - **A fight that never ends** can be one the party has to lose. `lose` on the stop leaves the first fight to the monsters.
 - **A monster's line is missing**, but the port has it: it answers one kind of attack, which the quick fight never made. It is told,
   not counted.
+- **"Other answers to choose from"** for a plain yes or no: the remaster's own Yes/No window has no texts of its own to read.
+- **A text list reads empty in the game**: LINQ over one of the game's string arrays gives nothing. Go through it by index.
+- **The airship turns instead of flying**: in the view from behind, a direction key turns the ship. With L and R held it moves
+  sideways, and the way it faces is measured from where a press took it. At several times the speed the shortest press goes past
+  a cell, so the clock is slowed for the last ones, and the ship sets down on the nearest cell that lets it.
+- **The deck is never reached**: which key leads there is a setting of the game's field (`keyTransitionInboard`), so ask it.
+  Cancel lands the ship.
+- **A flag differs, and nothing else does**: two SNES bits were tied to one of the remaster's flags by one event each. The scene
+  that sets the flag tells which is right; the tie goes in `snes_event_overrides.json`.
+- **A boss that plain blows can't end** (it dodges them all, or comes back twice): `does=` with a spell.
+- **The original game goes black**: a mod's own script can be broken where it was never tried. Three guards in one room point
+  two bytes before their script, and the first touch stops the SNES. `tame` keeps out of it; the port does what was meant.
+- **The last stop "never ends"**: the ending runs for over half an hour. `secs=5000`.
 - **"The step does something on the SNES"** where it only sets a bit the remaster has no flag for.
 
 ## Still found only by playing

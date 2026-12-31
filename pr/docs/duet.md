@@ -48,6 +48,10 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     e3 with                                 the port played this with the stop before it, in one scene: both are compared there
     wait idle=110                           do nothing for so many seconds of the game's clock (somebody's health runs down meanwhile)
     veldt                                   fight on the Veldt until Gau turns up (FF VI), and give him dried meat
+    hunt                                    fight where the party stands until a fight takes it elsewhere (the Zone Eater)
+    e9 bet=41                               bet an item (its SNES id) at the Coliseum; `bet=41:2` sends the third of the party
+    c13,13 tame                             the room's people are taken away first (SNES side only): a mod whose own script is
+                                            broken there stops the original game at a touch
     a21,7 skip=port one chest there         a stop only the SNES has, and why
 
 The rest is in `tools/duet/route.py`. `answer` comes last on its line. A door is found on the port by where it leads (an event that is a door too, and a room's whole edge), and
@@ -57,6 +61,9 @@ The party on the SNES side can't be killed, and enemies die to a player's ordina
 what it does to the story. A boss that stands at 0 HP until a certain skill hits it gets that skill, as its own script names it,
 on both games (`fights skill`). A battle the port's party loses fails the stop.
 How battles are fought is the mechanics pass.
+
+`explore --avoid c14,16 a41,17` keeps away from places (a hoist out of the room). A cell that asks for a button is offered as a
+press (`a14,16 side=below`), one that wants the party to walk in facing it with the side it comes from.
 
 When a tape stops on the SNES side, `tape/<leg>/stopped.png` shows where. `scout --at LEG --then LINE LINE ...` tries route lines
 from a leg's end without writing them down; the states on the way are kept in `then/`, so the next try with the same first lines

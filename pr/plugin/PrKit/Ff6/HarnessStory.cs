@@ -47,6 +47,7 @@ namespace PrKit.Ff6
                 menu.Close();
                 return string.Join("/", FieldParty.Parties().Select(p => string.Join(",", p)));
             };
+            HarnessFights.WhyStill = SnesActionFreeze.Why;
             HarnessPicture.Parties = FieldParty.Parties;
             Harness.Register("answer", Answer, "answer [N[:KEY+KEY] ...]: the next script menus (Select) answered N... at once, as the player " +
                 "would pick (0 = the first choice; with KEYs: the choice one of these messages is, wherever the menu has it); no argument: the menus answered so far and the answers left");
@@ -345,11 +346,11 @@ namespace PrKit.Ff6
         {
             if (answers.Count == 0) return true;   // the game's own menu
             var (pick, keys) = answers.Dequeue();
-            string[] choices = Array.Empty<string>();
-            try { choices = (mc?.op?.sValues ?? new string[0]).Where(v => !string.IsNullOrEmpty(v)).ToArray(); }
-            catch (Exception) { }
+            var choices = new List<string>();
+            try { if (mc?.op?.sValues is { } keyed) for (int i = 0; i < keyed.Length; i++) if (!string.IsNullOrEmpty(keyed[i])) choices.Add(keyed[i]); }
+            catch (Exception e) { Kit.Warn("[harness] the menu's choices: " + e.Message); }
             // (the remaster lists some choices the other way round)
-            if (Array.FindIndex(choices, keys.Contains) is >= 0 and int own) pick = own;
+            if (choices.FindIndex(keys.Contains) is >= 0 and int own) pick = own;
             Events.SnesEventStory.Note($"asked {string.Join("/", choices)} {pick}");
             Last.Interpreter.DataStorage.Instance?.SetMessageSelection(pick);
             answered.Add(string.Join("/", choices) + $" -> {pick}");

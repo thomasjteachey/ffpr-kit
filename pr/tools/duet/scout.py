@@ -93,8 +93,9 @@ def _try(job):
     g.snes.restore(state)
     g.frames(2)
     g.wanted = []
+    words = target.split()                      # (what is on offer may say from which side)
     try:
-        rec = g.play(target, ("secs=300", *loose(g)), answers)
+        rec = g.play(words[0], (*words[1:], "secs=300", *loose(g)), answers)
     except ValueError:                          # (somebody to talk to, and the party stands on the world by now)
         return target, answers, {"how": "failed", "why": "no longer there", "log": []}, 0, state, None, []
     asked = max((x[1] for x in rec["log"] if x[0] == "choice"), default=0)
@@ -139,7 +140,7 @@ class Scout:
                 if then is None or then.key in seen:
                     continue
                 seen.add(then.key)
-                line = target + (" loose" if "switch" in targets and target[0] == "e" else "") + (f" answer {' '.join(map(str, answers))}" if answers else "")
+                line = target + (" loose" if "switch" in targets and target[0] in "ace" else "") + (f" answer {' '.join(map(str, answers))}" if answers else "")
                 now, story = [*way, line], moved | {(b, b in then.bits) for b in then.bits ^ at.bits if b in then.bits or b not in then.fleeting}
                 if len(story) > best[0]:
                     best = (len(story), now, after)

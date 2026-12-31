@@ -67,7 +67,7 @@ namespace PrKit
         {
             public int N, Party, Acts, ActsThen, Raises, Down, All, Hp = -1;
             public string End = "None", Phase = "", Case = "";
-            public float Began, Game, StillNow, Still, Said, HurtAt, SkillAt, WornAt;
+            public float Began, Game, StillNow, StillSaid, Still, Said, HurtAt, SkillAt, WornAt;
             public bool Over, Held, NoBlows;
             public int StandsAt = -1, Skilled;
             public readonly List<string> Phases = new List<string>(), Scripts = new List<string>();
@@ -83,6 +83,13 @@ namespace PrKit
         }
 
         const float FormSettle = 1f;        // game seconds a new line-up has to appear before it is written down
+        // a battle that stands: why, in the words of the game's own part (it sets this)
+        public static Func<string> WhyStill;
+        const float StillLong = 45f;
+        // The game starts the next act only in a frame between two status ticks. With regen, poison and haste on everybody that gap is
+        // shorter than a frame of "turbo 3", and nobody ever acts: so the clock takes small frames until somebody does.
+        const float StillEase = 15f;
+        static bool eased;
         const float Unhurt = 40f;           // game seconds of blows that hurt nobody before the party hits everybody
         const float SlideIn = 12f;          // ... a monster may take to slide into the picture the first time
         const float RaiseShown = 12f;       // ... a monster raised in battle may stand undrawn (its HP is back before its raise is shown)
@@ -227,6 +234,7 @@ namespace PrKit
             if (now == null) return;
             var f = now;
             now = null;
+            Ease(false);
             f.Over = true;
             if (end != "None") f.End = end;
             if (f.Held) f.End = "Held";
@@ -240,7 +248,15 @@ namespace PrKit
         {
             if (now == null) return;
             now.Acts++;
-            now.StillNow = 0f;
+            now.StillNow = now.StillSaid = 0f;
+            Ease(false);
+        }
+
+        static void Ease(bool on)
+        {
+            if (on == eased || !Harness.EaseTurbo(on) && on) return;
+            eased = on;
+            Kit.Info(on ? "[fight] nobody acts: turbo eased to small frames: " + (WhyStill?.Invoke() ?? "?") : "[fight] somebody acts: turbo at its own pace again");
         }
 
         // each frame (Harness.Update)
@@ -290,6 +306,8 @@ namespace PrKit
             else if (auto && Time.frameCount % 20 == 0 && !SkillsFirst(f)) FightOn(!f.NoBlows);
             if (auto && !flee && skills.Count > 0) UseSkill(f);
             f.StillNow += Time.deltaTime;
+            if (f.StillNow > StillEase) Ease(true);
+            if (f.StillNow > f.StillSaid + StillLong) { f.StillSaid = f.StillNow; Kit.Info($"[fight] nobody has acted for {f.StillNow:0} s of the game's clock: {WhyStill?.Invoke() ?? "?"}"); }
             f.Still = Math.Max(f.Still, f.StillNow);
             f.Down = (battle.GetPlayerUnits() ?? new BattlePlayerData[0]).Count(u => (u?.BattleUnitDataInfo?.Parameter?.CurrentHP ?? 1) <= 0);
 

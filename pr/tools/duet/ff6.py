@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import snes_maps as SM  # noqa: E402
 
-from .route import buys, does  # noqa: E402
+from .route import bets, buys, does  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
@@ -27,8 +27,11 @@ OBJECT, STRIDE, FIRST_NPC = 0x0867, 0x29, 16
 UP, RIGHT, DOWN, LEFT = range(4)
 KEY = ("up", "right", "down", "left")
 STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))
+FROM = ("below", "left", "above", "right")   # where the party stands that looks that way
 EDGE = (8, 1, 4, 2)             # tile property byte 2: the bit that lets one leave upwards, right, down, left
 WALL, COUNTER = 0xF7, 7
+ASIDE = {"if", "bit_set", "bit_clear", "obj_create", "obj_delete", "obj_show", "obj_hide", "objs_refresh", "player_control", "nop"}
+WHOSE, CASES = (0xDE, 0xE2, 0xE4), frozenset(range(0x1A0, 0x1B0))   # "is ... in the party", "... its leader", "which party": the bits they answer in
 ROOM = {*range(0x1F0, 0x200)}                                 # what a scene remembers while the party is in the room (both guards have spoken)
 TRANSIENT = {*range(0x1A0, 0x1D0), *ROOM}                     # the engine's own too: who is here, the way one looks, the vehicle, a scene's answers
 STORY = {"battle", "battle_nogameover", "map", "map_fade", "esper_add", "item_add", "party_menu", "party_char", "party_set", "name_menu"}
@@ -46,6 +49,7 @@ class Ff6(Player):
         self.fighting, self.stood, self.clocks, self.loses = 0, {}, [], False
         self.hunting = False                    # whether a random battle is what it wants
         self.buys = []                          # what it buys in a shop
+        self.bets = None                        # what it bets at the Coliseum, and who fights for it
         self.does = None                        # what the party does in a stop's battles, instead of its Fights
         self.loose = self.through = False       # whether somebody may walk into the party; whether people are no walls
         self.wanted = []                        # the parties for the party menus to come
@@ -72,14 +76,15 @@ class Ff6(Player):
             return "a battle" if mode == BATTLE else f"the {mode}"
         if s.rd(0x84) or s.rd(0x59) or s.rd(0x56):
             return "a map, a menu or a battle that loads"
-        if self.event() != NO_EVENT:
+        aside = self.cell() in self.asides(self.map())
+        if self.event() != NO_EVENT and not aside:
             return "an event"
         if s.rd(0xBA) or s.rd(0xD3):
             return "a message"
         if s.rd(0x4C) < 0xF0:
             return "a fade"
         me = s.rd16(0x0803)
-        if s.rd(me + 0x087C) & 15 != 2 or s.rd(0x1EB9) & 0x80:
+        if (s.rd(me + 0x087C) & 15 != 2 or s.rd(0x1EB9) & 0x80) and not aside:
             return "a scene (the party isn't the player's)"
         if s.rd(me + 0x087E) or s.rd(me + 0x0869) or s.rd(me + 0x086A) & 15 or s.rd(me + 0x086C) or s.rd(me + 0x086D) & 15:
             return "a step"
@@ -284,30 +289,37 @@ class Ff6(Player):
         return ("a",) if tick < 3 else ()
 
     WILD, MEAT = 11, 254                    # who turns up after a fight on the Veldt, and what he likes
-    VELDT = 0x2000                          # the world's ground that is the Veldt
+    VELDT, WILDS = 0x2000, 0x40             # the world's ground that is the Veldt, and all where fights begin
 
-    def veldt(self):
-        """Fights on the Veldt, one after another, until one has brought Gau into the party (he comes when he likes)."""
+    def hunt(self, kind=None):
+        """Fights one after another on the ground the party stands on (kind: a bit of it), until one has changed the party or
+        taken it somewhere else."""
         here = self.map()
-        if self.mode() != WORLD or not self.ground(*self.cell()) & self.VELDT:
-            near = self.mode() == WORLD and self.veldt_near()
-            if not near:
-                raise Failed("no Veldt to walk to")
-            self.world_walk(near, "the Veldt")
+        kind = kind or self.WILDS
+        ground = lambda x, y: self.ground(x, y) & kind and not self.ground(x, y) & 0x10
         for _ in range(30):
             before = self.party()
             self.hunting = True
             try:
                 for n in range(400):
                     x, y = self.cell()
-                    if self.busy() or not self.one(next(w for w, (dx, dy) in enumerate(STEP) if self.ground(x + dx & 255, y + dy & 255) & self.VELDT)):
+                    if self.busy() or not self.one(next(w for w, (dx, dy) in enumerate(STEP) if ground(x + dx & 255, y + dy & 255))):
                         break
             finally:
                 self.hunting = False
             self.settle()
             if self.map() != here or self.party() != before:
                 return
-        raise Failed("thirty fights on the Veldt, and nobody came")
+        raise Failed("thirty fights, and nothing came of them")
+
+    def veldt(self):
+        """Fights on the Veldt until one has brought Gau into the party (he comes when he likes)."""
+        if self.mode() != WORLD or not self.ground(*self.cell()) & self.VELDT:
+            near = self.mode() == WORLD and self.veldt_near()
+            if not near:
+                raise Failed("no Veldt to walk to")
+            self.world_walk(near, "the Veldt")
+        self.hunt(kind=self.VELDT)
 
     def veldt_near(self):
         """The cell of the Veldt the fewest steps away on foot, or None."""
@@ -372,11 +384,35 @@ class Ff6(Player):
             if s.rd(0x26) == self.COUNTER and not any(x[0] == "shop" for x in self.log):
                 self.shop()
             return ("b",) if now < 4 else ()
+        if s.rd(0x0200) == self.COLISEUM and self.bets and s.rd(0x26) in (self.WAGERS, self.FIGHTERS):
+            return self.bet()
         if s.rd(0x0200) == 0:                       # the party's own menu, which a mod's scene may open before a fight
             if ("own menu",) not in self.log:
                 self.note("own menu")
             return ("b",) if now < 4 else ()
         return ("start",) if now < 4 else ("a",) if s.rd(0x0200) != 4 and now in range(24, 28) else ()
+
+    COLISEUM, WAGERS, FIGHTERS, WAGER = 7, 0x72, 0x76, 0x0205    # its menu, the states of its two lists, the item chosen
+
+    def bet(self):
+        """The item the route bets, then who fights for it. A mod may list the items its own way, so each is tried on a
+        copy of the machine's state until the game has the one."""
+        s, (item, who) = self.snes, self.bets
+        if s.rd(0x26) == self.FIGHTERS:
+            self.steer(lambda: s.rd(0x4B), who)
+            self.frames(3, "a")
+            self.frames(12)
+            return ()
+        for _ in range(256):
+            here = s.state()
+            self.frames(3, "a")
+            self.frames(12)
+            if s.rd(0x26) != self.WAGERS and s.rd(self.WAGER) == item:
+                return ()
+            s.restore(here)
+            self.frames(3, "down")
+            self.frames(12)
+        raise Failed(f"the party has no item {item} to bet")
 
     SHOP, COUNTER, GOODS, HOW_MANY = 3, 0x25, 0x26, 0x27       # the menu that is a shop, and its states
     WARES, PRICES, SHELF = 0x9D89, 0x9F09, 8
@@ -499,25 +535,79 @@ class Ff6(Player):
                 "npcs": SM.npcs(self.rom, m, self.tables), "chests": SM.chests(self.rom, m, self.tables)}
 
     def tripwires(self):
-        """The cells of the room that set something off: an exit's, an event's that isn't spent."""
+        """The cells of the room that set something off under a foot: an exit's, an event's that isn't spent."""
         p = self.placed(self.map())
-        return {tuple(c) for e in p["exits"] for c in e["tiles"]} | {(e["x"], e["y"]) for e in p["events"] if self.live(e["event"])}
+        return {tuple(c) for e in p["exits"] for c in e["tiles"]} | {(e["x"], e["y"]) for e in p["events"]
+                                                                            if self.live(e["event"]) and not (self.aside(e["event"]) or self.pressed(e["event"]) or self.passing(e["event"]))}
+
+    @functools.cache
+    def entered(self, at):
+        """The ways to look in which a cell's script takes the party as it steps there: () when any will do."""
+        at &= 0x3FFFFF
+        if not 0xC0 <= self.rom[at] <= 0xC7:
+            return ()
+        tests = [int.from_bytes(self.rom[at + 1 + 2 * k:][:2], "little") for k in range((self.rom[at] & 7) + 1)]
+        return tuple(t - 0x1B0 for t in tests if 0x1B0 <= t <= 0x1B3)
+
+    @functools.cache
+    def passing(self, at):
+        """Whether a script only notes, in bits the room forgets, that the party was there."""
+        import snes_events as E
+        for i in E.script(self.program.rom, (at & 0x3FFFFF) - 0x0A0000, 8):
+            if i.name == "return":
+                return True
+            if not (i.op & 0xF0 == 0xC0 or i.name in ("bit_set", "bit_clear") and i.args["bit"][0] in TRANSIENT):
+                return False
+        return False
+
+    @functools.cache
+    def pressed(self, at):
+        """The ways to look in which a cell's script answers the action key, when it does nothing without: (), or some of STEP."""
+        import event_translate as T
+        return (T.action_facings(self.program, (at & 0x3FFFFF) - 0x0A0000) or ()) if self.mode() != WORLD else ()
+
+    @functools.cache
+    def asides(self, m):
+        """The cells of the room whose script only shows or hides somebody: it runs on and on while the party stands there, and
+        never keeps it."""
+        return {(e["x"], e["y"]) for e in self.placed(m)["events"] if self.aside(e["event"])}
+
+    @functools.cache
+    def aside(self, at):
+        """Whether a script is one of those."""
+        import snes_events as E
+        shown = False
+        for i in E.script(self.program.rom, (at & 0x3FFFFF) - 0x0A0000, 16):
+            if i.name == "return":
+                return shown
+            if i.name in ("bit_set", "bit_clear") and i.args["bit"][0] < self.STORY or i.name not in ASIDE:
+                return False
+            shown |= i.name in ("obj_show", "obj_hide")
+        return False
 
     def live(self, at):
         """Whether a trigger's script does anything now. It opens with its conditions ("if the raid is over: return")."""
+        unknown = frozenset()
         for _ in range(16):
             at &= 0x3FFFFF
             op = self.rom[at]
             if op == 0xFE:
                 return False
+            if op in WHOSE:                                       # (its answers are the next tests' bits: not known here)
+                at, unknown = at + 1, CASES
+                continue
             if not 0xC0 <= op <= 0xCF:
                 return True
             n = (op & 7) + 1
             tests = [self.rom[at + 1 + 2 * k] | self.rom[at + 2 + 2 * k] << 8 for k in range(n)]
-            if any(t & 0x7FFF in TRANSIENT - ROOM for t in tests):
+            if any(t & 0x7FFF in TRANSIENT - ROOM - unknown for t in tests):
                 return True                                       # (it asks for the action key, or where the party looks)
-            held = [bool(self.snes.rd(0x1E80 + ((t & 0x7FFF) >> 3)) >> (t & 7) & 1) == bool(t & 0x8000) for t in tests]
+            known = [t for t in tests if t & 0x7FFF not in unknown]
+            held = [bool(self.snes.rd(0x1E80 + ((t & 0x7FFF) >> 3)) >> (t & 7) & 1) == bool(t & 0x8000) for t in known]
             to = at + 1 + 2 * n
+            settled = any(held) if op < 0xC8 else not all(held)
+            if len(known) < n and not settled:
+                return True
             if (any if op < 0xC8 else all)(held):
                 at = 0xA0000 + int.from_bytes(self.rom[to:to + 3], "little")
             else:
@@ -586,6 +676,15 @@ class Ff6(Player):
                 if self.busy():
                     return self.cell() in goals
         raise Failed(f"walks and never arrives at {what or sorted(goals)[:4]}")
+
+    def tame(self):
+        """The room's people leave it (a hack's own broken script would stop the SNES game when the party runs into them)."""
+        s = self.snes
+        for n in range(FIRST_NPC, FIRST_NPC + len(self.placed(self.map())["npcs"])):
+            s.wr(OBJECT + STRIDE * n, s.rd(OBJECT + STRIDE * n) & 0x3F)
+            for at in range(0x2000, 0x6000):
+                if s.rd(at) == 2 * n:
+                    s.wr(at, 0xFF)
 
     def across(self, goal):
         """Over a floor whose tiles come and go by a clock, each change with other cells that hurt: what comes next is looked
@@ -700,7 +799,6 @@ class Ff6(Player):
     def offers(self, everything=False):
         """The targets within reach: a cell of each exit and event, the people. everything: those who only talk and the
         chests not opened yet too."""
-        import event_translate as T
         out = []
         if self.busy():
             return out
@@ -715,13 +813,23 @@ class Ff6(Player):
                     out.append(f"c{c[0]},{c[1]}")
             return list(dict.fromkeys(out))
         near = {c[:2] for c in self.reach(wires)}
-        seen = set()
+        seen, sides = set(), collections.Counter(e["event"] for e in p["events"])      # (a plate's sides, for two parties to leave it by)
         for what, cells in [(("exit", k), e["tiles"]) for k, e in enumerate(p["exits"])] + [(e["event"], [(e["x"], e["y"])]) for e in p["events"] if self.live(e["event"])]:
+            looks = self.pressed(what) if isinstance(what, int) else ()
             c = next((tuple(c) for c in cells if tuple(c) in near), None)
-            if c and what not in seen:
+            if c and looks:                                        # (a wheel, a gap to jump: with the action key, each its own)
+                todo = [tuple(c) for c in cells if tuple(c) in near]
+                out += [t for c in todo for t in ([f"a{c[0] + STEP[w][0]},{c[1] + STEP[w][1]} side={FROM[w]}" for w in looks] if len(looks) < 4
+                                                  else [f"a{c[0] + STEP[0][0]},{c[1] + STEP[0][1]}"]) if t not in out]
+                continue
+            ways = self.entered(what) if isinstance(what, int) else ()
+            if c and ways:                                         # (a pipe, a ladder: for who walks into it)
+                here = {n[:2] for n in self.reach(wires - {c})}
+                out += [t for t in (f"c{c[0]},{c[1]} side={FROM[w]}" for w in ways if (c[0] - STEP[w][0], c[1] - STEP[w][1]) in here or c in near) if t not in out]
+                continue
+            if c and (what not in seen or "switch" in out and sides[what] < 6):
                 seen.add(what)
-                looks = T.action_facings(self.program, (what & 0x3FFFFF) - 0x0A0000) if isinstance(what, int) else None
-                out.append(f"a{c[0] + STEP[looks[0]][0]},{c[1] + STEP[looks[0]][1]}" if looks else f"c{c[0]},{c[1]}")   # (a wheel: with the action key)
+                out.append(f"c{c[0]},{c[1]}")
         here = {n: self.object(n) for n in range(len(p["npcs"]))}
         out += [f"e{n}" for n, c in here.items() if c and near & set(self.beside(c)) and (everything or self.promising(p["npcs"][n]["event"]))]
         for n in range(FIRST_NPC - 2):                             # (characters of the story who aren't with the party)
@@ -779,8 +887,12 @@ class Ff6(Player):
             return self.switch()
         if target == "veldt":
             return self.veldt()
+        if target == "hunt":
+            return self.hunt()
         self.loose = "loose" in options
-        self.does, self.buys, self.loses = does(options), buys(options), "lose" in options
+        if "tame" in options:
+            self.tame()
+        self.does, self.buys, self.bets, self.loses = does(options), buys(options), bets(options), "lose" in options
         if self.mode() == WORLD:
             return self.world_go(target, options)
         side = next((o[5:] for o in options if o.startswith("side=")), None)
@@ -794,6 +906,12 @@ class Ff6(Player):
                     raise Failed("the party can't step off the cell and on again")
             if side is not None:
                 stand = set(self.beside(cell, sides, counter=False))
+                if not self.path(stand, wires) and self.path({cell}, wires) and self.walk({cell}, wires, target):
+                    for _ in range(40):                                    # (nothing leads in from there: it turns that way on the cell)
+                        self.frame(KEY[sides[0]])
+                        if self.busy():
+                            return
+                    raise Failed(f"nothing begins at {cell} for who looks {KEY[sides[0]]}")
                 if self.walk(stand, wires, target) and self.one(sides[0]):
                     return
                 raise Failed(f"no step onto {cell} from {side}")

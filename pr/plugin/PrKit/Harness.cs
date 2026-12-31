@@ -80,7 +80,8 @@ namespace PrKit
         static void Touch() => Interlocked.Exchange(ref lastActivity, Environment.TickCount64);
 
         // the press under way: its key (by pointer) and a second one held with it, first frame, release frame, quiet-until frame
-        static IntPtr pressKey = IntPtr.Zero, pressWith = IntPtr.Zero;
+        static IntPtr pressKey = IntPtr.Zero;
+        static IntPtr[] pressWith = Array.Empty<IntPtr>();
         static int pressFrom, pressUntil, quietUntil, waitUntil;
 
         // in a class of its own: the game's Key type loads on the first press, not with Harness, so code that only
@@ -96,6 +97,9 @@ namespace PrKit
                 ["shortcut"] = () => Key.Shortcut,
             };
         }
+
+        // the word a press takes for a key of the game's own (null: none)
+        internal static string KeyName(Key key) => KeyNames.All.Where(n => n.Value() == key).Select(n => n.Key).FirstOrDefault();
 
         public static void Register(string name, Func<string[], string> run, string help) =>
             Register(name, (args, tick) => tick == 0 ? run(args) ?? "" : "", help);
@@ -435,14 +439,13 @@ namespace PrKit
 
         static string StartPress(string[] parts, int frame)
         {
-            // "cancel+right": two keys at once
+            // "cancel+right": up to three keys at once
             var names = parts.Length < 2 ? new[] { "" } : parts[1].Split('+');
-            Func<Key> with = null;
-            if (!KeyNames.All.TryGetValue(names[0], out var key) || names.Length > 2 || (names.Length == 2 && !KeyNames.All.TryGetValue(names[1], out with)))
-                return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}, or two of them as KEY+KEY";
+            if (names.Length > 3 || names.Any(x => !KeyNames.All.ContainsKey(x)))
+                return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}, or up to three of them as KEY+KEY";
             int hold = parts.Length > 2 && int.TryParse(parts[2], out var hv) ? Math.Max(1, hv) : 3;
-            pressKey = key().Pointer;
-            pressWith = with?.Invoke().Pointer ?? IntPtr.Zero;
+            pressKey = KeyNames.All[names[0]]().Pointer;
+            pressWith = names.Skip(1).Select(x => KeyNames.All[x]().Pointer).ToArray();
             pressFrom = frame + 1;
             pressUntil = pressFrom + hold;
             quietUntil = pressUntil + 3;
@@ -1440,6 +1443,14 @@ namespace PrKit
             }
         }
 
+        // "turbo" at one sixtieth a frame for a while (a battle that stands: see HarnessFights), then back at its own pace
+        internal static bool EaseTurbo(bool ease)
+        {
+            if (turboK < 2) return false;
+            Time.captureDeltaTime = (ease ? 1 : turboK) / 60f;
+            return true;
+        }
+
         static string Turbo(string[] a)
         {
             if (a.Length == 0) return (turboK > 0 ? $"turbo on (k {turboK}: {turboK}/60 s a frame)" : "turbo off") + "; " + ClockText();
@@ -2222,7 +2233,7 @@ namespace PrKit
 
         // --- the injected presses ---------------------------------------------------------------------
 
-        static bool Is(Key key) => pressKey != IntPtr.Zero && key != null && (key.Pointer == pressKey || key.Pointer == pressWith);
+        static bool Is(Key key) => pressKey != IntPtr.Zero && key != null && (key.Pointer == pressKey || Array.IndexOf(pressWith, key.Pointer) >= 0);
 
         public static bool KeyDown_Prefix(Key key, ref bool __result)
         {

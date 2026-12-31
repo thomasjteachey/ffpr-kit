@@ -88,6 +88,7 @@ namespace PrKit.Ff6
             Hook(h, typeof(BattleUtility), "GetConditionDurationTime", null, nameof(Duration_Postfix));
             Hook(h, typeof(DoomConditionFunction), "Update", nameof(Doom_Prefix), null);
             Hook(h, typeof(Serial.FF6.Battle.AddConditionFunctionSerial), "CheckForceMissCondition", null, nameof(TryStatus_Postfix));
+            TicksHoldNoTurn.Patch(h, () => Active);
             var domain = AppDomain.CurrentDomain;
             lock (domain)
             {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using Last.Battle;
 using UnityEngine;
@@ -119,7 +120,7 @@ namespace PrKit.Ff6
         }
 
         // why time is held now, and the party's gauges and state
-        static string Why()
+        internal static string Why()
         {
             try
             {
@@ -132,7 +133,7 @@ namespace PrKit.Ff6
                 var atb = bm?.BattleProgress?.TryCast<BattleProgressATB>();
                 var g = atb?.gaugeStatusDictionary;
                 var ex = bm?.BattleActExection;
-                if (acting) parts.Add(BattleActionDiagnostics.Describe(ex));
+                parts.Add(BattleActionDiagnostics.Describe(ex));
                 var players = bm?.GetPlayerUnits();
                 if (players != null)
                 {
@@ -147,6 +148,10 @@ namespace PrKit.Ff6
                     }
                     parts.Add("party: " + string.Join("; ", who));
                 }
+                if (bm?.GetEnemyUnits() is { } foes)
+                    parts.Add("monsters: " + string.Join("; ", foes.Where(e => e != null).Select(e =>
+                        $"{e.MonsterMaster?.Id} {(g != null && g.ContainsKey(e) ? g[e].ToString("0") : "-")}{(ex != null && ex.IsStackAct(e) ? " act-queued" : "")}")));
+                parts.Add($"turns held by {TicksHoldNoTurn.Blockers()} (ticks passed over {TicksHoldNoTurn.Freed})");
                 var ui = Last.UI.BattleUIManager.Instance;
                 if (ui != null) parts.Add($"battle UI waiting {ui.IsWaiting()} forced {ui.IsForceWaiting()}");
                 return string.Join(" | ", parts);

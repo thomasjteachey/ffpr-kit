@@ -160,7 +160,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
     ap.add_argument("do", choices=("tape", "scout", "explore", "play", "compare", "mechanics"))
-    ap.add_argument("--to"), ap.add_argument("--at"), ap.add_argument("--bit"), ap.add_argument("--map", type=int), ap.add_argument("--then", nargs="*")
+    ap.add_argument("--to"), ap.add_argument("--at"), ap.add_argument("--bit"), ap.add_argument("--map", type=int), ap.add_argument("--then", nargs="*"), ap.add_argument("--avoid", nargs="*", default=())
     ap.add_argument("--minutes", type=float, default=10), ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--zip"), ap.add_argument("--dll"), ap.add_argument("--beside", nargs="*", default=()), ap.add_argument("--machine", default="laptop"), ap.add_argument("--from")
     ap.add_argument("--turbo", type=int, default=1), ap.add_argument("--dry", action="store_true"), ap.add_argument("--log", nargs="*")
@@ -212,7 +212,7 @@ def main(argv=None):
         until = lambda s: s.key[0] == a.map
     s = scout.Scout(d.make, a.jobs)
     try:
-        way, _ = s.explore(state, start, offered, until, a.minutes * 60)
+        way, _ = s.explore(state, start, offered, until, a.minutes * 60, a.avoid)
     finally:
         s.close()
     print("\n".join(["", *way]))

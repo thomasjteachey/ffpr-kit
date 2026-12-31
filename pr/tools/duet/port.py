@@ -11,7 +11,7 @@ import zipfile
 
 from audit import story
 
-from .route import buys
+from .route import bets, buys
 
 PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
 MESSAGE = re.compile(r"\[(?:script|person) message\] (\S+)")
@@ -55,6 +55,8 @@ def target(stop, rec, ids):
         return own
     if stop.target in ("ride", "deck", "land", "free", "wait", "veldt", "switch"):
         return stop.target
+    if stop.target == "hunt":                                       # (the fight that takes the party away is begun by `batch`)
+        return "wait"
     kind, cell = stop.target[0], stop.target.lstrip("caepfly")
     if stop.target.startswith("fly"):
         kind = "fly"
@@ -171,12 +173,22 @@ def translated(route, tapes, ids):
             stop.options += begins(rec, ids)
             stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in groups(step, rec))] * bool(groups(step, rec))
             stop.draws = draws(rec, ids) if rec else []
+            stop.hunts = stop.draws.pop().split(",")[0] if step.target == "hunt" and stop.draws else None
+            stop.bets = (ids.item(own[0]), own[1]) if (own := bets(step.options)) else None
             if "loose" in step.options and rec:
                 stop.before, missing = chance_fights(rec, ids)
                 bad += [f"{stop.id}: the port has no battle of {', '.join(m)}" for m in missing]
             mine.steps.append(stop)
         out.legs.append(mine)
     return out, bad
+
+
+def wager(item, fighter):
+    """The steps that bet an item at the Coliseum and send a fighter, in the game's own menu."""
+    at = lambda what: rf"until coliseum: window open; arena False; {what} 60 check coliseumstate"  # noqa: E731
+    return [at("ItemSelect"), "wait 45", f"coliseumfocus {item}", "wait 24", f"coliseumfocus {item}", "wait 12", "press action", "wait 24",
+            "press left 2", "press action", at(f"ChallengerSelect, wager {item}"), "wait 90", *["press down", "wait 12"] * fighter,
+            "until in battle 60 check state every 0.5 repeat press action"]
 
 
 def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=False):
@@ -190,6 +202,8 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
     skills = {f"fights case {s.id}": s.skills for leg in route.legs for s in leg.stops if getattr(s, "skills", None)}
     drawn = {f"fights case {s.id}": s.draws for leg in route.legs for s in leg.stops if getattr(s, "draws", None)}
     veldt = {f"fights case {s.id}": s.id for leg in route.legs for s in leg.stops if s.target == "veldt"}
+    hunts = {f"fights case {s.id}": s.hunts for leg in route.legs for s in leg.stops if getattr(s, "hunts", None)}
+    wagers = {s.id: s.bets for leg in route.legs for s in leg.stops if getattr(s, "bets", None)}
     before = {f"fights case {s.id}": s.before for leg in route.legs for s in leg.stops if getattr(s, "before", None)}
     for k, r in enumerate(doc["runs"][0]["requests"]):
         steps = []
@@ -206,6 +220,10 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
                 steps += ["veldtopen", f"fights feed {GAU}:{MEAT}", "fights random on"]     # (the port's party has met few of its fights)
             if s in drawn:
                 steps.append("fights next " + " ".join(drawn[s]))
+            if s in hunts:
+                steps.append(f"encount {hunts[s]}")
+            if s.startswith("snesev play ") and (own := wagers.get(s.split()[2])):
+                steps += wager(*own)
             for party in before.get(s, ()):
                 steps += [f"encount {party}", "until in battle 60 check state every 0.5", "sleep 5", "endfight",
                           r"until scene field.*field state Player 60 check state every 0.5 repeat press action"]

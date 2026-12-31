@@ -151,7 +151,9 @@ def happened(ids, stop, snes, pr, loose=False):
                     not (notice(line) and any(map(notice, other))):
                 add(f"{who}: {' '.join(line)[:140]}", grave=line not in (taunts if mine is said else chance))
     lists = [ids.options(line[1]) for line, x in zip(snes["log"], snes["log"][1:]) if line[0] == "text" and x[0] == "choice"]
-    for mine, theirs in zip(lists, [[ids.pr_said(k) for k in x.split()[1].split("/")] for x in pr["lines"] if x.startswith("asked ")]):
+    # (a menu without names of its own is the remaster's plain "Yes / No")
+    plain = [["yes"], ["no"]]
+    for mine, theirs in zip(lists, [plain if x.startswith("asked  ") else [ids.pr_said(k) for k in x.split()[1].split("/")] for x in pr["lines"] if x.startswith("asked ")]):
         if sorted(mine) != sorted(theirs):
             add("other answers to choose from", *(" / ".join(" ".join(o) for o in w) for w in (mine, theirs)))
     for mine, theirs in zip_longest([x[2] for x in snes["log"] if x[0] == "shop"],

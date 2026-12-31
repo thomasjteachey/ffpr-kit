@@ -12,8 +12,10 @@
     switch                                  the next of the parties a scene split the characters into
     free                                    only wait until the party is the player's again
     veldt                                   fights on the Veldt until one brings Gau (FF VI), who gets dried meat
+    hunt                                    fights where the party stands until one takes it somewhere else (FF VI's Zone Eater)
     wait                                    do nothing until something begins by itself (a scene on a clock), and watch it
     wait idle=110                           do nothing for so many seconds of the game's clock (somebody's health runs down)
+    c13,13 tame                             ... with the room's people gone (a hack's own broken script stops the SNES game at a touch)
     c13,13 over                             ... over a floor whose tiles come and go
     e5 party=0,4,5,6                        the party a party menu is to make (groups divided by /)
     e2 loose                                enemies walk into the party on the way: the port fights the same ones
@@ -30,8 +32,8 @@ There is nothing to expect in it: what the SNES game does is what the port must 
 import hashlib
 import re
 
-TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|deck$|land$|free$|wait$|veldt$|switch$")
-OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|idle=\d+|loose|lose|over|with)$")
+TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|deck$|land$|free$|wait$|veldt$|hunt$|switch$")
+OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|bet=\d+(:\d)?|idle=\d+|loose|lose|over|tame|with)$")
 
 
 def does(options):
@@ -43,6 +45,12 @@ def buys(options):
     """[(item, how many)] a stop buys."""
     words = next((o[4:] for o in options if o.startswith("buy=")), "")
     return [(int(i), int(n or 1)) for i, _, n in (x.partition("x") for x in words.split(",") if x)]
+
+
+def bets(options):
+    """(item, which of the party fights: 0 the first) a stop bets at the Coliseum, or None."""
+    words = next((o[4:] for o in options if o.startswith("bet=")), "").split(":")
+    return (int(words[0]), int(words[1]) if words[1:] else 0) if words[0] else None
 
 
 class Stop:

@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from duet import compare, ff6_growth, ff6_hits, ff6_ids, page, port, snes  # noqa: E402
-from duet.route import Route  # noqa: E402
+from duet.route import Route, bets  # noqa: E402
 
 ROUTE = """# how it starts
 leg one The first
@@ -34,6 +34,13 @@ class Routes(unittest.TestCase):
         for text in ("c1,2", "leg a A\nx1,2", "leg a A\nc1,2 upwards", "leg a A\nleg a B", "leg a A\nc1,2 skip=port"):
             with self.assertRaises(ValueError, msg=text):
                 Route(text)
+
+    def test_a_bet_a_hunt_and_a_room_without_its_people(self):
+        stops = Route("leg a A\ne9 bet=41:2 secs=300 answer 0\nhunt\nc6,20 side=below tame\ne1").legs[0].stops
+        self.assertEqual([bets(s.options) for s in stops], [(41, 2), None, None, None])
+        self.assertEqual([s.target for s in stops[1:3]], ["hunt", "c6,20"])
+        self.assertIn("tame", stops[2].options)
+        self.assertEqual(bets(["bet=7"]), (7, 0))
 
     def test_a_tape_is_stale_from_the_change_on(self):
         a, b = Route(ROUTE).keys(b"rom", "1"), Route(ROUTE.replace("c5,6", "c5,7")).keys(b"rom", "1")
@@ -253,6 +260,15 @@ class Compare(unittest.TestCase):
         self.assertEqual(what(pr), [])
         self.assertEqual(what({**pr, "lines": ["asked A/C 0"]}), ["other answers to choose from"])
 
+    def test_the_remasters_plain_yes_or_no(self):
+        class Here(Ids):
+            def options(self, line):
+                return [["yes"], ["no"]] if line == "5" else [["fight"], ["flee"]]
+        pr = {"how": "done", "lines": ["asked  0"], "errors": [], "after": {"map": 1, "cell": [1, 1]}}
+        what = lambda line: [d.what for d in compare.happened(Here(), "x.1", {"at": [1, 1, 1], "log": [["text", line], ["choice", 2, 0]]}, pr) if "answers" in d.what]  # noqa: E731
+        self.assertEqual(what("5"), [])
+        self.assertEqual(what("6"), ["other answers to choose from"])
+
     def test_a_wait_ends_where_the_scene_leads(self):
         class Here:
             everywhere = staticmethod(lambda step, m, x, y: {40: (x, y + 1)})
@@ -414,6 +430,34 @@ class Batch(unittest.TestCase):
         route, bad = port.translated(Route("leg a A\nc3,4"), {"a": {"stops": {"a.1": rec}}}, Here())
         steps = [s for r in port.batch("x", route, "ff6", "m", None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
         self.assertEqual(steps[steps.index("fights case a.1") + 1], "fights next 40,90 41")
+
+    def test_a_hunt_is_the_one_fight_that_led_somewhere(self):
+        class Here(Ids):
+            def door(self, *a, **k):
+                return None
+
+            def parties(self):
+                return {40: [1, 2], 41: [3]}
+
+            def pr_monsters(self, rows):
+                return sorted(rows)
+
+            def everywhere(self, *a, **k):
+                return {}
+
+            def item(self, i):
+                return 100 + i
+        rec = {"from": [1, 1, 1], "at": [7, 1, 1], "log": [["battle", 9, [1, 2]], ["battle over"], ["battle", 9, [3]]]}
+        play = lambda line: [s for r in port.batch("x", port.translated(Route("leg a A\n" + line), {"a": {"stops": {"a.1": rec}}}, Here())[0], "ff6", "m",  # noqa: E731
+                                                   None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
+        steps = play("hunt")
+        self.assertLess(steps.index("encount 41"), next(k for k, s in enumerate(steps) if s.startswith("snesev play a.1 wait")))
+        self.assertNotIn("encount 40", steps)
+        steps = play("free bet=5:1")
+        at = next(k for k, s in enumerate(steps) if s.startswith("snesev play a.1 "))
+        self.assertIn("ItemSelect", steps[at + 1])
+        self.assertIn("coliseumfocus 105", steps)
+        self.assertEqual(steps.count("press down"), 1)
 
     def test_the_port_fights_what_walked_into_the_party(self):
         class Here(Ids):

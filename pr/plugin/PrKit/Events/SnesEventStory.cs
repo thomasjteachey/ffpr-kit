@@ -234,7 +234,7 @@ namespace PrKit.Events
             return true;
         }
 
-        static readonly string[] DeckKeys = { "cancel", "select", "shortcut", "menu", "pageup", "pagedown" };
+        static readonly string[] DeckKeys = { "shortcut", "menu", "select", "pageup", "pagedown", "cancel" };   // (cancel lands the ship)
         static readonly string[] SwitchKeys = { "shortcut", "select", "pageup", "pagedown" };
         static string walkers;
         static string Walkers() => string.Join(",", PartyState.Members().Select(c => c.characterStatusId));
@@ -537,7 +537,13 @@ namespace PrKit.Events
                     {
                         // from the air down to the airship's deck: whichever key the game has for it
                         if (MapScripts.MapId != before.Map) { Go(Phase.Run); return; }
-                        if (frames % 90 == 1) { tried.Add(DeckKeys[tries % DeckKeys.Length]); Harness.HoldKey(DeckKeys[tries++ % DeckKeys.Length], 3); }
+                        if (busy == null && frames % 90 == 1)
+                        {
+                            string key = tries % 2 == 0 && FieldMaps.Current is { } map && Harness.KeyName(map.keyTransitionInboard) is { } own ? own : DeckKeys[tries / 2 % DeckKeys.Length];
+                            tries++;
+                            tried.Add(key);
+                            Harness.HoldKey(key, 3);
+                        }
                         if (waited > 20f) Fail($"no key leads to the deck ({string.Join(", ", tried)})");
                         return;
                     }
@@ -566,8 +572,9 @@ namespace PrKit.Events
                             return;
                         }
                     }
-                    if (frames % 60 == 1 && tries++ < 3) { Harness.HoldKey(target == "land" && Riding == Chocobo ? "cancel" : "action", 3); return; }
+                    if (frames % 60 == 1 && tries++ < 3) { Harness.HoldKey(target == "land" && (Riding == Chocobo || Above) ? "cancel" : "action", 3); return; }
                     if (tries <= 3) return;
+                    if (target == "land" && Above && Elsewhere()) return;
                     if (target is "land" or "climb") { Fail($"the vehicle didn't {target} here"); return; }
                     if (Next(Field, Find(Field))) { Go(Phase.Turn); return; }
                     // (the person found nearest walks about and has left: after them)
@@ -722,6 +729,7 @@ namespace PrKit.Events
             if (target is "land" or "climb" or "deck")
             {
                 if (ridingThen == 0) { Fail("on foot already"); return; }
+                if (site is { } s && SnesEventRunner.PlayerCell() is { } p && Math.Abs(s.X - p.X) + Math.Abs(s.Y - p.Y) > 3) site = null;
                 tries = 0;
                 Go(Phase.Act);
                 return;
@@ -729,8 +737,9 @@ namespace PrKit.Events
             if (target.StartsWith("fly"))
             {
                 if (ridingThen == 0) { Fail("the party rides nothing"); return; }
-                step = 8; blocked = 0; heldAt = null;
-                Go(Phase.Fly);
+                site = cell;
+                sites.Clear();
+                Fly();
                 return;
             }
             if (ridingThen != 0) lines.Add($"aboard {ridingThen}");
@@ -780,35 +789,87 @@ namespace PrKit.Events
         static int step, blocked, heldFor;
         static (int X, int Y)? heldAt;
         static float perCell = 4f;     // frames a cell takes, measured from the holds before
+        // the airship's view from behind: which way the ship has turned (radians, measured from where a key took it), the key held
+        static readonly string[] Headings = { "right", "down", "left", "up" };
+        static float turned;
+        static readonly List<string> track = new List<string>();
+        static int pressed, beside;
+        static bool Above => Field?.IsBirdView == true;
+
+        // (a ship doesn't set down on every cell, and the two games' maps differ by a cell here and there: the ones around it, nearest
+        // first)
+        static (int X, int Y)? site;
+        static readonly HashSet<(int X, int Y)> sites = new HashSet<(int, int)>();
+
+        static bool Elsewhere()
+        {
+            if (SnesEventRunner.PlayerCell() is not { } here) return false;
+            site ??= here;
+            sites.Add(here);
+            var near = Enumerable.Range(-3, 7).SelectMany(x => Enumerable.Range(-3, 7).Select(y => (X: site.Value.X + x, Y: site.Value.Y + y)))
+                .Where(c => !sites.Contains(c)).OrderBy(c => Math.Abs(c.X - site.Value.X) + Math.Abs(c.Y - site.Value.Y)).ToList();
+            if (near.Count == 0 || sites.Count > 30) return false;
+            cell = near[0];
+            sites.Add(near[0]);
+            Fly();
+            return true;
+        }
+
+        static void Fly()
+        {
+            step = 8; blocked = beside = 0; heldAt = null; turned = 0f; track.Clear();
+            Go(Phase.Fly);
+        }
 
         static void Steer(float waited)
         {
-            if (waited > limit) { Fail($"never there: {SnesEventRunner.PlayerCell()}"); return; }
+            if (waited > limit) { Harness.EaseTurbo(false); Fail($"never there: {SnesEventRunner.PlayerCell()}{(track.Count > 0 ? "; flown " + string.Join(" | ", track.TakeLast(12)) : "")}"); return; }
             if (frames < step) return;
             var p = SnesEventRunner.PlayerCell();
             if (p == null) return;
+            if (Above) Harness.EaseTurbo(Math.Abs(cell.Value.X - p.Value.X) + Math.Abs(cell.Value.Y - p.Value.Y) <= 4);   // (at turbo a frame is more than a cell's flight)
             if (p == cell)
             {
                 if (quiet++ < 10) return;
+                Harness.EaseTurbo(false);
                 lines.Add($"flown to {p.Value.X},{p.Value.Y}");
-                Go(Phase.Run);
+                tries = 0;
+                Go(target == "land" ? Phase.Act : Phase.Run);
                 return;
             }
+            // (a ship too fast to stop on a cell: beside it does, as whoever flies it lands there and walks)
+            int off = Math.Abs(cell.Value.X - p.Value.X) + Math.Abs(cell.Value.Y - p.Value.Y);
+            if (Above && off == 1 && ++beside > 6) { cell = p; lines.Add($"beside it: {p.Value.X},{p.Value.Y}"); return; }
             quiet = 0;
             if (heldAt is { } then)
             {
                 int went = Math.Abs(p.Value.X - then.X) + Math.Abs(p.Value.Y - then.Y);
                 if (went == 0) { if (++blocked > 8) { Fail($"blocked at {p.Value.X},{p.Value.Y}"); return; } }
-                else { blocked = 0; if (heldFor >= 8) perCell = Mathf.Clamp(heldFor / (float)went, 0.5f, 30f); }
+                else
+                {
+                    blocked = 0;
+                    if (heldFor >= 8) perCell = Mathf.Clamp(heldFor / (float)went, 0.5f, 30f);
+                    if (Above) turned = Mathf.Atan2(p.Value.Y - then.Y, p.Value.X - then.X) - pressed * Mathf.PI / 2f;
+                }
             }
             int dx = cell.Value.X - p.Value.X, dy = cell.Value.Y - p.Value.Y;
             // (the other axis when this one is blocked, for a ship along a coast)
             bool across = dx != 0 && (blocked % 4 < 2 || dy == 0);
             int left = Math.Abs(across ? dx : dy);
-            heldFor = left <= 2 ? 2 : Mathf.Clamp(Mathf.RoundToInt((left - 1) * perCell * 0.9f), 2, 240);
+            if (Above)
+            {
+                // (seen from above and behind, a direction key turns the ship; with L and R held it moves that way, as the ship faces)
+                float want = Mathf.Atan2(dy, dx) - turned;
+                pressed = Mathf.RoundToInt(want / (Mathf.PI / 2f)) + (blocked % 4 == 3 ? 1 : 0) & 3;
+                float skew = want - pressed * Mathf.PI / 2f;
+                left = Math.Max(1, Mathf.RoundToInt(Mathf.Sqrt(dx * dx + dy * dy) * Mathf.Cos(skew)));
+            }
+            heldFor = left <= 2 ? Above ? 1 : 2 : Mathf.Clamp(Mathf.RoundToInt((left - 1) * perCell * 0.9f), 2, 240);
+            if (Above) heldFor += blocked;   // (a press this short may not move it a whole cell)
             heldAt = p;
-            Harness.HoldKey(across ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up", heldFor);
+            Harness.HoldKey(Above ? "switchleft+switchright+" + Headings[pressed] : across ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up", heldFor);
             step = frames + heldFor + 12;
+            if (Above) track.Add($"{p.Value.X},{p.Value.Y} {Headings[pressed]} {heldFor} ({turned * Mathf.Rad2Deg:0})");
         }
     }
 }

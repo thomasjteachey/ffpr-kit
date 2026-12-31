@@ -7,6 +7,7 @@
   "062": ["ScenarioFlag2", 224, "CC/1447 and PR sc_e_0980: the same tile, the one flag it sets"],
   "065": ["ScenarioFlag2", 229, "CC/1598 and PR sc_e_0985: the same tile, the one flag it sets"],
   "066": ["ScenarioFlag2", 228, "CC/15B2 and PR sc_e_0984: the same tile, the one flag it sets"],
+  "06F": ["ScenarioFlag1", 199, "CA/A3B8 and PR sc_e_0409_2: the end of the scene, the one flag it sets (203 is 070's, the end of the story)"],
   "072": ["ScenarioFlag2", 239, "CC/16D6 and PR sc_e_0996_1: the same tile, the one flag it sets"],
   "073": ["ScenarioFlag2", 240, "CC/1716 and PR sc_e_0997_1: the same tile, the one flag it sets"],
   "07F": ["ScenarioFlag2", 219, "CC/1480 and PR sc_e_0973: the same tile, the one flag it sets"],
