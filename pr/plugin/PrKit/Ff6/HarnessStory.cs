@@ -350,7 +350,7 @@ namespace PrKit.Ff6
             catch (Exception) { }
             // (the remaster lists some choices the other way round)
             if (Array.FindIndex(choices, keys.Contains) is >= 0 and int own) pick = own;
-            SnesEventStory.Note($"asked {string.Join("/", choices)} {pick}");
+            Events.SnesEventStory.Note($"asked {string.Join("/", choices)} {pick}");
             Last.Interpreter.DataStorage.Instance?.SetMessageSelection(pick);
             answered.Add(string.Join("/", choices) + $" -> {pick}");
             Kit.Info($"[harness] menu answered {pick} (script {MapScripts.Current})");
