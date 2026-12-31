@@ -132,6 +132,8 @@ namespace PrKit.Events
             if (FieldMaps.Active is not { } f || FieldMaps.MainGameState != Last.Management.SubSceneManagerMainGame.State.Player) return;
             if (s.Map >= 0 && f.MapId != s.Map) return;
             if (SnesEventRunner.Busy) return;
+            // (the minimap and the menu's hint aren't the map's camera's: they came up with the game's own fade)
+            if (blackMask.Armed && reservedFrames == 0 && !SnesEventPrHost.ScreenBlack) SnesEventPrHost.Blacken();
             // the title's New Game reserves the PR's own opening for the map it starts on; on the port's start map
             // nothing runs it, and it holds the interpreter (every script after it waits): once the field has stood
             // still a moment, it goes

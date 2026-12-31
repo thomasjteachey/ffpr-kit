@@ -258,6 +258,11 @@ namespace PrKit.Events
         {
             vm.OnBlack();
             curtain.Lower();
+            Blacken();
+        }
+
+        internal static void Blacken()
+        {
             try { Il2CppSystem.Fade.FadeManager.Instance?.FadeOut(0, new Color(0, 0, 0, 1)); }
             catch (Exception e) { Hooks.WarnOnce("snesev-curtain", e); }
         }
