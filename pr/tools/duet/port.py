@@ -63,6 +63,8 @@ def target(stop, rec, ids):
         if cell is None:
             raise Unplaced(f"{stop.id}: the tape doesn't say where person {stop.target} stood")
     where = rec["from"][0], *map(int, cell.split(","))
+    if kind == "a" and (step := ids.faced(*where)):
+        return f"c{step[1]},{step[2]}"
     at = ids.place(*where) if kind != "c" else ids.door(*where, near=rec["from"][1:], to=rec["at"][0]) or ids.step(*where)
     if at is None:
         raise Unplaced(f"{stop.id}: no room of the remaster for {stop.target} on SNES map {rec['from'][0]}")
@@ -75,7 +77,7 @@ def elsewhere(stop, rec, ids, where):
         leads = ids.everywhere(False, *rec["at"]) if rec["at"][0] != rec["from"][0] else {}
         return [f"in={m}:{x},{y}" for m, (x, y) in sorted(leads.items())]
     kind = where[0]
-    if stop.option("port") or kind not in "can" or "," not in where:
+    if stop.option("port") or kind not in "can" or "," not in where or kind == "c" and stop.target[0] == "a":
         return []
     cells = ids.everywhere(kind == "c", rec["from"][0], *map(int, (person(rec, stop, ids) if kind == "n" else stop.target[1:]).split(",")), near=rec["from"][1:], to=rec["at"][0])
     return [f"in={m}:{x},{y}" for m, (x, y) in sorted(cells.items()) if f"{kind}{x},{y}" != where]
@@ -131,7 +133,7 @@ def translated(route, tapes, ids):
             if isinstance(step, str):
                 mine.steps.append(step)
                 continue
-            if step.skip == "port":
+            if step.skip == "port" or "with" in step.options:
                 continue
             rec = tapes[leg.id]["stops"].get(step.id)
             if rec is None and step.skip != "snes":
@@ -141,7 +143,7 @@ def translated(route, tapes, ids):
             except Unplaced as e:
                 bad.append(str(e))
                 continue
-            stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs=")) or o == "loose"] + elsewhere(step, rec, ids, where), step.answers or picks(rec), None, step.number)
+            stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs=", "idle=")) or o == "loose"] + elsewhere(step, rec, ids, where), step.answers or picks(rec), None, step.number)
             # (what the SNES party ended a monster with that waits for it: `fights skill`)
             stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
             if step.does:

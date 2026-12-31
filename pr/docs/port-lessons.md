@@ -60,6 +60,7 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 | A dying man's last words | A pause before a new row was taken for sung text | Built in: only timed rows are |
 | A soldier's shout in a scene the mod moved to another map | The number counted as "given to another scene" | Built in for the mod that had it: only when the words changed too |
 | "Food! Chop chop!" | The mod's event shows another number's line at that spot; the old number is left over in the ROM | Built in: `rom_dialog.other_lines` reads both games' events. A mod with its own text step has to call it |
+| "Hold it right there!", a gravestone, "Two years later..." | Short centered lines stayed the remaster's, taken for its own signs and names | Built in: `dialog_place.captions` gives one the mod's words when the mod changed them and the same command still says it |
 | One person says the other's half | One box for a dialogue of two speakers | Built in: the box keeps its speaker's part, the other gets a box |
 | A scene ends with a sentence that belongs elsewhere, or says its last line twice | The remaster gives each speaker a line, the SNES has them in one dialogue: a short answer ("Where's she?", "What!?") found no pair or a weak guess, and its half of the dialogue became an extra box | Data: 35 lines placed. The dialogue check names the likeliest line for each "unsaid" dialogue. Built in: `dialog_lint.passed_over` finds a line beside a turn nobody says; its test keeps the shared map clean |
 | "Biff!" "...biff?" loses its echo | The same words twice running counted as a repeat | Built in |
@@ -95,7 +96,23 @@ Look here before "fixing" one of these.
 - A fight can be a scene without a battle, and a place can be silent that has music on the SNES.
 - Who joins by chance, and which of several fights is drawn, differs from run to run in both games.
 
+- A flag may count what the SNES only notes (how often somebody was refused), so one is set where the other isn't.
+- A treasure of money says "Obtained", one of an item "Received"; lines a mod left alone keep the remaster's own translation.
+
 ## Mistakes in the testing itself
+
+- **A hook that is installed and never runs**: the game's class has a helper of the same name for managed arrays beside its own
+  method, and the first was hooked. `Patch` by name now takes the game's own. A new hook is proven by a line of its own in the log.
+- **"The spear is missing"**: somebody who only lent a hand earlier has a row with gear, which no bag ever held. Who hasn't
+  joined yet isn't counted (`ff6_ids.strangers`).
+- **A flag "differs" for good**: the table tied the SNES bit to another flag of the same scene (a song sung wrong), found by
+  votes. Ties confirmed by hand go in `snes_event_overrides.json`, which the comparison reads too, and a tie that held in half of
+  its scenes or fewer no longer counts beside a better one.
+- **"Nothing answers the action key"** at a crate: the SNES event asks which way the party looks, the remaster has a plain step
+  there. `ff6_ids.faced` finds these.
+- **The wrong person**: an idle figure stood nearer than the one who talks. Those who answer something go first.
+- **"The boss never says it"**: a monster draws its taunts by lot, in both games.
+- **One scene for the port, five stops for the SNES** (the opera's dance): `with` on the later stops plays them as one.
 
 - **A boss never falls** in the SNES half: it heals more than the party's hits take. The tool now wears it down further with time.
   The port's half does the same (`fights wear on`): the ghost train took four minutes to chip down before.

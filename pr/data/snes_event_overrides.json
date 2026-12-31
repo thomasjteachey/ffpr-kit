@@ -3,6 +3,7 @@
  "flags": {
   "01E": ["ScenarioFlag1", 64, "CA/89D3 and PR sc_e_0086_1: the end of the scene, the one flag it sets"],
   "044": ["ScenarioFlag1", 135, "CA/8EC2 and PR sc_e_0248_2: the end of the scene, the one flag it sets"],
+  "05C": ["ScenarioFlag1", 177, "CB/1B4E and PR sc_e_0344_5: the rush to the stage begins, the one flag it sets (160 is a song sung wrong)"],
   "062": ["ScenarioFlag2", 224, "CC/1447 and PR sc_e_0980: the same tile, the one flag it sets"],
   "065": ["ScenarioFlag2", 229, "CC/1598 and PR sc_e_0985: the same tile, the one flag it sets"],
   "066": ["ScenarioFlag2", 228, "CC/15B2 and PR sc_e_0984: the same tile, the one flag it sets"],

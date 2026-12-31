@@ -73,6 +73,19 @@ def placed(pre, dmap, cha=None, unsaid=()):
     return p
 
 
+class Captions(unittest.TestCase):
+    def test_a_short_centered_line_takes_the_mods_words(self):
+        pre = {"E1_00_001_a_01": "<CT>Hold it right there!", "E1_00_001_a_02": "<CT>Z", "E1_00_001_a_03": "<CT>10 soldiers",
+               "E1_00_001_a_04": "<CT>Two years later...", "E1_00_001_a_05": "<CT>Dad!!!"}
+        p = placed(pre, {k: [7 + n, 0, 0, 1.0, "jp"] for n, k in enumerate(pre)})
+        p.touch, p.mode = {}, {k: DP.mode_of(v) for k, v in pre.items()}
+        was = {7: "WAIT!", 8: "y", 9: "10 soldiers", 10: "Two years later_", 11: "Dad!"}
+        caps = {7: "Just a damn minute!", 8: "v", 9: "10", 10: "Two  years later_", 11: "<A4>: Here we go!"}
+        self.assertEqual(p.captions(caps, was, set(caps), collections.Counter()),
+                         {"E1_00_001_a_01": ["Just a damn minute!"], "E1_00_001_a_03": ["10"]})
+        self.assertEqual(p.captions(caps, was, set(), collections.Counter()), {})       # (another scene says it now)
+
+
 class Boxes(unittest.TestCase):
     def shown(self, p, caps, **how):
         lines = p.lines(caps, collections.Counter())

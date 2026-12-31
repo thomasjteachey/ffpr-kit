@@ -58,7 +58,11 @@ class Ids:
     def facts(self, state):
         return state
 
-    pr_facts = facts
+    def strangers(self, state):
+        return ()
+
+    def pr_facts(self, state, strangers=()):
+        return self.facts(state)
 
     def same_place(self, snes_at, pr_map, cell):
         return snes_at[0] == pr_map, (cell[0] - snes_at[1], cell[1] - snes_at[2])
@@ -85,6 +89,15 @@ class Ids:
 
     def by_monster(self, key):
         return key.startswith("grr")
+
+    def drawn(self):
+        return [["oh", "maria"]]
+
+    def untouched(self, n):
+        return str(n).startswith("old")
+
+    def remasters(self, key):
+        return key.startswith("new")
 
     def name(self, what):
         return what
@@ -116,6 +129,15 @@ class Compare(unittest.TestCase):
         self.assertEqual(self.run_it(snes_side, [seen([1, 1, 1], state(g)) for g in (100, 250, 350)]), [[], ["gil"], []])
         self.assertEqual(self.run_it(snes_side, [seen([1, 1, 1], state(g)) for g in (100, 250, 360)]), [[], ["gil"], ["gil"]])
 
+    def test_stops_the_port_played_in_one_go(self):
+        route = Route("leg a A\nc1,1\ne1 with\ne2 with\nc1,2")
+        s = lambda gil: {"gil": gil, "map": 1, "cell": [1, 1]}  # noqa: E731
+        said = lambda word, n: stop([n, 1, 1], s(n), [("text", word)])  # noqa: E731
+        tape = {"a": {"start": s(0), "stops": {f"a.{k}": said(w, k) for k, w in enumerate(("one more", "two more", "three more", "four more"), 1)}}}
+        rows = compare.run(Ids(), route, tape, {"a.1": {**seen([3, 1, 1], s(3), messages=["one more", "two more", "three more"]), "before": {**s(0), "map": 1}}, "a.4": seen([4, 1, 1], s(4), messages=["four more"])})
+        self.assertEqual([(r[0].id, [str(d) for d in r[3] if d.grave and "map" not in d.what]) for r in rows], [("a.1", []), ("a.4", [])])
+        self.assertEqual(route.legs[0].text, "c1,1\ne1\ne2\nc1,2")             # (the SNES plays the same: its tape stays)
+
     def test_on_the_way(self):
         s = {"map": 1, "cell": [1, 1]}
         mine = [stop([1, 1, 1], s, [("text", "stay a while"), ("battle", 257, 7), ("song", 3)])]
@@ -132,6 +154,18 @@ class Compare(unittest.TestCase):
         self.assertIn("never says", self.run_it([stop([1, 1, 1], s, [("speech", "monster", "i m hungry")])], [seen([1, 1, 1], s)])[0][0])
         # what only the port's monster got round to saying is told, not counted
         self.assertEqual(self.run_it([stop([1, 1, 1], s)], [seen([1, 1, 1], s, messages=["grr come on"])]), [[]])
+
+    def test_what_a_monster_says_is_drawn_by_lot(self):
+        s = {"gil": 1, "map": 1, "cell": [1, 1]}
+        snes_side = [stop([1, 1, 1], s, [("speech", "monster", "i am your father")])]
+        self.assertEqual(self.run_it(snes_side, [seen([1, 1, 1], s, messages=["grr to be or not to be"])]), [[]])
+
+    def test_a_line_the_mod_left_alone(self):
+        s = {"gil": 1, "map": 1, "cell": [1, 1]}
+        snes_side = [stop([1, 1, 1], s, [("text", "old that s him then")])]
+        self.assertEqual(self.run_it(snes_side, [seen([1, 1, 1], s, messages=["new what on earth"])]), [[]])
+        self.assertIn("never says", self.run_it(snes_side, [seen([1, 1, 1], s)])[0][0])
+        self.assertEqual(len(self.run_it(snes_side, [seen([1, 1, 1], s, messages=["the mod says it wrong"])])[0]), 2)
 
     def test_monsters_called_in(self):
         s = {"map": 1, "cell": [1, 1]}
@@ -375,6 +409,23 @@ class Steps(unittest.TestCase):
             self.assertEqual(ids.step(1, 20, 23), ("Room", 20, 23))     # (that one is another event's)
             self.assertEqual(ids.step(1, 9, 10), ("Room", 9, 10))       # (two: no telling)
             self.assertEqual(ids.step(1, 6, 14), ("Room", 6, 14))       # (no event there)
+        finally:
+            ff6_ids.SM.event_tiles = tiles
+
+
+    def test_a_crate_to_jump_on(self):
+        ids = ff6_ids.Ids.__new__(ff6_ids.Ids)
+        ids.rom = bytes.fromhex("C1F001B201B35E00" "C1B001B481B35E00")
+        ids.place = lambda m, x, y, room=None: ("Room", x, y)
+        ids.stepped_on = lambda room: [((43, 38), 402), ((9, 9), 6)]
+        tiles = ff6_ids.SM.event_tiles
+        ff6_ids.SM.event_tiles = lambda rom, m: [{"x": 43, "y": 38, "event": 0}, {"x": 9, "y": 9, "event": 8}]
+        try:
+            self.assertEqual(ids.faced(1, 43, 39), ("Room", 43, 38))
+            ids.stepped_on = lambda room: [((43, 39), 402), ((9, 9), 6)]
+            self.assertEqual(ids.faced(1, 43, 39), ("Room", 43, 39))
+            self.assertIsNone(ids.faced(1, 44, 38))         # (it asks for another way to look)
+            self.assertIsNone(ids.faced(1, 9, 8))           # (that one wants the key itself)
         finally:
             ff6_ids.SM.event_tiles = tiles
 

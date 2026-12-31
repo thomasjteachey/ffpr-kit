@@ -447,6 +447,28 @@ class Placement:
                 self.speakers[t] = self.speakers.get(k, set())
         return lines
 
+    def captions(self, caps, was, kept, st):
+        """{PR key: [page]}: short centered lines ("Later that day...", a gravestone). mode_of leaves them the PR's,
+        since most are the PR's own signs and names; here one takes the mod's words when nothing is in doubt: the very
+        command vanilla says it with still says it (kept: rom_dialog.other_lines), the mod changed its words, it is
+        one turn in both, and nobody speaks it. A single letter (a cipher's, a puzzle's) stays."""
+        def words(t):
+            return re.findall(r"[a-z0-9]+", re.sub(r"<[^>]*>", " ", t).lower())
+        lines = {}
+        for k, (d, _, _, score, _) in self.dmap.items():
+            pr = self.pre.get(k, "")
+            if "<CT>" not in pr or self.mode.get(k) or not score or k in self.option or k in self.touch or d not in kept or \
+                    "(ITEM_N)" in pr or "(NUM)" in pr or "\u266a" in pr:
+                continue
+            now, old = turns(caps.get(d, "")), turns(was.get(d, ""))
+            if len(now) != 1 or len(old) != 1 or words(now[0]) == words(old[0]) or turn_speaker(now[0]):
+                continue
+            page = convert(now[0], "lines", self.centered_widths.get(k, 34))
+            if page and (re.search(r"[a-z]{2}", page) or page.isdigit()):
+                lines[k] = [page]
+                st["short centered lines"] += 1
+        return lines
+
     def boxes(self, caps, lines, reused=(), keep=(), heard=None):
         """What the remaster's boxes don't show of the mod's scenes, after lines() (whose answer is completed here).
         A dialogue's turns that no line says, in order:

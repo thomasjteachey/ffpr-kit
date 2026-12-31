@@ -8,7 +8,7 @@ The duet's file may hold "accepted": [{"stop": "narshe.2" or "*", "what": regex,
 known and fine. It stays in the report, with its reason, and isn't counted."""
 import re
 from collections import Counter
-from itertools import zip_longest
+from itertools import takewhile, zip_longest
 
 TAKEN = {"got", "took", "found", "received", "obtained"}      # the word of a notice of something taken: each game has its own
 SHORT = 10                                                   # ... and it is no more than so many words
@@ -49,7 +49,7 @@ def away(ids, k, snes):
 
 def state(ids, snes, pr):
     """{what: (SNES, port)} of what differs between two states."""
-    a, b = ids.facts(snes), ids.pr_facts(pr)
+    a, b = ids.facts(snes), ids.pr_facts(pr, ids.strangers(snes))
     here = {k.rsplit(" ", 1)[0] for k in a if k.startswith("character") and k.endswith(" level")}
     out = {}
     for k in sorted({*a, *b}):
@@ -128,12 +128,24 @@ def happened(ids, stop, snes, pr, loose=False):
     chance = [line for k, line in zip(pr.get("messages") or [], heard) if ids.by_monster(k)]
     # (a chest's window isn't a script's: the chest tells. The story sets some without a word)
     found = [["received"]] if any(x.startswith("chest +") for x in pr["lines"]) else []
+    unsaid = lambda line, other: line and " " + " ".join(line) + " " not in " " + " ".join(w for x in other for w in x) + " " and overlap(line, other) < 0.9  # noqa: E731
+    # (a line the mod left alone has the remaster's own words there: one of the SNES's for one of the port's)
+    alone = [ids.said(x[1]) for x in snes["log"] if x[0] == "text" and ids.untouched(x[1]) and not notice(ids.said(x[1]))]
+    pairs = list(zip([x for x in alone if unsaid(x, heard)], [x for k, x in zip(pr.get("messages") or [], heard) if ids.remasters(k) and unsaid(x, said)]))
+    for a, b in pairs:
+        add(f"the mod left the line alone, the remaster has its own words for it: {' '.join(a)[:60]} / {' '.join(b)[:60]}", grave=False)
+    said, heard = [x for x in said if x not in [a for a, _ in pairs]], [x for x in heard if x not in [b for _, b in pairs]]
+    # (what a monster says is drawn by lot, turn by turn: a line unsaid is no fault where the port's own said something)
+    taunts = [ids.said(tuple(x[1:])) for x in snes["log"] if x[0] == "speech" and x[1] == "monster"] if chance else []
     for mine, other, who in ((said, heard + found, "the port never says"), (heard, said, "only the port says")):
         whole = " " + " ".join(w for line in other for w in line) + " "
         for line in mine:
+            if mine is said and line and overlap(line, other) < 0.9 <= overlap(line, ids.drawn()):
+                add(f"the game's own code shows it, the text is the same: {' '.join(line)[:60]}", grave=False)
+                continue
             if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < 0.9 and \
                     not (notice(line) and any(map(notice, other))):
-                add(f"{who}: {' '.join(line)[:140]}", grave=mine is said or line not in chance)
+                add(f"{who}: {' '.join(line)[:140]}", grave=line not in (taunts if mine is said else chance))
     for mine, theirs in zip_longest([x[2] for x in snes["log"] if x[0] == "shop"],
                                     [x[5:].split() for x in pr["lines"] if x.startswith("shop ")]):
         if mine is None or theirs is None:
@@ -180,6 +192,15 @@ def person(ids, k, first=""):
     return first + ids.name(" ".join(k.split()[:2])) if k.startswith("character ") else None
 
 
+def together(first, more):
+    """The record of stops the port played in one go, as if they were one."""
+    for rec in more:
+        if rec:
+            first = {**first, "at": rec["at"], "state": rec["state"], "log": [*first["log"], *rec["log"]], "came": first.get("came", 0) + rec.get("came", 0),
+                     "change": {**(first.get("change") or {}), **(rec.get("change") or {})}}
+    return first
+
+
 def run(ids, route, tapes, seen, accepted=()):
     """-> [(stop, record on tape, record of the port, [Difference])] of every stop both games played."""
     out, old, begun, shut, been = [], {}, False, [set(), set()], set()       # been: what the SNES has had on
@@ -188,8 +209,11 @@ def run(ids, route, tapes, seen, accepted=()):
         tape = tapes.get(leg.id)
         if tape is None:
             break
-        for stop in leg.stops:
+        for n, stop in enumerate(leg.stops):
             snes, pr = tape["stops"].get(stop.id), seen.get(stop.id)
+            if "with" in stop.options:
+                continue
+            snes = snes and together(snes, [tape["stops"].get(s.id) for s in takewhile(lambda s: "with" in s.options, leg.stops[n + 1:])])
             if snes is not None:
                 been |= {k for k, v in ids.facts(snes["state"]).items() if v is True}
             if snes is None or pr is None:

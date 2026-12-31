@@ -30,14 +30,18 @@ ROOMS, MAP_PROPS, MAP_SIZE, MAP_SONG = 415, 0x2D8F00, 33, 28
 REUSED = range(0x170, 0x1A0)            # bits one scene after another uses for its own switches; the remaster has flags for each
 SHOWS = 0x300                           # the first SNES bit that shows somebody in a room (the story's are below it)
 SURE = 3                                # votes a song needs more than, to be known
+JOINED = 0x2E0                          # the first SNES bit of who has joined, by character
+PRESSED = 0x1B4                         # the SNES bit of an event that the action key began
 STEPPED_ON = 2                          # the remaster's kind of object a step onto its cell sets off
 BESIDE = 2                              # ... from the cell of an event that is a door
 DOOR = 8                                # cells a remaster's door may be from the SNES game's
+DRAWN = ("E0315_00_112_a_18", "E0315_02_114_a_01", "E0315_02_114_a_02")    # lines the remaster's own code draws, not a script: the opera's
 FORMATIONS, FORMATION, BATTLES = 0xF6200, 15, 576    # who is in a battle: its second byte says which of the six are there from the start
 
 
 # what the remaster itself does another way, whatever the mod ("accepted" of every duet of this game)
 ACCEPTED = (
+    {"what": "^flag 3:33 ", "why": "the remaster counts with it how often Banon was refused; the SNES sets its bit on every answer and never asks for it"},
     {"what": "^only the port says: (welcome|thank you)$", "why": "the remaster's shopkeepers greet; the SNES shop opens without a word"},
 )
 
@@ -57,6 +61,9 @@ class Ids:
         M.SPELL_OVERRIDES.update({int(k): v for k, v in (doc.get("spells") or {}).items()})
         with open(P.data_file("snes_event_maps.json"), encoding="utf-8") as f:
             maps = json.load(f)
+        with open(P.data_file("snes_event_overrides.json"), encoding="utf-8") as f:
+            by_hand = json.load(f)["flags"]
+        maps["flags"].update({k: [*v[:2], 1, 1, 1, "by hand"] for k, v in by_hand.items()})      # (the ties confirmed by hand win, as in event_translate.py)
         self.flags, self.kept = story_flags(maps["flags"], pr_flags.catalog(), reused(rom_path))
         # (a bit the ROM's events ask for and none ever sets says nothing: the remaster's flag for it may well be used)
         put = ever_set(rom_path)
@@ -77,7 +84,7 @@ class Ids:
         self.people = {who(c.id): c.name for c in S.characters(rom) if c.name.strip("?")}
         self.monsters = {str(M.monster(e.id)): f"{e.name} {e.id}" for e in reversed(S.enemies(rom))}
         self.gear = {M.item_content(i) for i in range(255) if M.item(i)} | {M.esper_content(e) for e in range(27)}
-        self.zip_path, self._parties = zip_path, None
+        self.zip_path, self._parties, self._old = zip_path, None, None
         if zip_path and doc.get("dialog"):
             name, part = doc["dialog"]
             with zipfile.ZipFile(zip_path) as z:
@@ -167,6 +174,22 @@ class Ids:
         taken = {at[1:] for e in events - {(x, y)} if (at := self.place(m, *e, here[0]))}
         return sorted({at for at, s in steps if s not in mine and at not in taken and at != here[1:] and abs(at[0] - here[1]) + abs(at[1] - here[2]) == 1})
 
+    def faced(self, m, x, y):
+        """The remaster's step trigger for a SNES event that a press towards the cell sets off, or None: an event of a cell
+        beside it that asks which way the party looks (a crate to jump on). The remaster has the step alone, onto either cell."""
+        for bit, dx, dy in ((0x1B0, 0, -1), (0x1B1, 1, 0), (0x1B2, 0, 1), (0x1B3, -1, 0)):
+            for t in SM.event_tiles(self.rom, m):
+                at = t["event"] & 0x3FFFFF
+                if (t["x"], t["y"]) != (x - dx, y - dy) or self.rom[at:at + 1].hex()[:1] != "c":
+                    continue
+                asks = [int.from_bytes(self.rom[at + 1 + 2 * k:at + 3 + 2 * k], "little") & 0x7FFF for k in range((self.rom[at] & 7) + 1)]
+                if bit not in asks or PRESSED in asks:
+                    continue
+                for here in filter(None, (self.place(m, x, y), self.place(m, t["x"], t["y"]))):
+                    if here[1:] in {cell for cell, _ in self.stepped_on(here[0])}:
+                        return here
+        return None
+
     def edge(self, m, tiles, near, room=None):
         """The remaster's own way over a room's edge, for a SNES exit that is a whole strip of cells: a row of triggers that
         run one script beside the strip -> the cell of it nearest to `near` (the party's, on the SNES), or None."""
@@ -251,14 +274,20 @@ class Ids:
         """Whether a fact is a flag the remaster never clears: once the SNES has had it on, it may be on in the port alone."""
         return fact.startswith("flag ") and fact[5:] in self.kept
 
-    def pr_facts(self, state):
+    def strangers(self, state):
+        """The remaster's rows of those who have not joined yet, by the SNES state: whoever lent a hand once has a row by then,
+        with gear that is their own and in nobody's bag."""
+        return {str(self.actor(state, i)) for i in range(PLAYABLE) if JOINED + i not in state["flags"] and i not in state["party"]}
+
+    def pr_facts(self, state, strangers=()):
         out = {"gil": state["gil"], "party": sorted(state["party"]),
                "chests opened": sum(int(c) < SCRIPTS_OWN for c in state["chests"])}
         # (the remaster's bag holds what is worn too, and its bare hands)
         # (the guests' rows keep their gear when they leave the party, and the game has taken it by then)
         with_us = {int(i) for i in (*state["party"], *(i for p in state.get("parties") or () for i in p))}
         # (somebody named before they join has a row already, without experience, and gear no bag holds)
-        here = {i: c for i, c in state["characters"].items() if int(i) in with_us or int(i) <= HEROES and (c["exp"] or c.get("level", 1) > 1)}
+        here = {i: c for i, c in state["characters"].items() if int(i) in with_us or
+                int(i) <= HEROES and i not in strangers and (c["exp"] or c.get("level", 1) > 1)}
         worn = collections.Counter(g for c in here.values() for _, g in c["gear"])
         # (who left for good took it along: his gear is still on his row, and in no bag. A guest whose gear the bag can't hold
         # whole is such a one)
@@ -337,9 +366,29 @@ class Ids:
         line = battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n") if kind == "scene" else "\n".join(battle_text.lines(self.rows, n, {}))
         return words(re.sub(r"\([A-Z]+\)", " ", line))
 
+    def untouched(self, index):
+        """Whether a caption's words are still the old game's."""
+        if self._old is None:
+            self._old = {}
+            if P.VANILLA_ROM and os.path.exists(P.VANILLA_ROM):
+                with open(P.VANILLA_ROM, "rb") as f:
+                    self._old = snes_dialog.captions(f.read())
+        return index in self._old and words(self._old[index]) == words(self.captions.get(index, ""))
+
+    def remasters(self, key):
+        """Whether the port shows the remaster's own line: the mod has none for it."""
+        if key not in self.lines:
+            return True
+        old = P.messages("story_mes").get(key) or P.messages().get(key)
+        return old is not None and self.lines[key] == [old]
+
     @staticmethod
     def by_monster(key):
         return "_BTL_" in key
+
+    def drawn(self):
+        """What the remaster's own code shows on the screen, which no log has: the port's text for it."""
+        return [self.pr_said(key) for key in DRAWN]
 
     def pr_said(self, key):
         pages = self.lines.get(key)
@@ -375,14 +424,15 @@ def story_flags(maps, used, reused=()):
     """({the remaster's flag: the SNES bits it stands for}, the flags the remaster never clears). maps: snes_event_maps.json's
     "flags"; used: pr_flags.catalog(). Only flags a script of the remaster asks for: one that nothing reads can't be wrong.
     Bits from SHOWS on say who stands in a room, which the remaster has no flags for. Several bits can share a flag, which is
-    on when one of them is; where events that set just that one name some of them, the bits found by votes are left out.
+    on when one of them is; where events that set just that one name some of them, the bits found by votes are left out, and
+    where some were found in most of their scenes, those found in half of them or fewer.
     reused: bits that stand for one flag here and for another there, so for none."""
     found = collections.defaultdict(list)
     for k, v in maps.items():
         if v[0].startswith("ScenarioFlag") and int(k, 16) < SHOWS and int(k, 16) not in reused and used.get((v[0], v[1]), {}).get("test"):
-            found[v[0], v[1]].append((int(k, 16), v[5].endswith("single")))
+            found[v[0], v[1]].append((int(k, 16), v[5].endswith(("single", "hand")), len(v) > 4 and 2 * v[2] <= max(v[3:5])))
     name = lambda at: f"{re.sub(r'[^0-9]', '', at[0])}:{at[1]}"
-    return ({name(at): [b for b, sure in bits if sure] or [b for b, _ in bits] for at, bits in found.items()},
+    return ({name(at): [b for b, sure, _ in bits if sure] or [b for b, _, weak in bits if not weak] or [b for b, _, _ in bits] for at, bits in found.items()},
             {name(at) for at in found if not used[at]["reset"]})
 
 

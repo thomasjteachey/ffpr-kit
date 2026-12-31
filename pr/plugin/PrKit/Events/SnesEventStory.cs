@@ -18,7 +18,7 @@ namespace PrKit.Events
     //   snesev play on|off                    on: the events' battles keep the monsters' own HP (off: a test's weak ones)
     //   snesev play names on|off              on: a window that names a character takes the name it offers (off: the run's own
     //                                         steps type one)
-    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [loose] [secs=N] [buy=CONTENT[xN],..]
+    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [loose] [secs=N] [idle=N] [buy=CONTENT[xN],..]
     //     [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y[/X,Y..]]
     //     from: the rooms the stop begins in: a party an earlier stop left elsewhere is taken to the first ("taken to")
     //                                         the next stop, started once the field is the player's. Cells are the room's
@@ -61,6 +61,7 @@ namespace PrKit.Events
         static string side, face;
         static float limit, since, started;
         static int frames, quiet, fights, tries, routed, ridingThen, inScene, noField, engineErrors;
+        static float idle, idled;       // wait idle=: seconds of the game's clock to do nothing for, and those gone by
         static bool inFight, failed, follow, loose, offered;
         static float namingSince;
         static readonly List<string> lines = new List<string>(), scripts = new List<string>();
@@ -112,11 +113,11 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y/..] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [idle=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y/..] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; follow = loose = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>();
+            cell = stand = null; side = face = null; limit = 90f; idle = 0f; follow = loose = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -135,6 +136,7 @@ namespace PrKit.Events
                     foreach (var one in v.Split(',')) { var c = one.Split('x'); buys.Add((int.Parse(c[0]), c.Length > 1 ? int.Parse(c[1]) : 1)); }
                 else if (x.StartsWith("or=")) others = v.Split('/').Select(Cell).ToArray();
                 else if (x.StartsWith("party=")) parties = v.Split('/').Select(g => g.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray()).ToArray();
+                else if (x.StartsWith("idle=")) { idle = float.Parse(v, System.Globalization.CultureInfo.InvariantCulture); idled = 0f; }
                 else if (x.StartsWith("secs=")) limit = float.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
                 else return $"error: play: {x}?";
             }
@@ -417,9 +419,14 @@ namespace PrKit.Events
         }
 
         const int Near = 5, Strolled = 12;      // cells from where somebody stands on the other game, or, if they walk about, may have walked
-        static FieldEntity Nearest(FieldController fc, (int X, int Y) to) => Nearest(fc, to, Near) ?? Nearest(fc, to, Strolled);
+        static FieldEntity Nearest(FieldController fc, (int X, int Y) to) =>
+            Nearest(fc, to, Near, true) ?? Nearest(fc, to, Strolled, true) ?? Nearest(fc, to, Near, false) ?? Nearest(fc, to, Strolled, false);
 
-        static FieldEntity Nearest(FieldController fc, (int X, int Y) to, int best)
+        // Whether somebody does anything when spoken to: the soldiers of a play on the stage below stand nearer than the rat.
+        static bool Answers(FieldEntity e) =>
+            e.Property.TryCast<PropertyEvent>() is not { } p || p.ActionId > 0 || p.ScriptId > 0 || p.TryCast<PropertyTalk>()?.MessageKey is { Length: > 0 };
+
+        static FieldEntity Nearest(FieldController fc, (int X, int Y) to, int best, bool answering)
         {
             FieldEntity hit = null;
             if (fc.entityList != null)
@@ -428,6 +435,7 @@ namespace PrKit.Events
                     if (e?.Property == null || !SnesEventWalker.Shows(e)) continue;
                     // (who is a person on the other game can be a thing here that answers when spoken to: a stone, a sign)
                     if (e.TryCast<FieldNonPlayer>() == null && e.Property.TryCast<PropertyDefaultEntity>() is not { ScriptId: > 0 }) continue;
+                    if (answering && !Answers(e)) continue;
                     var at = SnesEventRunner.CellOf(fc, e.transform.position);
                     int far = Math.Abs(at.X - to.X) + Math.Abs(at.Y - to.Y);
                     if (far < best) { best = far; hit = e; }
@@ -500,6 +508,7 @@ namespace PrKit.Events
                     if (target == "wait")       // a scene on a clock
                     {
                         if (busy != null) { lines.Add("it began by itself"); Go(Phase.Run); }
+                        else if (idle > 0) { if ((idled += Time.deltaTime) > idle) { lines.Add($"nothing done for {idle:0} s"); Finish(); } }
                         else if (waited > 300f) Fail("nothing begins by itself");
                         return;
                     }
@@ -567,6 +576,8 @@ namespace PrKit.Events
                         if (Next(still, roamer)) { tries = 0; Go(Phase.Turn); }
                         return;
                     }
+                    // (who walks into the party was that very one: beaten, and only its figure is left)
+                    if (loose && fights > 0) { lines.Add("beaten on the way"); Go(Phase.Run); again = 20; return; }
                     Fail("nothing answers the action key" + (SnesEventRouter.Routed == routed ? $" ({SnesEventRouter.LastRoute})" : "") + $" (tried: {string.Join(", ", tried)}; {There(Field)})");
                     return;
                 case Phase.Step:

@@ -84,12 +84,14 @@ class Player:
             self.settle(secs)
             before = self.picture()
             if target == "wait":
-                for _ in range(300 * FPS):
+                idle = next((int(o[5:]) for o in options if o.startswith("idle=")), None)
+                for _ in range((idle or 300) * FPS):
                     if self.busy():
                         break
                     self.frame()
                 else:
-                    raise Failed("nothing begins by itself")
+                    if idle is None:
+                        raise Failed("nothing begins by itself")
                 self.settle(secs)
             elif target != "free":
                 led = self.go(target, options)

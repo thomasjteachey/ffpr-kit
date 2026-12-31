@@ -134,6 +134,7 @@ def build(mod, van, prefix, placement=None, reviewed=None):
     caps = {n: mod_caps[n] for n in same}
     pst = collections.Counter()
     lines = place.lines(caps, pst, dialogues=same)
+    lines.update(place.captions(caps, van_caps, kept & same, pst))
     options, _ = place.options(caps, pst)
     res.lint = place.lint(lines, reviewed)
     for f in res.lint:
