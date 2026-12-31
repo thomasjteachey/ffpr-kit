@@ -9,10 +9,13 @@ import re
 import zipfile
 
 import battle_text
+import event_diff
+import event_layout
 import ff6snes as S
 import idmap as M
 import prdata as P
 import snes_dialog
+import snes_events as E
 import pr_flags
 import snes_maps as SM
 
@@ -45,6 +48,9 @@ class Ids:
         with open(P.data_file("snes_event_maps.json"), encoding="utf-8") as f:
             maps = json.load(f)
         self.flags, self.kept = story_flags(maps["flags"], pr_flags.catalog())
+        # (a bit the ROM's events ask for and none ever sets says nothing: the remaster's flag for it may well be used)
+        put = ever_set(rom_path)
+        self.flags = {k: bits for k, bits in self.flags.items() if put & set(bits)}
         # (the songs by what the rooms play, else by what the events play: a song few of them have is anybody's guess)
         self.songs = {int(k): v[0] for k, v in maps["bgm"].items() if v[1] > SURE}
         own, rooms = {r["map_name"]: int(r["bgm_id"] or 0) for r in P.Table("map")}, collections.defaultdict(collections.Counter)
@@ -139,6 +145,17 @@ class Ids:
         near = [t for t in triggers - taken if abs(t[0] - here[1]) + abs(t[1] - here[2]) == 1]
         return (here[0], *near[0]) if len(near) == 1 else here
 
+    def also(self, m, x, y, room=None):
+        """Other cells beside the one of `step` with a trigger of a script of its own that no other event of the SNES room has:
+        the remaster's room holds other triggers at another time of its story, where the SNES one has a single event."""
+        here, events = self.step(m, x, y, room), {(t["x"], t["y"]) for t in SM.event_tiles(self.rom, m)}
+        if here is None or (x, y) not in events:
+            return []
+        steps = self.stepped_on(here[0])
+        mine = {s for at, s in steps if at == here[1:]}
+        taken = {at[1:] for e in events - {(x, y)} if (at := self.place(m, *e, here[0]))}
+        return sorted({at for at, s in steps if s not in mine and at not in taken and at != here[1:] and abs(at[0] - here[1]) + abs(at[1] - here[2]) == 1})
+
     def edge(self, m, tiles, near, room=None):
         """The remaster's own way over a room's edge, for a SNES exit that is a whole strip of cells: a row of triggers that
         run one script beside the strip -> the cell of it nearest to `near` (the party's, on the SNES), or None."""
@@ -202,6 +219,8 @@ class Ids:
         for flag, bits in self.flags.items():
             out[f"flag {flag}"] = any(b in on for b in bits)
         for i, c in state["characters"].items():
+            if self.actor(state, i) > PLAYABLE and int(i) not in state["party"]:
+                continue                                        # (an actor of a scene's battle: the remaster's list has none)
             name = f"character {self.actor(state, i)} "
             for k in ("level", "exp", "max_hp", "max_mp", *STATS):
                 out[name + k] = c[k]
@@ -253,16 +272,23 @@ class Ids:
 
     def battle(self, monsters):
         """A battle by who stands in it (the remaster has rows of its own for the story's)."""
-        return sorted(self.monsters.get(str(M.monster(m)), str(m)) for m in monsters if m != 0xFFFF)
+        names = [self.monsters.get(str(M.monster(m)), str(m)) for m in monsters if m != 0xFFFF]
+        return sorted(n for n in names if not n.startswith("(Event)"))
 
     def pr_monsters(self, rows):
         return sorted(self.monsters.get(str(i), f"PR {i}") for i in rows)
 
     def pr_battle(self, fight):
-        return self.pr_monsters(m["id"] for m in next((f["monsters"] for f in fight.get("forms") or [] if f["monsters"]), []))
+        # (who only acts in a scene's battle is a monster of the remaster's there, "(Event)", and none on the SNES)
+        return [m for m in self.pr_monsters(m["id"] for m in next((f["monsters"] for f in fight.get("forms") or [] if f["monsters"]), []))
+                if not m.startswith("(Event)")]
 
     def item(self, i):
         return M.item_content(i)
+
+    @staticmethod
+    def who(actor):
+        return who(actor)
 
     def wares(self, goods):
         """{the remaster's item: its price} of a SNES shop's goods, in their order."""
@@ -329,6 +355,13 @@ def story_flags(maps, used):
     name = lambda at: f"{re.sub(r'[^0-9]', '', at[0])}:{at[1]}"
     return ({name(at): [b for b, sure in bits if sure] or [b for b, _ in bits] for at, bits in found.items()},
             {name(at) for at in found if not used[at]["reset"]})
+
+
+def ever_set(rom_path):
+    """The story bits some event of the ROM sets."""
+    rom = event_diff.rom_for(rom_path)
+    event_layout.grow_code_ranges(rom)
+    return {i.args["bit"][0] for i in E.Program(rom).walk_all().code.values() if i.name == "bit_set" and "bit" in i.args}
 
 
 def who(actor):

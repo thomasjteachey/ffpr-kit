@@ -19,7 +19,7 @@ namespace PrKit.Events
     //   snesev play names on|off              on: a window that names a character takes the name it offers (off: the run's own
     //                                         steps type one)
     //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [secs=N] [buy=CONTENT[xN],..]
-    //     [in=MAP:X,Y ..]
+    //     [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [or=X,Y[/X,Y..]]
     //                                         the next stop, started once the field is the player's. Cells are the room's
     //                                         tilemap cells. TARGET:
     //       c<x>,<y>        the party beside the cell, then a step onto it with the direction key held (a door, a step
@@ -35,6 +35,7 @@ namespace PrKit.Events
     //       land            the action key until the party is on foot (off a chocobo: the cancel key)
     //       free            nothing: only waits until the field is the player's
     //       wait            nothing, until something begins by itself (a scene on a clock)
+    //                                         or: other cells for the step, taken when only there something waits for one
     //                                         side: where the party stands beside the target (default: the first side it can
     //                                         get to); stand, face: a cell and a direction of the stop's own (over a counter)
     //   snesev play status                    "play ID: <phase>" while it runs; "play done ID | line; line; ..." or
@@ -109,11 +110,11 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [buy=CONTENT[xN],..] [in=MAP:X,Y ..] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [or=X,Y/..] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; follow = false; rooms.Clear(); buys.Clear(); inShop = 0;
+            cell = stand = null; side = face = null; limit = 90f; follow = false; rooms.Clear(); buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -128,6 +129,8 @@ namespace PrKit.Events
                 else if (x.StartsWith("in=")) rooms[int.Parse(v.Split(':')[0])] = Cell(v.Split(':')[1]);
                 else if (x.StartsWith("buy="))
                     foreach (var one in v.Split(',')) { var c = one.Split('x'); buys.Add((int.Parse(c[0]), c.Length > 1 ? int.Parse(c[1]) : 1)); }
+                else if (x.StartsWith("or=")) others = v.Split('/').Select(Cell).ToArray();
+                else if (x.StartsWith("party=")) parties = v.Split('/').Select(g => g.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray()).ToArray();
                 else if (x.StartsWith("secs=")) limit = float.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
                 else return $"error: play: {x}?";
             }
@@ -201,6 +204,23 @@ namespace PrKit.Events
                 buys.Clear();
             }
             if (inShop > 40 && inShop % 12 == 0) Harness.HoldKey("cancel", 2);
+            return true;
+        }
+
+        // The menu that makes the parties, which a scene opens, makes those of party= (none given: as they stand) and closes. The
+        // game's own part sets it: null when no such menu is open; told to make them, what the parties are then
+        public static Func<bool, int[][], string> PartyMenu;
+        static int[][] parties;
+        static int inParties;
+
+        static bool Organizing()
+        {
+            if (PartyMenu?.Invoke(false, null) == null) { inParties = 0; return false; }
+            if (++inParties == 30)
+            {
+                lines.Add("party menu " + PartyMenu(true, parties));
+                parties = null;
+            }
             return true;
         }
 
@@ -329,6 +349,16 @@ namespace PrKit.Events
             return true;
         }
 
+        static (int X, int Y)[] others = Array.Empty<(int, int)>();
+        // whether something waits for a step onto the cell
+        static bool Waits(FieldController fc, (int X, int Y) at)
+        {
+            if (fc.entityList != null)
+                foreach (var e in fc.entityList)
+                    if (e?.Property != null && e.TryCast<EventTriggerEntity>() != null && SnesEventRunner.CellOf(fc, e.transform.position) == at) return true;
+            return false;
+        }
+
         // who and what is on the target's cell
         static List<FieldEntity> OnCell(FieldController fc)
         {
@@ -395,7 +425,7 @@ namespace PrKit.Events
             bool fight = Harness.InBattle && !Harness.StaleBattle();
             if (fight && !inFight) fights++;
             inFight = fight;
-            if (Shopping()) { inScene = 0; since = now; return; }
+            if (Shopping() || Organizing()) { inScene = 0; since = now; return; }
             if (fight) { since = now; return; }         // (the run's own steps fight it; what follows gets its whole time)
             string script = MapScripts.MainCoreAlive(Integrator.Instance) ? Integrator.Instance.scriptName : null;
             if (!string.IsNullOrEmpty(script) && !script.StartsWith("sc_map_", StringComparison.Ordinal) && !scripts.Contains(script) && scripts.Count < 8) scripts.Add(script);
@@ -575,6 +605,13 @@ namespace PrKit.Events
             {
                 cell = here;
                 target = target.Replace($"{usual.X},{usual.Y}", $"{here.X},{here.Y}");
+            }
+            // (a room holds other triggers at another time of its story, and one of them may lie beside the usual cell)
+            else if (target[0] == 'c' && others.Length > 0 && !Waits(fc, cell.Value) && others.Where(c => Waits(fc, c)).ToArray() is { Length: > 0 } live)
+            {
+                cell = live[0];
+                target = $"c{live[0].X},{live[0].Y}";
+                lines.Add($"by {target}");
             }
             if (Riding == 0 && SnesEventRunner.SettleFloor(fc) is { } settled) lines.Add(settled);
             if (target is "land" or "climb")

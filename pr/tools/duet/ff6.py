@@ -325,7 +325,7 @@ class Ff6(Player):
     HARM = ((0x331C, 0xC2), (0x331D, 0xB1), (0x3330, 0x10))
 
     # --- the menus a scene opens ------------------------------------------------------------------------------------
-    PARTY_MENU, SLOTS = (0x2D, 0x2E), 0x9D8D         # its two states; its cells: 16 of the roster, then four for each party
+    PARTY_MENU, SLOTS = (0x2D, 0x2E), 0x9D89         # its two states; its cells: 16 of the roster, then four for each party
 
     def menu(self):
         """The buttons for a menu a scene opened: a name is taken as it is, a party is made as the route says ("party")."""
@@ -333,7 +333,9 @@ class Ff6(Player):
         if s.rd(0x0200) == 4 and s.rd(0x26) == self.PARTY_MENU[0]:
             if self.wanted:
                 self.choose(self.wanted.pop(0))
-            self.note("party menu", [s.rd(self.SLOTS + 0x10 + k) for k in range(4 * max(1, s.rd(0x0201) & 7))])
+            made = ("party menu", [s.rd(self.SLOTS + 0x10 + k) for k in range(4 * max(1, s.rd(0x0201) & 7))])
+            if made not in self.log[-1:]:           # (it takes a while to close)
+                self.note(*made)
         if s.rd(0x0200) == self.SHOP:
             if s.rd(0x26) == self.COUNTER and not any(x[0] == "shop" for x in self.log):
                 self.shop()

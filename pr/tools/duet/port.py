@@ -113,6 +113,10 @@ def translated(route, tapes, ids):
             if step.does:
                 stop.skills = ["first", *filter(None, [ids.skill(*step.does)])]
             stop.options += ["buy=" + ",".join(f"{ids.item(i)}x{n}" for i, n in buys(step.options))] * bool(step.option("buy"))
+            cell = [rec["from"][0], *map(int, step.target[1:].split(","))] if rec and where[0] == "c" and not step.option("port") else None
+            if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):
+                stop.options += ["or=" + "/".join(f"{x},{y}" for x, y in other)]
+            stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in step.parties)] * bool(step.parties)
             stop.draws = draws(rec, ids) if rec else []
             if "loose" in step.options and rec:
                 stop.before, missing = chance_fights(rec, ids)

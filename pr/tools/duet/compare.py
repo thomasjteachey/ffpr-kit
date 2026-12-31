@@ -162,12 +162,15 @@ def person(ids, k, first=""):
 def run(ids, route, tapes, seen, accepted=()):
     """-> [(stop, record on tape, record of the port, [Difference])] of every stop both games played."""
     out, old, begun, shut, been = [], {}, False, [set(), set()], set()       # been: what the SNES has had on
+    kept = lambda k, v: k in been and v == (False, True) and ids.stays(k)  # noqa: E731
     for leg in route.legs:
         tape = tapes.get(leg.id)
         if tape is None:
             break
         for stop in leg.stops:
             snes, pr = tape["stops"].get(stop.id), seen.get(stop.id)
+            if snes is not None:
+                been |= {k for k, v in ids.facts(snes["state"]).items() if v is True}
             if snes is None or pr is None:
                 continue
             if begun and pr.get("before") and not ids.same_place(snes["from"], pr["before"]["map"], pr["before"]["cell"])[0]:
@@ -178,14 +181,13 @@ def run(ids, route, tapes, seen, accepted=()):
             if not begun and pr.get("before"):
                 # (how the two games start: told once, before the first stop)
                 begun, was = True, tape["start"] if stop is leg.stops[0] else None
-                old = {k: v for k, v in state(ids, was, pr["before"]).items() if k != "chests opened"} if was else {}
+                old = {k: v for k, v in state(ids, was, pr["before"]).items() if k != "chests opened" and not kept(k, v)} if was else {}
                 shut = [set(s.get("chests", ())) for s in (was or snes["state"], pr["before"])]
                 found = [Difference(stop.id, "at the start: " + ids.name(k), *v, of=person(ids, k, "at the start: ")) for k, v in old.items()] + found
             if pr.get("after") and pr["how"] != "failed":
                 # (a chest counts from where the two began: each game has bits of its own among them)
                 now = state(ids, *({**s, "chests": sorted(set(s.get("chests", ())) - b)} for s, b in zip((snes["state"], pr["after"]), shut)))
-                been |= {k for k, v in ids.facts(snes["state"]).items() if v is True}
-                now = {k: v for k, v in now.items() if not (k in been and v == (False, True) and ids.stays(k))}
+                now = {k: v for k, v in now.items() if not kept(k, v)}
                 now.update({k: v for k, v in old.items() if away(ids, k, snes["state"])})
                 for k, pair in now.items():
                     if k not in old or size(old[k]) != size(pair):
