@@ -1,0 +1,254 @@
+"""FF VI: the SNES game's rooms, items, characters, flags and lines as the remaster numbers them (snes_maps.py, idmap.py,
+data/snes_event_maps.json, snes_dialog.py), for a mod's ROM and its port."""
+import collections
+import csv
+import io
+import json
+import os
+import re
+import zipfile
+
+import battle_text
+import ff6snes as S
+import idmap as M
+import prdata as P
+import snes_dialog
+import snes_maps as SM
+
+EMPTY = 0xFF
+STATS = ("vigor", "speed", "stamina", "magic")
+GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
+ROOMS, MAP_PROPS, MAP_SIZE, MAP_SONG = 415, 0x2D8F00, 33, 28
+SURE = 3                                # votes a song needs more than, to be known
+STEPPED_ON = 2                          # the remaster's kind of object a step onto its cell sets off
+BESIDE = 2                              # ... from the cell of an event that is a door
+DOOR = 8                                # cells a remaster's door may be from the SNES game's
+
+
+class Ids:
+    def __init__(self, rom_path, doc, zip_path=None):
+        """doc: the duet's file: "items" names a function that sets the mod's own item rows ("module:function"), "dialog" the
+        file and part of the player's zip that hold its lines."""
+        self.rom_path = rom_path
+        with open(rom_path, "rb") as f:
+            self.rom = f.read()
+        if doc.get("items"):
+            module, _, function = doc["items"].partition(":")
+            getattr(__import__(module), function)()
+        with open(P.data_file("snes_event_maps.json"), encoding="utf-8") as f:
+            maps = json.load(f)
+        self.flags = {int(k, 16): f"{re.sub(r'[^0-9]', '', v[0])}:{v[1]}" for k, v in maps["flags"].items() if v[0].startswith("ScenarioFlag")}
+        # (the songs by what the rooms play, else by what the events play: a song few of them have is anybody's guess)
+        self.songs = {int(k): v[0] for k, v in maps["bgm"].items() if v[1] > SURE}
+        own, rooms = {r["map_name"]: int(r["bgm_id"] or 0) for r in P.Table("map")}, collections.defaultdict(collections.Counter)
+        for m in range(3, ROOMS):
+            for mt in SM.pr_maps(m)[:1]:
+                if own.get(mt.pr):
+                    rooms[self.rom[MAP_PROPS + MAP_SIZE * m + MAP_SONG]][own[mt.pr]] += 1
+        self.songs.update({song: c.most_common(1)[0][0] for song, c in rooms.items() if c.most_common(1)[0][1] > SURE})
+        self.names = {int(r["id"]): r["map_name"] for r in P.Table("map")}
+        self.captions = snes_dialog.captions(self.rom)
+        self.lines = {}
+        self.rows = rom = S.Rom(rom_path)
+        self.people = {who(c.id): c.name for c in S.characters(rom) if c.name.strip("?")}
+        self.monsters = {str(M.monster(e.id)): f"{e.name} {e.id}" for e in reversed(S.enemies(rom))}
+        self.gear = {M.item_content(i) for i in range(255) if M.item(i)} | {M.esper_content(e) for e in range(27)}
+        self.zip_path = zip_path
+        if zip_path and doc.get("dialog"):
+            name, part = doc["dialog"]
+            with zipfile.ZipFile(zip_path) as z:
+                self.lines = json.loads(z.read(name))[part]
+
+    def parties(self):
+        """{the port's battle: [its monsters]}: the remaster's own, with the rows the player's zip replaces. (A port sorts its
+        battles anew, so a formation's number says little: who is in it does.)"""
+        rows = {int(r["id"]): r for r in P.Table("monster_party")}
+        if self.zip_path:
+            with zipfile.ZipFile(self.zip_path) as z:
+                for name in z.namelist():
+                    if name.endswith("/Master/monster_party.csv"):
+                        rows.update({int(r["id"]): r for r in csv.DictReader(io.StringIO(z.read(name).decode("utf-8-sig")))})
+        return {i: sorted(int(v) for k in range(1, 10) if (v := r.get(f"monster{k}") or "0") != "0") for i, r in rows.items()}
+
+    # --- places -----------------------------------------------------------------------------------------------------
+    def place(self, m, x, y, room=None):
+        """SNES (map, cell) -> (PR map name, x, y), or None. room: in this one of the remaster's."""
+        return SM.to_pr(m, x, y, room)
+
+    def everywhere(self, step, m, x, y, near=None, to=None):
+        """{PR map id: (x, y)}: the cell in each of the remaster's rooms for the SNES one (it has a room of its own for some
+        parts of the story, and may have drawn that a little aside). step: the party walks onto it, so a door counts."""
+        out = {}
+        for mt in SM.pr_maps(m):
+            at = step and self.door(m, x, y, near, to, mt.pr) or self.place(m, x, y, mt.pr)
+            if at:
+                out.update({i: at[1:] for i, name in self.names.items() if name == mt.pr})
+        return out
+
+    def edge(self, m, tiles, near, room=None):
+        """The remaster's own way over a room's edge, for a SNES exit that is a whole strip of cells: a row of triggers that
+        run one script beside the strip -> the cell of it nearest to `near` (the party's, on the SNES), or None."""
+        here = {self.place(m, *t, room) for t in tiles} - {None}
+        rooms = {h[0] for h in here}
+        if len(tiles) < 3 or len(rooms) != 1:
+            return None
+        room = rooms.pop()
+        with open(os.path.join(SM.pr_map_dirs()[room], "entity_default.json"), encoding="utf-8") as f:
+            objects = [o for lay in json.load(f).get("layers", []) for o in lay.get("objects") or []]
+        rows = collections.defaultdict(list)
+        for o in objects:
+            p = {q["name"]: q["value"] for q in o.get("properties", [])}
+            if p.get("object_type") == STEPPED_ON and p.get("script_id"):
+                at = int(o["x"] // 16), int(o["y"] // 16) - ("gid" in o)
+                if any((room, at[0] + dx, at[1] + dy) in here for dx in range(-2, 3) for dy in range(-2, 3)):
+                    rows[p["script_id"]].append(at)
+        start = self.place(m, *near, room)
+        cells = [c for row in rows.values() if len(row) >= 3 for c in row]
+        best = min(cells, key=lambda c: abs(c[0] - start[1]) + abs(c[1] - start[2]), default=None) if start else None
+        return best and (room, *best)
+
+    def door(self, m, x, y, near=None, to=None, room=None):
+        """The remaster's own door for a SNES exit: (PR map name, x, y) of the one nearest to the cell that leads to a room
+        of the same place; None when the cell is no exit or no such door is near. to: the SNES room the step led to, for a
+        cell whose event is the door."""
+        out = next((e for e in SM.exits(self.rom, m) if (x, y) in map(tuple, e["tiles"])), None)
+        here = self.place(m, x, y, room)
+        if here is None or out is None and to in (None, m):
+            return None
+        dest = to if out is None else out["dest"] & 0x1FF
+        there = {mt.pr for d in ((0, 1) if dest >= 0x1FE else (dest,)) for mt in SM.pr_maps(d)}
+        doors, _ = SM.pr_links(SM.pr_map_dirs()[here[0]])
+        far = lambda d: abs(d[0] - here[1]) + abs(d[1] - here[2])  # noqa: E731
+        best = min((d for d in doors if self.names.get(d[2]) in there), key=far, default=None)
+        if best and far(best) <= (DOOR if out else BESIDE):
+            return here[0], best[0], best[1]
+        if out is None:
+            return None
+        return self.edge(m, [tuple(t) for t in out["tiles"]], near or (x, y), room)
+
+    def same_place(self, snes, pr_map, cell):
+        """(whether the PR map is a room of the SNES map's, how far the cell is off, or None)."""
+        name = self.names.get(pr_map)
+        hit = next((mt for mt in SM.pr_maps(snes[0]) if mt.pr == name), None)
+        if hit is None:
+            return False, None
+        return True, (cell[0] - snes[1] - hit.dx, cell[1] - snes[2] - hit.dy)
+
+    # --- what the party has -----------------------------------------------------------------------------------------
+    @staticmethod
+    def actor(state, i):
+        """Who is in one of the SNES game's sixteen places, as the remaster numbers him."""
+        c = state["characters"].get(str(i))
+        return who(c["actor"] if c else int(i))
+
+    def facts(self, state):
+        """The SNES state as the remaster's: {what: value}. Only what both games have."""
+        out = {"gil": state["gil"], "chests opened": len(state["chests"]), "party": sorted(self.actor(state, i) for i in state["party"])}
+        for i, n in state["items"].items():
+            if M.item(int(i)):
+                out[f"item {M.item_content(int(i))}"] = n
+        for e in state["espers"]:
+            out[f"item {M.esper_content(e)}"] = 1
+        on = set(state["flags"])
+        for bit, flag in self.flags.items():
+            out[f"flag {flag}"] = bit in on
+        for i, c in state["characters"].items():
+            name = f"character {self.actor(state, i)} "
+            for k in ("level", "exp", "max_hp", "max_mp", *STATS):
+                out[name + k] = c[k]
+            out[name + "gear"] = sorted(M.item_content(g) for g in c["gear"] if g != EMPTY and M.item(g))
+            out[name + "esper"] = 0 if c["esper"] == EMPTY else M.esper_content(c["esper"])
+            for s, v in c["spells"].items():
+                if M.spell(int(s)):
+                    out[name + f"spell {M.spell(int(s))}"] = 100 if v == 255 else v
+        return out
+
+    def pr_facts(self, state):
+        out = {"gil": state["gil"], "chests opened": len(state["chests"]), "party": sorted(state["party"])}
+        # (the remaster's bag holds what is worn too, and its bare hands)
+        worn = collections.Counter(g for c in state["characters"].values() for _, g in c["gear"])
+        # (who left for good took it along: his gear is still on his row, and in no bag)
+        out.update({f"item {i}": max(n - worn[i], 0) for i, n in state["items"] if i in self.gear})
+        on = set(state["flags"])
+        for flag in self.flags.values():
+            out[f"flag {flag}"] = flag in on
+        magic = {M.spell(k) for k in range(54)}
+        for i, c in state["characters"].items():
+            name = f"character {i} "
+            if "level" not in c:
+                continue
+            for k in ("level", "exp", "max_hp", "max_mp"):
+                out[name + k] = c[k]
+            for k, v in zip(STATS, c["own"]):
+                out[name + k] = v
+            out[name + "gear"] = sorted(g for _, g in c["gear"] if g in self.gear)
+            out[name + "esper"] = c["esper"]
+            out.update({name + f"spell {s}": min(v, 100) for s, v in c["skills"] if s in magic and v})
+        return out
+
+    def battle(self, monsters):
+        """A battle by who stands in it (the remaster has rows of its own for the story's)."""
+        return sorted(self.monsters.get(str(M.monster(m)), str(m)) for m in monsters if m != 0xFFFF)
+
+    def pr_battle(self, fight):
+        first = next((f["monsters"] for f in fight.get("forms") or [] if f["monsters"]), [])
+        return sorted(self.monsters.get(str(m["id"]), f"PR {m['id']}") for m in first)
+
+    def song(self, n):
+        return self.songs.get(n)
+
+    # --- what is said -----------------------------------------------------------------------------------------------
+    def said(self, index):
+        """The SNES line, as plain words. index: a caption's number, or ("scene" or "monster", number) of what is said in a
+        battle."""
+        if isinstance(index, int):
+            line = words(self.captions.get(index, ""))
+            return line[:-2] if line[-2:] == ["yes", "no"] else line      # (the answers are a list of their own on the port)
+        kind, n = index
+        if kind == "scene":
+            return words(re.sub(r"\([A-Z]+\)", " ", battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n")))
+        return words("\n".join(battle_text.lines(self.rows, n, {})))
+
+    @staticmethod
+    def unlogged(kind, words):
+        """Whether the port says a line without a word of it in its log: a monster's, a chest's."""
+        return kind == "monster" or words[:1] == ["received"]
+
+    def pr_said(self, key):
+        pages = self.lines.get(key)
+        if pages is None:
+            # (a line the mod leaves alone is the remaster's own)
+            pages = [re.sub(r"<[^>]*>", " ", P.messages("story_mes").get(key) or P.messages().get(key, ""))]
+        return words(re.sub(r"\([A-Z]+\)", " ", "\n".join(p or "" for p in pages)))       # ("(TINA)": the ROM's have no name either)
+
+    def skill(self, command, attack):
+        """A battle command and its attack as the harness takes them ("15:132"); None where the port has no such command."""
+        from port import SNES_CMD
+        own = SNES_CMD.get(command)
+        return own and f"{own}:{M.spell(attack) if attack != 0xFF else 0}"
+
+    def name(self, what):
+        """A fact's words with the names a reader knows."""
+        def one(m):
+            kind, n = m.group(1), int(m.group(2))
+            if kind == "character":
+                return self.people.get(n, m.group(0))
+            if kind == "item":
+                row = P.Table("content").rows.get(n) or {}
+                return "item " + (re.sub(r"<[^>]*>", "", P.messages().get(row.get("mes_id_name", ""), "")) or str(n))
+            row = P.Table("ability").rows.get(n) or {}
+            key = next((r["mes_id_name"] for r in P.Table("content") if r["type_id"] == "4" and r["type_value"] == str(n)), "")
+            return "spell " + (re.sub(r"<[^>]*>", "", P.messages().get(key, "")) or str(n)) if row else m.group(0)
+        said = re.sub(r"\b(character|item|spell) (\d+)", one, what)
+        bit = next((b for b, f in self.flags.items() if said == "flag " + f), None)
+        return said if bit is None else f"{said} (SNES bit {bit:X})"
+
+
+def who(actor):
+    return GUESTS.get(actor, actor + 1)
+
+
+def words(text):
+    text = re.sub(r"<[^>]*>", " ", text)
+    text = re.sub(r"(?m)^\s*[\w ?.'-]{2,16}:", " ", text)          # who speaks
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).split()

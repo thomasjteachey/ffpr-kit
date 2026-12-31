@@ -12,6 +12,8 @@ The ports (a randomizer's set of seeds, or a fixed mod's one port) are made once
 `pr/build/audit/seeds` until a tool or data file they are made from changes, so a second run only audits. The report
 is `pr/build/audit/report.md` and `report.json`.
 
+What only shows when both games are played, stop by stop, is the duet's: `docs/duet.md`.
+
 ## The verdict
 
 Every finding has a key that names the place, not the seed. `pr/data/audit/baseline.json` lists the keys that are

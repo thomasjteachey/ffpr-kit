@@ -234,20 +234,28 @@ class Snes:
 
     def save_state(self, path):
         """Write the core's save state to a file (a test fixture: reach a scene once, reload it after)."""
+        with open(path, "wb") as f:
+            f.write(self.state())
+
+    def load_state(self, path):
+        """Restore a state written by save_state for the same ROM."""
+        with open(path, "rb") as f:
+            self.restore(f.read())
+
+    def state(self):
+        """The core's state as bytes, to go back to with restore() (try something, undo it)."""
         L = self.lib
         L.retro_serialize_size.restype = ctypes.c_size_t
         n = L.retro_serialize_size()
         buf = ctypes.create_string_buffer(n)
         if not L.retro_serialize(buf, ctypes.c_size_t(n)):
             raise RuntimeError("the core refused to save its state")
-        with open(path, "wb") as f:
-            f.write(buf.raw)
+        return buf.raw
 
-    def load_state(self, path):
-        """Restore a state written by save_state for the same ROM."""
-        data = open(path, "rb").read()
+    def restore(self, data):
+        """Back to a state() of the same ROM."""
         if not self.lib.retro_unserialize(ctypes.c_char_p(data), ctypes.c_size_t(len(data))):
-            raise RuntimeError(f"the core refused the state {path}")
+            raise RuntimeError("the core refused the state")
 
     def screenshot(self, path, scale=2):
         """The next frame as a PNG (runs one frame to get it)."""

@@ -1,4 +1,4 @@
-#if PRKIT_PORTS && (FF4_BUILD || FF5_BUILD)
+#if PRKIT_PORTS
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,18 +16,22 @@ namespace PrKit.Events
     // (SnesEventWalker) is its opposite: each of its cases starts from the same state, its fights are ended for it.
     //
     //   snesev play on|off                    on: the events' battles keep the monsters' own HP (off: a test's weak ones)
-    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [secs=N]
+    //   snesev play names on|off              on: a window that names a character takes the name it offers (off: the run's own
+    //                                         steps type one)
+    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [secs=N] [in=MAP:X,Y ..]
     //                                         the next stop, started once the field is the player's. Cells are the room's
     //                                         tilemap cells. TARGET:
     //       c<x>,<y>        the party beside the cell, then a step onto it with the direction key held (a door, a step
     //                       trigger, a pit)
     //       e<id>[/<id>]    somebody or something: the party beside it, turned to it by its key, the action key pressed;
     //                       an object one steps on: its cell (of several, the first that is there)
+    //       n<x>,<y>        the one who stands nearest to the cell (4 cells at most), as an entity: for a route that knows
+    //                       where somebody stood in the SNES game and not who that is here
     //       a<x>,<y>        the action key, the party beside the cell and turned to it (what has no object of its own)
     //       follow          for an entity that moves, plan again when it walks away during the approach
     //       ride            the action key at the nearest vehicle of this map
     //       fly<x>,<y>      the vehicle ridden steered to the cell by the direction keys
-    //       land            the action key until the party is on foot
+    //       land            the action key until the party is on foot (off a chocobo: the cancel key)
     //       free            nothing: only waits until the field is the player's
     //                                         side: where the party stands beside the target (default: the first side it can
     //                                         get to); stand, face: a cell and a direction of the stop's own (over a counter)
@@ -41,7 +45,7 @@ namespace PrKit.Events
     // (when it isn't clear), and "here" as the walker's.
     public static class SnesEventStory
     {
-        enum Phase { Idle, Ready, Turn, Act, Step, Fly, Run, Done }
+        enum Phase { Idle, Ready, Turn, Act, Step, Fly, Switch, Run, Done }
 
         public static bool On { get; private set; }
 
@@ -51,8 +55,9 @@ namespace PrKit.Events
         static (int X, int Y)? cell, stand;
         static string side, face;
         static float limit, since, started;
-        static int frames, quiet, fights, tries, routed, ridingThen, inScene, engineErrors;
-        static bool inFight, failed, follow;
+        static int frames, quiet, fights, tries, routed, ridingThen, inScene, noField, engineErrors;
+        static bool inFight, failed, follow, offered;
+        static float namingSince;
         static readonly List<string> lines = new List<string>(), scripts = new List<string>();
         static readonly Queue<(int X, int Y, string Key)> stands = new Queue<(int, int, string)>();
         static (int X, int Y, string Key) at;
@@ -74,6 +79,7 @@ namespace PrKit.Events
                 return null;
             }
         }
+        const int Chocobo = 3;
         static int Riding => SnesEventRunner.Host.Quantity(null, "riding") ?? 0;
         static bool Playing => phase != Phase.Idle && phase != Phase.Done;
 
@@ -88,6 +94,9 @@ namespace PrKit.Events
             string sub = a.Length > 1 ? a[1] : "status";
             switch (sub)
             {
+                case "names":
+                    offered = a.Length > 2 && a[2] == "on";
+                    return "play names " + (offered ? "as offered" : "by the run");
                 case "on": case "off": On = sub == "on"; return "play " + sub;
                 case "status":
                     return phase == Phase.Idle ? "play: none" : phase == Phase.Done ? result
@@ -98,15 +107,15 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [in=MAP:X,Y ..] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; follow = false;
-            if (target[0] is 'c' or 'a' && target.Contains(',')) cell = Cell(target.Substring(1));
+            cell = stand = null; side = face = null; limit = 90f; follow = false; rooms.Clear();
+            if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
-            else if (target is not ("ride" or "land" or "climb" or "free")) return "error: play: the target is c<x>,<y>, a<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb or free";
+            else if (target is not ("ride" or "land" or "climb" or "free" or "switch")) return "error: play: the target is c<x>,<y>, a<x>,<y>, n<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb, switch or free";
             foreach (var x in a.Skip(3))
             {
                 string v = x.Substring(x.IndexOf('=') + 1);
@@ -114,12 +123,13 @@ namespace PrKit.Events
                 else if (x.StartsWith("face=")) face = v;
                 else if (x == "follow") follow = true;
                 else if (x.StartsWith("stand=")) stand = Cell(v);
+                else if (x.StartsWith("in=")) rooms[int.Parse(v.Split(':')[0])] = Cell(v.Split(':')[1]);
                 else if (x.StartsWith("secs=")) limit = float.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
                 else return $"error: play: {x}?";
             }
             if (side != null && !Sides.Any(s => s.Word == side)) return "error: play: side=above|below|left|right";
             if (follow && (entities.Length == 0 || stand != null)) return "error: play: follow needs an entity and no fixed stand";
-            lines.Clear(); scripts.Clear(); stands.Clear();
+            lines.Clear(); scripts.Clear(); stands.Clear(); tried.Clear(); at = default; floor = null; doors = 0;
             fights = 0; inFight = failed = false; result = "";
             On = true;
             Harness.SkipMessages = true;
@@ -146,6 +156,7 @@ namespace PrKit.Events
         static void Finish()
         {
             var after = SnesEventWalker.Take();
+            HarnessPicture.Log(id, "after");
             if (before != null) SnesEventWalker.Differ(before, after, lines);
             for (int i = 0; i < fights; i++) lines.Add("battle");
             foreach (var e in HarnessUnityErrors.Since(engineErrors)) lines.Add("engine error " + e.Replace(';', ','));
@@ -165,6 +176,10 @@ namespace PrKit.Events
             phase = Phase.Done;
         }
 
+        static readonly string[] SwitchKeys = { "shortcut", "select", "pageup", "pagedown" };
+        static string walkers;
+        static string Walkers() => string.Join(",", PartyState.Members().Select(c => c.characterStatusId));
+
         // the screen when it isn't clear: a fade that was left on
         static string Screen()
         {
@@ -174,15 +189,16 @@ namespace PrKit.Events
 
         // the steps from one cell to another over the room's floors and stairs, by the game's own search (a tap on the
         // field walks by it); -1: no way it knows
-        static int Way(FieldController fc, (int X, int Y) from, (int X, int Y) to)
+        // overTo: the floor the last cell is on, where a stair or a bridge leads onto another than the party's
+        static int Way(FieldController fc, (int X, int Y) from, (int X, int Y) to, float? overTo = null)
         {
-            if (from == to) return 0;
+            if (from == to && overTo == null) return 0;
             var o = SnesEventRunner.Origin(fc);
             var field = fc.Cast<Last.Map.IMapAccessor>();
             float z = MapRouteSearcher.EntityWorldPositionToCellPosition(field, fc.player).z;
             try
             {
-                var way = MapRouteSearcher.Search(field, new Vector3(from.X - o.X, from.Y - o.Y, z), new Vector3(to.X - o.X, to.Y - o.Y, z), true);
+                var way = MapRouteSearcher.Search(field, new Vector3(from.X - o.X, from.Y - o.Y, z), new Vector3(to.X - o.X, to.Y - o.Y, overTo ?? z), true);
                 return way == null || way.Count == 0 ? -1 : way.Count;
             }
             catch (Exception) { return -1; }        // (a world map, or a cell off the room's edge: its search throws)
@@ -225,19 +241,59 @@ namespace PrKit.Events
             if (step && able.Count == 0 && stand == null)      // (its cell's edges say no: the key is tried all the same)
                 foreach (var s in Sides.Where(s => side == null || side == s.Word))
                     if (SnesEventRunner.Walkable(fc, fc.player, to.X + s.X, to.Y + s.Y)) able.Add((to.X + s.X, to.Y + s.Y, s.Key, Way(fc, from, (to.X + s.X, to.Y + s.Y))));
+            // a sideways stair: a step to the side goes a cell up or down with it
+            if (step && stand == null && !able.Any(c => c.Way >= 0))
+                foreach (var (dx, key, word) in new[] { (-1, "right", "left"), (1, "left", "right") })
+                    foreach (int dy in new[] { -1, 1 })
+                    {
+                        var c = (X: to.X + dx, Y: to.Y + dy);
+                        if ((side == null || side == word) && SnesEventRunner.Walkable(fc, fc.player, c.X, c.Y) && Way(fc, from, c) is >= 0 and var way)
+                            able.Add((c.X, c.Y, key, way));
+                    }
+            floor = null;
+            if (step && stand == null && !able.Any(c => c.Way >= 0) && Over(fc, from, to) is { Count: > 0 } over) able = over;
             if (follow) able.RemoveAll(c => c.Way < 0);    // each pursuit must start within walking distance
             foreach (var c in able.OrderBy(c => c.Way < 0).ThenBy(c => c.Way)) stands.Enqueue((c.X, c.Y, c.Key));
             int best = able.Where(c => c.Way >= 0).Select(c => c.Way).DefaultIfEmpty(-1).Min();
             lines.Add(best >= 0 ? $"way {best}" : "way none");
         }
 
+        // The places beside a cell on the room's other floors, the first floor the party can walk to (a bridge it goes over,
+        // a path under one): their floor is `floor`, and the party is on its own again.
+        static LayerSetting.Layers? floor;
+        static int doors;
+        static readonly Dictionary<int, (int X, int Y)> rooms = new Dictionary<int, (int X, int Y)>();     // in=MAP:X,Y: the target's cell in that room
+        static readonly List<string> tried = new List<string>();    // each place the stop was tried from, and where the party got
+        static List<(int X, int Y, string Key, int Way)> Over(FieldController fc, (int X, int Y) from, (int X, int Y) to)
+        {
+            var mine = SnesEventRunner.Floor(fc.player);
+            var field = fc.Cast<Last.Map.IMapAccessor>();
+            var able = new List<(int X, int Y, string Key, int Way)>();
+            foreach (var other in new[] { LayerSetting.Layers.GroundLayer, LayerSetting.Layers.UpperLayer, LayerSetting.Layers.BottomLayer })
+            {
+                if (other == mine || !SnesEventRunner.ToFloor(fc, other)) continue;
+                float z = MapRouteSearcher.EntityWorldPositionToCellPosition(field, fc.player).z;
+                var there = Sides.Where(s => (side == null || side == s.Word) && SnesEventRunner.OneStep(fc, (to.X + s.X, to.Y + s.Y), to)).ToArray();
+                SnesEventRunner.ToFloor(fc, mine);
+                foreach (var s in there)
+                    if (Way(fc, from, (to.X + s.X, to.Y + s.Y), z) is >= 0 and var way) able.Add((to.X + s.X, to.Y + s.Y, s.Key, way));
+                if (able.Count == 0) continue;
+                floor = other;
+                lines.Add($"over to {other}");
+                break;
+            }
+            return able;
+        }
+
         // the party on the next place of the plan. -> false: none is left
         static bool Next(FieldController fc, FieldEntity who)
         {
+            if (at.Key != null) tried.Add($"{at.Key} from {at.X},{at.Y} to {SnesEventRunner.PlayerCell()?.ToString() ?? "?"}");
             if (stands.Count == 0) return false;
             at = stands.Dequeue();
             if (SnesEventRunner.PlayerCell() != (at.X, at.Y)) SnesEventRunner.Place(fc, at.X, at.Y);
             if (who != null) SnesEventRunner.ToFloor(fc, SnesEventRunner.Floor(who));
+            else if (floor is { } on) SnesEventRunner.ToFloor(fc, on);
             routed = SnesEventRouter.Routed;
             tries = 0;
             return true;
@@ -250,6 +306,21 @@ namespace PrKit.Events
                 foreach (int want in entities)
                     foreach (var e in fc.entityList)
                         if (e?.Property != null && e.Property.EntityId == want && (hit == null || !SnesEventWalker.Shows(hit) && SnesEventWalker.Shows(e))) hit = e;
+            return hit;
+        }
+
+        static FieldEntity Nearest(FieldController fc, (int X, int Y) to)
+        {
+            FieldEntity hit = null;
+            int best = 5;
+            if (fc.entityList != null)
+                foreach (var e in fc.entityList)
+                {
+                    if (e?.Property == null || e.TryCast<FieldNonPlayer>() == null || !SnesEventWalker.Shows(e)) continue;
+                    var at = SnesEventRunner.CellOf(fc, e.transform.position);
+                    int far = Math.Abs(at.X - to.X) + Math.Abs(at.Y - to.Y);
+                    if (far < best) { best = far; hit = e; }
+                }
             return hit;
         }
 
@@ -277,11 +348,23 @@ namespace PrKit.Events
             if (fight) { since = now; return; }         // (the run's own steps fight it; what follows gets its whole time)
             string script = MapScripts.MainCoreAlive(Integrator.Instance) ? Integrator.Instance.scriptName : null;
             if (!string.IsNullOrEmpty(script) && !script.StartsWith("sc_map_", StringComparison.Ordinal) && !scripts.Contains(script) && scripts.Count < 8) scripts.Add(script);
+            if (script == "sc_game_over") { Fail("the party lost: Game Over"); return; }
             float waited = now - since;
+            if (!NamingWindow.IsOpen) namingSince = now;
+            else if (offered && now - namingSince > 1.5f)
+            {
+                namingSince = now;
+                NamingWindow.TakeOffered();
+                Harness.HoldKey("action", 2);
+            }
             // a message, a choice or a window of a scene's: the player's action key. Only in a scene that has gone on for a
             // while: pressed as the party arrives somewhere, it would work what stands there (a ship's wheel under its feet)
-            inScene = busy != null && Harness.FieldState() == SubSceneManagerMainGame.State.Event ? inScene + 1 : 0;
+            // (a chest says what is in it in a state of the field's own)
+            inScene = busy != null && Harness.FieldState() is SubSceneManagerMainGame.State.Event or SubSceneManagerMainGame.State.Message ? inScene + 1 : 0;
             if (inScene > 90 && phase is Phase.Ready or Phase.Run && frames % 12 == 0 && !NamingWindow.IsOpen) Harness.HoldKey("action", 2);
+            // a page over the whole screen (the controls' help that ends a New Game's opening) closes with Start
+            noField = phase == Phase.Ready && busy == "no field map" ? noField + 1 : 0;
+            if (noField > 150 && noField % 40 == 0) Harness.HoldKey("start", 2);
             switch (phase)
             {
                 case Phase.Ready:
@@ -293,6 +376,12 @@ namespace PrKit.Events
                     // the way it faces: one tap of the key (a wall, a person or a counter stops the step itself)
                     if (frames == (follow ? 1 : 5) && at.Key != null) Harness.HoldKey(at.Key, 2);
                     if (frames >= (follow ? 3 : 25) && !(Field?.player?.IsMovingDestPosition ?? false)) Go(Phase.Act);
+                    return;
+                case Phase.Switch:
+                    // the next of the parties a scene split the characters into: the game's own key for it
+                    if (busy == null && Walkers() != walkers) { lines.Add("party " + Walkers()); Go(Phase.Run); return; }
+                    if (busy == null && frames % 60 == 1) Harness.HoldKey(SwitchKeys[frames / 180 % SwitchKeys.Length], 3);
+                    if (waited > 20f) Fail("no other party to switch to");
                     return;
                 case Phase.Act:
                     if (Took(busy)) return;
@@ -320,7 +409,7 @@ namespace PrKit.Events
                             return;
                         }
                     }
-                    if (frames % 60 == 1 && tries++ < 3) { Harness.HoldKey("action", 3); return; }
+                    if (frames % 60 == 1 && tries++ < 3) { Harness.HoldKey(target == "land" && Riding == Chocobo ? "cancel" : "action", 3); return; }
                     if (tries <= 3) return;
                     if (target is "land" or "climb") { Fail($"the vehicle didn't {target} here"); return; }
                     if (Next(Field, Find(Field))) { Go(Phase.Turn); return; }
@@ -331,11 +420,11 @@ namespace PrKit.Events
                         var p = SnesEventRunner.PlayerCell();
                         bool there = p != null && p == cell;
                         if (Took(busy)) return;
-                        if (!there && waited < 3f) { if (frames % 45 == 1) Harness.HoldKey(at.Key, 8); return; }
+                        if (!there && waited < 3f) { if (frames % 45 == 1) Harness.HoldKey(at.Key, Press()); return; }
                         if (there && quiet++ < 45) return;
                         if (there) { lines.Add("stepped, nothing answers"); Go(Phase.Run); return; }
                         if (Next(Field, null)) { Go(Phase.Step); return; }
-                        Fail($"no step onto {cell?.X},{cell?.Y} (stopped at {p?.X},{p?.Y})");
+                        Fail($"no step onto {cell?.X},{cell?.Y} (stopped at {p?.X},{p?.Y}: {string.Join(", ", tried)})");
                         return;
                     }
                 case Phase.Fly:
@@ -351,11 +440,18 @@ namespace PrKit.Events
                         if (waited > 10f) Fail("the vehicle was asked, and the party isn't aboard");
                         return;
                     }
-                    if (quiet >= 30) { Finish(); return; }
-                    if (waited > limit) Fail("never over: " + busy + Held());
+                    if (quiet < 30) { if (waited > limit) Fail("never over: " + busy + Held()); return; }
+                    // (a door that only opened, and the party still before it: the step goes on)
+                    if (target[0] == 'c' && at.Key != null && doors++ < 2 && scripts.Count == 0 && fights == 0 && SnesEventRouter.Routed == routed &&
+                        MapScripts.MapId == before.Map && SnesEventRunner.PlayerCell() == (at.X, at.Y)) { lines.Add("the door opened"); Go(Phase.Step); return; }
+                    Finish();
                     return;
             }
         }
+
+        // A step's key press in frames: eight at the game's own 60 a second. A run at several times the speed goes on as far in
+        // fewer, and in eight it would cross a room, its thin walls too.
+        static int Press() => Mathf.Clamp(Mathf.RoundToInt(8f / 60f / Mathf.Max(Time.deltaTime, 0.001f)), 1, 8);
 
         static string Held() => ", " + (SnesEventRunner.Busy ? SnesEventRunner.StatusLine() : InterpreterCores.Describe(true));
 
@@ -372,13 +468,21 @@ namespace PrKit.Events
         static void Begin()
         {
             before = SnesEventWalker.Take();
+            HarnessPicture.Log(id, "before");
             var from = before.Cell;
             lines.Add($"from {MapScripts.MapId} {from.X},{from.Y}");
             ridingThen = Riding;
             routed = SnesEventRouter.Routed;
             if (target == "free") { Finish(); return; }
+            if (target == "switch") { walkers = Walkers(); Go(Phase.Switch); return; }
             var fc = Field;
             if (fc?.player == null) { Fail("not on the field"); return; }
+            if (rooms.TryGetValue(MapScripts.MapId, out var here) && cell is { } usual)
+            {
+                cell = here;
+                target = target.Replace($"{usual.X},{usual.Y}", $"{here.X},{here.Y}");
+            }
+            if (Riding == 0 && SnesEventRunner.SettleFloor(fc) is { } settled) lines.Add(settled);
             if (target is "land" or "climb")
             {
                 if (ridingThen == 0) { Fail("on foot already"); return; }
@@ -396,7 +500,15 @@ namespace PrKit.Events
             if (ridingThen != 0) lines.Add($"aboard {ridingThen}");
             if (target == "ride" && ridingThen != 0) { Finish(); return; }     // (the way out of a place can lead onto it)
             FieldEntity who = null;
-            if (target == "ride")
+            if (target[0] == 'n')
+            {
+                who = Nearest(fc, cell.Value);
+                if (who == null) { Fail("nobody near " + target.Substring(1)); return; }
+                entities = new[] { who.Property.EntityId };
+                cell = SnesEventRunner.CellOf(fc, who.transform.position);
+                lines.Add($"e{entities[0]} at {cell.Value.X},{cell.Value.Y} is nearest");
+            }
+            else if (target == "ride")
             {
                 var best = UserDataManager.Instance()?.OwnedTransportationList?.ToArray()
                     .Where(v => v != null && v.Enable && v.MapId == MapScripts.MapId)
