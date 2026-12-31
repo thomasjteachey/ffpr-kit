@@ -15,6 +15,7 @@ import idmap as M
 from romjudge.ff6 import FORMATION_COUNT, Attack, Game, Unit
 
 TRIES = 128
+RECORDS = 0x046AC0                       # the attacks, 14 bytes each
 MISSED, STATUS = 0x3A5A, (0x3EE4, 0x3EF8)
 ATTACKS = [*range(0, 54), *range(81, 85), *range(85, 93), *range(93, 101), *range(131, 163), *range(163, 238)]
 LINE = re.compile(r"skillhits (\d+): (.*)$")
@@ -46,6 +47,9 @@ def monsters(game, parties, few=3):
 def rom_rates(rom_path, fights, caster, attacks=ATTACKS, tries=TRIES, seed=1):
     """{(attack, monster): (share that took, {status bits left: share})}. caster: a Unit with an actor."""
     game = Game(rom_path)
+    with open(rom_path, "rb") as f:
+        data = f.read()
+    attacks = [a for a in attacks if any(data[RECORDS + 14 * a:RECORDS + 14 * a + 9])]                   # (a blank record is no attack)
     game.rom.stubs = {k: v for k, v in game.rom.stubs.items() if v != "clc"}          # (the hit roll is the question)
     dice, out = random.Random(seed), {}
     for monster, formation, _ in fights:
