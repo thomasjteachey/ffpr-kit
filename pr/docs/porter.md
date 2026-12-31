@@ -270,7 +270,9 @@ the room loads on a black picture (`EventGotoMap` with skipFade) and `SnesEventC
 hiding somebody first is setting up, the first step, line, wait or tremor opens it. A screen the SNES keeps black (DA, a warp without
 bit 0x20 of its last byte on a black screen) stays black until the event says so; a line or a fight in the dark opens it and says so in the
 log. A new game starts black too (`PortStart`): the SNES has no map loaded before the first event shows one. The view goes with
-the figure the event walks, not with the player hidden where the script began (`FollowFigure`), which made it jump after each walk.
+the figure the event walks, not with the player hidden where the script began (`FollowFigure`), which made it jump after each walk. In a scene whose camera
+goes back to the party, the party waits where the scene's picture begins (`Scenes.cut`), not at the map's arrival point. `CheckPicture`
+reports a view that jumps and a room seen too early as faults of the event (`fault:` in the log, `stuck` in a walk's record).
 
 **Pictures.** The FD commands run code of the game's own: an airship's flight, a hole that opens, a town that burns. The remaster has
 scripts for nearly all of them, on maps of their own, with its story in them. `ff4_cinematics.Scenes` makes cuts of these (`PICTURES`

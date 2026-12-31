@@ -295,7 +295,10 @@ class Scenes:
         # the beginning: nobody of ours in the picture
         begin = [op("SwitchVehicleActive", (1,))] if empty else []
         begin += [op("SetEntities", s=[lay]) for lay in loads]
-        bodies = [(PARTY, [op("Hide")]), *((e, [op("Hide")]) for e in part.hide)]
+        # a camera that goes back to the party: they wait, unseen, where the scene's picture begins, as in the remaster's story (the
+        # map's arrival point is the first castle's door: the view ran across the world to it)
+        back = part.camera and any(PARTY in c["operands"]["iValues"] for c in cmds if c["mnemonic"] in ("MoveTo", "Lerp", "SetPos"))
+        bodies = [(PARTY, [op("Hide"), *([op("SetPos", (*part.camera, 2))] if back else [])]), *((e, [op("Hide")]) for e in part.hide)]
         if part.camera:
             bodies.append((CAMERA, [op("SetPos", (*part.camera, 2))]))
         main, blocks = puppets(bodies, "sn_p")
