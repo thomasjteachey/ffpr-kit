@@ -51,11 +51,13 @@ namespace PrKit.Events
             var integ = Integrator.Instance;
             if (playing)
             {
-                if (Time.frameCount - playedFrame < 2 || MapScripts.MainCoreAlive(integ)) { HoldEventState(); return; }
+                if (Time.frameCount - playedFrame < 2 || MapScripts.MainCoreAlive(integ)) { HoldEventState(); FollowFigure(); return; }
                 playing = false;
-                Watch(false);
+                viewKept = true;
                 if (startedInPlayer && !eventState) FieldMaps.EndEventState();
             }
+            // (a script that is over but still held hasn't put the player on its figure's cell yet: the view stays till then)
+            if (viewKept && !(SnesEventRunner.Dialect?.ActorFrames > 0 && InterpreterCores.Held() != null)) ReturnView();
             if (script.Empty || integ == null || MapScripts.Busy || StillHeld()) return;
             if (StepsEnding()) return;
             try { BeforeScript?.Invoke(script); }
@@ -86,6 +88,15 @@ namespace PrKit.Events
             playedFrame = Time.frameCount;
         }
 
+        // the view is the player's again after a script
+        bool viewKept;
+        void ReturnView()
+        {
+            if (!viewKept) return;
+            viewKept = false;
+            Watch(false);
+        }
+
         // A script that ended in an error (or with a map that is gone, as when a save is loaded under it) can keep the
         // interpreter, which then takes no other script: after half a second it is let go of.
         const int HeldFrames = 30;
@@ -97,6 +108,7 @@ namespace PrKit.Events
             if (Time.frameCount - heldFrom < HeldFrames) return true;
             heldFrom = 0;
             InterpreterCores.Held(free: true);
+            ReturnView();
             Log?.Invoke($"the interpreter still held {name}, which is over: let go");
             return false;
         }
@@ -134,8 +146,10 @@ namespace PrKit.Events
         // the event is over: the field is the player's again
         public void EndEventState()
         {
+            ReturnView();
             if (!eventState) return;
             eventState = false;
+            LiftNow();
             try { FieldMaps.EndEventState(); }
             catch (Exception e) { Hooks.WarnOnce("snesev-eventstate", e); }
         }
@@ -145,6 +159,54 @@ namespace PrKit.Events
         static void Watch(bool scene)
         {
             if (SnesEventRunner.Dialect?.ViewFollows == true) Aim(scene);
+            else if (!scene && SnesEventRunner.Dialect?.ActorFrames > 0) Aim(false);
+        }
+
+        // SnesActors walks the party's figure itself, without the entity 0 of a script: the view goes with the figure. While a
+        // script has one, the player it stands for waits, unseen, where the script began, and is put on the figure's cell when
+        // it ends: a view that stays with the player jumped there after each walk.
+        static void FollowFigure()
+        {
+            if (!(SnesEventRunner.Dialect?.ActorFrames > 0) || FieldMaps.Controller?.cameraFollowing is not { } view) return;
+            try
+            {
+                if (SnesActors.Figure() is { } figure && (view.TargetEntity == null || view.TargetEntity.Pointer != figure.Pointer)) view.TargetEntity = figure;
+            }
+            catch (Exception e) { Hooks.WarnOnce("snesev-view", e); }       // (the interpreter throws when its script has no party)
+        }
+
+        // Each frame of an event: what a player would see go wrong with the picture is a fault (the walker's and the story
+        // player's reports, and the log). The view jumps: two cells or more in a frame, in one room, on a lit screen (a step
+        // takes many frames; what put the party there before the event's first script isn't the event's). A room is seen before
+        // its time: the game lights it while the curtain is down.
+        (float X, float Y, int Room)? viewed;
+        string viewFault;
+        int scriptsBefore;                              // the event's own scripts are those after these
+        const float Cell = 16, Jump = 2 * Cell, Wrap = 100 * Cell;       // (a world's view goes round its edge)
+
+        public void CheckPicture(SnesEventVm vm)
+        {
+            var was = viewed;
+            viewed = null;
+            if (!(vm.Dialect.ActorFrames > 0) || Scripts == scriptsBefore || away != null || FieldMaps.Active is not { } room || FieldMaps.Controller is not { } fc) return;
+            var fade = Il2CppSystem.Fade.FadeManager.Instance;
+            if (fade == null) return;
+            if (curtain.Down && fade.IsStateFadeIn()) Fault(vm, $"PR map {room.MapId} is seen before the event has set it up");
+            if (curtain.Down || !fade.IsStateFadeIn() || fc.cameraFollowing is not { } view || view.TargetEntity == null
+                || fc.scrollDummy != null && view.TargetEntity.Pointer == fc.scrollDummy.Pointer) return;
+            var at = view.targetPosition;
+            viewed = (at.x, at.y, room.Revision);
+            if (was is not { } b || b.Room != room.Revision) return;
+            float gone = Math.Max(Math.Abs(at.x - b.X), Math.Abs(at.y - b.Y));
+            if (gone >= Jump && gone < Wrap) Fault(vm, $"the view jumps {gone / Cell:0.#} cells in a frame on PR map {room.MapId}");
+        }
+
+        void Fault(SnesEventVm vm, string what)
+        {
+            if (viewFault == what) return;
+            viewFault = what;
+            Log?.Invoke($"fault: {what} (at {vm.Pc:X6})");
+            Faults.Add(what);
         }
 
         // (a scene cut from the game's own scripts is always seen so: its entity 0 goes where the picture is meant to be)
@@ -169,6 +231,8 @@ namespace PrKit.Events
         public void Reset()
         {
             SnesActors.Reset();
+            LiftNow();
+            viewed = null; viewFault = null; scriptsBefore = Scripts;
             plan = null; planOp = null; partyReady = false;
             eventState = false;
             settling = 0;
@@ -182,7 +246,8 @@ namespace PrKit.Events
             steppedOff = null;
             returning = null;
             HandedOver = false;
-            if (playing) Watch(false);
+            if (playing) viewKept = true;
+            ReturnView();
             playing = false;
             Together();
             battleError = null;
@@ -199,6 +264,63 @@ namespace PrKit.Events
         public string EndScript() =>
             playing && MapScripts.Current?.StartsWith(ScriptName + "_", StringComparison.Ordinal) == true ? InterpreterCores.EndAll() : null;
 
+        // --- the curtain (SnesEventCurtain) -------------------------------------------------------------------
+
+        readonly SnesEventCurtain curtain = new SnesEventCurtain();
+        public bool CurtainDown => curtain.Down;
+        const float BlackTime = 2;                      // seconds a picture may take to go black
+        const double CurtainFade = 0.5;                 // the game's own fade into a room (FieldMap.StartFadeIn)
+
+        // (IsStateFadeOut wants the drawn alpha to be the picture's to the last bit, which a finished fade need not reach)
+        internal static bool ScreenBlack => Il2CppSystem.Fade.FadeManager.Instance is { } f
+            && (f.IsStateFadeOut() || f.fadeImage is { } i && i.isActiveAndEnabled && f.canvasRenderer is { } r && i.color.a > 0.99f && r.GetAlpha() > 0.99f);
+
+        // a new game's first event: nothing is on the screen before it shows something itself
+        public void StartBlack(SnesEventVm vm)
+        {
+            vm.OnBlack();
+            curtain.Lower();
+            Blacken();
+        }
+
+        internal static void Blacken()
+        {
+            try { Il2CppSystem.Fade.FadeManager.Instance?.FadeOut(0, new Color(0, 0, 0, 1)); }
+            catch (Exception e) { Hooks.WarnOnce("snesev-curtain", e); }
+        }
+
+        // the room is seen from here on, once it is all there
+        void Open()
+        {
+            curtain.Lift();
+            Picture(true);
+            script.Add("Wait", r: new[] { CurtainFade });
+        }
+
+        // before a command, in a room nobody sees yet -> whether the command is done with it
+        bool Curtained(SnesEventVm vm, SnesEventInstr ins)
+        {
+            if (ins.Prim == "fade")
+            {
+                curtain.Lift();
+                return !ins.Name.Contains("in");        // (black already)
+            }
+            bool seen = curtain.Shows(ins);
+            if (seen && vm.Dark && SnesEventCurtain.Asks(ins)) Log?.Invoke($"{ins.Prim} at {ins.Addr:X6} on a black screen: the room is shown");
+            else if (vm.Dark) return false;
+            if (seen) Open();
+            return false;
+        }
+
+        // the event was cut short: the picture is on, without a script
+        void LiftNow()
+        {
+            if (!curtain.Down) return;
+            curtain.Lift();
+            try { Il2CppSystem.Fade.FadeManager.Instance?.FadeIn((float)CurtainFade, new Color(0, 0, 0, 1)); }
+            catch (Exception e) { Hooks.WarnOnce("snesev-curtain", e); }
+        }
+
         // --- primitives ---------------------------------------------------------------------------------------
 
         public SnesEventWait Run(SnesEventVm vm, SnesEventInstr ins)
@@ -206,6 +328,7 @@ namespace PrKit.Events
             var p = vm.Package;
             string n = ins.Name;
             if (Unseen(vm, ins)) return null;
+            if (curtain.Down && Curtained(vm, ins)) return null;
             switch (ins.Prim)
             {
                 case "message":
@@ -696,7 +819,7 @@ namespace PrKit.Events
         {
             int stage = 0, frame = 0, from = -1;
             float asked = 0;
-            bool off = false;
+            bool off = false, dark = false, blind = vm.Dialect.RoomsOpenBlack;
             return new SnesEventWait(() =>
             {
                 frame++;
@@ -714,14 +837,23 @@ namespace PrKit.Events
                             Raw(vm, down, $"{why}: off vehicle {ridden}");
                             return false;
                         }
+                        if (blind && !dark)
+                        {
+                            (dark, asked) = (true, Time.realtimeSinceStartup);
+                            if (!ScreenBlack) { Picture(false); return false; }
+                        }
+                        if (blind && !ScreenBlack && Time.realtimeSinceStartup - asked < BlackTime) return false;
+                        float black = blind ? Time.realtimeSinceStartup - asked : 0;
                         if (Object.FindObjectOfType<MainGame>()?.eventProcedure is not { } ep) return frame > 600;
                         from = FieldMaps.Active?.Revision ?? -1;
                         var ld = new LoadData();
                         ld.NextMapData(w.PrMap, w.Point, (ViewType)view);
                         SnesRoomSong.Leaving(w.SnesMap);
                         if (keep) WorldReturn.Keep();
-                        ep.EventGotoMap(ld, false, false);
-                        Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}");
+                        ep.EventGotoMap(ld, blind, false);          // (skipFade: the room stays black, as for the game's own scenes)
+                        if (blind) curtain.Lower();
+                        Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}" +
+                            (black >= BlackTime ? $": the screen wasn't black after {black:0.0} s: {Harness.FadeInfo()}" : ""));
                         stage = 1; frame = 0; asked = Time.realtimeSinceStartup;
                         return false;
                     default:
@@ -735,6 +867,7 @@ namespace PrKit.Events
                             Faults.Add(open.Replace(';', ','));
                             return true;
                         }
+                        if (blind) Log?.Invoke($"warp: PR map {w.PrMap} there after {Time.realtimeSinceStartup - asked:0.0} s");
                         arrived();
                         return true;
                 }
@@ -751,6 +884,14 @@ namespace PrKit.Events
         // warp took it from, turned round. The way back lands by the event's trigger; the party is put on its own cell from
         // there. -> whether nothing is left to do
         public bool Returned(SnesEventVm vm)
+        {
+            if (!BackInRoom(vm)) return false;
+            if (!curtain.Down) return true;
+            Open();                                                 // (nobody is left in the dark by an event that is over)
+            return false;
+        }
+
+        bool BackInRoom(SnesEventVm vm)
         {
             if (returning == null && away != null)
             {
@@ -1066,7 +1207,7 @@ namespace PrKit.Events
                 script.Add("SysCall", s: new[] { $"{SnesActors.Command} {SnesActors.New(plan)}" });
                 planOp = script.Last;
             }
-            int time = ins.Actions.Max(a => a.Frames);
+            int time = curtain.Down && ins.Actions.Max(a => a.Frames) > 0 ? 1 : ins.Actions.Max(a => a.Frames);     // (nobody sees how long it takes)
             int e = time == 0 ? NoEntity : Entity(vm, ins.Object);
             if (e == SnesActorPlan.Party) ReadyParty(planOp);
             plan.Add(e == NoEntity ? Array.Empty<SnesAct>() : ins.Actions.Where(a => a.Name != "walk_anim_toggle")

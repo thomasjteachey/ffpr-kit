@@ -122,6 +122,7 @@ class ActorTest(unittest.TestCase):
         poses = {str(a[1]) for a in [*EV.NPC_ACTIONS, *EV.PARTY_ACTIONS] if a[0] == "pose"}
         self.assertEqual(poses, set(EV.ACTORS["poses"]))
         self.assertTrue(d["talk_turns_back"] and d["npc_switches_at_load"])
+        self.assertTrue(d["rooms_open_black"])          # a room is seen once its event has set it up
 
 
 class SceneList(unittest.TestCase):

@@ -264,6 +264,17 @@ none of comes from the mod's ROM through `art.json`), its facing, whether it tur
 step 16 frames, 8 after D7); `SnesActors` plays the plan through the SysCall `KIT:actors`. Poses are the remaster's animations by
 name (`ACTORS["poses"]`). Who was talked to looks the way they did before once their event is over (`talk_turns_back`).
 
+**Rooms and the view.** The remaster fades every room in by itself, so a room an event warps to stood there for half a second with everyone
+in their usual places, the world with the party outside the castle, before the event's next command had played. With `rooms_open_black`
+the room loads on a black picture (`EventGotoMap` with skipFade) and `SnesEventCurtain` decides when it is seen: turning, showing or
+hiding somebody first is setting up, the first step, line, wait or tremor opens it. A screen the SNES keeps black (DA, a warp without
+bit 0x20 of its last byte on a black screen) stays black until the event says so; a line or a fight in the dark opens it and says so in the
+log. A new game starts black too (`PortStart`): the SNES has no map loaded before the first event shows one. The view goes with
+the figure the event walks, not with the player hidden where the script began (`FollowFigure`), which made it jump after each walk. In a scene whose camera
+goes back to the party, the party waits where the scene's picture begins (`Scenes.cut`), not at the map's arrival point,
+and every scene ends on a black picture of its own, so the party's place isn't seen after it. `CheckPicture`
+reports a view that jumps and a room seen too early as faults of the event (`fault:` in the log, `stuck` in a walk's record).
+
 **Pictures.** The FD commands run code of the game's own: an airship's flight, a hole that opens, a town that burns. The remaster has
 scripts for nearly all of them, on maps of their own, with its story in them. `ff4_cinematics.Scenes` makes cuts of these (`PICTURES`
 says which): story flags, items, lines, songs and its party's figures are taken out, what a scene leaves on (a tremor, a sound that
