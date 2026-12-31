@@ -103,7 +103,7 @@ namespace PrKit.Events
 
         // A dialect that asks for it ("event_state"): while the event's scripts play the field is in the game's Event state.
         // A map change or a battle leaves the player's state behind it: the event takes it again.
-        void HoldEventState()
+        internal void HoldEventState()
         {
             if (SnesEventRunner.Dialect?.EventState != true) return;
             try

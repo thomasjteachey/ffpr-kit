@@ -57,7 +57,7 @@ namespace PrKit.Events
                     if (Host.PositionMarks && !Host.Returning) Vm.Trace.Add("pos", "end " + Positions());
                     if (!Host.Returned(Vm)) return;
                     finishing = false;
-                    Host.EndEventState();
+                    if (!SnesEventRouter.RoomChangeDue) Host.EndEventState();   // (else once that script is over)
                     SnesActors.Ended();
                     SnesEventPrHost.AfterEvent?.Invoke();
                     Kit.Info($"[snesev] done: {Vm.Steps} instructions, {Host.Scripts} PR scripts" + (Vm.Error != null ? $", error {Vm.Error}" : ""));
@@ -480,6 +480,7 @@ namespace PrKit.Events
             if (Dialect == null) return "error: snesev load first";
             if (Busy) return "error: an event runs";
             var answers = Vm?.Answers.ToArray() ?? Array.Empty<int>();
+            Host.EndEventState();       // (one kept for the last event's room change: this event takes its own)
             Host.Reset();
             Host.Missing.Clear();
             Host.TestBattles = TestRun.Running;

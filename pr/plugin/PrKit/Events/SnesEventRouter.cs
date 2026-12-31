@@ -760,14 +760,30 @@ namespace PrKit.Events
             return true;
         }
 
+        // The room change's script belongs to the event: the field stays in the event's state until that is over too. The
+        // game's own scripts never play with the field in the player's hands. As one ends, the game puts the party back
+        // on the floor it was on when the script began: one that had walked on by then stood inside the walls.
+        internal static bool RoomChangeDue => roomChange != null;
+        static int shownFrame = -1;     // the frame that script started (-1: none plays)
+
         static void ShowRoomChange(int revision)
         {
+            var host = SnesEventRunner.Host;
+            if (shownFrame >= 0)
+            {
+                if (UnityEngine.Time.frameCount - shownFrame < 2 || MapScripts.MainCoreAlive(Last.Interpreter.Integrator.Instance)) { host.HoldEventState(); return; }
+                shownFrame = -1;
+                if (roomChange == null && !SnesEventRunner.Busy) host.EndEventState();
+            }
             if (roomChange == null || SnesEventRunner.Busy || MapScripts.Busy) return;
             var (visit, script) = roomChange.Value;
             roomChange = null;
-            if (visit != revision) return;      // the event went on to another room
+            if (visit != revision) { host.EndEventState(); return; }    // the event went on to another room
+            host.HoldEventState();
             string why = MapScripts.Start(script);
             Kit.Info($"[snesev] room change: {script}" + (why == null ? "" : ": " + why));
+            if (why == null) shownFrame = UnityEngine.Time.frameCount;
+            else host.EndEventState();
         }
 
         // The trigger an action on a PR object means, of the several it can stand for: story variants of one NPC (the one
