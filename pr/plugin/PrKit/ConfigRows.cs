@@ -39,7 +39,7 @@ namespace PrKit
 
         // One of the game's rows taken out of the menu while `when` holds (a setting the mod's rules took away:
         // A mod's Active/Wait and Battle Speed, BattleSettingsLock). Out of the list the cursor walks
-        // and its object inactive; it comes back on the next launch once `when` no longer holds.
+        // and its object inactive; it's put back the next time the menu sets its rows up once `when` no longer holds.
         public static void Hide(Harmony h, int type, Func<bool> when)
         {
             hidden.Add((type, when ?? (() => true)));
@@ -119,21 +119,53 @@ namespace PrKit
             catch (Exception e) { Hooks.WarnOnce("config.hide", e); }
         }
 
+        // the rows taken out of each menu
+        static readonly Dictionary<IntPtr, List<(Row Row, int Type)>> taken = new Dictionary<IntPtr, List<(Row, int)>>();
+
+        static bool Hidden(int type)
+        {
+            foreach (var (t, when) in hidden) if (t == type && when()) return true;
+            return false;
+        }
+
+        // A row goes back before the first one drawn below it: the menu draws them by their place under their parent, which
+        // taking one out of the list leaves alone. (Its index in the list is no use: other mods' rows come and go there.)
+        static void PutBack(Menu menu)
+        {
+            if (!taken.TryGetValue(menu.Pointer, out var rows)) return;
+            var list = menu.commandList;
+            for (int i = rows.Count - 1; i >= 0; i--)
+            {
+                var (row, type) = rows[i];
+                if (row != null && Hidden(type)) continue;
+                rows.RemoveAt(i);
+                if (row == null || list.Contains(row)) continue;   // (a destroyed menu's)
+                int at = 0, place = row.transform.GetSiblingIndex();
+                while (at < list.Count && (list[at] == null || list[at].transform.GetSiblingIndex() < place)) at++;
+                list.Insert(at, row);
+                row.gameObject.SetActive(true);
+            }
+            if (rows.Count == 0) taken.Remove(menu.Pointer);
+        }
+
         static void HideRows(Menu menu)
         {
             var list = menu.commandList;
             if (list == null) return;
+            PutBack(menu);
             var gone = new List<int>();
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 var r = list[i];
                 int t = TypeOf(r);
-                bool hide = false;
-                foreach (var (type, when) in hidden)
-                    if (type == t && when()) { hide = true; break; }
-                if (!hide) continue;
+                if (!Hidden(t)) continue;
                 list.RemoveAt(i);
-                if (r != null) r.gameObject.SetActive(false);
+                if (r != null)
+                {
+                    r.gameObject.SetActive(false);
+                    if (!taken.TryGetValue(menu.Pointer, out var rows)) taken[menu.Pointer] = rows = new List<(Row, int)>();
+                    rows.Add((r, t));
+                }
                 RowsHidden++;
                 gone.Add(t);
             }
