@@ -632,6 +632,7 @@ class Ff6(Player):
     def offers(self, everything=False):
         """The targets within reach: a cell of each exit and event, the people. everything: those who only talk and the
         chests not opened yet too."""
+        import event_translate as T
         out = []
         if self.busy():
             return out
@@ -639,7 +640,7 @@ class Ff6(Player):
             out.append("switch")
         p, wires = self.placed(self.map()), self.tripwires()
         if self.mode() == WORLD and self.riding():                  # (nothing is entered in the saddle, or from the air)
-            return ["land"] + ([f"fly{x},{y}" for x, y in (e["tiles"][0] for e in p["exits"])] if self.riding() == 1 else [])
+            return ["land"] + (["deck"] if self.riding() == 1 else []) + ([f"fly{x},{y}" for x, y in (e["tiles"][0] for e in p["exits"])] if self.riding() == 1 else [])
         if self.mode() == WORLD:
             for c in [tuple(e["tiles"][0]) for e in p["exits"]] + [(e["x"], e["y"]) for e in p["events"] if self.live(e["event"])]:
                 if self.world_path(c, wires):
@@ -651,7 +652,8 @@ class Ff6(Player):
             c = next((tuple(c) for c in cells if tuple(c) in near), None)
             if c and what not in seen:
                 seen.add(what)
-                out.append(f"c{c[0]},{c[1]}")
+                looks = T.action_facings(self.program, (what & 0x3FFFFF) - 0x0A0000) if isinstance(what, int) else None
+                out.append(f"a{c[0] + STEP[looks[0]][0]},{c[1] + STEP[looks[0]][1]}" if looks else f"c{c[0]},{c[1]}")   # (a wheel: with the action key)
         here = {n: self.object(n) for n in range(len(p["npcs"]))}
         out += [f"e{n}" for n, c in here.items() if c and near & set(self.beside(c)) and (everything or self.promising(p["npcs"][n]["event"]))]
         for n in range(FIRST_NPC - 2):                             # (characters of the story who aren't with the party)
@@ -806,6 +808,14 @@ class Ff6(Player):
                     self.settle()
                     return
             raise Failed(f"the airship at {ship} doesn't let the party aboard")
+        if target == "deck":
+            for _ in range(20):
+                self.frames(4, "x")
+                self.frames(60)
+                if self.mode() != WORLD:
+                    self.settle()
+                    return
+            raise Failed("the airship keeps the party at the wheel")
         if target == "land":
             for _ in range(20):
                 self.frames(4, "b")

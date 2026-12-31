@@ -40,7 +40,7 @@ entry. Name no mod here.
 | A line, room or treasure is right in one place and not in its copy | The remaster splits one SNES room into several, by place or by time of the story | Data: every copy is paired (below) | the duet, `test_snes_maps.py` |
 
 - A question the mod adds starts with the cursor on its first choice, as every one of the SNES game's does. Ours of "ready?" started
-  on "No", and whoever pressed straight on was sent back to the menu.
+  on "No", and whoever pressed straight on was sent back to the menu. The audit's lint finds one now ("cursor").
 
 ## Dialogue that keeps the remaster's words
 

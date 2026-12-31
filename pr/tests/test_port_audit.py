@@ -102,6 +102,13 @@ class Lint(Tmp):
         self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0001.json:1:line", "lint/script/Map_1_1/sc_e_0001.json:2:jump",
                                 "lint/script/Map_1_1/sc_e_0001.json:4:script"])
 
+    def test_a_question_of_the_ports_own_starts_on_its_first_choice(self):
+        asks = [op("Select", i=[0, 0, n], s=[name, "NO"]) for name, n in (("YES", 1), ("MINE", 0), ("MINE_TOO", 1))]
+        script(self.van, "Map_1_1", "sc_e_0002", asks[:1])
+        script(self.port, "Map_1_1", "sc_e_0002", asks)
+        keys = [f["key"] for f in lint.run(model.Port(self.port, self.van))]
+        self.assertEqual(keys, ["lint/script/Map_1_1/sc_e_0002.json:2:cursor"])
+
     def test_a_fight_needs_its_party(self):
         self.table(self.van, "monster_party", [{"id": 1, "monster1": 5}])
         self.table(self.port, "monster_party", [{"id": 2000, "monster1": 6}])

@@ -8,6 +8,7 @@
     p6                                      talk to a character of the story who stands there and isn't with the party (FF VI: 6 is Celes)
     a20,14                                  the action key at a cell (a chest, a sign)
     ride | fly90,60 | land                  the airship
+    deck                                    ... from the air down to its deck
     switch                                  the next of the parties a scene split the characters into
     free                                    only wait until the party is the player's again
     veldt                                   fights on the Veldt until one brings Gau (FF VI), who gets dried meat
@@ -25,7 +26,7 @@ There is nothing to expect in it: what the SNES game does is what the port must 
 import hashlib
 import re
 
-TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|land$|free$|wait$|veldt$|switch$")
+TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|deck$|land$|free$|wait$|veldt$|switch$")
 OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|loose)$")
 
 

@@ -118,7 +118,7 @@ namespace PrKit.Events
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
-            else if (target is not ("ride" or "land" or "climb" or "free" or "wait" or "veldt" or "switch")) return "error: play: the target is c<x>,<y>, a<x>,<y>, n<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb, switch, wait, veldt or free";
+            else if (target is not ("ride" or "land" or "climb" or "deck" or "free" or "wait" or "veldt" or "switch")) return "error: play: the target is c<x>,<y>, a<x>,<y>, n<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb, deck, switch, wait, veldt or free";
             foreach (var x in a.Skip(3))
             {
                 string v = x.Substring(x.IndexOf('=') + 1);
@@ -224,6 +224,7 @@ namespace PrKit.Events
             return true;
         }
 
+        static readonly string[] DeckKeys = { "cancel", "select", "shortcut", "menu", "pageup", "pagedown" };
         static readonly string[] SwitchKeys = { "shortcut", "select", "pageup", "pagedown" };
         static string walkers;
         static string Walkers() => string.Join(",", PartyState.Members().Select(c => c.characterStatusId));
@@ -477,6 +478,14 @@ namespace PrKit.Events
                     if (waited > 20f) Fail("no other party to switch to");
                     return;
                 case Phase.Act:
+                    if (target == "deck")
+                    {
+                        // from the air down to the airship's deck: whichever key the game has for it
+                        if (MapScripts.MapId != before.Map) { Go(Phase.Run); return; }
+                        if (frames % 90 == 1) { tried.Add(DeckKeys[tries % DeckKeys.Length]); Harness.HoldKey(DeckKeys[tries++ % DeckKeys.Length], 3); }
+                        if (waited > 20f) Fail($"no key leads to the deck ({string.Join(", ", tried)})");
+                        return;
+                    }
                     if (Took(busy)) return;
                     if (target is "land" or "climb" && Arrows is { } arrows)
                     {
@@ -516,6 +525,16 @@ namespace PrKit.Events
                         cell = gone;
                         Plan(room, gone, false);
                         if (Next(room, walker)) { Go(Phase.Turn); return; }
+                    }
+                    // (... out of reach just now: somebody else in the way, or on a cell with no side free. Once more each second)
+                    if (follow && now - started < 40f && Field is { } still && Find(still) is { } roamer)
+                    {
+                        if (frames % 60 != 0) return;
+                        stands.Clear();
+                        cell = SnesEventRunner.CellOf(still, roamer.transform.position);
+                        Plan(still, cell.Value, false);
+                        if (Next(still, roamer)) { tries = 0; Go(Phase.Turn); }
+                        return;
                     }
                     Fail("nothing answers the action key" + (SnesEventRouter.Routed == routed ? $" ({SnesEventRouter.LastRoute})" : "") + $" (tried: {string.Join(", ", tried)}; {There(Field)})");
                     return;
@@ -623,7 +642,7 @@ namespace PrKit.Events
                 lines.Add($"by {target}");
             }
             if (Riding == 0 && SnesEventRunner.SettleFloor(fc) is { } settled) lines.Add(settled);
-            if (target is "land" or "climb")
+            if (target is "land" or "climb" or "deck")
             {
                 if (ridingThen == 0) { Fail("on foot already"); return; }
                 tries = 0;

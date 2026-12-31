@@ -39,7 +39,7 @@ def target(stop, rec, ids):
     own = stop.option("port")
     if own:
         return own
-    if stop.target in ("ride", "land", "free", "wait", "veldt", "switch"):
+    if stop.target in ("ride", "deck", "land", "free", "wait", "veldt", "switch"):
         return stop.target
     kind, cell = stop.target[0], stop.target.lstrip("caepfly")
     if stop.target.startswith("fly"):
