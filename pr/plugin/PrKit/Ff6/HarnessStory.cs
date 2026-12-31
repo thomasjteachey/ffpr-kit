@@ -331,6 +331,7 @@ namespace PrKit.Ff6
                                     HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.External.Message), "Select"),
                                     typeof(HarnessStory), prefix: nameof(Select_Prefix)) ? new Queue<int>() : null;
             if (answers == null) return "error: answer's hook on the scenes' menus isn't in";
+            HarnessOpera.Install(harmony ?? new HarmonyLib.Harmony("prkit.harness.story"), () => answers.Count > 0 ? answers.Dequeue() : null);
             if (a.Length == 0) return $"answer: menus answered {(answered.Count == 0 ? "none" : string.Join(" | ", answered))}; left {answers.Count}";
             answers.Clear();
             if (a[0] == "none") return "answer: the menus are the game's own";

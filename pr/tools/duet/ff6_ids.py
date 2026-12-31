@@ -33,6 +33,7 @@ SURE = 3                                # votes a song needs more than, to be kn
 STEPPED_ON = 2                          # the remaster's kind of object a step onto its cell sets off
 BESIDE = 2                              # ... from the cell of an event that is a door
 DOOR = 8                                # cells a remaster's door may be from the SNES game's
+FORMATIONS, FORMATION, BATTLES = 0xF6200, 15, 576    # who is in a battle: its second byte says which of the six are there from the start
 
 
 # what the remaster itself does another way, whatever the mod ("accepted" of every duet of this game)
@@ -256,7 +257,8 @@ class Ids:
         # (the remaster's bag holds what is worn too, and its bare hands)
         # (the guests' rows keep their gear when they leave the party, and the game has taken it by then)
         with_us = {int(i) for i in (*state["party"], *(i for p in state.get("parties") or () for i in p))}
-        here = {i: c for i, c in state["characters"].items() if int(i) <= HEROES or int(i) in with_us}
+        # (somebody named before they join has a row already, without experience, and gear no bag holds)
+        here = {i: c for i, c in state["characters"].items() if int(i) in with_us or int(i) <= HEROES and (c["exp"] or c.get("level", 1) > 1)}
         worn = collections.Counter(g for c in here.values() for _, g in c["gear"])
         # (who left for good took it along: his gear is still on his row, and in no bag. A guest whose gear the bag can't hold
         # whole is such a one)
@@ -286,6 +288,16 @@ class Ids:
         """A battle by who stands in it (the remaster has rows of its own for the story's)."""
         names = [self.monsters.get(str(M.monster(m)), str(m)) for m in monsters if m != 0xFFFF]
         return sorted(n for n in names if not n.startswith("(Event)"))
+
+    def home(self, m, k):
+        """The cell the room gives its person k, or None."""
+        people = SM.npcs(self.rom, m)
+        return (people[k]["x"], people[k]["y"]) if k < len(people) else None
+
+    def held_back(self, formation, monsters):
+        """Those of a battle's monsters that aren't there when it starts: somebody has to call them in, if the fight lasts."""
+        there = self.rom[FORMATIONS + FORMATION * formation + 1] if formation < BATTLES else 0x3F
+        return self.battle([m for k, m in enumerate(monsters) if not there >> k & 1])
 
     def pr_monsters(self, rows):
         return sorted(self.monsters.get(str(i), f"PR {i}") for i in rows)

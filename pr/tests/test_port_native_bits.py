@@ -20,6 +20,35 @@ def prog(*instrs):
     return NS(code={(i.off, "field"): i for i in instrs})
 
 
+def check(off, bit, on, to):
+    i = ins(off, "if", bits=[(bit, on)])
+    i.flow, i.targets, i.size = "cond", [("bits", to)], 6
+    return i
+
+
+class ConditionsGone(unittest.TestCase):
+    def test_a_check_blanked_with_nops(self):
+        plain = lambda off, name="dialog": NS(off=off, name=name, args={}, flow="", targets=[], size=1)  # noqa: E731
+        van = prog(check(10, 0x4F, False, 30), plain(16))
+        self.assertEqual(N.conditions_gone(van, prog(*(plain(10 + k, "nop") for k in range(6)), plain(16))), [(10, 0x4F, 1, 30)])
+        self.assertEqual(N.conditions_gone(van, van), [])
+        # (something else stands there, or the rest of the scene is another: no check that was only taken out)
+        self.assertEqual(N.conditions_gone(van, prog(*(plain(10 + k, "wait") for k in range(6)), plain(16))), [])
+        self.assertEqual(N.conditions_gone(van, prog(*(plain(10 + k, "nop") for k in range(6)), plain(16, "battle"))), [])
+
+    def test_the_remasters_check_goes_too(self):
+        branch = lambda flag, value, to, cat="ScenarioFlag1": Sc.op("Branch", i=[flag, value, to], s=[cat, "＝", "imm"])  # noqa: E731
+        make = lambda: {"Mnemonics": [branch(5, 1, 6), branch(145, 0, 4), Sc.op("Msg"), Sc.op("Wait"), Sc.op("Wait"), branch(7, 1, 6), Sc.op("Exit")]}  # noqa: E731
+        names = lambda s: [m["mnemonic"] for m in s["Mnemonics"]]  # noqa: E731
+        s = make()
+        self.assertEqual(N.assume(s, None, None, 1, near=2), 1)
+        self.assertEqual(names(s), ["Branch", "Nop", "Msg", "Wait", "Wait", "Branch", "Exit"])
+        s = make()
+        self.assertEqual(N.assume(s, "ScenarioFlag1", 5, 1), 1)         # always 1: it always jumps
+        self.assertEqual((names(s)[0], s["Mnemonics"][0]["operands"]["iValues"][0]), ("Jump", 6))
+        self.assertEqual(N.assume(make(), "ScenarioFlag2", 5, 1), 0)
+
+
 class NativeBits(unittest.TestCase):
     def test_rules_ship_for_ff6(self):
         spec = N.rules("ff6")

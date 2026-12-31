@@ -29,9 +29,23 @@ class Unplaced(Exception):
     """A stop whose cell no room of the remaster stands for: the route has to say where (port=)."""
 
 
-def person(rec):
-    """Where the person a stop talks to stood, "x,y"; None when the tape doesn't say."""
-    return next((f"{x[1]},{x[2]}" for x in rec["log"] if x[0] == "person"), None)
+def person(rec, stop=None, ids=None):
+    """Where the person a stop talks to stood, "x,y"; None when the tape doesn't say. A step away from the place the room
+    gives them, it is that place: of three stones side by side that a scene moved a little, the port's must be the same one."""
+    at = next((x[1:3] for x in rec["log"] if x[0] == "person"), None)
+    if at and stop is not None and stop.target[0] == "e":
+        home = ids.home(rec["from"][0], int(stop.target[1:]))
+        if home and max(abs(a - b) for a, b in zip(home, at)) <= 1:
+            at = home
+    return at and f"{at[0]},{at[1]}"
+
+
+def groups(stop, rec):
+    """The parties a party menu of the stop is to make: the route's, or the one the SNES party made there."""
+    if stop.parties or rec is None:
+        return stop.parties
+    made = [[c for c in x[1] if c != 0xFF] for x in rec["log"] if x[0] == "party menu" and len(x[1]) == 4]
+    return made[:1]
 
 
 def target(stop, rec, ids):
@@ -45,7 +59,7 @@ def target(stop, rec, ids):
     if stop.target.startswith("fly"):
         kind = "fly"
     if kind in "ep":
-        kind, cell = "n", person(rec)
+        kind, cell = "n", person(rec, stop, ids)
         if cell is None:
             raise Unplaced(f"{stop.id}: the tape doesn't say where person {stop.target} stood")
     where = rec["from"][0], *map(int, cell.split(","))
@@ -63,8 +77,19 @@ def elsewhere(stop, rec, ids, where):
     kind = where[0]
     if stop.option("port") or kind not in "can" or "," not in where:
         return []
-    cells = ids.everywhere(kind == "c", rec["from"][0], *map(int, (person(rec) if kind == "n" else stop.target[1:]).split(",")), near=rec["from"][1:], to=rec["at"][0])
+    cells = ids.everywhere(kind == "c", rec["from"][0], *map(int, (person(rec, stop, ids) if kind == "n" else stop.target[1:]).split(",")), near=rec["from"][1:], to=rec["at"][0])
     return [f"in={m}:{x},{y}" for m, (x, y) in sorted(cells.items()) if f"{kind}{x},{y}" != where]
+
+
+def begins(rec, ids):
+    """["from=<map>:<x>,<y>"]: the remaster's rooms the stop begins in, the usual one first. A party that an earlier stop left
+    in another one is taken there, so one stop that went wrong isn't the end of the play. A world map has no such place."""
+    if rec is None or rec["from"][0] < 3:
+        return []
+    usual = ids.place(*rec["from"])
+    cells = ids.everywhere(False, *rec["from"])
+    first = lambda m: not usual or ids.names.get(m) != usual[0]  # noqa: E731
+    return [f"from={m}:{x},{y}" for m, (x, y) in sorted(cells.items(), key=lambda c: (first(c[0]), c[0]))]
 
 
 def chance_fights(rec, ids):
@@ -125,7 +150,8 @@ def translated(route, tapes, ids):
             cell = [rec["from"][0], *map(int, step.target[1:].split(","))] if rec and where[0] == "c" and not step.option("port") else None
             if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):
                 stop.options += ["or=" + "/".join(f"{x},{y}" for x, y in other)]
-            stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in step.parties)] * bool(step.parties)
+            stop.options += begins(rec, ids)
+            stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in groups(step, rec))] * bool(groups(step, rec))
             stop.draws = draws(rec, ids) if rec else []
             if "loose" in step.options and rec:
                 stop.before, missing = chance_fights(rec, ids)

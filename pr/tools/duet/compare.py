@@ -7,6 +7,7 @@ happened on the way (the room it ends in, the battles, the lines, the song) is c
 The duet's file may hold "accepted": [{"stop": "narshe.2" or "*", "what": regex, "why": "..."}]: a difference that is
 known and fine. It stays in the report, with its reason, and isn't counted."""
 import re
+from collections import Counter
 from itertools import zip_longest
 
 TAKEN = {"got", "took", "found", "received", "obtained"}      # the word of a notice of something taken: each game has its own
@@ -102,6 +103,14 @@ def happened(ids, stop, snes, pr, loose=False):
     came = snes.get("came", 0) if loose else 0
     # (monsters that come in waves until a clock runs out: as many as the clock lets come)
     waves = lambda a, b, f: a == b or len(f.get("forms") or []) > 1 and set(a) == set(b)  # noqa: E731
+    held = [ids.held_back(x[1], x[2]) for x in snes["log"] if x[0] == "battle"]
+    # (monsters somebody calls in when a fight goes on: a quick one on either side ends without them)
+    def late(a, b, back):
+        a, b = Counter(a), Counter(b)
+        return a - Counter(back) <= b <= a
+    if len(fought) == len(seen) and fought != seen and any(held) and all(map(late, fought, seen, held)):
+        add("some monsters were called in on one side only: the fight was shorter on the other", fought, seen, grave=False)
+        seen = fought
     if len(fought) == len(seen) and all(map(waves, fought, seen, fights)):
         seen = fought
     if fought != seen and not (came and seen[-len(fought[came:]):] == fought[came:]):
@@ -143,6 +152,9 @@ def happened(ids, stop, snes, pr, loose=False):
             add("another song plays at the end", ids.song(song), plays)
     for x in pr["errors"]:
         add("the port logs an error: " + x)
+    taken = next((x for x in pr["lines"] if x.startswith("taken to ")), None)
+    if taken:
+        add("an earlier stop left the party in another room; the tool took it to the one this stop begins in", grave=False)
     if "way none" in pr["lines"]:
         add("the port's own route search finds no way on foot to it", grave=False)
     return out

@@ -69,6 +69,9 @@ class Ids:
     def battle(self, monsters):
         return monsters
 
+    def held_back(self, formation, monsters):
+        return [m for m in (monsters if isinstance(monsters, list) else []) if str(m).startswith("late")]
+
     def pr_battle(self, fight):
         return fight["party"]
 
@@ -129,6 +132,15 @@ class Compare(unittest.TestCase):
         self.assertIn("never says", self.run_it([stop([1, 1, 1], s, [("speech", "monster", "i m hungry")])], [seen([1, 1, 1], s)])[0][0])
         # what only the port's monster got round to saying is told, not counted
         self.assertEqual(self.run_it([stop([1, 1, 1], s)], [seen([1, 1, 1], s, messages=["grr come on"])]), [[]])
+
+    def test_monsters_called_in(self):
+        s = {"map": 1, "cell": [1, 1]}
+        boss = [stop([1, 1, 1], s, [("battle", 5, ["boss", "late one"])])]
+        fight = lambda *who: [seen([1, 1, 1], s, fights=[([*who], "Win")])]  # noqa: E731
+        self.assertEqual(self.run_it(boss, fight("boss", "late one")), [[]])
+        self.assertEqual(self.run_it(boss, fight("boss")), [[]])            # (it was over before the call)
+        self.assertIn("battles differ", self.run_it(boss, fight("late one"))[0][0])
+        self.assertIn("battles differ", self.run_it(boss, fight("boss", "somebody"))[0][0])
 
     def test_a_chest_says_what_was_in_it(self):
         s = {"map": 1, "cell": [1, 1]}
@@ -255,12 +267,34 @@ class Batch(unittest.TestCase):
 
             def skill(self, command, attack):
                 return f"{command + 5}:{attack}"
+
+            def home(self, m, k):
+                return 9, 8
         rec = {"from": [7, 1, 1], "at": [7, 1, 1], "log": [["person", 9, 9], ["skill", 10, 93]]}
         route, bad = port.translated(Route("leg a A\nc3,4\ne0"), {"a": {"stops": {"a.1": {**rec, "log": []}, "a.2": rec}}}, Here())
         self.assertEqual(bad, [])
         steps = [s for r in port.batch("x", route, "ff6", "m", None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
         self.assertEqual(steps[steps.index("fights case a.2") + 1], "fights skill 15:93")
         self.assertEqual(sum(s.startswith("fights skill") for s in steps), 1)
+        self.assertTrue(any("play a.2 n9,8" in s for s in steps))      # (a step off his place in the room: that place)
+
+    def test_who_a_party_menu_took(self):
+        s = Route("leg a A\ne0\ne0 party=4,5").legs[0].stops
+        self.assertEqual(port.groups(s[0], {"log": [("party menu", [1, 6, 255, 255])]}), [[1, 6]])
+        self.assertEqual(port.groups(s[1], {"log": [("party menu", [4, 5, 255, 255])]}), [[4, 5]])
+        self.assertFalse(port.groups(s[0], {"log": []}))
+
+    def test_the_room_a_stop_begins_in(self):
+        class Here(Ids):
+            names = {40: "A", 41: "B"}
+
+            def place(self, m, x, y):
+                return "B", x, y
+
+            def everywhere(self, *a, **k):
+                return {40: (1, 2), 41: (3, 4)}
+        self.assertEqual(port.begins({"from": [7, 1, 1]}, Here()), ["from=41:3,4", "from=40:1,2"])
+        self.assertEqual(port.begins({"from": [0, 1, 1]}, Here()), [])
 
     def test_a_scene_that_starts_a_cell_away(self):
         """The port may start a scene on a neighbour of the SNES's cell: the walk is given both."""

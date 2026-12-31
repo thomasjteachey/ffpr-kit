@@ -132,6 +132,9 @@ namespace PrKit
                     if (list != null)
                         foreach (var it in list)
                             if (it != null) items[it.ContentId] = items.TryGetValue(it.ContentId, out int n) ? n + it.Count : it.Count;
+#if FF6_BUILD
+                if (udm.OwnedMagicStoneList != null) foreach (int stone in udm.OwnedMagicStoneList) items[stone] = 1;      // (the espers are in a list of their own)
+#endif
                 var ds = DataStorage.Instance;
 #if PRKIT_PORTS
                 var cell = Events.SnesEventRunner.PlayerCell() ?? (-1, -1);

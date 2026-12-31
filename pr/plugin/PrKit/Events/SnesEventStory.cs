@@ -19,7 +19,8 @@ namespace PrKit.Events
     //   snesev play names on|off              on: a window that names a character takes the name it offers (off: the run's own
     //                                         steps type one)
     //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [loose] [secs=N] [buy=CONTENT[xN],..]
-    //     [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [or=X,Y[/X,Y..]]
+    //     [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y[/X,Y..]]
+    //     from: the rooms the stop begins in: a party an earlier stop left elsewhere is taken to the first ("taken to")
     //                                         the next stop, started once the field is the player's. Cells are the room's
     //                                         tilemap cells. TARGET:
     //       c<x>,<y>        the party beside the cell, then a step onto it with the direction key held (a door, a step
@@ -111,11 +112,11 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [or=X,Y/..] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y/..] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; follow = loose = false; again = 0; rooms.Clear(); buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>();
+            cell = stand = null; side = face = null; limit = 90f; follow = loose = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -129,6 +130,7 @@ namespace PrKit.Events
                 else if (x == "loose") loose = true;
                 else if (x.StartsWith("stand=")) stand = Cell(v);
                 else if (x.StartsWith("in=")) rooms[int.Parse(v.Split(':')[0])] = Cell(v.Split(':')[1]);
+                else if (x.StartsWith("from=")) starts.Add((int.Parse(v.Split(':')[0]), Cell(v.Split(':')[1])));
                 else if (x.StartsWith("buy="))
                     foreach (var one in v.Split(',')) { var c = one.Split('x'); buys.Add((int.Parse(c[0]), c.Length > 1 ? int.Parse(c[1]) : 1)); }
                 else if (x.StartsWith("or=")) others = v.Split('/').Select(Cell).ToArray();
@@ -277,7 +279,9 @@ namespace PrKit.Events
         {
             var from = SnesEventRunner.PlayerCell() ?? (-1, -1);
             // (a hall over the floor its side door is on: the party goes on to the floor that has a way onto the cell)
-            if (step && SnesEventWalker.ToOpenFloor(fc, to) is { } floor) lines.Add(floor);
+            // (not where a door stands on the party's own floor: no side of a sideways stair is open, and on another floor it leads nowhere)
+            if (step && !OnCell(fc).Any(e => e.TryCast<EventTriggerEntity>() != null && SnesEventRunner.Floor(e) == SnesEventRunner.Floor(fc.player))
+                && SnesEventWalker.ToOpenFloor(fc, to) is { } floor) lines.Add(floor);
             var able = new List<(int X, int Y, string Key, int Way)>();
             if (stand is { } own)
                 able.Add((own.X, own.Y, face ?? Sides.FirstOrDefault(s => (to.X + s.X, to.Y + s.Y) == own).Key, Way(fc, from, own)));
@@ -315,6 +319,27 @@ namespace PrKit.Events
         static LayerSetting.Layers? floor;
         static int doors;
         static readonly Dictionary<int, (int X, int Y)> rooms = new Dictionary<int, (int X, int Y)>();     // in=MAP:X,Y: the target's cell in that room
+        static readonly List<(int Map, (int X, int Y) Cell)> starts = new List<(int, (int, int))>();     // from=MAP:X,Y: where the stop begins
+        static (int Map, (int X, int Y) Cell)? taken;     // the room the party is being taken to
+        // A party that an earlier stop left in another room goes to the one this stop begins in, or every stop after it
+        // would be played in the wrong place. -> true: on the way there
+        static bool Taken()
+        {
+            if (taken is { } to)
+            {
+                if (MapScripts.MapId != to.Map) { if (Time.realtimeSinceStartup - since > 30f) Fail($"the party never came to {to.Map}"); return phase != Phase.Done; }
+                SnesEventRunner.Place(Field, to.Cell.X, to.Cell.Y);
+                taken = null;
+                return false;
+            }
+            int here = MapScripts.MapId;
+            if (starts.Count == 0 || Riding != 0 || starts.Any(s => s.Map == here) || rooms.ContainsKey(here)) return false;
+            taken = starts[0];
+            lines.Add($"taken to {starts[0].Map} from {here}");
+            if (Harness.WarpNow(starts[0].Map, 1) is { } why) { Fail(why); return true; }
+            Go(Phase.Ready);
+            return true;
+        }
         static readonly List<string> tried = new List<string>();    // each place the stop was tried from, and where the party got
         static List<(int X, int Y, string Key, int Way)> Over(FieldController fc, (int X, int Y) from, (int X, int Y) to)
         {
@@ -400,7 +425,9 @@ namespace PrKit.Events
             if (fc.entityList != null)
                 foreach (var e in fc.entityList)
                 {
-                    if (e?.Property == null || e.TryCast<FieldNonPlayer>() == null || !SnesEventWalker.Shows(e)) continue;
+                    if (e?.Property == null || !SnesEventWalker.Shows(e)) continue;
+                    // (who is a person on the other game can be a thing here that answers when spoken to: a stone, a sign)
+                    if (e.TryCast<FieldNonPlayer>() == null && e.Property.TryCast<PropertyDefaultEntity>() is not { ScriptId: > 0 }) continue;
                     var at = SnesEventRunner.CellOf(fc, e.transform.position);
                     int far = Math.Abs(at.X - to.X) + Math.Abs(at.Y - to.Y);
                     if (far < best) { best = far; hit = e; }
@@ -455,6 +482,7 @@ namespace PrKit.Events
                 case Phase.Ready:
                     quiet = busy == null ? quiet + 1 : 0;
                     if (quiet < 20) { if (waited > limit) Fail("the field never was the player's: " + busy + Held()); return; }
+                    if (Taken() || phase == Phase.Done) return;
                     Begin();
                     return;
                 case Phase.Turn:

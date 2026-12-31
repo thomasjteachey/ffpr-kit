@@ -42,6 +42,10 @@ entry. Name no mod here.
 - A question the mod adds starts with the cursor on its first choice, as every one of the SNES game's does. Ours of "ready?" started
   on "No", and whoever pressed straight on was sent back to the menu. The audit's lint finds one now ("cursor").
 
+- **A check the mod took out.** The mod blanks a condition with nops, so a line is always said or a stair always there; the
+  remaster's scene still asks. `port_native_bits` finds each one and takes the remaster's check out too. Where the check
+  guarded no dialogue, the bit needs a row in `data/snes_native_bits.json` (`story_bits`); the port's log names those without one.
+
 ## Dialogue that keeps the remaster's words
 
 All of these looked the same in play: one vanilla sentence in the middle of a changed scene.
@@ -118,6 +122,18 @@ Look here before "fixing" one of these.
 - **"The step does something on the SNES"**: somebody was poisoned, and lost health with it.
 - **A room whose floor comes and goes** (pit fields under switches): no way through it at any one moment. `over` on the stop
   plans across the moments, with each switch's effect on the floor.
+- **A door that leads nowhere**: it stands on a sideways stair, no side of its cell is open, and the tool took the party to
+  another floor of the room to find an open one. A cell with a door on the party's own floor needs no other floor.
+- **One stop ends the run**: the party was left in the wrong room, and the next stops found nobody. Each stop now names the
+  room it begins in, and the party is taken there ("taken to" in the record).
+- **"Nobody near"**: who is a person on the SNES can be a thing here (a magicite, a sign) that answers with a script.
+- **The wrong one of three stones**: the scene had moved them a cell on the SNES. A person less than two cells from the place
+  the room gives them is looked for at that place.
+- **A boss "calls nobody" and says less**: the quick test fight was over before the call. The battle's second byte says who is
+  there from the start; the others may be missing on either side.
+- **The espers are missing from the bag**: the remaster keeps them in a list of their own.
+- **The opera is lost**: it is a scene of the game's own code with a choice window of its own, and a timed button in the dance.
+  `answer` reaches both now (`HarnessOpera`), and its lines are in the log like any others.
 - **The same fault on ten later stops**: money, items and levels carry on. Fix the first stop and compare again before reading on.
 
 ## Still found only by playing
