@@ -51,8 +51,13 @@ def default_item(snes_id):
     return None
 
 
+# Who the remaster's list has in another place than the ROM's (the rest are one further on): Maduin, and the two soldiers
+# of the opening
+CHARACTERS = {30: 30, 32: 31, 33: 32}
+
+
 def character(snes_id):
-    return snes_id + 1
+    return CHARACTERS.get(snes_id, snes_id + 1)
 
 
 # Monsters a port added past the SNES 384 ({SNES monster: PR monster id}; set with a mod image's grown

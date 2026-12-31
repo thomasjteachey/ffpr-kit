@@ -21,6 +21,8 @@ namespace PrKit
     //   fights flee on|off   the party runs from each battle once it plays, the two escape keys held (off: it fights)
     //   fights skill <command>:<ability> ...   (auto) a monster left standing with its last point gets one of these from
     //                        whoever can act, in turn: one whose script waits for a certain skill. Till the next case
+    //   fights skill first <command>:<ability> ...   (auto) ... from the battle's first turn on, and no blows with it: a
+    //                        theft a scene asks about. After a dozen the party fights as always
     //   fights off           no more
     //   fights               the battle under way as JSON, else the last one ("none" before any)
     //   fights clear         the count starts again
@@ -59,7 +61,7 @@ namespace PrKit
         {
             public int N, Party, Acts, ActsThen, Raises, Down, All, Hp = -1;
             public string End = "None", Phase = "", Case = "";
-            public float Began, Game, StillNow, Still, Said, HurtAt;
+            public float Began, Game, StillNow, Still, Said, HurtAt, SkillAt;
             public bool Over, Held, NoBlows;
             public int StandsAt = -1, Skilled;
             public readonly List<string> Phases = new List<string>(), Scripts = new List<string>();
@@ -87,6 +89,9 @@ namespace PrKit
         static string caseName = "";
         static Fight now, last;
         static readonly List<string[]> skills = new List<string[]>();
+        static readonly List<int[]> wanted = new List<int[]>();     // the battles a scene is to draw, in order: each the rows with the same monsters
+        static bool draws, skillFirst;
+        const int SkillTries = 12;
         const int Standing = 4;             // so many actions while a monster stands with its last point before it gets the skill, and
                                             // between two of them (a scene has none, and mustn't be broken into)
 
@@ -96,7 +101,7 @@ namespace PrKit
             registered = true;
             Harness.Register("fights", Run, "fights [on [auto] | off | clear | case NAME | flee on|off | second on|off|draw | step]: every battle from now on written down (who came, " +
                 "whether each was drawn, forms, scripts, the end, what it gave) as a [fight] line in the log; auto: the party fights by auto " +
-                "battle; case: whose battles the next ones are; flee: the party runs from each battle; second: which formation of a battle group is fought; step: the party walks one cell; no argument: the last battle");
+                "battle; case: whose battles the next ones are; flee: the party runs from each battle; second: which formation of a battle group is fought; next: which of its battles a scene draws, one after another (each by its rows with the same monsters); step: the party walks one cell; no argument: the last battle");
             BattleLifecycle.Entered += _ =>
             {
                 if (!on) return;
@@ -118,6 +123,8 @@ namespace PrKit
                 case "case":
                     caseName = a.Length > 1 ? a[1] : "";
                     skills.Clear();
+                    skillFirst = false;
+                    wanted.Clear();
                     if (now != null) now.Held = true;
 #if PRKIT_PORTS && (FF4_BUILD || FF5_BUILD)
                     Events.SnesEventWalker.Command(new[] { "walk", "stop" });      // (the case before never came to its end)
@@ -129,8 +136,15 @@ namespace PrKit
                     return "fights: " + (flee ? "the party runs" : "the party fights");
                 case "skill":
                     skills.Clear();
+                    skillFirst = a.Length > 1 && a[1] == "first";
                     skills.AddRange(a.Skip(1).Select(x => x.Split(':')).Where(x => x.Length == 2));
-                    return "fights: skills " + string.Join(" ", skills.Select(x => string.Join(":", x)));
+                    return "fights: skills " + (skillFirst ? "first " : "") + string.Join(" ", skills.Select(x => string.Join(":", x)));
+                case "next":
+                    if (!draws) draws = ScriptedEncounters.Register(new HarmonyLib.Harmony("prkit.harness.draws"), Drawn, int.MaxValue).Installed > 0;
+                    if (!draws) return "error: fights next: a scene's battles can't be hooked";
+                    wanted.Clear();
+                    foreach (var x in a.Skip(1)) wanted.Add(x.Split(',').Select(int.Parse).ToArray());
+                    return "fights: next " + string.Join(" ", a.Skip(1));
                 case "step": return StepAway(tick);
                 case "menu": return GameOverMenu(a.Length > 1 ? a[1] : null);
                 case "random":
@@ -145,8 +159,20 @@ namespace PrKit
                     Events.SnesEventPackage.Pack.Second = a[1] == "draw" ? (bool?)null : a[1] == "on";
                     return "fights: second formations " + a[1];
 #endif
-                default: return "error: fights [on [auto] | off | clear | case NAME | flee on|off | skill C:A .. | second on|off|draw | random on|off | step | menu [load|title]]";
+                default: return "error: fights [on [auto] | off | clear | case NAME | flee on|off | skill [first] C:A .. | next P[,P] .. | second on|off|draw | random on|off | step | menu [load|title]]";
             }
+        }
+
+        // a scene that draws one of several battles: the first wanted one that is among them (those before it were another scene's)
+        static (int[] Parties, Action Completed)? Drawn(bool boss, IReadOnlyList<int> parties)
+        {
+            var own = parties.Where(p => p > 0).Distinct().ToArray();
+            int n = own.Length < 2 ? -1 : wanted.FindIndex(w => w.Any(own.Contains));
+            if (n < 0) return null;
+            int party = wanted[n].First(own.Contains);
+            wanted.RemoveRange(0, n + 1);
+            Kit.Info($"[fight] next {party} of {string.Join(" ", own)}");
+            return (Enumerable.Repeat(party, parties.Count).ToArray(), null);
         }
 
         static int menuAsked;
@@ -233,7 +259,7 @@ namespace PrKit
             string script = MapScripts.MainCoreAlive(integ) ? integ.scriptName ?? "" : "";
             if (script.Length > 0 && !f.Scripts.Contains(script)) f.Scripts.Add(script);
             if (flee) { if (Time.frameCount % 20 == 0) Harness.HoldKey("switchleft+switchright", 24); }   // (BattleMenuController.UpdateController; not with auto battle on)
-            else if (auto && Time.frameCount % 20 == 0) FightOn(!f.NoBlows);
+            else if (auto && Time.frameCount % 20 == 0 && !SkillsFirst(f)) FightOn(!f.NoBlows);
             if (auto && !flee && skills.Count > 0) UseSkill(f);
             f.StillNow += Time.deltaTime;
             f.Still = Math.Max(f.Still, f.StillNow);
@@ -313,10 +339,17 @@ namespace PrKit
         static void UseSkill(Fight f)
         {
             var foes = HarnessUnits.Enemies();
-            int k = foes.FindIndex(u => u?.BattleUnitDataInfo?.Parameter is { } p && p.CurrentHP <= 1 && p.ConfirmedMaxHp() > 1 && !Has(p, ConditionType.UnableFight));
+            bool first = SkillsFirst(f);
+            int k = first ? foes.FindIndex(Alive)
+                          : foes.FindIndex(u => u?.BattleUnitDataInfo?.Parameter is { } p && p.CurrentHP <= 1 && p.ConfirmedMaxHp() > 1 && !Has(p, ConditionType.UnableFight));
             if (k < 0) { f.StandsAt = -1; return; }
+            if (first)
+            {
+                if (f.Game < f.SkillAt) return;
+                f.SkillAt = f.Game + Between * 2;
+            }
             if (f.StandsAt < 0) f.StandsAt = f.Acts;
-            if (f.Acts - f.StandsAt < Standing) return;
+            if (!first && f.Acts - f.StandsAt < Standing) return;
             var skill = skills[f.Skilled % skills.Count];
             var party = HarnessUnits.Players();
             int who = party.FindIndex(u => Alive(u) && Knows(u, skill[0]));
@@ -324,8 +357,10 @@ namespace PrKit
             if (who < 0) return;
             f.StandsAt = f.Acts;
             f.Skilled++;
-            Harness.Note($"fight {f.N}: it stands with its last point: " + HarnessUnits.Act(new[] { "p" + who, skill[0], skill[1], "e" + k, "turn" }));
+            Harness.Note($"fight {f.N}: {(first ? "the skill first" : "it stands with its last point")}: " + HarnessUnits.Act(new[] { "p" + who, skill[0], skill[1], "e" + k, "turn" }));
         }
+
+        static bool SkillsFirst(Fight f) => skillFirst && skills.Count > 0 && f.Skilled < SkillTries;
 
         static bool Alive(BattleUnitData u) => (u?.BattleUnitDataInfo?.Parameter?.CurrentHP ?? 0) > 0;
 

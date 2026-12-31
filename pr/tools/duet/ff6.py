@@ -14,10 +14,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import snes_maps as SM  # noqa: E402
 
+from .route import does  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
-DRIVER = "ff6.12"                 # raise it when the driver plays a stop another way: every tape is made again
+DRIVER = "ff6.14"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867
@@ -42,6 +43,7 @@ class Ff6(Player):
         self._said = self._fight = self._song = self._spoken = None
         self.speech = self.speeches()
         self.fighting, self.stood = 0, {}
+        self.does = None                        # what the party does in a stop's battles, instead of its Fights
         self.loose = self.through = False       # whether somebody may walk into the party; whether people are no walls
         self.wanted = []                        # the parties for the party menus to come
 
@@ -152,6 +154,8 @@ class Ff6(Player):
                 self._fight, self.fighting, self.stood = True, 0, {}
             else:
                 self._fight = None
+                if self.fighting < 240:
+                    self.who_fights()
                 self.note("battle over")
         if mode == BATTLE:
             now = s.rd16(0x88D7) | s.rd(0x88D9) << 16
@@ -160,12 +164,17 @@ class Ff6(Player):
             self._spoken = now
             self.fighting += 1
             if self.fighting == 240:
-                self.note("battle", s.rd16(0x3ED4), [s.rd16(0x2001 + 2 * k) for k in range(6)])
-        song = s.rd(0x1F80)
-        if song != self._song:
+                self.who_fights()
+        # (what the sound program was last told to play. $1F80 is the room's or the event's: no water, no wind)
+        song = s.rd(0x1305) if s.rd(0x1304) in (0x10, 0x14) else self._song
+        if song != self._song and mode == FIELD:
             if self._song is not None:
                 self.note("song", song)
             self._song = song
+
+    def who_fights(self):
+        s = self.snes
+        self.note("battle", s.rd16(0x3ED4), [s.rd16(0x2001 + 2 * k) for k in range(6)])
 
     def speeches(self):
         """{where a battle's line starts: ("scene" or "monster", its number)}: those of the battle events, those of the
@@ -206,18 +215,22 @@ class Ff6(Player):
         """Nothing hurts the party or keeps it from acting; the monsters wear down (so that what they do at an HP mark
         happens) and the party's hits end them."""
         s = self.snes
+        foes = [k for k in range(4) if s.rd(0x3A40) >> k & 1]        # characters who fight for the other side (Kefka at the camp)
         if self.fighting > 60:
-            s.wr(0x3A3C, s.rd(0x3A3C) | 15)                          # invincible: damage is worked out, then dropped
+            mine = sum(1 << k for k in range(4) if k not in foes)
+            s.wr(0x3A3C, s.rd(0x3A3C) & 0xF0 | mine)                 # invincible: damage is worked out, then dropped
             for k in range(4):
-                if s.rd(0x3ED8 + 2 * k) != 0xFF:
+                if k not in foes and s.rd(0x3ED8 + 2 * k) != 0xFF:
                     for at, bad in self.HARM:
                         s.wr(at + 2 * k, s.rd(at + 2 * k) & ~bad & 255)
         if self.fighting > 200 and self.fighting % 30 == 0:
-            for k in range(4, 10):
+            for k in (*foes, *range(4, 10)):
                 hp, most = s.rd16(0x3BF4 + 2 * k), s.rd16(0x3C1C + 2 * k)
                 new = max(hp - max(1, most // 16), most // 20 + 1)
                 if hp > new:
                     s.wr(0x3BF4 + 2 * k, new & 255), s.wr(0x3BF5 + 2 * k, new >> 8)
+        if self.does:
+            self.use(*self.does)
         if self.fighting > 200:
             for k in range(4, 10):
                 stands = s.rd16(0x3C1C + 2 * k) not in (0, 0xFFFF) and s.rd16(0x3BF4 + 2 * k) == 0
@@ -273,6 +286,10 @@ class Ff6(Player):
             if self.wanted:
                 self.choose(self.wanted.pop(0))
             self.note("party menu", [s.rd(self.SLOTS + 0x10 + k) for k in range(4 * max(1, s.rd(0x0201) & 7))])
+        if s.rd(0x0200) == 0:                       # the party's own menu, which a mod's scene may open before a fight
+            if ("own menu",) not in self.log:
+                self.note("own menu")
+            return ("b",) if now < 4 else ()
         return ("start",) if now < 4 else ("a",) if s.rd(0x0200) != 4 and now in range(24, 28) else ()
 
     def choose(self, parties):
@@ -340,7 +357,7 @@ class Ff6(Player):
         if not a2 & 15 & EDGE[way] or b & 7 == 7:
             return None
         if a & 4:
-            if z & 1 and b & 2 and not b & 1 or not z & 1 and b & 1 and not b & 2:
+            if b & (2 if z & 1 else 1):
                 return None
         elif b & 3 != 3:
             if a & 3 == 3:
@@ -477,7 +494,10 @@ class Ff6(Player):
     @functools.cached_property
     def program(self):
         import snes_events as E
-        return E.Program(E.Rom(self.rom_path, E.US_DIALECT, data=self.rom)).walk_all()
+        import event_layout
+        rom = E.Rom(self.rom_path, E.US_DIALECT, E.Tables(), data=self.rom)
+        event_layout.grow_code_ranges(rom)                           # (a mod's events go on in banks of their own)
+        return E.Program(rom).walk_all()
 
     def promising(self, event):
         """Whether a script has something left to do for the story: a bit to change, a battle, another room, a gift, somebody
@@ -567,6 +587,7 @@ class Ff6(Player):
         if target == "switch":
             return self.switch()
         self.loose = "loose" in options
+        self.does = does(options)
         if self.mode() == WORLD:
             return self.world_go(target, options)
         side = next((o[5:] for o in options if o.startswith("side=")), None)

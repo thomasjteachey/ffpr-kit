@@ -52,6 +52,14 @@ def jp_rom_path():
 # D0/FC00 (bank D0), in the US ROM at D0/D000; numbered like the US ROM's (and a mod's
 # btlBigCaption_script.txt) but for the first two. In the map they are dialogues BATTLE + n.
 BATTLE, BATTLE_COUNT, JP_BATTLE_PTRS, JP_BATTLE_BANK = 3084, 256, 0x10FC00, 0x100000
+# what a monster says from its own script where the remaster's battle scene says it: SPEECH + i, entry i of the corrections' "speech"
+SPEECH = BATTLE + BATTLE_COUNT
+
+
+def speech_captions(data):
+    """{dialogue: text} of those lines in a mod's ROM (its bytes)."""
+    import battle_text
+    return {SPEECH + i: t for i, t in battle_text.speech_captions(data, corrections()["speech"]).items()}
 
 
 def jp_dialogs(d):

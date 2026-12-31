@@ -294,9 +294,29 @@ namespace PrKit.Events
             if (SnesEventRunner.PlayerCell() != (at.X, at.Y)) SnesEventRunner.Place(fc, at.X, at.Y);
             if (who != null) SnesEventRunner.ToFloor(fc, SnesEventRunner.Floor(who));
             else if (floor is { } on) SnesEventRunner.ToFloor(fc, on);
+            else if (target[0] == 'a' && OnCell(fc) is { Count: > 0 } things && !things.Any(e => SnesEventRunner.Floor(e) == SnesEventRunner.Floor(fc.player)))
+                SnesEventRunner.ToFloor(fc, SnesEventRunner.Floor(things[0]));       // (a chest on the ground under a gallery the party came along)
             routed = SnesEventRouter.Routed;
             tries = 0;
             return true;
+        }
+
+        // who and what is on the target's cell
+        static List<FieldEntity> OnCell(FieldController fc)
+        {
+            var here = new List<FieldEntity>();
+            if (cell is { } to && fc?.entityList != null)
+                foreach (var e in fc.entityList)
+                    if (e?.Property != null && e.Pointer != fc.player.Pointer && SnesEventRunner.CellOf(fc, e.transform.position) == to) here.Add(e);
+            return here;
+        }
+
+        // the same in words, for a stop that found nothing there
+        static string There(FieldController fc)
+        {
+            if (cell is not { } to || fc?.player == null) return "no room";
+            var here = OnCell(fc).Select(e => $"{e.GetIl2CppType().Name} {e.Property.EntityId}{(SnesEventWalker.Shows(e) ? "" : " hidden")} on {SnesEventRunner.Floor(e)}");
+            return $"at {to.X},{to.Y}: {string.Join(", ", here.DefaultIfEmpty("nothing"))}; the party on {SnesEventRunner.Floor(fc.player)}";
         }
 
         static FieldEntity Find(FieldController fc)
@@ -309,10 +329,12 @@ namespace PrKit.Events
             return hit;
         }
 
-        static FieldEntity Nearest(FieldController fc, (int X, int Y) to)
+        const int Near = 5, Strolled = 12;      // cells from where somebody stands on the other game, or, if they walk about, may have walked
+        static FieldEntity Nearest(FieldController fc, (int X, int Y) to) => Nearest(fc, to, Near) ?? Nearest(fc, to, Strolled);
+
+        static FieldEntity Nearest(FieldController fc, (int X, int Y) to, int best)
         {
             FieldEntity hit = null;
-            int best = 5;
             if (fc.entityList != null)
                 foreach (var e in fc.entityList)
                 {
@@ -413,7 +435,18 @@ namespace PrKit.Events
                     if (tries <= 3) return;
                     if (target is "land" or "climb") { Fail($"the vehicle didn't {target} here"); return; }
                     if (Next(Field, Find(Field))) { Go(Phase.Turn); return; }
-                    Fail("nothing answers the action key" + (SnesEventRouter.Routed == routed ? $" ({SnesEventRouter.LastRoute})" : ""));
+                    // (the person found nearest walks about and has left: after them)
+                    if (target[0] == 'n' && !follow && Field is { } room && Find(room) is { } walker && SnesEventRunner.CellOf(room, walker.transform.position) is var gone && gone != cell)
+                    {
+                        lines.Add($"it walked on to {gone.X},{gone.Y}");
+                        follow = true;
+                        tries = 0;
+                        stands.Clear();
+                        cell = gone;
+                        Plan(room, gone, false);
+                        if (Next(room, walker)) { Go(Phase.Turn); return; }
+                    }
+                    Fail("nothing answers the action key" + (SnesEventRouter.Routed == routed ? $" ({SnesEventRouter.LastRoute})" : "") + $" (tried: {string.Join(", ", tried)}; {There(Field)})");
                     return;
                 case Phase.Step:
                     {

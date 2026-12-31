@@ -2089,6 +2089,9 @@ namespace PrKit
             catch (Exception e) { Kit.Warn($"[harness] Message.Msg not hooked: {e.Message}"); }
         }
 
+        // the script messages a plugin passes over without showing them: not in the log as said
+        internal static Func<string, bool> UnsaidMessage;
+
         public static bool Msg_Prefix(Last.Interpreter.Core __0, ref int __result)
         {
             if (!SkipMessages)
@@ -2096,7 +2099,7 @@ namespace PrKit
                 messageUp = true;
                 return true;
             }
-            if (logScriptMessages && __0?.op?.sValues is { Length: > 0 } values)
+            if (logScriptMessages && __0?.op?.sValues is { Length: > 0 } values && UnsaidMessage?.Invoke(values[0]) != true)
                 Kit.Info("[script message] " + values[0]);
             if (messageUp)
             {

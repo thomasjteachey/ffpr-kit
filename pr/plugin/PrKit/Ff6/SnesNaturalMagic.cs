@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using Last.Data.Master;
 using Last.Data.User;
 using Last.Management;
+using Last.Map;
+using SysCall = Last.Interpreter.Instructions.SystemCall.Current;
 
 namespace PrKit.Ff6
 {
@@ -25,6 +28,53 @@ namespace PrKit.Ff6
             [1] = new[] { 31, 40 },   // Terra: Cure, Fire
             [7] = new[] { 41 },       // Celes: Blizzard
         };
+
+        static Func<bool> active;
+
+        // For a port whose natural magic stays with Terra and Celes: what the PR builds into them goes with a scene's first
+        // change of map (a new game's opening, or a save from before) and as they first join, unless the mod's own list
+        // has it by that level or an owned esper or any gear teaches it. (A mod that hands the lists to others
+        // settles its recruits itself: Recruit.) The port's rows hold the whole list; one from before 2026-12-31 has no row
+        // for a spell of level 1, so a Terra with other rows keeps Cure.
+        public static bool Apply(Harmony harmony, string tag, Func<bool> isActive = null)
+        {
+            Tag = tag;
+            active = isActive;
+            return new HookGroup(harmony, typeof(SnesNaturalMagic), "natural magic")
+                .Add(typeof(SysCall), "CorrectLevel", postfix: nameof(Joined)).Apply().Success
+                & MapTransitions.Register(harmony, BeforeMap);
+        }
+
+        // (UserDataManager.InitializeOwnedCharacter, where a new game makes its characters, is inlined: a hook never runs)
+        static (LoadData, bool, bool, System.Action)? BeforeMap(int from, LoadData to, bool skipFade, bool skipBgm)
+        {
+            if (active != null && !active()) return null;
+            RepairBuiltIns(_ => true, c => WithCure(c, Natural(c, c.Parameter.ConfirmedLevel(), out bool learner, out bool cureRow), learner, cureRow), null);
+            return null;
+        }
+
+        static HashSet<int> WithCure(OwnedCharacterData c, HashSet<int> natural, bool learner, bool cureRow)
+        {
+            if (learner && !cureRow && c.characterStatusId == 1) natural.Add(31);
+            return natural;
+        }
+
+        public static void Joined(int characterStatusId, bool isFirstTimeJoin) { if (isFirstTimeJoin) Settle(characterStatusId); }
+
+        static void Settle(int id)
+        {
+            if (active != null && !active() || !BuiltIn.TryGetValue(id, out var builtIn)) return;
+            try
+            {
+                var c = StartSkills.Owned().FirstOrDefault(x => x.characterStatusId == id);
+                if (c?.Parameter == null || c.OwnedAbilityList == null) return;
+                int level = c.Parameter.ConfirmedLevel();
+                var natural = WithCure(c, Natural(c, level, out bool learner, out bool cureRow), learner, cureRow);
+                var dropped = StartSkills.Forget(c, spell => builtIn.Contains(spell) && !natural.Contains(spell));
+                if (dropped.Count > 0) Kit.Info($"{Tag} natural magic: character {id} at level {level} doesn't know [{string.Join(" ", dropped)}] yet");
+            }
+            catch (Exception e) { Hooks.WarnOnce("natural-magic", e); }
+        }
 
         public static bool IsSpell(int id) => id >= First && id <= Last;
 

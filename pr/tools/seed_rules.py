@@ -20,8 +20,7 @@ class SeedRules:
     start_level: bool = False            # everyone starts at the level the ROM's level init writes (C0/9FC6), no spread
     first_level: int = 0                 # everyone starts at this level: the seed's plugin gives each his own when he joins
                                          # (the engine's calls raise a level and never lower it)
-    random_magic: bool = False           # natural magic is random: a level 1 spell needs its row too (the PR gives
-                                         # Terra's up front)
+    random_magic: bool = False           # natural magic is random (every port has the rows of level 1 now: nothing reads it)
     skills_follow_commands: bool = False    # Bushido and Blitz are learned by whoever has the command, not by Cyan and Sabin
     everyone_learns: tuple = ()          # ... and by everyone, for these vanilla learners' jobs (3 Bushido, 6 Blitz)
     sprites: dict = dataclasses.field(default_factory=dict)     # {PR character: the PR character whose field and battle

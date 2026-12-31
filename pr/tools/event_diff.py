@@ -38,6 +38,8 @@ def rom_for(path, extra_ranges=(), name=None):
     tables = E.Tables(code_ranges=[(0, 0x2E600)] + list(extra_ranges))
     rom = E.Rom(path, E.US_DIALECT, tables=tables, name=name or os.path.basename(path))
     rom.dialog_choices = E._choices_us(rom)
+    from event_layout import grow_commands
+    grow_commands(rom)                      # (a script is only read up to a command nobody knows)
     return rom
 
 

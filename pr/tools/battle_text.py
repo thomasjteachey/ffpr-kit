@@ -97,6 +97,52 @@ def scene_line(data, n):
     return who.strip(), "<PRESS>\\n".join(page for page in pages if page)
 
 
+def scene_captions(data):
+    """{n: line `n` of the battle events}, in the form of a FF3usME script (tools/dialog_place.py's captions)."""
+    return {n: _caption(data, (SCENE_LINES & 0xFF0000) | data[SCENE_LINES + 2 * n] | data[SCENE_LINES + 2 * n + 1] << 8)
+            for n in range(256)}
+
+
+def _caption(data, k):
+    text = []
+    while data[k]:
+        c = data[k]
+        if c == 0x02:
+            k += 1
+            text.append(f"<A$0{data[k]:X}>")
+        else:
+            text.append({0x01: "\n", 0x05: "<D>", 0x07: "<P>", 0xD3: '"', 0xC7: "_"}.get(c) or
+                        (" " if c < 0x20 or c >= 0xFE else S._NAME.get(c, "")))
+        k += 1
+    return re.sub(r"<P>\n?(?=.)", "<P>\n", "".join(text)).strip()
+
+
+AI, AI_BANK = 0x0F8400, 0x0F8700     # each monster's script: a pointer from the bank's 8700 on
+AI_OPERANDS = {**dict.fromkeys(range(0xF0, 0xFE), 3), 0xF1: 1, 0xF3: 2, 0xF7: 1, 0xF8: 2, 0xFB: 2, 0xFD: 0, 0xFE: 0}
+
+
+def speech_captions(data, speech):
+    """{i: text}: what a monster's own script says, for speech: [[monster, which of its messages, from 0], ...]; in the
+    form of scene_captions(). A mod renumbers the messages, but a scene's monster is still the one who speaks."""
+    rom, out = type("Rom", (), {"data": data}), {}
+    base = table(rom)
+    if base is None:
+        return out
+    for i, (monster, nth) in enumerate(speech):
+        k, ends, said = AI_BANK + (data[AI + 2 * monster] | data[AI + 2 * monster + 1] << 8), 0, []
+        while ends < 2:                                  # its turns, then what it does when hit
+            op = data[k]
+            if op == 0xF3:
+                said.append(data[k + 1])
+            ends += op == 0xFF
+            k += 1 + AI_OPERANDS.get(op, 0)
+        if nth < len(said):
+            at = base + 2 * said[nth]
+            rows = _caption(data, base & 0xFF0000 | data[at] | data[at + 1] << 8).split("\n")
+            out[i] = "\n".join(re.sub(r'^\s*"|"(?=(<D>)*$)', "", row.strip()) for row in rows)
+    return out
+
+
 # The PR's own lines for the vanilla messages the seed mod's scripts show (the seed mod keeps them unchanged), so a
 # seed shows the game's text in the player's language and the ROM-free generator needs no SNES
 # dialogue: SNES message index -> story_mes keys, shown in turn (a multi-line SNES box can be

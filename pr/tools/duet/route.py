@@ -10,7 +10,9 @@
     switch                                  the next of the parties a scene split the characters into
     free                                    only wait until the party is the player's again
     e5 party=0,4,5,6                        the party a party menu is to make (groups divided by /)
-    e2 loose                                enemies walk into the party on the way: fought, and not compared
+    e2 loose                                enemies walk into the party on the way: the port fights the same ones
+    e0 does=5                               the party does this in the stop's battles, no blows: a SNES command (5: Steal), or a
+                                            command and its attack (2:16)
     c5,6 port=c7,9                          where the port's cell isn't the one the room table gives
     c5,6 skip=port why the port has no such stop
     port do fights on                       a step of the port's batch language, there only
@@ -20,7 +22,12 @@ import hashlib
 import re
 
 TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$|switch$")
-OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|loose)$")
+OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|loose)$")
+
+
+def does(options):
+    words = next((o[5:] for o in options if o.startswith("does=")), "").split(":")
+    return (int(words[0]), int(words[1]) if words[1:] else 0xFF) if words[0] else None
 
 
 class Stop:
@@ -45,6 +52,11 @@ class Stop:
 
     def option(self, name):
         return next((o.partition("=")[2] for o in self.options if o.startswith(name + "=")), None)
+
+    @property
+    def does(self):
+        """(command, attack) the party is to use in the stop's battles, or None."""
+        return does(self.options)
 
     @property
     def skip(self):

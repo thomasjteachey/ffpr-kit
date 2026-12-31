@@ -804,6 +804,42 @@ class EncounterPorter:
         PARTY_FEET[pid] = snes_slots(row, enemies, self.feet)
         return row
 
+    def namesakes(self):
+        """The remaster's own parties that fight another monster of the same name and look where the SNES formation
+        has a row of its own (party 486, the first fight at Narshe with Terra: three of the ordinary soldier, row 2,
+        for the SNES's 377, row 378). In the unmodified game the two rows hold different numbers and nobody notices;
+        a mod that gives either monster other numbers has to meet the SNES's. The rows keep their places."""
+        monsters = P.Table("monster").rows
+        same = lambda a, b: all(monsters[a][c] == monsters[b][c] for c in ("mes_id_name", "monster_asset_id"))
+        record = lambda rom, e: (rom.data[0x0F0000 + 32 * e:0x0F0000 + 32 * e + 32])
+        for pid, f in sorted(M.party_formation().items()):
+            if pid not in self.vmp.rows or pid not in self.mp.rows:
+                continue
+            row = self.mp.rows[pid]
+            have = {k: int(row[f"monster{k}"]) for k in range(1, 10) if int(row[f"monster{k}"])}
+            want = Counter(M.monster(e) for e, _, _ in formation(self.mod, f))
+            if len(have) != sum(want.values()) or have != {k: int(self.vmp[pid][f"monster{k}"]) for k in have}:
+                continue
+            left, stand_ins = want - Counter(have.values()), Counter(have.values()) - want
+            put = {}
+            for k, old in have.items():
+                if not stand_ins[old]:
+                    continue
+                new = next((m for m in sorted(left.elements()) if m in monsters and old in monsters and same(old, m)), None)
+                if new is None:
+                    break
+                stand_ins[old] -= 1
+                left[new] -= 1
+                put[k] = (old, new)
+            if not put or any(stand_ins.values()):
+                continue    # nobody stands in, or the remaster's fight is another one: as it is
+            if not any(record(self.mod, pr - 1) != record(self.van, pr - 1) for pair in put.values() for pr in pair):
+                continue
+            for k, (_, new) in put.items():
+                row[f"monster{k}"] = str(new)
+            self.changed["monster_party"].add(pid)
+            self.stats["the SNES's own monsters for namesakes"] += 1
+
     def same_as_vanilla(self, p, q):
         """True when the mod's pack q fights what vanilla's pack p does (the PR's own set needs no change)."""
         draws = pack_draws(self.mod, q)
@@ -1074,6 +1110,7 @@ class EncounterPorter:
             self.fill(sid, self.ms[sid], p2)
             self.refilled[sid] = p2
             self.stats["sets refilled"] += 1
+        self.namesakes()
         self.place_sets = self.make_place_sets(s2p, vloc, bloc, empty)
         self.room_sets(empty, s2p)
         self.party_odds()

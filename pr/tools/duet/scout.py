@@ -8,6 +8,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 
 from . import tape
+from .route import Route
 
 _game = None
 
@@ -22,6 +23,28 @@ def offers(game, state, everything=False):
     game.snes.restore(state)
     game.frames(2)
     return game.offers(everything)
+
+
+def after(make, state, lines, out=print, shot=None):
+    """The machine's state after these lines of a route, each told; None where one can't be played (shot: where the
+    screen it stopped at goes)."""
+    g = make()
+    try:
+        g.snes.run(5)
+        g.snes.restore(state)
+        g.frames(2)
+        for stop in Route("\n".join(["leg then", *lines])).legs[0].stops:
+            g.wanted = [stop.parties] if stop.parties else []
+            rec = g.play(stop.target, stop.options, stop.answers)
+            out(f"  {stop.line}: {tape.tell(rec)}")
+            if rec["how"] != "done":
+                if shot:
+                    g.snes.screenshot(shot, scale=2)
+                    out(f"  the screen: {shot}")
+                return None
+        return g.snes.state()
+    finally:
+        g.close()
 
 
 def loose(game):

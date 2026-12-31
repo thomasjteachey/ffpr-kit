@@ -1,5 +1,19 @@
 {
- "_doc": "Corrections to tools/dialog_map.py's line map (PR story key -> SNES dialogue), for every port that places SNES dialogue on PR lines (tools/dialog_place.py). place: {key: [dialogue, first turn, last turn]} in the Japanese ROM's turns (build/dialog/jp_turns.json). keep_pr: {key: why}: no SNES dialogue says this line, so the PR's text stays. reviewed_scene: {key: why}: weak matches tools/dialog_lint.py flags as out of their scene that are right (the PR moved or merged the line). Found with tools/dialog_lint.py, 2026-12-17; E0036_01_021_b_*: the Figaro scene where Edgar and Locke see Terra's magic, battle dialogues 189-197 (3084 + n), which the map leaves unplaced.",
+ "_doc": "Corrections to tools/dialog_map.py's line map (PR story key -> SNES dialogue), for every port that places SNES dialogue on PR lines (tools/dialog_place.py). place: {key: [dialogue, first turn, last turn]} in the Japanese ROM's turns (build/dialog/jp_turns.json). keep_pr: {key: why}: no SNES dialogue says this line, so the PR's text stays. reviewed_scene: {key: why}: weak matches tools/dialog_lint.py flags as out of their scene that are right (the PR moved or merged the line). Found with tools/dialog_lint.py, 2026-12-17; E0036_01_021_b_*: the Figaro scene where Edgar and Locke see Terra's magic, battle dialogues 189-197 (3084 + n), which the map leaves unplaced. The short lines added 2026-12-30: too few letters for the map to place by itself, taken from the dialogues beside their scene's other lines, each read against the SNES script (found by playing both games in parallel). The battle scenes' lines added 2026-12-30 (battle dialogues 34-230): what the Japanese ROM writes with a name's own code decoded to nothing, so the map had no text to compare; each stands between two lines the map does place. speech: what monsters say from their own scripts, as [monster, which of its messages]; entry i is dialogue SPEECH + i of tools/dialog_map.py, for the remaster's battle scenes that say it themselves.",
+ "speech": [
+  [
+   315,
+   0
+  ],
+  [
+   370,
+   0
+  ],
+  [
+   370,
+   1
+  ]
+ ],
  "place": {
   "N006_C00_180_04_05": [
    1944,
@@ -60,15 +74,421 @@
    3281,
    0,
    0
+  ],
+  "E0088_00_003_a_01": [
+   416,
+   0,
+   0
+  ],
+  "E0249_01_014_a_16": [
+   844,
+   0,
+   0
+  ],
+  "E0249_01_014_a_17": [
+   845,
+   0,
+   0
+  ],
+  "E0256_05_020_a_06": [
+   892,
+   0,
+   0
+  ],
+  "E0256_07_017_a_01": [
+   893,
+   0,
+   0
+  ],
+  "E0036_00_021_a_05": [
+   150,
+   0,
+   0
+  ],
+  "E0035_00_030_a_10": [
+   140,
+   0,
+   0
+  ],
+  "E0277_01_027_a_04": [
+   954,
+   0,
+   0
+  ],
+  "N001_C00_021_01_02": [
+   948,
+   1,
+   1
+  ],
+  "E0062_01_067_a_02": [
+   340,
+   0,
+   0
+  ],
+  "E0062_01_067_a_08": [
+   342,
+   0,
+   0
+  ],
+  "E0959_05_313_a_02": [
+   2823,
+   1,
+   1
+  ],
+  "E0114_00_350_a_09": [
+   498,
+   1,
+   1
+  ],
+  "E0118_01_075_a_05": [
+   542,
+   0,
+   0
+  ],
+  "E0120_00_081_a_04": [
+   554,
+   0,
+   0
+  ],
+  "E0188_00_356_a_03": [
+   697,
+   0,
+   0
+  ],
+  "N003_C00_084_11_01": [
+   747,
+   0,
+   0
+  ],
+  "E0239_00_001_b_12": [
+   3148,
+   0,
+   0
+  ],
+  "E0239_00_001_b_20": [
+   3154,
+   0,
+   0
+  ],
+  "E0239_00_001_b_21": [
+   3155,
+   0,
+   0
+  ],
+  "E0239_00_001_b_22": [
+   3156,
+   0,
+   0
+  ],
+  "E0423_00_111_a_04": [
+   2629,
+   1,
+   1
+  ],
+  "E0424_00_111_a_04": [
+   2629,
+   1,
+   1
+  ],
+  "E1055_00_111_a_04": [
+   2631,
+   1,
+   1
+  ],
+  "E0751_00_111_a_04": [
+   2635,
+   1,
+   1
+  ],
+  "E0753_00_111_a_10": [
+   2731,
+   1,
+   1
+  ],
+  "E0959_03_287_a_04": [
+   2809,
+   0,
+   0
+  ],
+  "E0303_00_395_a_01": [
+   1120,
+   0,
+   0
+  ],
+  "E0322_00_112_a_02": [
+   1258,
+   1,
+   1
+  ],
+  "E0461_02_582_a_09": [
+   3187,
+   0,
+   0
+  ],
+  "E1033_00_122_a_14": [
+   1887,
+   0,
+   0
+  ],
+  "E0512_00_131_a_05": [
+   1897,
+   2,
+   2
+  ],
+  "E0516_00_131_a_01": [
+   1906,
+   1,
+   1
+  ],
+  "E0516_00_131_a_02": [
+   1907,
+   1,
+   1
+  ],
+  "E0516_00_131_a_16": [
+   1920,
+   0,
+   0
+  ],
+  "E0413_00_161_a_05": [
+   1483,
+   8,
+   8
+  ],
+  "E0413_00_161_a_07": [
+   1481,
+   1,
+   1
+  ],
+  "N054_C05_157_01_01": [
+   1437,
+   0,
+   0
+  ],
+  "E0551_01_180_a_01": [
+   2059,
+   0,
+   0
+  ],
+  "E0551_01_180_a_20": [
+   2069,
+   0,
+   0
+  ],
+  "E0950_03_310_a_05": [
+   2903,
+   0,
+   0
+  ],
+  "N006_C00_180_04_01": [
+   1945,
+   0,
+   0
+  ],
+  "E0546_00_425_a_16": [
+   2024,
+   0,
+   0
+  ],
+  "E0551_00_430_a_03": [
+   2045,
+   0,
+   0
+  ],
+  "E0616_00_191_a_09": [
+   2187,
+   0,
+   0
+  ],
+  "E1006_00_571_a_02": [
+   3029,
+   0,
+   0
+  ],
+  "E1006_00_571_a_09": [
+   3022,
+   0,
+   0
+  ],
+  "E0055_02_343_b_02": [
+   3101,
+   1,
+   1
+  ],
+  "E0055_05_343_a_01": [
+   254,
+   0,
+   0
+  ],
+  "E0055_05_343_a_02": [
+   255,
+   0,
+   0
+  ],
+  "E0055_00_343_a_03": [
+   253,
+   0,
+   0
+  ],
+  "E0065_01_347_b_19": [
+   3118,
+   0,
+   0
+  ],
+  "E0065_01_347_b_20": [
+   3119,
+   0,
+   0
+  ],
+  "E0065_01_347_b_21": [
+   3120,
+   1,
+   1
+  ],
+  "E0065_01_347_b_26": [
+   3125,
+   0,
+   0
+  ],
+  "E0065_01_347_b_33": [
+   3139,
+   0,
+   0
+  ],
+  "E0239_00_001_b_10": [
+   3147,
+   0,
+   0
+  ],
+  "E0055_02_343_b_19": [
+   3166,
+   1,
+   1
+  ],
+  "E0460_03_606_b_06": [
+   3173,
+   0,
+   0
+  ],
+  "E0461_02_582_a_10": [
+   3188,
+   0,
+   0
+  ],
+  "E0461_02_582_a_12": [
+   3190,
+   0,
+   0
+  ],
+  "E0461_02_582_a_20": [
+   3198,
+   0,
+   0
+  ],
+  "E0461_02_582_a_22": [
+   3199,
+   0,
+   0
+  ],
+  "E0547_01_425_b_20": [
+   3212,
+   0,
+   0
+  ],
+  "E0547_01_425_b_22": [
+   3214,
+   0,
+   0
+  ],
+  "E0555_01_180_b_03": [
+   3219,
+   1,
+   1
+  ],
+  "E0555_01_180_b_05": [
+   3221,
+   1,
+   1
+  ],
+  "E0555_01_180_b_12": [
+   3228,
+   1,
+   1
+  ],
+  "E0256_06_020_b_01": [
+   3235,
+   0,
+   0
+  ],
+  "E0256_06_020_b_02": [
+   3236,
+   0,
+   0
+  ],
+  "E0256_06_020_b_03": [
+   3237,
+   0,
+   0
+  ],
+  "E0256_06_020_b_04": [
+   3238,
+   0,
+   0
+  ],
+  "E0256_06_020_b_06": [
+   3240,
+   0,
+   0
+  ],
+  "E0594_01_431_b_14": [
+   3314,
+   1,
+   1
+  ],
+  "E0067_02_062_a_01": [
+   2937,
+   0,
+   0
+  ],
+  "E0067_01_062_b_04": [
+   3340,
+   0,
+   0
+  ],
+  "E0071_01_062_b_04": [
+   3340,
+   0,
+   0
+  ],
+  "E0239_00_001_b_02": [
+   3341,
+   0,
+   0
+  ],
+  "E0241_00_001_b_01": [
+   3342,
+   0,
+   0
+  ],
+  "E0241_00_001_b_02": [
+   3342,
+   1,
+   1
+  ],
+  "E0241_00_001_b_03": [
+   3342,
+   2,
+   2
+  ],
+  "E0065_00_347_a_01": [
+   322,
+   0,
+   0
   ]
  },
  "keep_pr": {
   "E0055_02_343_b_18": "Vargas mid-battle \"Your time's almost up!\": mapped to an unrelated battle message (3295)",
-  "E0062_01_067_a_02": "Banon's \"Well then...\": mapped to a guard's \"Is Banon well?\" (295)",
-  "E0256_06_020_b_01": "Terra at the Narshe esper: mapped to the guard's \"Hey, lady...\" (416)",
-  "E0256_06_020_b_02": "Terra at the Narshe esper: mapped to her much later \"Funny, isn't it...\" (1908)",
   "E0318_00_118_a_02": "the opera script's \"The next line is...\": mapped to the Phoenix Cave bone carving (1524)",
-  "E0546_00_425_a_16": "Locke's \"It's worth a look.\": mapped to his \"As long as there're people...\" (2965)",
   "N008_C00_383_02_01": "a Zozo liar: mapped to Shadow's \"People call me...\" (998)"
  },
  "reviewed_scene": {
