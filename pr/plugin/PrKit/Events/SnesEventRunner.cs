@@ -488,7 +488,7 @@ namespace PrKit.Events
 #if FF4_BUILD || FF5_BUILD
             if (SnesEventWalker.OwnFights || SnesEventStory.On) Host.TestBattles = false;     // the request fights with the monsters' own HP
 #endif
-            Host.Log = l => Kit.Info("[snesev] " + l);
+            Host.Log = l => { Kit.Info("[snesev] " + l); Harness.FilmCue(l); };
 #if FF6_BUILD
             Host.PartyCharacters = () => Last.Management.UserDataManager.Instance()?.GetPartyMemberData()?.ToArray()
                 .Where(m => m != null).Select(m => m.Id) ?? Enumerable.Empty<int>();
