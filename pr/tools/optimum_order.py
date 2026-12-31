@@ -23,7 +23,8 @@ def _offset(address):
 
 def read(rom):
     """(places {SNES item: place} or None where the menu goes by strength, the SNES items left out), or None where the menu
-    code isn't the one known here."""
+    code isn't the one known here. `rom`: the image's bytes, or a ff6snes.Rom."""
+    rom = getattr(rom, "data", rom)
     code = rom[0x30000:0x40000]
     table, power, never = TABLE.search(code), POWER.search(code), NEVER.search(code)
     if never is None or not (table or power):
