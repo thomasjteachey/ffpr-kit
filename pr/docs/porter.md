@@ -1290,4 +1290,8 @@ SNES tileset has PR counterparts); (4) FF IV / FF VI porters call own_map the sa
 - **Text** (`tools/ff4_text.py`, `ff4_places.py`): lines in the PR's pages and name tags, words joined that the SNES window cut,
   battle messages, map titles and areas, the credits' head. The PR's own places, people and things get the PR's names by the mod's table
   (`phrases`); a name nobody spelled out is reported.
+  Who speaks ("Cecil: ...") goes on the window's name plate (`story_cha_en`, `speeches`), one name a message: a line several people
+  speak in is as many messages (`<key>`, `<key>_2`, ...; `keys` in `event_vm.json`), which the event VM shows one after the other. What the
+  game itself says ("... joined!", "- Nirvana - Obtained!") has no name. `Msg` takes the time of *one page*, so a line that closes by itself
+  shares its SNES time out over its messages and pages (`SnesEventPackage.PageSeconds`).
 - **Tests**: `tests/test_ff4_rows.py`, `test_ff4_text.py`; a mod's own test reads each row back and compares it with the ROM.
