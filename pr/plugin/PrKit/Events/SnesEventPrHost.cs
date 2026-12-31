@@ -103,7 +103,7 @@ namespace PrKit.Events
 
         // A dialect that asks for it ("event_state"): while the event's scripts play the field is in the game's Event state.
         // A map change or a battle leaves the player's state behind it: the event takes it again.
-        void HoldEventState()
+        internal void HoldEventState()
         {
             if (SnesEventRunner.Dialect?.EventState != true) return;
             try
@@ -245,12 +245,14 @@ namespace PrKit.Events
                             GameText.Set(num, lineNumber.ToString());
                             script.Add("Tag", s: new[] { "NUM", num });
                         }
+                        // a line that closes by itself shares its time out by the letters: Msg waits as long as it is told on every page
+                        int letters = keys.Sum(key => GameText.Get(key)?.Length ?? 0);
                         foreach (var key in keys)
                         {
                             if (jingle > 0 && key == keys[^1])
                                 script.Add("MsgFunfare", new object[] { 0, 0, jingle }, new[] { key }, comment: $"SNES dialogue {dlg}");
                             else
-                                script.Add("Msg", s: new[] { key }, r: line?.Frames > 0 ? new[] { line.Frames / vm.Dialect.FrameRate } : null,
+                                script.Add("Msg", s: new[] { key }, r: line?.Frames > 0 ? new[] { SnesEventPackage.PageSeconds(line.Frames / vm.Dialect.FrameRate, GameText.Get(key), letters) } : null,
                                            comment: $"SNES dialogue {dlg}");
                             string shown = GameText.Get(key) ?? "";
                             vm.Trace.Add("msg", $"{key}={(shown.Length > 40 ? shown.Substring(0, 40) : shown)}");

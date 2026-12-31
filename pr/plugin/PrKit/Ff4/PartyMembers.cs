@@ -110,7 +110,10 @@ namespace PrKit.Ff4
             Corps.RemoveMemberFromCorps(now.characterStatusId);
             Corps.AddMemberToCorps(to, seat, row);
             if (fresh) Refill(next);
-            if (walked)
+            // A restart loads the new leader with its opening map. The old
+            // map may have no asset for the other form after a save reload.
+            // Keep the same leader seat, and refresh in place on normal maps.
+            if (walked && !(StoryAgain.Pending && PartyFigure.Walks(PartyRecords.Places()) == to))
             {
                 Last.Interpreter.Integrator.Instance?.mapAccessor?.ChangePlayableCharacter(seat);
                 PartyFigure.Stand(before);

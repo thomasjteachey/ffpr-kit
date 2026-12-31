@@ -8,6 +8,7 @@ using Last.Battle;
 using Last.Data;
 using Last.Data.Master;
 using Last.Data.User;
+using Last.Defaine.Master;
 
 namespace PrKit.Ff4
 {
@@ -28,6 +29,8 @@ namespace PrKit.Ff4
         {
             if (SnesBattle.Part("rewards") is not JsonElement rewards) return "the game's own";
             var said = new List<string>();
+            said.Add("inventory after a win without rewards: " + new HookGroup(h, typeof(SnesRewards), "FF IV battle items")
+                .Add(typeof(BattleController), "StartWinFadeOut", prefix: nameof(SaveBag_Prefix), args: Type.EmptyTypes).Apply());
             if (rewards.TryGetProperty("drops", out var drops))
             {
                 if (drops.TryGetProperty("rates", out var r)) foreach (var p in r.EnumerateObject()) rates[int.Parse(p.Name)] = p.Value.GetInt32();
@@ -46,6 +49,24 @@ namespace PrKit.Ff4
                         new BattleRewardMod { GilTotal = gilGear.Count > 0 ? Gil : null, ExperienceShare = expGear.Count > 0 ? Share : null }) ? "hooked" : "not hooked"));
             }
             return string.Join("; ", said);
+        }
+
+        // 03/8754 writes the inventory back before checking for rewards. The
+        // remaster's NoResultNoSave suppresses both. Commit only the battle bag
+        // so queued but unused items, stolen items and actual costs follow play.
+        public static void SaveBag_Prefix()
+        {
+            try
+            {
+                var battle = BattlePlugManager.Instance();
+                if (battle == null || SnesAuto.Playing ||
+                    battle.BattleEndJugment?.GetEndJugment() != BattleEndJugment.ResultType.Win ||
+                    !battle.IsMatchBattleFlagTypes(BattleFlagType.NoResultNoSave) ||
+                    battle.IsMatchBattleFlagTypes(BattleFlagType.NoSaveItem)) return;
+                battle.FixedStatusInfo.SaveItem();
+                SnesBattle.Tell(() => "saved the battle inventory without rewards");
+            }
+            catch (Exception e) { Hooks.WarnOnce("FF IV battle inventory", e); }
         }
 
         static IEnumerable<OwnedCharacterData> Fighters() => BattleProbes.Players().Select(SnesActs.Hero).Where(c => c != null);

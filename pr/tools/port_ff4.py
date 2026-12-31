@@ -773,19 +773,25 @@ class Port(SnesPort):
     def port_dialogue(self):
         """The mod's dialogue under its own keys (<Name>_E1_<n>, _E2_, _M<map>_<n>, _B<n>) in
         story_mes, for the event translator; build/port_checks/<Name>_ff4_dialogue.json indexes them
-        and marks the lines the mod changed."""
+        and marks the lines the mod changed. Who speaks goes on the window's name plate (story_cha, one name a message):
+        a line several people speak in is as many messages (<key>, <key>_2, ...; self.spoken: {key: them all})."""
         vd, md = self.van.dialogue(), self.mod.dialogue()
         tell = self.composer.compose
-        story = self.mm.text("story_mes_en")
-        index = {}
+        story, plates = self.mm.text("story_mes_en"), self.mm.text("story_cha_en")
+        index, self.spoken = {}, {}
         changed = 0
+        names = {t.strip("()").title(): t for t in self.composer.tags.values()}     # (a name written out is the tag's too)
         for key, text in md.items():
             k = dialogue_key(self.name, key)
-            story[k] = tell(text)
+            whole = tell(text)
+            said = FT.speeches(whole, names)
+            self.spoken[k] = [k] + [f"{k}_{i}" for i in range(2, len(said) + 1)]
+            for part, (who, words) in zip(self.spoken[k], said):
+                story[part], plates[part] = words, who
             same = vd.get(key) == text
             index[k] = {"snes": list(key), "changed": not same}
             changed += not same
-            if FT.says_something(text) and (bad := FT.faults(story[k])):
+            if FT.says_something(text) and (bad := FT.faults(whole)):
                 self.skip(f"dialogue {k}: {'; '.join(bad)}")
         path = os.path.join(PR_ROOT, "build", "port_checks", f"{self.name}_ff4_dialogue.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -806,10 +812,17 @@ class Port(SnesPort):
         vt = {EV.dialog_id(k): tell(v) for k, v in vd.items()}
         placed = LM.place(mt, vt, LM.load(), LM.owned_lines(mrom, owned))
         for k, v in placed.items():
-            story[k] = v
+            said = FT.speeches(v, names)
+            # (one message of the PR's own script: with several speakers the names stay in the words)
+            plates[k], story[k] = said[0] if len(said) == 1 else ("", v)
         self.report["text"]["dialogue"]["placed_on_pr_keys"] = len(placed)
         self.log(f"dialogue: {len(placed)} PR story keys carry the mod's lines (scenes outside the "
                  f"{len(owned)} VM-owned maps)")
+
+    def dialog_keys(self, key):
+        """The messages that say an SNES line, in their order."""
+        k = dialogue_key(self.name, key)
+        return getattr(self, "spoken", {}).get(k, [k])
 
     # --- places ---------------------------------------------------------------------------------
     AREAS = 1000                    # a new place's area row: + its number
@@ -923,7 +936,7 @@ class Port(SnesPort):
         people = FP.People(mod, FW.World(mod, van), van, **self.people)
         members = self.party_members()
         pkg = EV.package(mod, self.name, vanilla=van, own="all",
-                         dialog_key=lambda key: dialogue_key(self.name, key), texts=self.composer.compose, parties=parties, items=items,
+                         dialog_key=self.dialog_keys, texts=self.composer.compose, parties=parties, items=items,
                          songs=songs, sounds=sounds, ambience=SM.AMBIENCE,
                          spells=self.learned_ability, spell_lists={k: sorted(v) for k, v in who.items()}, shops=self.shop_ids(),
                          save_mark=self.save_mark, people=people, scenes=getattr(getattr(self, "map_port", None), "scenes", None), party=members, walkers=members.walkers(), again=self.again)

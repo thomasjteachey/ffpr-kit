@@ -8,6 +8,8 @@ other; what it can't tell by itself (a word it doesn't know, a mod's own phrase)
   T = Texts(tags, names, words, phrases)
   T.compose(snes_text) -> PR message text;  T.unknown: cut words it had to guess at (joined), T.hyphens: those it kept the
   hyphen of, since both halves are words, T.short: short names it knows nothing of
+  speeches(PR message text) -> [(who says it, the words)]: the SNES writes the name into the text ("Cecil: ..."), the remaster
+  shows it on the window's name plate (story_cha), one name a message
 """
 import re
 import string
@@ -17,10 +19,12 @@ LINES = 3                       # lines of a page kept apart; a longer list runs
 WIDTH = 26                      # letters on a line of the SNES window
 TURN = "<P>\\n"                 # the PR's page break
 CODES = re.compile(r"\\(?:(line)|char(\d\d)|(song|wait)\[[0-9A-Fa-f]{2}\]|x([0-9A-Fa-f]{2})|(item)(?![a-z])|(gp)(?![a-z])|(0))")
-SPEAKER = re.compile(r"(\?{2,}|(?:\(?[A-Z][\w.')]*)(?: (?:[A-Z&][\w.')(]*|of|the)){0,3}):(?=\S|$)")
+SPEAKER = re.compile(r"(\?{2,}|(?:\(?[A-Z][\w.')]*)(?: (?:\(?[A-Z&][\w.')(]*|of|the|and)){0,3}):(?=\S|$)")
+NAMED = re.compile(SPEAKER.pattern.replace(r"(?=\S|$)", r"(?=\s)"))          # the same once composed: "Name: words"
 SMALL = set("a an the of to in for by with over and from his her their its your my learned joined Received Obtained".split())
 NOT_SPEAKERS = {"CAUTION", "NOTE", "WARNING"}
-NEWS = re.compile(r"(?:\([A-Z]+\)|[A-Z]\w+)(?: [A-Z(][\w)]*){0,2} (?:joined|learned|became|recalled)\b|(?:Received|Obtained|Lost|Also received)\b")
+NEWS = re.compile(r"(?:\([A-Z]+\)|[A-Z]\w+)(?: [A-Z(][\w)]*){0,2} (?:joined|learned|became|recalled|mastered)\b|(?:Received|Obtained|Lost|Also received)\b")
+TITLE = re.compile(r"(?:^|\\n)- [^\\]+ -(?:\\n|$)| - [^.!?\\]+ - \w+!$")               # a thing's name alone on its line, between dashes: got or learned
 
 
 CONTROLS = {"n", "line", "blank", "item", "gp", "tail"}         # char table names that are no pictures
@@ -219,6 +223,24 @@ class Texts:
             out.append(page[:ends[-1]].strip())
             page = page[ends[-1]:].strip()
         return out + [page] if page else out
+
+
+def speeches(text, names=None):
+    """A message as compose() makes it, cut where somebody else speaks: [(the speaker or "", the words without the name)].
+    A page without a name goes on with the one before; what the game itself says ("... joined!", "- Nirvana -") is nobody's.
+    names: {a name as the text has it: what the plate shows}."""
+    out = []
+    for page in text.split(TURN):
+        m = NAMED.match(page)
+        if m and m.group(1) not in NOT_SPEAKERS and page[m.end():].strip():
+            who, page = (names or {}).get(m.group(1), m.group(1)), page[m.end():].lstrip()
+        else:
+            who = "" if not out or NEWS.match(page) or TITLE.search(page) else out[-1][0]
+        if out and out[-1][0] == who:
+            out[-1] = (who, out[-1][1] + TURN + page)
+        else:
+            out.append((who, page))
+    return out
 
 
 CLEAN = set(string.ascii_letters + string.digits + " .,!?'\"&:;-+/%*()<>_$\u2014")

@@ -935,7 +935,8 @@ def package(data, name="ff4_vanilla", *, vanilla=None, own="changed", dialog_key
     """The VM package (a dict) for FF IV ROM bytes `data`.
     vanilla: the vanilla ROM's bytes (owned maps = those the mod changed; own="all" owns every map and the new game, a list
     owns those);
-    dialog_key: fn(dialogue key tuple) -> the PR message key holding the line (a port's), else None (the text rides along);
+    dialog_key: fn(dialogue key tuple) -> the PR message key holding the line (a port's), or a list of them (one a speaker),
+    else None (the text rides along);
     texts: fn(SNES text) -> PR text; parties: the PR monster_party ids that exist (formation f -> party f + 1);
     items: {SNES item id: PR content id}; songs / sounds: {SNES song / sound: PR bgm / SE} (tools/ff4_song_map.py),
     ambience: {SNES song: the PR SE its place's ambient channel plays}; spells: fn(spell list, SNES spell) -> PR ability, spell_lists:
@@ -956,6 +957,10 @@ def package(data, name="ff4_vanilla", *, vanilla=None, own="changed", dialog_key
         n = dialog_id(key)
         row = {"text": texts(text) if texts else text, **line_play(text)}
         k = dialog_key(key) if dialog_key and key in said else None
+        if isinstance(k, list):
+            if len(k) > 1:
+                row["keys"] = k
+            k = k[0]
         if k:
             row["key"] = k
         dialog[str(n)] = FE.ask_row(row) if n in asks else row
