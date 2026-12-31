@@ -21,9 +21,13 @@ namespace PrKit.Ff4
             SysCalls.Register(h, Command, Clear, loaded);
         }
 
+        internal static bool Pending => SnesEventRunner.Package?.Start is { Again: >= 0 } start &&
+                                        SnesEventRunner.State?.Bit(start.Again) == true;
+
         static void Begin()
         {
-            if (SnesEventRunner.Package?.Start is not { Again: >= 0 } start || !SnesEventRunner.State.Bit(start.Again)) return;
+            if (!Pending) return;
+            var start = SnesEventRunner.Package.Start;
             SnesEventRunner.State.SetBit(start.Again, false);
             Kit.Info($"[again] the story begins: event {start.Event}");
             SnesEventRunner.Ask(start.Event);
