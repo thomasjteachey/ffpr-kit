@@ -610,6 +610,47 @@ def unpaired(rom, doors=None):
     return out
 
 
+def unpaired_scenes(rom, keys=None):
+    """Rooms of the PR no SNES map is paired with though both games say the same there: [(SNES map, PR map, dx, dy, walk,
+    lines)]. No door leads to such a room, a scene does (a lift down to a mine cart). keys: {line of the PR: SNES dialogue number}
+    (build/dialog/dialog_map.json). The offset is the one at which the party walks on the SNES's floor most, a person who talks
+    on the PR's cell first."""
+    import collections
+    import re
+    import event_diff
+    import event_translate as T
+    import snes_events as E
+    if keys is None:
+        with open(os.path.join(P.ROOT, "build", "dialog", "dialog_map.json"), encoding="utf-8") as f:
+            keys = {k: v[0] for k, v in json.load(f).items()}
+    prog = E.Program(event_diff.rom_for(P.VANILLA_ROM)).walk_all()
+    says = collections.defaultdict(set)                         # {dialogue number: the SNES maps whose people and cells say it}
+    for off, _, m, _ in E.entry_points(prog.rom):
+        if isinstance(m, int) and 2 < m < MAPS:
+            for i in T.scene(prog, off):
+                if "dlg" in i.args:
+                    says[i.args["dlg"] & 0x1FFF].add(m)
+    paired = {x.pr for m in range(MAPS) for x in pr_maps(m)}
+    out = []
+    for pr, path in sorted(pr_tilemaps().items()):
+        if pr in paired or pr.startswith("Map_1"):
+            continue
+        folder, votes = os.path.dirname(path), collections.Counter()
+        text = "".join(open(os.path.join(folder, f), encoding="utf-8").read() for f in os.listdir(folder)
+                       if f.startswith(("sc_", "ev_", "entity")) and f.endswith(".json"))
+        for key in set(re.findall(r'"([A-Z]+\d+_\w+)"', text)) & set(keys):
+            votes.update(says.get(keys[key], ()))
+        cells = pr_walkable(pr)
+        for m, n in votes.most_common(3):
+            if n < votes.most_common(1)[0][1] or not layout(rom, m) or len(cells) < 8:
+                continue
+            spots = {(c[0] - r["x"], c[1] - r["y"]) for r in npcs(rom, m) for c in cells}
+            best = max(((walk_agreement(rom, m, pr, dx, dy), dx, dy) for dx, dy in spots), key=lambda b: (b[0][0] or 0) * min(b[0][1], len(cells)), default=None)
+            if best and (best[0][0] or 0) >= UNPAIRED_WALK and best[0][1] >= len(cells) * 0.8:
+                out.append((m, pr, best[1], best[2], round(best[0][0], 2), n))
+    return out
+
+
 def world_labels(graph, sources):
     """{node: {labels}}: the source(s) nearest each node by doors (`sources`: {world map: label}): a
     town's World of Balance version is nearest the World of Balance map, an interior both versions enter
@@ -1398,6 +1439,8 @@ if __name__ == "__main__":
         import ff6snes
         for row in unpaired(ff6snes.rom_bytes(P.VANILLA_ROM)):
             print("SNES map {}: {} ({:+d},{:+d}), walks alike {}".format(*row))
+        for row in unpaired_scenes(ff6snes.rom_bytes(P.VANILLA_ROM)):
+            print("SNES map {}: {} ({:+d},{:+d}), walks alike {}, {} lines the same".format(*row))
     elif cmd == "pr":
         for m, t in snes_maps(sys.argv[2]):
             print(m, f"({t.dx:+d},{t.dy:+d}) {t.share:.2f}")

@@ -41,6 +41,8 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     p6                                      talk to a character of the story who stands there (FF VI: 6 is Celes)
     e8 party=1,4,5,6/0,2,11 answer 0        who goes in which party of a party menu, then the choice
     e0 buy=254x3                            a shop: three of SNES item 254; all its goods and prices are compared
+    c11,3 over                              across a floor that comes and goes: waits for it and steps on its switches
+    deck                                    from the airship in flight down to its deck
     wait                                    do nothing until a scene on a clock begins (on the port it may be over already)
     veldt                                   fight on the Veldt until Gau turns up (FF VI), and give him dried meat
     a21,7 skip=port one chest there         a stop only the SNES has, and why

@@ -125,7 +125,8 @@ class Duet:
         seen = {}
         for path in logs or last["logs"]:
             seen.update(port.read(path))
-        rows = compare.run(self.ids(last["zip"]), self.route, self.tapes(), seen, self.doc.get("accepted", ()))
+        ids = self.ids(last["zip"])
+        rows = compare.run(ids, self.route, self.tapes(), seen, (*self.doc.get("accepted", ()), *getattr(ids, "ACCEPTED", ())))
         said, bad = compare.text(rows)
         said += f"\n{len(rows)} stops on both, {bad} differences"
         with open(os.path.join(self.work, "report.txt"), "w", encoding="utf-8", newline="\n") as f:

@@ -35,7 +35,15 @@ BESIDE = 2                              # ... from the cell of an event that is 
 DOOR = 8                                # cells a remaster's door may be from the SNES game's
 
 
+# what the remaster itself does another way, whatever the mod ("accepted" of every duet of this game)
+ACCEPTED = (
+    {"what": "^only the port says: (welcome|thank you)$", "why": "the remaster's shopkeepers greet; the SNES shop opens without a word"},
+)
+
+
 class Ids:
+    ACCEPTED = ACCEPTED
+
     def __init__(self, rom_path, doc, zip_path=None):
         """doc: the duet's file: "items" names a function that sets the mod's own item rows ("module:function"), "dialog" the
         file and part of the player's zip that hold its lines, "spells" the attacks the port gives rows of their own."""
@@ -283,8 +291,12 @@ class Ids:
 
     def pr_battle(self, fight):
         # (who only acts in a scene's battle is a monster of the remaster's there, "(Event)", and none on the SNES)
-        return [m for m in self.pr_monsters(m["id"] for m in next((f["monsters"] for f in fight.get("forms") or [] if f["monsters"]), []))
-                if not m.startswith("(Event)")]
+        # (some come later or are hidden at first: the battle's row has them all, as the SNES one's formation)
+        seen = collections.Counter()
+        for form in fight.get("forms") or []:
+            seen |= collections.Counter(m["id"] for m in form["monsters"])
+        row = collections.Counter(self.parties().get(fight.get("party"), ()))
+        return [m for m in self.pr_monsters((row if seen <= row else seen).elements()) if not m.startswith("(Event)")]
 
     def item(self, i):
         return M.item_content(i)

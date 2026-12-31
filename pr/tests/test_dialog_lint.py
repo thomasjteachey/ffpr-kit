@@ -93,6 +93,22 @@ class SharedCorrections(unittest.TestCase):
         self.assertIn("E0055_02_343_b_18", c["keep_pr"])
         self.assertFalse(set(c["keep_pr"]) & set(c["place"]))
 
+    def test_a_line_next_to_an_unsaid_turn_is_found(self):
+        lines, turns = {"E1_00_001_a_01": "Shall we?", "E1_00_001_a_02": "We must."}, [[], ["shall", "must"], ["other"]]
+        first = {"E1_00_001_a_01": [1, 0, 0, 0.9, "jp"]}
+        self.assertEqual(L.passed_over({**first, "E1_00_001_a_02": [2, 0, 0, 0.1, "en-seq"]}, turns, lines), [("E1_00_001_a_02", 1, 1)])
+        self.assertEqual(L.passed_over(first, turns, lines), [("E1_00_001_a_02", 1, 1)])
+        self.assertEqual(L.passed_over({**first, "E1_00_001_a_02": [1, 1, 1, 1.0, "corrected"]}, turns, lines), [])
+
+    def test_the_line_map_passes_no_turn_over(self):
+        import dialog_map as M
+        path = os.path.join(M.OUT, "jp_turns.json")
+        if not os.path.exists(path):
+            self.skipTest("no line map built")
+        found = L.passed_over(M.load_map(), json.load(open(path, encoding="utf-8")), M.pr_lines("en"))
+        # (a name asked for before the SNES dialogue's six pages of names: none of them is it)
+        self.assertEqual([k for k, *_ in found], ["E0956_00_600_a_04"])
+
     def test_what_a_monster_says_is_found_by_its_script(self):
         # (a mod renumbers the messages: the second of monster 3's is number 9 here)
         import battle_text as B

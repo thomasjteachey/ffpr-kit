@@ -71,7 +71,8 @@ def chance_fights(rec, ids):
     """([the port's battle], [monsters it has no battle of]): what walked into the SNES party before a loose stop's own battle.
     The port fights the same ones first, so that both come out with the same experience, gil and levels."""
     parties, found, missing = ids.parties(), [], []
-    for monsters in [x[2] for x in rec["log"] if x[0] == "battle"][:-1]:
+    fights = [x[2] for x in rec["log"] if x[0] == "battle"]
+    for monsters in fights[:rec.get("came", len(fights) - 1)]:
         inside = ids.battle(monsters)
         party = next((i for i, m in sorted(parties.items()) if ids.pr_monsters(m) == inside), None)
         (missing.append(inside) if party is None else found.append(party))
@@ -115,7 +116,7 @@ def translated(route, tapes, ids):
             except Unplaced as e:
                 bad.append(str(e))
                 continue
-            stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs="))] + elsewhere(step, rec, ids, where), step.answers or picks(rec), None, step.number)
+            stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs=")) or o == "loose"] + elsewhere(step, rec, ids, where), step.answers or picks(rec), None, step.number)
             # (what the SNES party ended a monster with that waits for it: `fights skill`)
             stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
             if step.does:

@@ -67,6 +67,27 @@ def scene(key):
     return key.rsplit("_", 1)[0] if key[:1] == "E" else key.rsplit("_", 2)[0]
 
 
+def passed_over(dmap, turns, lines, weak=0.35):
+    """[(key, dialogue, turn)]: a line without a dialogue of its own (or on a weak guess) right after a line whose dialogue goes
+    on: the turn nobody says is most often this line's (the remaster gives each speaker a line, the SNES has them in one
+    dialogue). Left so, a port says the turn twice, or the guess in its place. turns: jp_turns.json; lines {key: text}."""
+    from dialog_align import keyorder
+    scenes, said, out = collections.defaultdict(list), collections.defaultdict(set), []
+    for k in lines:
+        scenes[scene(k)].append(k)
+    for d, a, b, *_ in dmap.values():
+        said[d].update(range(a, b + 1))
+    for keys in scenes.values():
+        keys.sort(key=keyorder)
+        for before, k in zip(keys, keys[1:]):
+            d, _, last, *_ = dmap.get(before, (-1, 0, 0))
+            own = dmap.get(k)
+            if 0 <= d < len(turns) and last + 1 < len(turns[d]) and last + 1 not in said[d] and \
+                    not (own and (own[3] >= weak or own[0] == d)):
+                out.append((k, d, last + 1))
+    return out
+
+
 _doubled = None
 
 

@@ -18,7 +18,7 @@ namespace PrKit.Events
     //   snesev play on|off                    on: the events' battles keep the monsters' own HP (off: a test's weak ones)
     //   snesev play names on|off              on: a window that names a character takes the name it offers (off: the run's own
     //                                         steps type one)
-    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [secs=N] [buy=CONTENT[xN],..]
+    //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [loose] [secs=N] [buy=CONTENT[xN],..]
     //     [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [or=X,Y[/X,Y..]]
     //                                         the next stop, started once the field is the player's. Cells are the room's
     //                                         tilemap cells. TARGET:
@@ -30,6 +30,7 @@ namespace PrKit.Events
     //                       where somebody stood in the SNES game and not who that is here
     //       a<x>,<y>        the action key, the party beside the cell and turned to it (what has no object of its own)
     //       follow          for an entity that moves, plan again when it walks away during the approach
+    //       loose           others walk into the party on the way: after such a fight the stop goes on
     //       ride            the action key at the nearest vehicle of this map
     //       fly<x>,<y>      the vehicle ridden steered to the cell by the direction keys
     //       land            the action key until the party is on foot (off a chocobo: the cancel key)
@@ -59,7 +60,7 @@ namespace PrKit.Events
         static string side, face;
         static float limit, since, started;
         static int frames, quiet, fights, tries, routed, ridingThen, inScene, noField, engineErrors;
-        static bool inFight, failed, follow, offered;
+        static bool inFight, failed, follow, loose, offered;
         static float namingSince;
         static readonly List<string> lines = new List<string>(), scripts = new List<string>();
         static readonly Queue<(int X, int Y, string Key)> stands = new Queue<(int, int, string)>();
@@ -114,7 +115,7 @@ namespace PrKit.Events
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; follow = false; rooms.Clear(); buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>();
+            cell = stand = null; side = face = null; limit = 90f; follow = loose = false; again = 0; rooms.Clear(); buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -125,6 +126,7 @@ namespace PrKit.Events
                 if (x.StartsWith("side=")) side = v;
                 else if (x.StartsWith("face=")) face = v;
                 else if (x == "follow") follow = true;
+                else if (x == "loose") loose = true;
                 else if (x.StartsWith("stand=")) stand = Cell(v);
                 else if (x.StartsWith("in=")) rooms[int.Parse(v.Split(':')[0])] = Cell(v.Split(':')[1]);
                 else if (x.StartsWith("buy="))
@@ -211,6 +213,7 @@ namespace PrKit.Events
         // game's own part sets it: null when no such menu is open; told to make them, what the parties are then
         public static Func<bool, int[][], string> PartyMenu;
         static int[][] parties;
+        static int again, fightsThen;       // loose: how often the stop went on, and the fights before
         static int inParties;
 
         static bool Organizing()
@@ -574,10 +577,21 @@ namespace PrKit.Events
                         Go(Phase.Switch);
                         return;
                     }
+                    if (loose && fights > fightsThen && MapScripts.MapId == before.Map && again < 20 && Waiting(Field))
+                    {
+                        again++;
+                        lines.Add("somebody walked into the party");
+                        Approach();
+                        return;
+                    }
                     Finish();
                     return;
             }
         }
+
+        // whether a loose stop is still to be done: whoever it is for still stands there, or the party isn't on its cell
+        static bool Waiting(FieldController fc) =>
+            entities.Length > 0 ? Find(fc) is { } who && SnesEventWalker.Shows(who) : target[0] == 'c' && SnesEventRunner.PlayerCell() != cell;
 
         // One step on the Veldt (FF VI's part sets it), and the fights there so far: `veldt` goes on until one brings somebody
         public static Func<string> VeldtStep;
@@ -627,6 +641,15 @@ namespace PrKit.Events
                 return;
             }
             if (target == "switch") { walkers = Walkers(); Go(Phase.Switch); return; }
+            Approach();
+        }
+
+        static void Approach()
+        {
+            var from = SnesEventRunner.PlayerCell() ?? before.Cell;
+            fightsThen = fights;
+            stands.Clear();
+            at = default;
             var fc = Field;
             if (fc?.player == null) { Fail("not on the field"); return; }
             if (rooms.TryGetValue(MapScripts.MapId, out var here) && cell is { } usual)
@@ -659,7 +682,7 @@ namespace PrKit.Events
             if (ridingThen != 0) lines.Add($"aboard {ridingThen}");
             if (target == "ride" && ridingThen != 0) { Finish(); return; }     // (the way out of a place can lead onto it)
             FieldEntity who = null;
-            if (target[0] == 'n')
+            if (target[0] == 'n' && again == 0)
             {
                 who = Nearest(fc, cell.Value);
                 if (who == null) { Fail("nobody near " + target.Substring(1)); return; }

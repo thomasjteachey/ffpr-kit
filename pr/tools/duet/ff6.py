@@ -5,6 +5,7 @@ The party walks by the rules of CheckPlayerMove (C0/4E16): levels, bridges, dire
 """
 import collections
 import functools
+import heapq
 import math
 import os
 import sys
@@ -507,7 +508,7 @@ class Ff6(Player):
                 return True
             n = (op & 7) + 1
             tests = [self.rom[at + 1 + 2 * k] | self.rom[at + 2 + 2 * k] << 8 for k in range(n)]
-            if any(t & 0x7FFF in TRANSIENT for t in tests):
+            if any(t & 0x7FFF in TRANSIENT - ROOM for t in tests):
                 return True                                       # (it asks for the action key, or where the party looks)
             held = [bool(self.snes.rd(0x1E80 + ((t & 0x7FFF) >> 3)) >> (t & 7) & 1) == bool(t & 0x8000) for t in tests]
             to = at + 1 + 2 * n
@@ -579,6 +580,67 @@ class Ff6(Player):
                 if self.busy():
                     return self.cell() in goals
         raise Failed(f"walks and never arrives at {what or sorted(goals)[:4]}")
+
+    def across(self, goal):
+        """Over a floor whose tiles come and go by a clock, each change with other cells that hurt: what comes next is looked
+        at ahead, and the way goes only over what holds, a few steps between two changes."""
+        s = self.snes
+
+        def floor():
+            hurts, level0, out = self.tripwires() - {goal}, s.rd(0xB2), {}
+            near = [(self.cell()[0] + dx, self.cell()[1] + dy) for dx in range(-24, 25) for dy in range(-24, 25)]
+            for x, y in near:
+                if min(x, y) >= 0 and (x, y) not in hurts:
+                    for level in {1, 2, level0}:
+                        out[x, y, level] = [(then, way) for way in range(4) for then in [self.step(x, y, level, way)] if then and then[:2] not in hurts]
+            return out
+
+        def change():
+            was = self.tripwires()
+            for _ in range(60 * 10):
+                self.quiet()
+                self.frame()
+                if self.tripwires() != was:
+                    self.frames(2)
+                    return True
+            return False
+        start, told, floors = s.state(), len(self.log), []
+        for _ in range(4):
+            if not change():
+                break
+            floors.append(floor())
+        s.restore(start)
+        self.frames(1)
+        del self.log[told:]
+        if not floors:
+            raise Failed(f"no way to {goal}, and the floor stays as it is")
+        turns = 2 if len(floors) > 2 and floors[0] == floors[2] else len(floors)
+        first = (*self.cell(), s.rd(0xB2))
+        queue, seen, n = [(1, 0, 0, first, ())], set(), 0                  # (the change it is after, the steps since, .., where, the ways of each)
+        while queue:
+            turn, steps, _, at, ways = heapq.heappop(queue)
+            if at[:2] == goal:
+                break
+            if (at, turn % turns, steps) in seen or turn > 60:
+                continue
+            seen.add((at, turn % turns, steps))
+            holds = floors[(turn - 1) % turns]
+            for then, way in holds.get(at, ()) if steps < 7 else ():
+                n += 1
+                heapq.heappush(queue, (turn, steps + 1, n, then, (*ways, (turn, way))))
+            if at in floors[turn % turns]:
+                n += 1
+                heapq.heappush(queue, (turn + 1, 0, n, at, ways))
+        else:
+            raise Failed(f"no way to {goal} from {first[:2]}, whatever the floor does")
+        now = 0
+        for turn, way in ways:
+            while now < turn:
+                if not change():
+                    raise Failed("the floor stays as it is")
+                now += 1
+            if not self.one(way):
+                raise Failed(f"held up at {self.cell()} on the way over to {goal}")
 
     def one(self, way, patience=40):
         """One step with the key held. -> whether the party moved."""
@@ -729,6 +791,8 @@ class Ff6(Player):
                 if self.walk(stand, wires, target) and self.one(sides[0]):
                     return
                 raise Failed(f"no step onto {cell} from {side}")
+            if "over" in options:
+                return self.across(cell)
             here = self.map()
             for _ in range(30 if self.loose else 1):              # (a word with somebody in the way is no part of the stop)
                 told = len(self.log)
@@ -744,7 +808,7 @@ class Ff6(Player):
             someone = target[0] in "ep"
             cell = self.object(target) if someone else tuple(int(v) for v in target[1:].split(","))
             if cell is None and self.loose and any(x[0] == "battle" for x in self.log):
-                return                                             # (an enemy that came along itself, and is beaten)
+                return "beaten"                                    # (an enemy that came along itself)
             if cell is None:
                 raise Failed(f"absent {target}")
             if someone and ("person", *cell) not in self.log:

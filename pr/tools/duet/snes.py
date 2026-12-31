@@ -74,7 +74,7 @@ class Player:
         raise Failed(f"never over: {self.busy()}")
 
     def play(self, target, options=(), answers=()):
-        """A stop -> its record: {"how": "done" | "failed", "why", "from", "at", "change": {...}, "log": [...]}."""
+        """A stop -> its record: {"how": "done" | "failed", "why", "from", "at", "came", "change": {...}, "log": [...]}."""
         self.answers, self.log = list(answers), []
         secs = next((float(o[5:]) for o in options if o.startswith("secs=")), 600)
         began = self.snes.frame
@@ -92,7 +92,9 @@ class Player:
                     raise Failed("nothing begins by itself")
                 self.settle(secs)
             elif target != "free":
-                self.go(target, options)
+                led = self.go(target, options)
+                # (the battles somebody walked into the party for, before the stop's own began)
+                out["came"] = sum(x[0] == "battle" for x in self.log) - (led == "beaten")
                 self.settle(secs)
         except Failed as e:
             out.update(how="failed", why=str(e))

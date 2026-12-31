@@ -76,7 +76,7 @@ def roams(snes, pr):
     return bool(where and there) and beside(where, snes["at"][1:]) and beside(there, pr["after"]["cell"])
 
 
-def happened(ids, stop, snes, pr):
+def happened(ids, stop, snes, pr, loose=False):
     """[Difference] of the stop itself."""
     out = []
     add = lambda *a, **k: out.append(Difference(stop, *a, **k))  # noqa: E731
@@ -91,14 +91,23 @@ def happened(ids, stop, snes, pr):
                 f"{ids.names.get(after['map'], after['map'])} at {after['cell'][0]},{after['cell'][1]}")
         elif max(map(abs, off)) > FAR and not roams(snes, pr):
             add(f"the party stands {off[0]:+d},{off[1]:+d} cells off")
-    if "stepped, nothing answers" in pr["lines"] and \
-            (any(x[0] != "song" for x in snes["log"]) or any((snes.get("change") or {}).values())):
+    # (what a poisoned party loses with each step is no answer)
+    changed = {k: v for k, v in (snes.get("change") or {}).items() if v and not (k == "characters" and all(set(c) == {"hp"} for c in v.values()))}
+    if "stepped, nothing answers" in pr["lines"] and (any(x[0] != "song" for x in snes["log"]) or changed):
         add("the step sets nothing off on the port, and something on the SNES (another cell there? port=c<x>,<y>)")
     fought = [ids.battle(x[2]) for x in snes["log"] if x[0] == "battle"]
     fights = pr.get("fights") or []
     seen = [ids.pr_battle(f) for f in fights]
-    if fought != seen:
+    # (who walks into the party on the way, and how often, is chance on both: what counts is the stop's own)
+    came = snes.get("came", 0) if loose else 0
+    # (monsters that come in waves until a clock runs out: as many as the clock lets come)
+    waves = lambda a, b, f: a == b or len(f.get("forms") or []) > 1 and set(a) == set(b)  # noqa: E731
+    if len(fought) == len(seen) and all(map(waves, fought, seen, fights)):
+        seen = fought
+    if fought != seen and not (came and seen[-len(fought[came:]):] == fought[came:]):
         add("the battles differ", fought, seen)
+    elif fought != seen:
+        add("others walked into the party", fought[:came], seen[:len(seen) - len(fought) + came], grave=False)
     for f in fights:
         if f["over"] and f["end"] != "Win":
             add(f"battle {f['party']} ended {f['end']}", grave=not f["end"].startswith("Forced"))   # (forced: its own scene ended it)
@@ -177,7 +186,7 @@ def run(ids, route, tapes, seen, accepted=()):
                 # (it took another way before: what it does here says nothing)
                 out.append((stop, snes, pr, [Difference(stop.id, "not compared: the party isn't in the room the stop begins in", grave=False)]))
                 continue
-            found = happened(ids, stop.id, snes, pr)
+            found = happened(ids, stop.id, snes, pr, "loose" in stop.options)
             if not begun and pr.get("before"):
                 # (how the two games start: told once, before the first stop)
                 begun, was = True, tape["start"] if stop is leg.stops[0] else None

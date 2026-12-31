@@ -853,6 +853,22 @@
     "note": "2026-12-31: the build paired no SNES map with this room; the chocobo stable behind map 169 (Map_20350)'s door: the way back at (87..88,47), 98% of its floor"
    }
   ],
+  "272": [
+   {
+    "pr": "Map_30521_9",
+    "dx": 5,
+    "dy": -41,
+    "note": "2026-12-31: the build paired no SNES map with this room; the Magitek factory's mine cart, where only a scene leads: 5 lines are the same, all of its floor"
+   }
+  ],
+  "332": [
+   {
+    "pr": "Map_20181_7",
+    "dx": 1,
+    "dy": -5,
+    "note": "2026-12-31: the build paired no SNES map with this room, where only a scene leads: 25 lines are the same, all of its floor"
+   }
+  ],
   "245": [
    {
     "pr": "Map_20221_1",

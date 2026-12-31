@@ -279,6 +279,7 @@ namespace PrKit
             if (end != null && end != "None") f.End = end;
             if (phase == "WinResult" && f.Exp < 0) Spoils(f, battle);
             if (phase == "GameOverPopup") { Close(f.End); return; }      // (the fight is over; the menu waits for an answer)
+            if (f.Party == 0) try { f.Party = BattleLedger.PartyId(battle) ?? 0; } catch (Exception) { }    // (a short fight has no line-up written down)
             if (phase != "Play") return;
 
             var integ = Last.Interpreter.Integrator.Instance;

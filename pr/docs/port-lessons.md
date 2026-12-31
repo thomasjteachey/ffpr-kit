@@ -57,13 +57,14 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 | A soldier's shout in a scene the mod moved to another map | The number counted as "given to another scene" | Built in for the mod that had it: only when the words changed too |
 | "Food! Chop chop!" | The mod's event shows another number's line at that spot; the old number is left over in the ROM | Built in: `rom_dialog.other_lines` reads both games' events. A mod with its own text step has to call it |
 | One person says the other's half | One box for a dialogue of two speakers | Built in: the box keeps its speaker's part, the other gets a box |
+| A scene ends with a sentence that belongs elsewhere, or says its last line twice | The remaster gives each speaker a line, the SNES has them in one dialogue: a short answer ("Where's she?", "What!?") found no pair or a weak guess, and its half of the dialogue became an extra box | Data: 22 lines placed. Built in: `dialog_lint.passed_over` finds a line beside a turn nobody says; its test keeps the shared map clean |
 | "Biff!" "...biff?" loses its echo | The same words twice running counted as a repeat | Built in |
 
 ## Rooms
 
 | The player sees | Why | Fix | Found by |
 |---|---|---|---|
-| Nothing yet: the mod's changes to a room never arrive | The SNES reuses one room for several places (train cars, an opera house's foyer and dressing room); the remaster has one each, and `snes_maps.py` leaves out look-alikes and rooms whose door sits a cell off | Data: pair them by walking both games' doors in step, and take a pair where the party can walk on the same cells | `snes_maps.py unpaired`, `test_snes_maps.py`, the duet ("the party ends in another room") |
+| Nothing yet: the mod's changes to a room never arrive | The SNES reuses one room for several places (train cars, an opera house's foyer and dressing room); the remaster has one each, and `snes_maps.py` leaves out look-alikes and rooms whose door sits a cell off | Data: pair them by walking both games' doors in step, and take a pair where the party can walk on the same cells. Where only a scene leads (a lift down to a mine cart), by the lines said there | `snes_maps.py unpaired`, `test_snes_maps.py`, the duet ("the party ends in another room") |
 | A treasure of the mod can't be had | The mod added or moved a chest to where the remaster has none | Each mod: the porter's log names them ("treasures of the mod the remaster has no chest for") | the porter's log |
 
 ## Steps of the build that change the game's own scripts
@@ -86,6 +87,7 @@ Look here before "fixing" one of these.
 - A scene may start a cell earlier or later, or with the action key where the SNES waits for a step.
 - Two hidden treasures side by side may be one pick-up, in the room before (`port_chests.MERGED`).
 - A hidden treasure of the SNES sparkles in the remaster, and lies a cell lower where the wall was redrawn (`port=` in a route).
+- Shopkeepers greet and say goodbye; a SNES shop may open without a word (`ff6_ids.ACCEPTED`, for every mod of that game).
 - A fight can be a scene without a battle, and a place can be silent that has music on the SNES.
 - Who joins by chance, and which of several fights is drawn, differs from run to run in both games.
 
@@ -110,6 +112,12 @@ Look here before "fixing" one of these.
   `prdata.KIT_FIRST = True` before it loads the others.
 - **Matching lines by their English** finds little, since both games were translated anew. The Japanese of both is nearly the
   same: compare that (`build/dialog/jp_turns.json` against the remaster's Japanese lines).
+- **The run ends in the middle of a battle on the map**: a patrol walked into the party on the way to the boss, and its fight
+  counted as the stop's. `loose` goes on until whoever the stop is for is gone.
+- **"A boss is missing"** where monsters come in waves: only the first line-up was read. The battle's own row has all of them.
+- **"The step does something on the SNES"**: somebody was poisoned, and lost health with it.
+- **A room whose floor comes and goes** (pit fields under switches): no way through it at any one moment. `over` on the stop
+  plans across the moments, with each switch's effect on the floor.
 - **The same fault on ten later stops**: money, items and levels carry on. Fix the first stop and compare again before reading on.
 
 ## Still found only by playing

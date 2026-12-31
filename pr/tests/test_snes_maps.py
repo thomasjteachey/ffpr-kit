@@ -115,6 +115,11 @@ class Table(unittest.TestCase):
         joined = {"Map_30871_1", "Map_30871_32"}     # (the halls of SNES maps 293 and 339 in one: door_rooms)
         self.assertEqual([r for r in SM.unpaired(us_rom()) if r[1] not in joined], [])
 
+    @unittest.skipUnless(os.path.exists(os.path.join(P.ROOT, "build", "dialog", "dialog_map.json")), "no dialogue map built")
+    def test_a_room_only_a_scene_leads_to_is_paired(self):
+        """... and where no door leads, the lines tell (the factory's mine cart)."""
+        self.assertEqual(SM.unpaired_scenes(us_rom()), [])
+
     def test_unused_maps(self):
         """No exit of any map leads to an unused map, and the new game doesn't start on one."""
         rom, unused = us_rom(), set(SM.unused())
