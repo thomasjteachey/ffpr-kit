@@ -1,5 +1,5 @@
 {
- "_doc": "Corrections to tools/dialog_map.py's line map (PR story key -> SNES dialogue), for every port that places SNES dialogue on PR lines (tools/dialog_place.py). place: {key: [dialogue, first turn, last turn]} in the Japanese ROM's turns (build/dialog/jp_turns.json). keep_pr: {key: why}: no SNES dialogue says this line, so the PR's text stays. reviewed_scene: {key: why}: weak matches tools/dialog_lint.py flags as out of their scene that are right (the PR moved or merged the line). Found with tools/dialog_lint.py, 2026-12-17; E0036_01_021_b_*: the Figaro scene where Edgar and Locke see Terra's magic, battle dialogues 189-197 (3084 + n), which the map leaves unplaced. The short lines added 2026-12-30: too few letters for the map to place by itself, taken from the dialogues beside their scene's other lines, each read against the SNES script (found by playing both games in parallel).",
+ "_doc": "Corrections to tools/dialog_map.py's line map (PR story key -> SNES dialogue), for every port that places SNES dialogue on PR lines (tools/dialog_place.py). place: {key: [dialogue, first turn, last turn]} in the Japanese ROM's turns (build/dialog/jp_turns.json). keep_pr: {key: why}: no SNES dialogue says this line, so the PR's text stays. reviewed_scene: {key: why}: weak matches tools/dialog_lint.py flags as out of their scene that are right (the PR moved or merged the line). Found with tools/dialog_lint.py, 2026-12-17; E0036_01_021_b_*: the Figaro scene where Edgar and Locke see Terra's magic, battle dialogues 189-197 (3084 + n), which the map leaves unplaced. The short lines added 2026-12-30: too few letters for the map to place by itself, taken from the dialogues beside their scene's other lines, each read against the SNES script (found by playing both games in parallel). The battle scenes' lines added 2026-12-30 (battle dialogues 34-230): what the Japanese ROM writes with a name's own code decoded to nothing, so the map had no text to compare; each stands between two lines the map does place.",
  "place": {
   "N006_C00_180_04_05": [
    1944,
@@ -315,6 +315,121 @@
    253,
    0,
    0
+  ],
+  "E0065_01_347_b_19": [
+   3118,
+   0,
+   0
+  ],
+  "E0065_01_347_b_20": [
+   3119,
+   0,
+   0
+  ],
+  "E0065_01_347_b_21": [
+   3120,
+   1,
+   1
+  ],
+  "E0065_01_347_b_26": [
+   3125,
+   0,
+   0
+  ],
+  "E0065_01_347_b_33": [
+   3139,
+   0,
+   0
+  ],
+  "E0239_00_001_b_10": [
+   3147,
+   0,
+   0
+  ],
+  "E0055_02_343_b_19": [
+   3166,
+   1,
+   1
+  ],
+  "E0460_03_606_b_06": [
+   3173,
+   0,
+   0
+  ],
+  "E0461_02_582_a_10": [
+   3188,
+   0,
+   0
+  ],
+  "E0461_02_582_a_12": [
+   3190,
+   0,
+   0
+  ],
+  "E0461_02_582_a_20": [
+   3198,
+   0,
+   0
+  ],
+  "E0461_02_582_a_22": [
+   3199,
+   0,
+   0
+  ],
+  "E0547_01_425_b_20": [
+   3212,
+   0,
+   0
+  ],
+  "E0547_01_425_b_22": [
+   3214,
+   0,
+   0
+  ],
+  "E0555_01_180_b_03": [
+   3219,
+   1,
+   1
+  ],
+  "E0555_01_180_b_05": [
+   3221,
+   1,
+   1
+  ],
+  "E0555_01_180_b_12": [
+   3228,
+   1,
+   1
+  ],
+  "E0256_06_020_b_01": [
+   3235,
+   0,
+   0
+  ],
+  "E0256_06_020_b_02": [
+   3236,
+   0,
+   0
+  ],
+  "E0256_06_020_b_03": [
+   3237,
+   0,
+   0
+  ],
+  "E0256_06_020_b_04": [
+   3238,
+   0,
+   0
+  ],
+  "E0256_06_020_b_06": [
+   3240,
+   0,
+   0
+  ],
+  "E0594_01_431_b_14": [
+   3314,
+   1,
+   1
   ]
  },
  "keep_pr": {
