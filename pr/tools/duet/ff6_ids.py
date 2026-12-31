@@ -9,6 +9,7 @@ import re
 import zipfile
 
 import battle_text
+import dialog_map
 import event_diff
 import event_layout
 import ff6snes as S
@@ -25,7 +26,7 @@ SCRIPTS_OWN = 900                       # from here on the remaster's chest flag
 STATS = ("vigor", "speed", "stamina", "magic")
 HEROES = 16                             # the rows of those who keep their gear while they are away (Banon and Leo the last two)
 PLAYABLE = 14                           # ... and those of them who never leave for good
-GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
+GUESTS = {0x1E: 30, 0x20: 31, 0x21: 32}    # who the remaster's list has in another place than the ROM's (one further on: the rest)
 ROOMS, MAP_PROPS, MAP_SIZE, MAP_SONG = 415, 0x2D8F00, 33, 28
 REUSED = range(0x170, 0x1A0)            # bits one scene after another uses for its own switches; the remaster has flags for each
 SHOWS = 0x300                           # the first SNES bit that shows somebody in a room (the story's are below it)
@@ -33,6 +34,7 @@ SURE = 3                                # votes a song needs more than, to be kn
 JOINED = 0x2E0                          # the first SNES bit of who has joined, by character
 PRESSED = 0x1B4                         # the SNES bit of an event that the action key began
 STEPPED_ON = 2                          # the remaster's kind of object a step onto its cell sets off
+USED = 5                                # ... and the kind the action key uses: a ladder, a lift
 BESIDE = 2                              # ... from the cell of an event that is a door
 DOOR = 8                                # cells a remaster's door may be from the SNES game's
 DRAWN = ("E0315_00_112_a_18", "E0315_02_114_a_01", "E0315_02_114_a_02")    # lines the remaster's own code draws, not a script: the opera's
@@ -42,6 +44,7 @@ FORMATIONS, FORMATION, BATTLES = 0xF6200, 15, 576    # who is in a battle: its s
 # what the remaster itself does another way, whatever the mod ("accepted" of every duet of this game)
 ACCEPTED = (
     {"what": "^flag 3:33 ", "why": "the remaster counts with it how often Banon was refused; the SNES sets its bit on every answer and never asks for it"},
+    {"what": "^Maduin ", "why": "he is only walked with, in the esper world long ago, and never fights: the remaster leaves him at level 1 without gear"},
     {"what": "^only the port says: (welcome|thank you)$", "why": "the remaster's shopkeepers greet; the SNES shop opens without a word"},
 )
 
@@ -84,7 +87,7 @@ class Ids:
         self.people = {who(c.id): c.name for c in S.characters(rom) if c.name.strip("?")}
         self.monsters = {str(M.monster(e.id)): f"{e.name} {e.id}" for e in reversed(S.enemies(rom))}
         self.gear = {M.item_content(i) for i in range(255) if M.item(i)} | {M.esper_content(e) for e in range(27)}
-        self.zip_path, self._parties, self._old = zip_path, None, None
+        self.zip_path, self._parties, self._old, self._lists = zip_path, None, None, None
         if zip_path and doc.get("dialog"):
             name, part = doc["dialog"]
             with zipfile.ZipFile(zip_path) as z:
@@ -135,8 +138,9 @@ class Ids:
                 out.update({i: at[1:] for i, name in self.names.items() if name == mt.pr})
         return out
 
-    def stepped_on(self, room):
-        """[(cell, script)]: what a step sets off in a room of the remaster, at some time of the story (ev_*: the objects of one)."""
+    def stepped_on(self, room, kind=STEPPED_ON):
+        """[(cell, script)]: what a step sets off in a room of the remaster, at some time of the story (ev_*: the objects of
+        one). kind: another of the remaster's kinds of object (USED: what the action key uses)."""
         out, folder = [], SM.pr_map_dirs()[room]
         for name in sorted(os.listdir(folder)):
             if not name.startswith(("entity_default", "ev_")) or not name.endswith(".json"):
@@ -145,7 +149,7 @@ class Ids:
                 for o in (o for lay in json.load(f).get("layers", []) for o in lay.get("objects") or []):
                     p = {q["name"]: q["value"] for q in o.get("properties", [])}
                     one = ((int(o["x"] // 16), int(o["y"] // 16) - ("gid" in o)), p.get("script_id"))
-                    if p.get("object_type") == STEPPED_ON and one[1] and one not in out:
+                    if p.get("object_type") == kind and one[1] and one not in out:
                         out.append(one)
         return out
 
@@ -173,6 +177,19 @@ class Ids:
         mine = {s for at, s in steps if at == here[1:]}
         taken = {at[1:] for e in events - {(x, y)} if (at := self.place(m, *e, here[0]))}
         return sorted({at for at, s in steps if s not in mine and at not in taken and at != here[1:] and abs(at[0] - here[1]) + abs(at[1] - here[2]) == 1})
+
+    def used(self, m, x, y):
+        """The thing the remaster has for a SNES event that a step sets off, or None: a ladder, a lift or a belt, which its
+        action key uses, on the cell or on the one cell beside it that no other event of the room has."""
+        here, events = self.place(m, x, y), {(t["x"], t["y"]) for t in SM.event_tiles(self.rom, m)}
+        if here is None or (x, y) not in events or here[1:] in {at for at, _ in self.stepped_on(here[0])}:
+            return None
+        things = {at for at, _ in self.stepped_on(here[0], USED)}
+        if here[1:] in things:
+            return here
+        taken = {at[1:] for e in events - {(x, y)} if (at := self.place(m, *e, here[0]))}
+        near = [t for t in things - taken if abs(t[0] - here[1]) + abs(t[1] - here[2]) == 1]
+        return (here[0], *near[0]) if len(near) == 1 else None
 
     def faced(self, m, x, y):
         """The remaster's step trigger for a SNES event that a press towards the cell sets off, or None: an event of a cell
@@ -366,6 +383,20 @@ class Ids:
         line = battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n") if kind == "scene" else "\n".join(battle_text.lines(self.rows, n, {}))
         return words(re.sub(r"\([A-Z]+\)", " ", line))
 
+    def options(self, index):
+        """[words] of the answers a SNES line lists."""
+        return [words(o) for o in self.captions.get(index, "").split("<C>")[1:]]
+
+    def answer(self, index, pick):
+        """[key] of the port's messages that are the answer picked: the remaster lists some choices the other way round."""
+        if self._lists is None:
+            self._lists = collections.defaultdict(list)
+            for key, at in dialog_map.load_map().items():
+                if "_c_" in key:
+                    self._lists[at[0]].append(key)
+        said = dict(enumerate(self.options(index))).get(pick)
+        return [k for k in self._lists.get(index, ()) if said and self.pr_said(k) == said]
+
     def untouched(self, index):
         """Whether a caption's words are still the old game's."""
         if self._old is None:
@@ -385,6 +416,14 @@ class Ids:
     @staticmethod
     def by_monster(key):
         return "_BTL_" in key
+
+    def speaks(self, line):
+        """Whether some monster of the port has the line."""
+        return any(self.by_monster(k) and self.pr_said(k) == line for k in self.lines)
+
+    def tied(self, bit):
+        """Whether the remaster has a flag, a chest or a somebody for the SNES bit."""
+        return bit >= SHOWS or any(bit in bits for bits in self.flags.values())
 
     def drawn(self):
         """What the remaster's own code shows on the screen, which no log has: the port's text for it."""

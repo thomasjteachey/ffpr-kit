@@ -183,6 +183,13 @@ def scene(k):
     return k.rsplit("_", 1)[0] if k[0] == "E" else k.rsplit("_", 2)[0]
 
 
+def _with_its_event(key, dialogue, events, far=100):
+    """A match on the English alone counts only beside the other lines of its event: "Everyone's here..." was read as a
+    boss's taunt 1300 dialogues further on."""
+    near = events.get(key.split("_")[0])
+    return not near or any(abs(dialogue - d) <= far for d in near)
+
+
 def build(verbose=True):
     import dialog_align as D
     import ff6snes as S
@@ -348,8 +355,11 @@ def build(verbose=True):
             ok = (lo is None or lo - 1 <= i) and (hi is None or i <= hi + 1)
         if ok:
             match[k] = (i, cov, "en-seq")
+    events = collections.defaultdict(list)
+    for k, m in match.items():
+        events[k.split("_")[0]].append(m[0])
     for k in story:
-        if k not in match and k in en:
+        if k not in match and k in en and _with_its_event(k, en[k], events):
             match[k] = (en[k], 0.0, "en-only")
     # 3d. short lines ("クポ……", "！？": too few bigrams to match anywhere): between placed neighbours
     # of their scene (on one dialogue, or two next to each other), in the one turn that holds them

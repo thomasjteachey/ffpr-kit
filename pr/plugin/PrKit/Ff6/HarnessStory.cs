@@ -48,8 +48,8 @@ namespace PrKit.Ff6
                 return string.Join("/", FieldParty.Parties().Select(p => string.Join(",", p)));
             };
             HarnessPicture.Parties = FieldParty.Parties;
-            Harness.Register("answer", Answer, "answer [N ...]: the next script menus (Select) answered N... at once, as the player " +
-                "would pick (0 = the first choice); no argument: the menus answered so far and the answers left");
+            Harness.Register("answer", Answer, "answer [N[:KEY+KEY] ...]: the next script menus (Select) answered N... at once, as the player " +
+                "would pick (0 = the first choice; with KEYs: the choice one of these messages is, wherever the menu has it); no argument: the menus answered so far and the answers left");
             Harness.Register("story", Story, "story [flags CAT:I=V ... | undo | join ID ... | leave ID ...]: a story-state fixture: set story flags " +
                 "(the values before remembered; undo puts them back) and party members, then warp into a room (tools/story_layers.py). " +
                 "Who left is away until they join: a scene that forms a party with them (OrganizePartySlot) doesn't change that, and the next fight fails");
@@ -322,32 +322,37 @@ namespace PrKit.Ff6
         }
 
         // --- answer: a scene's menus picked from a queue (a mod's bcanswer, for any FF6 mod) ---------------------------
-        static Queue<int> answers;      // null: nothing asked yet, the hook isn't in
+        static Queue<(int Pick, string[] Keys)> answers;      // null: nothing asked yet, the hook isn't in
         static readonly List<string> answered = new List<string>();
 
         static string Answer(string[] a)
         {
             answers ??= Hooks.Patch(harmony ?? new HarmonyLib.Harmony("prkit.harness.story"),
                                     HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.External.Message), "Select"),
-                                    typeof(HarnessStory), prefix: nameof(Select_Prefix)) ? new Queue<int>() : null;
+                                    typeof(HarnessStory), prefix: nameof(Select_Prefix)) ? new Queue<(int, string[])>() : null;
             if (answers == null) return "error: answer's hook on the scenes' menus isn't in";
-            HarnessOpera.Install(harmony ?? new HarmonyLib.Harmony("prkit.harness.story"), () => answers.Count > 0 ? answers.Dequeue() : null);
+            HarnessOpera.Install(harmony ?? new HarmonyLib.Harmony("prkit.harness.story"), () => answers.Count > 0 ? answers.Dequeue().Pick : null);
             if (a.Length == 0) return $"answer: menus answered {(answered.Count == 0 ? "none" : string.Join(" | ", answered))}; left {answers.Count}";
             answers.Clear();
             if (a[0] == "none") return "answer: the menus are the game's own";
             foreach (var x in a)
-                if (int.TryParse(x, out int n) && n >= 0) answers.Enqueue(n);
+                if (int.TryParse(x.Split(':')[0], out int n) && n >= 0) answers.Enqueue((n, x.Contains(':') ? x.Split(':')[1].Split('+') : Array.Empty<string>()));
                 else return $"error: '{x}' is not a choice number";
-            return $"answer: the next {answers.Count} menus answered {string.Join(" ", answers)}";
+            return $"answer: the next {answers.Count} menus answered {string.Join(" ", answers.Select(x => x.Pick))}";
         }
 
         public static bool Select_Prefix(Last.Interpreter.MainCore mc, ref int __result)
         {
             if (answers.Count == 0) return true;   // the game's own menu
-            int pick = answers.Dequeue();
-            Last.Interpreter.DataStorage.Instance?.SetMessageSelection(pick);
-            try { answered.Add(string.Join("/", (mc?.op?.sValues ?? new string[0]).Where(v => !string.IsNullOrEmpty(v))) + $" -> {pick}"); }
+            var (pick, keys) = answers.Dequeue();
+            string[] choices = Array.Empty<string>();
+            try { choices = (mc?.op?.sValues ?? new string[0]).Where(v => !string.IsNullOrEmpty(v)).ToArray(); }
             catch (Exception) { }
+            // (the remaster lists some choices the other way round)
+            if (Array.FindIndex(choices, keys.Contains) is >= 0 and int own) pick = own;
+            SnesEventStory.Note($"asked {string.Join("/", choices)} {pick}");
+            Last.Interpreter.DataStorage.Instance?.SetMessageSelection(pick);
+            answered.Add(string.Join("/", choices) + $" -> {pick}");
             Kit.Info($"[harness] menu answered {pick} (script {MapScripts.Current})");
             __result = 0;
             return false;

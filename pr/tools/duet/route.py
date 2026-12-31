@@ -22,6 +22,7 @@
     e0 buy=254x3,232                        a shop's keeper: this is bought (SNES items; every shop's goods and prices are compared)
     c5,6 port=c7,9                          where the port's cell isn't the one the room table gives
     c5,6 skip=port why the port has no such stop
+    c5,8 lose                               the stop's first battle is one the story wants lost: nobody is kept from harm in it
     e3 with                                 the port played this with the stop before it, in one scene: both are compared there
     port do fights on                       a step of the port's batch language, there only
 
@@ -30,7 +31,7 @@ import hashlib
 import re
 
 TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|deck$|land$|free$|wait$|veldt$|switch$")
-OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|idle=\d+|loose|over|with)$")
+OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|idle=\d+|loose|lose|over|with)$")
 
 
 def does(options):

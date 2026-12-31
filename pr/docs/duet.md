@@ -44,6 +44,7 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     c11,3 over                              across a floor that comes and goes: waits for it and steps on its switches
     deck                                    from the airship in flight down to its deck
     wait                                    do nothing until a scene on a clock begins (on the port it may be over already)
+    c52,58 lose                             the first battle there is one the story wants lost: the party isn't kept from harm in it
     e3 with                                 the port played this with the stop before it, in one scene: both are compared there
     wait idle=110                           do nothing for so many seconds of the game's clock (somebody's health runs down meanwhile)
     veldt                                   fight on the Veldt until Gau turns up (FF VI), and give him dried meat

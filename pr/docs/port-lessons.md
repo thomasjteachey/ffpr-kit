@@ -63,6 +63,8 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 | "Hold it right there!", a gravestone, "Two years later..." | Short centered lines stayed the remaster's, taken for its own signs and names | Built in: `dialog_place.captions` gives one the mod's words when the mod changed them and the same command still says it |
 | One person says the other's half | One box for a dialogue of two speakers | Built in: the box keeps its speaker's part, the other gets a box |
 | A scene ends with a sentence that belongs elsewhere, or says its last line twice | The remaster gives each speaker a line, the SNES has them in one dialogue: a short answer ("Where's she?", "What!?") found no pair or a weak guess, and its half of the dialogue became an extra box | Data: 35 lines placed. The dialogue check names the likeliest line for each "unsaid" dialogue. Built in: `dialog_lint.passed_over` finds a line beside a turn nobody says; its test keeps the shared map clean |
+| A friend's short line is a boss's taunt | "Everyone's here..." matched on its English alone, 1300 dialogues away. The same guess put story lines on battle messages | Built in: a match on the English alone counts only near the other lines of its event. Data: 9 lines |
+| "...nice going. Idiot." in a scene that hasn't it | The line was placed by hand on a dialogue vanilla never shows, and the mod put a joke of another scene there | Data: placed again. A dialogue no event of vanilla shows is no place for a line |
 | "Biff!" "...biff?" loses its echo | The same words twice running counted as a repeat | Built in |
 
 ## Rooms
@@ -152,6 +154,17 @@ Look here before "fixing" one of these.
 - **The opera is lost**: it is a scene of the game's own code with a choice window of its own, and a timed button in the dance.
   `answer` reaches both now (`HarnessOpera`), and its lines are in the log like any others.
 - **The same fault on ten later stops**: money, items and levels carry on. Fix the first stop and compare again before reading on.
+- **The question gets the other answer**: the remaster lists some choices the other way round ("Leave her" before "Take her").
+  The port is told which message the answer is, not its place in the list, and the two lists are compared.
+- **A ladder or a belt "does nothing"** when stepped on: the SNES starts it with the step, the remaster with the action key. Where
+  the remaster has such a thing on the cell, the stop becomes a press of the key.
+- **The stop ends on the belt**: the field is the player's while a belt, a crane or a lift moves the party. A stop begins and ends
+  only when nothing carries the party.
+- **A turtle to ride isn't there**: it only passes by. The action key is tried for a while.
+- **A fight that never ends** can be one the party has to lose. `lose` on the stop leaves the first fight to the monsters.
+- **A monster's line is missing**, but the port has it: it answers one kind of attack, which the quick fight never made. It is told,
+  not counted.
+- **"The step does something on the SNES"** where it only sets a bit the remaster has no flag for.
 
 ## Still found only by playing
 

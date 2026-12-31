@@ -89,6 +89,9 @@ namespace PrKit.Events
         static int Riding => SnesEventRunner.Host.Quantity(null, "riding") ?? 0;
         static bool Playing => phase != Phase.Idle && phase != Phase.Done;
 
+        // what the game's own part has to say about the stop under way
+        internal static void Note(string line) { if (Playing) lines.Add(line); }
+
         static (int X, int Y) Cell(string s)
         {
             var c = s.Split(',');
@@ -235,6 +238,18 @@ namespace PrKit.Events
         static readonly string[] SwitchKeys = { "shortcut", "select", "pageup", "pagedown" };
         static string walkers;
         static string Walkers() => string.Join(",", PartyState.Members().Select(c => c.characterStatusId));
+
+        // Whether something carries the party: a belt, a crane or a lift moves it on while the field says it is the player's.
+        // Stood still for a third of a second is off it (a belt's corner, a crane that turns).
+        static Vector3 stoodAt;
+        static float stoodSince;
+        static bool Carried()
+        {
+            if (Riding > 1 || Field?.player is not { } party) return false;     // (an airship sways where it hangs)
+            var here = party.transform.position;
+            if (here != stoodAt) { stoodAt = here; stoodSince = Time.time; }
+            return Time.time - stoodSince < 0.35f;
+        }
 
         // the screen when it isn't clear: a fade that was left on
         static string Screen()
@@ -488,7 +503,7 @@ namespace PrKit.Events
             switch (phase)
             {
                 case Phase.Ready:
-                    quiet = busy == null ? quiet + 1 : 0;
+                    quiet = busy == null && !Carried() ? quiet + 1 : 0;
                     if (quiet < 20) { if (waited > limit) Fail("the field never was the player's: " + busy + Held()); return; }
                     if (Taken() || phase == Phase.Done) return;
                     Begin();
@@ -596,7 +611,7 @@ namespace PrKit.Events
                     Steer(waited);
                     return;
                 case Phase.Run:
-                    quiet = busy == null ? quiet + 1 : 0;
+                    quiet = busy == null && !Carried() ? quiet + 1 : 0;
                     // (the way aboard can leave the field the player's for a moment first)
                     // A flight event can take the party directly into a room on foot.
                     if (target == "ride" && busy == null && Riding == 0 &&

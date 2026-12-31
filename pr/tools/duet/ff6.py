@@ -43,7 +43,7 @@ class Ff6(Player):
         self.tables = tables
         self._said = self._fight = self._song = self._spoken = None
         self.speech = self.speeches()
-        self.fighting, self.stood, self.clocks = 0, {}, []
+        self.fighting, self.stood, self.clocks, self.loses = 0, {}, [], False
         self.hunting = False                    # whether a random battle is what it wants
         self.buys = []                          # what it buys in a shop
         self.does = None                        # what the party does in a stop's battles, instead of its Fights
@@ -165,6 +165,7 @@ class Ff6(Player):
                 if self.fighting < 240:
                     self.who_fights()
                 self.note("battle over")
+                self.loses = False
         if mode == BATTLE:
             now = s.rd16(0x88D7) | s.rd(0x88D9) << 16
             if now != self._spoken and now in self.speech:
@@ -247,6 +248,8 @@ class Ff6(Player):
             foes.remove(wild)
             if s.rd(0x3AA0 + 2 * wild) & 1:                          # Gau, once he has jumped out: he is fed, not hit
                 self.use(1, self.MEAT)
+        if self.loses:                                               # (one that nobody wins: the story wants the party beaten)
+            return ("a",) if tick < 3 else ()
         if self.fighting > 60:
             mine = sum(1 << k for k in range(4) if k not in foes)     # (Gau too: a blow would send him away)
             s.wr(0x3A3C, s.rd(0x3A3C) & 0xF0 | mine)                 # invincible: damage is worked out, then dropped
@@ -777,7 +780,7 @@ class Ff6(Player):
         if target == "veldt":
             return self.veldt()
         self.loose = "loose" in options
-        self.does, self.buys = does(options), buys(options)
+        self.does, self.buys, self.loses = does(options), buys(options), "lose" in options
         if self.mode() == WORLD:
             return self.world_go(target, options)
         side = next((o[5:] for o in options if o.startswith("side=")), None)
@@ -837,6 +840,11 @@ class Ff6(Player):
             now = self.object(target) if someone else cell
             if self.busy() or self.bits(0x1E80, 0xDC) - TRANSIENT != bits or now is None or abs(now[0] - cell[0]) + abs(now[1] - cell[1]) > 1:
                 return                                             # (or a short event, over already: a switch, a thing picked up)
+        for _ in range(300 if target[0] == "a" else 0):                # (what answers may only pass by: a turtle to ride on)
+            self.frames(2, "a")
+            self.frames(2)
+            if self.busy():
+                return
         raise Failed(f"nothing answers at {target}")
 
     # --- the world map ----------------------------------------------------------------------------------------------

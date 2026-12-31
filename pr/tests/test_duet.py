@@ -70,6 +70,21 @@ class Ids:
     def also(self, *a, **k):
         return []
 
+    def used(self, *a):
+        return None
+
+    def answer(self, *a):
+        return []
+
+    def speaks(self, line):
+        return "turtle" in line
+
+    def tied(self, bit):
+        return bit != 624
+
+    def options(self, line):
+        return []
+
     def battle(self, monsters):
         return monsters
 
@@ -212,6 +227,31 @@ class Compare(unittest.TestCase):
     def test_the_snes_answers_are_the_ports_too(self):
         self.assertEqual(port.picks({"log": [["text", 5], ["choice", 2, 0], ["choice", 3, 2]]}), [0, 2])
         self.assertEqual(port.picks(None), [])
+
+        class Here(Ids):
+            def answer(self, line, pick):
+                return ["C_02"] if (line, pick) == (5, 0) else []
+        self.assertEqual(port.picks({"log": [["text", 5], ["choice", 2, 0], ["choice", 3, 2]]}, Here()), ["0:C_02", 2])
+
+    def test_what_the_port_has_no_flag_for(self):
+        snes = {"at": [1, 1, 1], "log": [], "change": {"flags": {"+": [624]}}}
+        pr = {"how": "done", "lines": ["stepped, nothing answers"], "errors": [], "after": {"map": 1, "cell": [1, 1]}}
+        self.assertEqual(compare.happened(Ids(), "x.1", snes, pr), [])
+        snes["change"]["flags"]["+"].append(625)
+        self.assertEqual(len(compare.happened(Ids(), "x.1", snes, pr)), 1)
+
+    def test_other_answers_to_choose_from(self):
+        class Here(Ids):
+            def options(self, line):
+                return [["take", "her"], ["leave", "her"]]
+
+            def pr_said(self, key):
+                return {"A": ["leave", "her"], "B": ["take", "her"], "C": ["no"]}.get(key, [])
+        snes = {"at": [1, 1, 1], "log": [["text", "5"], ["choice", 2, 0]]}
+        pr = {"how": "done", "lines": ["asked A/B 1"], "errors": [], "after": {"map": 1, "cell": [1, 1]}}
+        what = lambda p: [d.what for d in compare.happened(Here(), "x.1", snes, p) if "answers" in d.what]  # noqa: E731
+        self.assertEqual(what(pr), [])
+        self.assertEqual(what({**pr, "lines": ["asked A/C 0"]}), ["other answers to choose from"])
 
     def test_a_wait_ends_where_the_scene_leads(self):
         class Here:
@@ -412,6 +452,22 @@ class Steps(unittest.TestCase):
         finally:
             ff6_ids.SM.event_tiles = tiles
 
+
+    def test_a_ladder_the_action_key_uses(self):
+        ids = ff6_ids.Ids.__new__(ff6_ids.Ids)
+        ids.rom = b""
+        ids.place = lambda m, x, y, room=None: ("Room", x, y)
+        ids.stepped_on = lambda room, kind=2: [((19, 24), 1)] if kind == 2 else [((19, 26), 408), ((11, 45), 410), ((5, 5), 1), ((5, 7), 2)]
+        tiles = ff6_ids.SM.event_tiles
+        ff6_ids.SM.event_tiles = lambda rom, m: [{"x": x, "y": y} for x, y in ((19, 24), (19, 25), (11, 45), (5, 6))]
+        try:
+            self.assertEqual(ids.used(1, 19, 25), ("Room", 19, 26))
+            self.assertEqual(ids.used(1, 11, 45), ("Room", 11, 45))
+            self.assertIsNone(ids.used(1, 19, 24))          # (a step there too)
+            self.assertIsNone(ids.used(1, 5, 6))            # (two: no telling)
+            self.assertIsNone(ids.used(1, 5, 5))            # (no event there)
+        finally:
+            ff6_ids.SM.event_tiles = tiles
 
     def test_a_crate_to_jump_on(self):
         ids = ff6_ids.Ids.__new__(ff6_ids.Ids)

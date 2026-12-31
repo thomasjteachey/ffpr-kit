@@ -94,6 +94,8 @@ def happened(ids, stop, snes, pr, loose=False):
             add(f"the party stands {off[0]:+d},{off[1]:+d} cells off")
     # (what a poisoned party loses with each step is no answer)
     changed = {k: v for k, v in (snes.get("change") or {}).items() if v and not (k == "characters" and all(set(c) == {"hp"} for c in v.values()))}
+    if changed.keys() == {"flags"} and not any(ids.tied(b) for bits in changed["flags"].values() for b in bits):
+        changed = {}                                            # (a hatch left open: the remaster has no flag for it)
     if "stepped, nothing answers" in pr["lines"] and (any(x[0] != "song" for x in snes["log"]) or changed):
         add("the step sets nothing off on the port, and something on the SNES (another cell there? port=c<x>,<y>)")
     fought = [ids.battle(x[2]) for x in snes["log"] if x[0] == "battle"]
@@ -136,7 +138,9 @@ def happened(ids, stop, snes, pr, loose=False):
         add(f"the mod left the line alone, the remaster has its own words for it: {' '.join(a)[:60]} / {' '.join(b)[:60]}", grave=False)
     said, heard = [x for x in said if x not in [a for a, _ in pairs]], [x for x in heard if x not in [b for _, b in pairs]]
     # (what a monster says is drawn by lot, turn by turn: a line unsaid is no fault where the port's own said something)
-    taunts = [ids.said(tuple(x[1:])) for x in snes["log"] if x[0] == "speech" and x[1] == "monster"] if chance else []
+    # (... nor where the port has the line, and nothing in its fight called for it: what a crane says to the one spell that stops it)
+    taunts = [ids.said(tuple(x[1:])) for x in snes["log"] if x[0] == "speech" and x[1] == "monster"]
+    taunts = [x for x in taunts if chance or ids.speaks(x)]
     for mine, other, who in ((said, heard + found, "the port never says"), (heard, said, "only the port says")):
         whole = " " + " ".join(w for line in other for w in line) + " "
         for line in mine:
@@ -146,6 +150,10 @@ def happened(ids, stop, snes, pr, loose=False):
             if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < 0.9 and \
                     not (notice(line) and any(map(notice, other))):
                 add(f"{who}: {' '.join(line)[:140]}", grave=line not in (taunts if mine is said else chance))
+    lists = [ids.options(line[1]) for line, x in zip(snes["log"], snes["log"][1:]) if line[0] == "text" and x[0] == "choice"]
+    for mine, theirs in zip(lists, [[ids.pr_said(k) for k in x.split()[1].split("/")] for x in pr["lines"] if x.startswith("asked ")]):
+        if sorted(mine) != sorted(theirs):
+            add("other answers to choose from", *(" / ".join(" ".join(o) for o in w) for w in (mine, theirs)))
     for mine, theirs in zip_longest([x[2] for x in snes["log"] if x[0] == "shop"],
                                     [x[5:].split() for x in pr["lines"] if x.startswith("shop ")]):
         if mine is None or theirs is None:
