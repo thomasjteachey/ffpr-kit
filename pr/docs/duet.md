@@ -34,7 +34,7 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     e1 answer 1                             talk to person 1 of the room, answer the second choice
     a55,30                                  the action key at a cell (a chest, a sign)
 
-    e2 loose                                enemies walk into the party on the way: fought, but not compared
+    e2 loose                                enemies walk into the party on the way: the port fights the same ones first
     switch                                  the next of the parties a scene split the characters into
 
 The rest (the airship, the parties for a party menu, a cell that is elsewhere on the port, a stop only one of them has) is in

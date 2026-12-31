@@ -77,8 +77,8 @@ class Ids:
 
     pr_said = said
 
-    def unlogged(self, kind, line):
-        return kind == "monster"
+    def by_monster(self, key):
+        return key.startswith("grr")
 
     def name(self, what):
         return what
@@ -123,8 +123,13 @@ class Compare(unittest.TestCase):
         scene = [stop([1, 1, 1], s, [("speech", "scene", "don t attack the shell")])]
         self.assertEqual(self.run_it(scene, [seen([1, 1, 1], s, messages=["don t attack the shell"])]), [[]])
         self.assertIn("never says", self.run_it(scene, [seen([1, 1, 1], s)])[0][0])
-        # the port's log doesn't have what a monster says: told, not counted
-        self.assertEqual(self.run_it([stop([1, 1, 1], s, [("speech", "monster", "i m hungry")])], [seen([1, 1, 1], s)]), [[]])
+        self.assertIn("never says", self.run_it([stop([1, 1, 1], s, [("speech", "monster", "i m hungry")])], [seen([1, 1, 1], s)])[0][0])
+        # what only the port's monster got round to saying is told, not counted
+        self.assertEqual(self.run_it([stop([1, 1, 1], s)], [seen([1, 1, 1], s, messages=["grr come on"])]), [[]])
+
+    def test_a_chest_says_what_was_in_it(self):
+        s = {"map": 1, "cell": [1, 1]}
+        self.assertEqual(self.run_it([stop([1, 1, 1], s, [("text", "received")])], [seen([1, 1, 1], s, lines=["chest +10"])]), [[]])
 
     def test_a_room_drawn_two_cells_wider(self):
         s = {}
@@ -153,12 +158,6 @@ class Compare(unittest.TestCase):
         used = {("ScenarioFlag1", 15): {"test": [1], "reset": []}, ("ScenarioFlag3", 45): {"test": [], "reset": []},
                 ("ScenarioFlag1", 16): {"test": [1], "reset": [1]}}
         self.assertEqual(ff6_ids.story_flags(maps, used), ({"1:15": [4], "1:16": [0x30]}, {"1:15"}))
-
-    def test_chance_battles_pay_what_they_pay(self):
-        route = Route("leg a A\nc1,1 loose\n")
-        rows = compare.run(Ids(), route, {"a": {"start": {}, "stops": {"a.1": stop([1, 1, 1], {"gil": 5, "flag x": 1})}}},
-                           {"a.1": seen([1, 1, 1], {"gil": 9, "flag x": 2})})
-        self.assertEqual([(d.what, d.grave) for d in rows[0][3] if d.snes], [("flag x", True), ("gil", False)])
 
     def test_a_party_that_got_lost_is_told_once(self):
         s = {"map": 1, "cell": [1, 1]}
@@ -245,6 +244,16 @@ class Batch(unittest.TestCase):
         steps = [s for r in port.batch("x", route, "ff6", "m", None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
         self.assertEqual(steps[steps.index("fights case a.2") + 1], "fights skill 15:93")
         self.assertEqual(sum(s.startswith("fights skill") for s in steps), 1)
+
+    def test_the_port_fights_what_walked_into_the_party(self):
+        class Here(Ids):
+            def parties(self):
+                return {40: [1, 2], 41: [3]}
+
+            def pr_monsters(self, rows):
+                return sorted(rows)
+        rec = {"log": [["battle", 9, [1, 2]], ["battle over"], ["battle", 9, [5]], ["battle", 9, [3]]]}
+        self.assertEqual(port.chance_fights(rec, Here()), ([40], [[5]]))      # (the last one is the story's)
 
 
 class Page(unittest.TestCase):

@@ -32,13 +32,14 @@ DOOR = 8                                # cells a remaster's door may be from th
 class Ids:
     def __init__(self, rom_path, doc, zip_path=None):
         """doc: the duet's file: "items" names a function that sets the mod's own item rows ("module:function"), "dialog" the
-        file and part of the player's zip that hold its lines."""
+        file and part of the player's zip that hold its lines, "spells" the attacks the port gives rows of their own."""
         self.rom_path = rom_path
         with open(rom_path, "rb") as f:
             self.rom = f.read()
         if doc.get("items"):
             module, _, function = doc["items"].partition(":")
             getattr(__import__(module), function)()
+        M.SPELL_OVERRIDES.update({int(k): v for k, v in (doc.get("spells") or {}).items()})
         with open(P.data_file("snes_event_maps.json"), encoding="utf-8") as f:
             maps = json.load(f)
         self.flags, self.kept = story_flags(maps["flags"], pr_flags.catalog())
@@ -62,8 +63,13 @@ class Ids:
             name, part = doc["dialog"]
             with zipfile.ZipFile(zip_path) as z:
                 told = json.loads(z.read(name))
+                # (what its monsters say in a fight is among the game's own messages)
+                for file in z.namelist():
+                    if file.endswith("/Message/story_mes_en.txt"):
+                        rows = (x.split("\t", 1) for x in z.read(file).decode("utf-8-sig").splitlines() if "\t" in x)
+                        self.lines.update({k: [text] for k, text in rows})
             # (the boxes a port adds to its scenes: tools/dialog_boxes.py)
-            self.lines = {**told[part], **{k: [page] for k, (_, page) in ((told.get("boxes") or {}).get(part) or {}).items()}}
+            self.lines = {**self.lines, **told[part], **{k: [page] for k, (_, page) in ((told.get("boxes") or {}).get(part) or {}).items()}}
 
     def parties(self):
         """{the port's battle: [its monsters]}: the remaster's own, with the rows the player's zip replaces. (A port sorts its
@@ -205,9 +211,11 @@ class Ids:
         """A battle by who stands in it (the remaster has rows of its own for the story's)."""
         return sorted(self.monsters.get(str(M.monster(m)), str(m)) for m in monsters if m != 0xFFFF)
 
+    def pr_monsters(self, rows):
+        return sorted(self.monsters.get(str(i), f"PR {i}") for i in rows)
+
     def pr_battle(self, fight):
-        first = next((f["monsters"] for f in fight.get("forms") or [] if f["monsters"]), [])
-        return sorted(self.monsters.get(str(m["id"]), f"PR {m['id']}") for m in first)
+        return self.pr_monsters(m["id"] for m in next((f["monsters"] for f in fight.get("forms") or [] if f["monsters"]), []))
 
     def song(self, n):
         return self.songs.get(n)
@@ -225,9 +233,8 @@ class Ids:
         return words("\n".join(battle_text.lines(self.rows, n, {})))
 
     @staticmethod
-    def unlogged(kind, words):
-        """Whether the port says a line without a word of it in its log: a monster's, a chest's."""
-        return kind == "monster" or words[:1] == ["received"]
+    def by_monster(key):
+        return "_BTL_" in key
 
     def pr_said(self, key):
         pages = self.lines.get(key)

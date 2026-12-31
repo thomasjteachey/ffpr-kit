@@ -10,7 +10,7 @@
     switch                                  the next of the parties a scene split the characters into
     free                                    only wait until the party is the player's again
     e5 party=0,4,5,6                        the party a party menu is to make (groups divided by /)
-    e2 loose                                enemies walk into the party on the way: fought, and not compared
+    e2 loose                                enemies walk into the party on the way: the port fights the same ones
     c5,6 port=c7,9                          where the port's cell isn't the one the room table gives
     c5,6 skip=port why the port has no such stop
     port do fights on                       a step of the port's batch language, there only

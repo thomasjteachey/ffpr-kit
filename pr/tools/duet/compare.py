@@ -65,8 +65,8 @@ def size(pair):
     return y - x if number(x) and number(y) else pair
 
 
-def happened(ids, stop, snes, pr, loose=False):
-    """[Difference] of the stop itself. loose: only its last battle is the story's, those before it are chance."""
+def happened(ids, stop, snes, pr):
+    """[Difference] of the stop itself."""
     out = []
     add = lambda *a, **k: out.append(Difference(stop, *a, **k))  # noqa: E731
     if pr["how"] == "failed":
@@ -85,19 +85,22 @@ def happened(ids, stop, snes, pr, loose=False):
     fought = [ids.battle(x[2]) for x in snes["log"] if x[0] == "battle"]
     fights = pr.get("fights") or []
     seen = [ids.pr_battle(f) for f in fights]
-    if fought != seen if not loose else fought and fought[-1] not in seen:
+    if fought != seen:
         add("the battles differ", fought, seen)
     for f in fights:
         if f["over"] and f["end"] != "Win":
             add(f"battle {f['party']} ended {f['end']}", grave=not f["end"].startswith("Forced"))   # (forced: its own scene ended it)
     said = [ids.said(x[1] if x[0] == "text" else tuple(x[1:])) for x in snes["log"] if x[0] in ("text", "speech")]
-    unlogged = [line for line, x in zip(said, (x for x in snes["log"] if x[0] in ("text", "speech"))) if ids.unlogged(x[1], line)]
     heard = [ids.pr_said(k) for k in pr.get("messages") or []]
+    # (a monster says some lines only when a fight goes on for long: one the SNES fight was too short for is no fault)
+    chance = [line for k, line in zip(pr.get("messages") or [], heard) if ids.by_monster(k)]
+    if any(x.startswith("chest +") for x in pr["lines"]):
+        heard.append(["received"])                              # (its window isn't a script's: the chest tells)
     for mine, other, who in ((said, heard, "the port never says"), (heard, said, "only the port says")):
         whole = " " + " ".join(w for line in other for w in line) + " "
         for line in mine:
             if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < 0.9:
-                add(f"{who}: {' '.join(line)[:140]}", grave=line not in unlogged)
+                add(f"{who}: {' '.join(line)[:140]}", grave=mine is said or line not in chance)
     song = next((x[1] for x in reversed(snes["log"]) if x[0] == "song"), None)
     if song is not None and ids.song(song):
         plays = next((x.split()[1] for x in pr["lines"] if x.startswith("song ")), None)
@@ -140,7 +143,7 @@ def run(ids, route, tapes, seen, accepted=()):
                 # (it took another way before: what it does here says nothing)
                 out.append((stop, snes, pr, [Difference(stop.id, "not compared: the party isn't in the room the stop begins in", grave=False)]))
                 continue
-            found = happened(ids, stop.id, snes, pr, "loose" in stop.options)
+            found = happened(ids, stop.id, snes, pr)
             if not begun and pr.get("before"):
                 # (how the two games start: told once, before the first stop)
                 begun, was = True, tape["start"] if stop is leg.stops[0] else None
@@ -155,9 +158,7 @@ def run(ids, route, tapes, seen, accepted=()):
                 now.update({k: v for k, v in old.items() if away(ids, k, snes["state"])})
                 for k, pair in now.items():
                     if k not in old or size(old[k]) != size(pair):
-                        # (after chance battles the two have other gil and experience)
-                        chance = "loose" in stop.options and k.split()[-1] in ("gil", "exp")
-                        found.append(Difference(stop.id, ids.name(k), *pair, grave=not chance, of=person(ids, k)))
+                        found.append(Difference(stop.id, ids.name(k), *pair, of=person(ids, k)))
                 found += [Difference(stop.id, ids.name(k), grave=False, of="the same again") for k in old if k not in now]
                 old = now
             for d in found:
