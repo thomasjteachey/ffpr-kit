@@ -1494,7 +1494,7 @@ def _main(profile):
     # plugin's PrKit.Ff6.FlagCommands (a mod's plugin data)
     import event_translate
     alloc = getattr(profile, "snes_event_alloc", None)
-    if not alloc:   # no FlagAlloc file of the profile's (a one-button port): the port's own, the event binder's
+    if not alloc and getattr(profile, "bind_events", False):   # no FlagAlloc file of the profile's (a one-button port): the port's own, the event binder's
         import event_autobind
         final = OUT[:-len(STAGE_SUFFIX)] if OUT.endswith(STAGE_SUFFIX) else OUT
         alloc = event_autobind.flags_file(OUT, final if os.path.isdir(final) else None)
