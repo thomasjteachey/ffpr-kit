@@ -16,6 +16,7 @@ import snes_maps as SM
 EMPTY = 0xFF
 STATS = ("vigor", "speed", "stamina", "magic")
 GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
+STEPPED_ON = 2                          # the remaster's kind of object a step onto its cell sets off
 DOOR = 8                                # cells a remaster's door may be from the SNES game's
 
 
@@ -50,7 +51,29 @@ class Ids:
         """SNES (map, cell) -> (PR map name, x, y), or None."""
         return SM.to_pr(m, x, y)
 
-    def door(self, m, x, y):
+    def edge(self, m, tiles, near):
+        """The remaster's own way over a room's edge, for a SNES exit that is a whole strip of cells: a row of triggers that
+        run one script beside the strip -> the cell of it nearest to `near` (the party's, on the SNES), or None."""
+        here = {self.place(m, *t) for t in tiles} - {None}
+        rooms = {h[0] for h in here}
+        if len(tiles) < 3 or len(rooms) != 1:
+            return None
+        room = rooms.pop()
+        with open(os.path.join(SM.pr_map_dirs()[room], "entity_default.json"), encoding="utf-8") as f:
+            objects = [o for lay in json.load(f).get("layers", []) for o in lay.get("objects") or []]
+        rows = collections.defaultdict(list)
+        for o in objects:
+            p = {q["name"]: q["value"] for q in o.get("properties", [])}
+            if p.get("object_type") == STEPPED_ON and p.get("script_id"):
+                at = int(o["x"] // 16), int(o["y"] // 16) - ("gid" in o)
+                if any((room, at[0] + dx, at[1] + dy) in here for dx in range(-2, 3) for dy in range(-2, 3)):
+                    rows[p["script_id"]].append(at)
+        start = self.place(m, *near)
+        cells = [c for row in rows.values() if len(row) >= 3 for c in row]
+        best = min(cells, key=lambda c: abs(c[0] - start[1]) + abs(c[1] - start[2]), default=None) if start else None
+        return best and (room, *best)
+
+    def door(self, m, x, y, near=None):
         """The remaster's own door for a SNES exit: (PR map name, x, y) of the one nearest to the cell that leads to a room
         of the same place; None when the cell is no exit or no such door is near."""
         out = next((e for e in SM.exits(self.rom, m) if (x, y) in map(tuple, e["tiles"])), None)
@@ -61,7 +84,9 @@ class Ids:
         doors, _ = SM.pr_links(SM.pr_map_dirs()[here[0]])
         far = lambda d: abs(d[0] - here[1]) + abs(d[1] - here[2])  # noqa: E731
         best = min((d for d in doors if self.names.get(d[2]) in there), key=far, default=None)
-        return (here[0], best[0], best[1]) if best and far(best) <= DOOR else None
+        if best and far(best) <= DOOR:
+            return here[0], best[0], best[1]
+        return self.edge(m, [tuple(t) for t in out["tiles"]], near or (x, y))
 
     def same_place(self, snes, pr_map, cell):
         """(whether the PR map is a room of the SNES map's, how far the cell is off, or None)."""

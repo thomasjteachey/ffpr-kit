@@ -129,6 +129,18 @@ class Compare(unittest.TestCase):
         self.assertFalse(off(7))
         self.assertTrue(off(9))
 
+    def test_one_character_is_one_difference(self):
+        was, now = {"character 0 vigor": 1, "character 0 speed": 1, "gil": 5}, {"character 0 vigor": 2, "character 0 speed": 3, "gil": 5}
+        level = {"character 0 level": 1, "map": 1, "cell": [1, 1]}
+        found = self.run_it([stop([1, 1, 1], {**was, **level})] * 2, [seen([1, 1, 1], {**was, **level}), seen([1, 1, 1], {**now, **level})])
+        self.assertEqual(found, [[], ["character 0: speed: SNES 1, port 3; vigor: SNES 1, port 2"]])
+
+    def test_chance_battles_pay_what_they_pay(self):
+        route = Route("leg a A\nc1,1 loose\n")
+        rows = compare.run(Ids(), route, {"a": {"start": {}, "stops": {"a.1": stop([1, 1, 1], {"gil": 5, "flag x": 1})}}},
+                           {"a.1": seen([1, 1, 1], {"gil": 9, "flag x": 2})})
+        self.assertEqual([(d.what, d.grave) for d in rows[0][3] if d.snes], [("flag x", True), ("gil", False)])
+
     def test_accepted_with_a_reason(self):
         s = {"map": 1, "cell": [1, 1]}
         mine, theirs = [stop([1, 1, 1], s, [("battle", 257, 7)])], [seen([1, 1, 1], s, [(8, "Win")])]
@@ -164,6 +176,17 @@ class Growth(unittest.TestCase):
         self.assertEqual(g.levels, [4])
         row = {"level": 4, "max_hp": 98, "max_mp": 50, "exp": 384}
         self.assertEqual(ff6_growth.differences(g, {(0, 4): row}), [(0, 4, "max MP", 48, 50)])
+
+
+class Awaited(unittest.TestCase):
+    def test_the_skill_a_monster_stands_waiting_for(self):
+        from duet import ff6
+        g = ff6.Ff6.__new__(ff6.Ff6)
+        g.rom = bytearray(ff6.Ff6.AI) + bytes.fromhex("fc 02 5d 5d f7 09 f3 01 00 f5 0b 04 ff fc 01 06 06 ff".replace(" ", ""))
+        g.snes = type("Snes", (), {"rd16": lambda self, a: 0})()
+        self.assertEqual(g.awaited(4), [(0x0A, 0x5D), (6, 0xFF)])   # (an FF among operands ends nothing)
+        g.rom[ff6.Ff6.AI] = 0xFF
+        self.assertEqual(g.awaited(4), [])
 
 
 class Page(unittest.TestCase):

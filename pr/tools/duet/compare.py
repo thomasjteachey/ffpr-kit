@@ -12,12 +12,30 @@ FAR = 2             # cells the party may stand elsewhere: rooms were redrawn a 
 
 
 class Difference:
-    def __init__(self, stop, what, snes="", pr="", grave=True):
+    def __init__(self, stop, what, snes="", pr="", grave=True, of=None):
         self.stop, self.what, self.snes, self.pr, self.grave, self.why = stop, what, snes, pr, grave, None
+        self.of = of                                            # what it is one of several of: a character, what came right
 
     def __str__(self):
         both = f": SNES {self.snes}, port {self.pr}" if self.snes != "" or self.pr != "" else ""
         return self.what + both + (f" (accepted: {self.why})" if self.why else "")
+
+
+def fold(found):
+    """The differences with those of one character (or those that are gone again) told together, in one."""
+    out, groups = [], {}
+    for d in found:
+        if d.of is None:
+            out.append(d)
+            continue
+        at = groups.get((d.of, d.grave, d.why))
+        if at is None:
+            at = groups[(d.of, d.grave, d.why)] = Difference(d.stop, d.of + ": ", grave=d.grave)
+            at.why, at.parts = d.why, []
+            out.append(at)
+        at.parts.append(str(Difference(d.stop, d.what.removeprefix(d.of).strip(), d.snes, d.pr)))
+        at.what = f"{d.of}: " + "; ".join(at.parts)
+    return out
 
 
 def state(ids, snes, pr):
@@ -95,6 +113,11 @@ def overlap(line, others):
     return best
 
 
+def person(ids, k, first=""):
+    """Whose a fact is, by name; None when it is nobody's."""
+    return first + ids.name(" ".join(k.split()[:2])) if k.startswith("character ") else None
+
+
 def run(ids, route, tapes, seen, accepted=()):
     """-> [(stop, record on tape, record of the port, [Difference])] of every stop both games played."""
     out, old, begun, shut = [], {}, False, [set(), set()]
@@ -112,18 +135,20 @@ def run(ids, route, tapes, seen, accepted=()):
                 begun, was = True, tape["start"] if stop is leg.stops[0] else None
                 old = {k: v for k, v in state(ids, was, pr["before"]).items() if k != "chests opened"} if was else {}
                 shut = [set(s.get("chests", ())) for s in (was or snes["state"], pr["before"])]
-                found = [Difference(stop.id, "at the start: " + ids.name(k), *v) for k, v in old.items()] + found
+                found = [Difference(stop.id, "at the start: " + ids.name(k), *v, of=person(ids, k, "at the start: ")) for k, v in old.items()] + found
             if pr.get("after") and pr["how"] != "failed":
                 # (a chest counts from where the two began: each game has bits of its own among them)
                 now = state(ids, *({**s, "chests": sorted(set(s.get("chests", ())) - b)} for s, b in zip((snes["state"], pr["after"]), shut)))
                 for k, pair in now.items():
                     if k not in old or size(old[k]) != size(pair):
-                        found.append(Difference(stop.id, ids.name(k), *pair))
-                found += [Difference(stop.id, ids.name(k) + " is the same again", grave=False) for k in old if k not in now]
+                        # (after chance battles the two have other gil and experience)
+                        chance = "loose" in stop.options and k.split()[-1] in ("gil", "exp")
+                        found.append(Difference(stop.id, ids.name(k), *pair, grave=not chance, of=person(ids, k)))
+                found += [Difference(stop.id, ids.name(k), grave=False, of="the same again") for k in old if k not in now]
                 old = now
             for d in found:
                 d.why = next((a["why"] for a in accepted if a.get("stop", "*") in ("*", stop.id, leg.id) and re.search(a["what"], str(d))), None)
-            out.append((stop, snes, pr, found))
+            out.append((stop, snes, pr, fold(found)))
     return out
 
 

@@ -17,7 +17,7 @@ import snes_maps as SM  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
-DRIVER = "ff6.9"                 # raise it when the driver plays a stop another way: every tape is made again
+DRIVER = "ff6.10"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867
@@ -160,7 +160,7 @@ class Ff6(Player):
             self._spoken = now
             self.fighting += 1
             if self.fighting == 240:
-                self.note("battle", s.rd16(0x3ED4), [s.rd16(0x3388 + 2 * k) for k in range(6)])
+                self.note("battle", s.rd16(0x3ED4), [s.rd16(0x2001 + 2 * k) for k in range(6)])
         song = s.rd(0x1F80)
         if song != self._song:
             if self._song is not None:
@@ -218,7 +218,42 @@ class Ff6(Player):
                 new = max(hp - max(1, most // 16), most // 20 + 1)
                 if hp > new:
                     s.wr(0x3BF4 + 2 * k, new & 255), s.wr(0x3BF5 + 2 * k, new >> 8)
+        if self.fighting > 900:
+            for k in range(4, 10):
+                if s.rd16(0x3C1C + 2 * k) not in (0, 0xFFFF) and s.rd16(0x3BF4 + 2 * k) == 0:
+                    awaited = self.awaited(k)
+                    if awaited:
+                        self.use(*awaited[self.fighting // 300 % len(awaited)])
         return ("a",) if tick < 3 else ()
+
+    def use(self, command, attack):
+        """The party's Fights still waiting for their turn become this command."""
+        s = self.snes
+        for k in range(4):
+            slot = s.rd(0x32CC + 2 * k)
+            if slot < 128 and s.rd(0x3420 + 2 * slot) == 0:
+                s.wr(0x3420 + 2 * slot, command), s.wr(0x3421 + 2 * slot, attack)
+
+    AI = 0x0F8700
+    OPERANDS = {**dict.fromkeys(range(0xF0, 0xFE), 3), 0xF1: 1, 0xF3: 2, 0xF7: 1, 0xF8: 2, 0xFB: 2, 0xFD: 0, 0xFE: 0}
+
+    def awaited(self, k):
+        """What monster k's own script waits to be hit by (one that stands at 0 HP until a certain skill ends the fight)
+        -> [(command, attack)]."""
+        at, out = self.snes.rd16(0x3268 + 2 * k), []
+        if at == 0xFFFF:
+            return out
+        at += self.AI
+        for _ in range(200):
+            op = self.rom[at]
+            if op == 0xFF:
+                break
+            if op == 0xFC and self.rom[at + 1] in (1, 2, 3):
+                kind, what = self.rom[at + 1:at + 3]
+                out.append((what, 0xFF) if kind == 1 else (1, what) if kind == 3 else
+                           (0x07 if 0x55 <= what < 0x5D else 0x0A if 0x5D <= what < 0x65 else 0x02, what))
+            at += 1 + self.OPERANDS.get(op, 0)
+        return out
 
     # which statuses a fighter can take (a clear bit: immune): KO, stone, zombie; condemned, berserk, confused, asleep; stopped
     HARM = ((0x331C, 0xC2), (0x331D, 0xB1), (0x3330, 0x10))
@@ -462,6 +497,8 @@ class Ff6(Player):
         if len(self.parties()) > 1:
             out.append("switch")
         p, wires = self.placed(self.map()), self.tripwires()
+        if self.mode() == WORLD and self.riding():                  # (nothing is entered in the saddle, or from the air)
+            return ["land"] + ([f"fly{x},{y}" for x, y in (e["tiles"][0] for e in p["exits"])] if self.riding() == 1 else [])
         if self.mode() == WORLD:
             for c in [tuple(e["tiles"][0]) for e in p["exits"]] + [(e["x"], e["y"]) for e in p["events"] if self.live(e["event"])]:
                 if self.world_path(c, wires):
@@ -483,10 +520,10 @@ class Ff6(Player):
         return out
 
     def standing(self):
-        """The room, the story's bits and which part of the room it is."""
+        """The room, the story's bits and where the party can go from there."""
         flags = self.bits(0x1E80, 0x60) - (TRANSIENT - ROOM)
-        wires = self.tripwires()
-        part = min(self.reach(wires)) if self.mode() == FIELD else 0
+        # (by what can be reached: a guard who steps aside opens the way on, and people who roam change nothing)
+        part = (self.riding(), *(t for t in self.offers() if t[0] != "e"))
         return Standing((self.map(), part, frozenset(flags), tuple(self.party())), flags, ROOM)
 
     # --- a stop -----------------------------------------------------------------------------------------------------

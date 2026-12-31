@@ -41,7 +41,7 @@ def target(stop, rec, ids):
         if cell is None:
             raise Unplaced(f"{stop.id}: the tape doesn't say where person {stop.target} stood")
     where = rec["from"][0], *map(int, cell.split(","))
-    at = kind == "c" and ids.door(*where) or ids.place(*where)
+    at = kind == "c" and ids.door(*where, near=rec["from"][1:]) or ids.place(*where)
     if at is None:
         raise Unplaced(f"{stop.id}: no room of the remaster for {stop.target} on SNES map {rec['from'][0]}")
     return f"{kind}{at[1]},{at[2]}"

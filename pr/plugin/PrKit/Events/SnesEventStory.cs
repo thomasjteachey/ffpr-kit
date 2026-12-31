@@ -127,7 +127,7 @@ namespace PrKit.Events
             }
             if (side != null && !Sides.Any(s => s.Word == side)) return "error: play: side=above|below|left|right";
             if (follow && (entities.Length == 0 || stand != null)) return "error: play: follow needs an entity and no fixed stand";
-            lines.Clear(); scripts.Clear(); stands.Clear(); tried.Clear(); at = default;
+            lines.Clear(); scripts.Clear(); stands.Clear(); tried.Clear(); at = default; floor = null; doors = 0;
             fights = 0; inFight = failed = false; result = "";
             On = true;
             Harness.SkipMessages = true;
@@ -239,6 +239,15 @@ namespace PrKit.Events
             if (step && able.Count == 0 && stand == null)      // (its cell's edges say no: the key is tried all the same)
                 foreach (var s in Sides.Where(s => side == null || side == s.Word))
                     if (SnesEventRunner.Walkable(fc, fc.player, to.X + s.X, to.Y + s.Y)) able.Add((to.X + s.X, to.Y + s.Y, s.Key, Way(fc, from, (to.X + s.X, to.Y + s.Y))));
+            // a sideways stair: a step to the side goes a cell up or down with it
+            if (step && stand == null && !able.Any(c => c.Way >= 0))
+                foreach (var (dx, key, word) in new[] { (-1, "right", "left"), (1, "left", "right") })
+                    foreach (int dy in new[] { -1, 1 })
+                    {
+                        var c = (X: to.X + dx, Y: to.Y + dy);
+                        if ((side == null || side == word) && SnesEventRunner.Walkable(fc, fc.player, c.X, c.Y) && Way(fc, from, c) is >= 0 and var way)
+                            able.Add((c.X, c.Y, key, way));
+                    }
             floor = null;
             if (step && stand == null && !able.Any(c => c.Way >= 0) && Over(fc, from, to) is { Count: > 0 } over) able = over;
             if (follow) able.RemoveAll(c => c.Way < 0);    // each pursuit must start within walking distance
@@ -250,6 +259,7 @@ namespace PrKit.Events
         // The places beside a cell on the room's other floors, the first floor the party can walk to (a bridge it goes over,
         // a path under one): their floor is `floor`, and the party is on its own again.
         static LayerSetting.Layers? floor;
+        static int doors;
         static readonly List<string> tried = new List<string>();    // each place the stop was tried from, and where the party got
         static List<(int X, int Y, string Key, int Way)> Over(FieldController fc, (int X, int Y) from, (int X, int Y) to)
         {
@@ -406,7 +416,7 @@ namespace PrKit.Events
                         var p = SnesEventRunner.PlayerCell();
                         bool there = p != null && p == cell;
                         if (Took(busy)) return;
-                        if (!there && waited < 3f) { if (frames % 45 == 1) Harness.HoldKey(at.Key, 8); return; }
+                        if (!there && waited < 3f) { if (frames % 45 == 1) Harness.HoldKey(at.Key, Press()); return; }
                         if (there && quiet++ < 45) return;
                         if (there) { lines.Add("stepped, nothing answers"); Go(Phase.Run); return; }
                         if (Next(Field, null)) { Go(Phase.Step); return; }
@@ -426,11 +436,18 @@ namespace PrKit.Events
                         if (waited > 10f) Fail("the vehicle was asked, and the party isn't aboard");
                         return;
                     }
-                    if (quiet >= 30) { Finish(); return; }
-                    if (waited > limit) Fail("never over: " + busy + Held());
+                    if (quiet < 30) { if (waited > limit) Fail("never over: " + busy + Held()); return; }
+                    // (a door that only opened, and the party still before it: the step goes on)
+                    if (target[0] == 'c' && at.Key != null && doors++ < 2 && scripts.Count == 0 && fights == 0 && SnesEventRouter.Routed == routed &&
+                        MapScripts.MapId == before.Map && SnesEventRunner.PlayerCell() == (at.X, at.Y)) { lines.Add("the door opened"); Go(Phase.Step); return; }
+                    Finish();
                     return;
             }
         }
+
+        // A step's key press in frames: eight at the game's own 60 a second. A run at several times the speed goes on as far in
+        // fewer, and in eight it would cross a room, its thin walls too.
+        static int Press() => Mathf.Clamp(Mathf.RoundToInt(8f / 60f / Mathf.Max(Time.deltaTime, 0.001f)), 1, 8);
 
         static string Held() => ", " + (SnesEventRunner.Busy ? SnesEventRunner.StatusLine() : InterpreterCores.Describe(true));
 
