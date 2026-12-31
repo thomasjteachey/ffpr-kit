@@ -160,16 +160,18 @@ namespace PrKit.Events
 
         // Each frame of an event: what a player would see go wrong with the picture is a fault (the walker's and the story
         // player's reports, and the log). The view jumps: two cells or more in a frame, in one room, on a lit screen (a step
-        // takes many frames). A room is seen before its time: the game lights it while the curtain is down.
+        // takes many frames; what put the party there before the event's first script isn't the event's). A room is seen before
+        // its time: the game lights it while the curtain is down.
         (float X, float Y, int Room)? viewed;
         string viewFault;
+        int scriptsBefore;                              // the event's own scripts are those after these
         const float Cell = 16, Jump = 2 * Cell, Wrap = 100 * Cell;       // (a world's view goes round its edge)
 
         public void CheckPicture(SnesEventVm vm)
         {
             var was = viewed;
             viewed = null;
-            if (!(vm.Dialect.ActorFrames > 0) || away != null || FieldMaps.Active is not { } room || FieldMaps.Controller is not { } fc) return;
+            if (!(vm.Dialect.ActorFrames > 0) || Scripts == scriptsBefore || away != null || FieldMaps.Active is not { } room || FieldMaps.Controller is not { } fc) return;
             var fade = Il2CppSystem.Fade.FadeManager.Instance;
             if (fade == null) return;
             if (curtain.Down && fade.IsStateFadeIn()) Fault(vm, $"PR map {room.MapId} is seen before the event has set it up");
@@ -213,7 +215,7 @@ namespace PrKit.Events
         {
             SnesActors.Reset();
             LiftNow();
-            viewed = null; viewFault = null;
+            viewed = null; viewFault = null; scriptsBefore = Scripts;
             plan = null; planOp = null; partyReady = false;
             eventState = false;
             settling = 0;
