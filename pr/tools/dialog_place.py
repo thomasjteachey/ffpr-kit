@@ -549,11 +549,16 @@ class Placement:
                             del owner[j]
                     return
 
-        add, whole, between = [], set(), set()
+        add, whole, between, given = [], set(), set(), set()
         for (d, scene), keys in sorted(groups.items(), key=lambda g: (g[0][1], g[0][0])):
             bt = turns(caps.get(d, ""))
             owner = {j: k for k in sorted(keys, key=number, reverse=True) if k in lines for j in self.said[k][1]}
             if not owner:
+                # (the mod gave the whole dialogue to somebody else: the old speaker's line goes, the new one's comes in its place)
+                names = {turn_speaker(t) for t in bt if convert(t)}
+                if names and names <= NAMED and not choices(caps.get(d, "")) and all(free(k) and k.split("_")[-2] == "a" and self.cha.get(k) in NAMED - names for k in keys):
+                    lost[d, scene] += [k for k in keys if said_beside(k)]
+                    given.add((d, scene))
                 continue
             whole.add((d, scene))
             for k in sorted(set(owner.values()), key=number):
@@ -606,18 +611,20 @@ class Placement:
                     any(M.scene(k) == scene and m == "obtained" for k, m in self.mode.items()):
                 between |= set(keys)
         for (d, scene), keys in sorted(lost.items(), key=lambda g: (g[0][1], g[0][0])):
-            if (d, scene) in groups:                 # said by the scene's other lines, above
+            if (d, scene) in groups and (d, scene) not in given:      # said by the scene's other lines, above
                 continue
             bt = turns(caps.get(d, ""))
             for k in sorted(keys, key=number):       # a line the remaster's scene lost: beside the scene's next one
                 # (one with its own pace belongs to a scene that runs by the clock, the opera's: a box would stop it)
                 near = None if re.search(r"<WAIT|<AUTO_P>|<CT>", self.pre[k]) else said_beside(k)
-                for j in self.said[k][1] if near else ():
+                for j in () if not near else range(len(bt)) if (d, scene) in given else self.said[k][1]:
                     page = convert(bt[j])
                     if page and re.search(r"\w", page) and flat(page) not in shown[scene]:
                         self.named[d, j] = speaker_name(bt[j]) or self.names.get(k, "")
                         add.append((*near, d, j))
                         shown[scene].add(flat(page))
+                        if (d, scene) in given:
+                            between.add(k)
         ends = {}                                    # {(dialogue, scene): the line that says its last turn}
         for (d, scene), keys in groups.items():
             keys = [k for k in keys if k in lines and self.said[k][1] and k.split("_")[-2] == "a" and k not in keep]

@@ -160,6 +160,19 @@ class Boxes(unittest.TestCase):
         p = placed({**pre, "E1_00_318_a_01": "Now!<WAIT04><AUTO_P>"}, dmap, unsaid=["E1_00_318_a_01"])
         self.assertEqual(self.shown(p, caps)[1], [])                             # (a scene that runs by the clock)
 
+    def test_a_line_given_to_somebody_else_is_said_by_them(self):
+        pre = {"E1_00_180_a_02": "People want power.", "E1_00_180_a_03": "I wanted you to teach me.", "E1_00_180_a_04": "That's a nasty wound!"}
+        dmap = {k: [7 + n, 0, 0, 1.0, "jp"] for n, k in enumerate(pre)}
+        who = {"E1_00_180_a_02": "Terra", "E1_00_180_a_03": "Terra", "E1_00_180_a_04": "Locke"}
+        caps = {7: "Terra: People want power.", 8: "Celes: I don't know any more.<EOP>\nLocke: Celes_ I-", 9: "Locke: You're hurt!"}
+        p = placed(pre, dmap, who)
+        lines, add, hide = self.shown(p, caps)
+        self.assertNotIn("E1_00_180_a_03", lines)
+        self.assertEqual(add, [("E1_00_180_a_04", "before", 8, 0), ("E1_00_180_a_04", "before", 8, 1)])
+        self.assertEqual(hide, {"E1_00_180_a_03"})
+        caps[8] = "Celes: What now?<EOP>\nCeles: Shall we?\n<C> Yes\n<C> No"      # (a question stays with its choice)
+        self.assertEqual(self.shown(p, caps)[1:], ([], set()))
+
 
 class Heard(unittest.TestCase):
     def test_the_dialogue_commands_of_the_event_code(self):

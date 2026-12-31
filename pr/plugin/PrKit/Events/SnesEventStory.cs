@@ -737,6 +737,8 @@ namespace PrKit.Events
             if (Riding == 0 && SnesEventRunner.SettleFloor(fc) is { } settled) lines.Add(settled);
             if (target is "land" or "climb" or "deck")
             {
+                // (the scene before it led there)
+                if (ridingThen == 0 && target == "deck" && !ModSaves.IsWorldMap(MapScripts.MapId)) { lines.Add("there already"); Finish(); return; }
                 if (ridingThen == 0) { Fail("on foot already"); return; }
                 if (site is { } s && SnesEventRunner.PlayerCell() is { } p && Math.Abs(s.X - p.X) + Math.Abs(s.Y - p.Y) > 3) site = null;
                 tries = 0;
@@ -768,9 +770,24 @@ namespace PrKit.Events
                     .Where(v => v != null && v.Enable && v.MapId == MapScripts.MapId)
                     .Select(v => (v.Id, X: Mathf.RoundToInt(v.Position.x), Y: Mathf.RoundToInt(v.Position.y)))
                     .OrderBy(v => Math.Abs(v.X - from.X) + Math.Abs(v.Y - from.Y)).Cast<(int Id, int X, int Y)?>().FirstOrDefault();
-                if (best is not { } v) { Fail("no vehicle on this map"); return; }
-                lines.Add($"vehicle {v.Id} at {v.X},{v.Y}");
-                cell = (v.X, v.Y);
+                if (best is { } v)
+                {
+                    lines.Add($"vehicle {v.Id} at {v.X},{v.Y}");
+                    cell = (v.X, v.Y);
+                }
+                // (a ship a scene has parked is no vehicle until its next scene begins: a picture, and a door beneath it)
+                else
+                {
+                    foreach (var e in fc.entityList)
+                    {
+                        if (e?.TryCast<GotoMapEventEntity>() == null) continue;
+                        var c = SnesEventRunner.CellOf(fc, e.transform.position);
+                        int far = Math.Abs(c.X - from.X) + Math.Abs(c.Y - from.Y);
+                        if (far <= 4 && (who == null || far < Math.Abs(cell.Value.X - from.X) + Math.Abs(cell.Value.Y - from.Y))) (who, cell) = (e, c);
+                    }
+                    if (who == null) { Fail("no vehicle on this map"); return; }
+                    lines.Add($"a parked ship's door at {cell.Value.X},{cell.Value.Y}");
+                }
             }
             else if (entities.Length > 0)
             {

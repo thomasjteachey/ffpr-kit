@@ -105,6 +105,9 @@ to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
   (`bad_entries`): in the unmodified game there are none, so one in a mod is a fault of the mod's ROM.
 - **A line of a scene that is never run was added to a scene.** `dialog_boxes.heard` counted any bytes that look like a message
   command; it goes by the scenes that can be reached now.
+- **A whole dialogue given to somebody else kept the remaster's line.** No line may show another speaker's words under its own
+  name box, so nothing was placed and the old line stayed. `dialog_place.boxes` hides it now and adds the new speaker's boxes in
+  its place (seven scenes in one mod).
 - **A message the mod put into a scene was never said.** The remaster's scene has no line for it. `dialog_boxes.inserted` finds
   the messages that stand between two lines of the original's, and the place step gives each a box of its own there.
 - **A question kept the remaster's answers.** One scene of the remaster asks two questions of the SNES's in one group of
@@ -227,6 +230,8 @@ Look here before "fixing" one of these.
 - **A dream, a visitor, a find that only one side has**: look for a random jump in the SNES's script and `SetRandomValue` in the
   remaster's. With one in both it is luck: accept it, with the reason.
 - **"The step does something on the SNES"** where it only sets a bit the remaster has no flag for.
+- **"No vehicle on this map"** beside an airship one can see: a ship a scene has parked is a picture with a door beneath it until
+  its next scene begins. `ride` goes to that door.
 
 ## Still found only by playing
 
