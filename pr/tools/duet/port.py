@@ -78,6 +78,11 @@ def chance_fights(rec, ids):
     return found, missing
 
 
+def picks(rec):
+    """What the SNES party answered: the remaster's cursor often starts on another choice than the SNES one's."""
+    return [x[2] for x in (rec or {"log": []})["log"] if x[0] == "choice"]
+
+
 def draws(rec, ids):
     """["92,310"]: the port's battles with the monsters of each battle of the SNES stop, for a scene that draws one of several."""
     fights, out = [x[2] for x in rec["log"] if x[0] == "battle"], []
@@ -110,7 +115,7 @@ def translated(route, tapes, ids):
             except Unplaced as e:
                 bad.append(str(e))
                 continue
-            stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs="))] + elsewhere(step, rec, ids, where), step.answers, None, step.number)
+            stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs="))] + elsewhere(step, rec, ids, where), step.answers or picks(rec), None, step.number)
             # (what the SNES party ended a monster with that waits for it: `fights skill`)
             stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
             if step.does:
@@ -148,7 +153,7 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
             if s.startswith("shot ") and not shots:
                 continue
             if s == word and word == "answer":
-                continue                                        # (FF VI's forgets by itself: each `answer` starts anew)
+                s = "answer none"                               # (one the port never asked must not answer the next stop's)
             steps.append(s)
             if s in skills:
                 steps.append("fights skill " + " ".join(skills[s]))

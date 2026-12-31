@@ -246,12 +246,13 @@ class Ids:
                "chests opened": sum(int(c) < SCRIPTS_OWN for c in state["chests"])}
         # (the remaster's bag holds what is worn too, and its bare hands)
         # (the guests' rows keep their gear when they leave the party, and the game has taken it by then)
-        here = {i: c for i, c in state["characters"].items() if int(i) <= HEROES or int(i) in map(int, state["party"])}
+        with_us = {int(i) for i in (*state["party"], *(i for p in state.get("parties") or () for i in p))}
+        here = {i: c for i, c in state["characters"].items() if int(i) <= HEROES or int(i) in with_us}
         worn = collections.Counter(g for c in here.values() for _, g in c["gear"])
         # (who left for good took it along: his gear is still on his row, and in no bag. A guest whose gear the bag can't hold
         # whole is such a one)
         bag = dict(map(tuple, state["items"]))
-        for i in [i for i in here if int(i) > PLAYABLE and int(i) not in map(int, state["party"])]:
+        for i in [i for i in here if int(i) > PLAYABLE and int(i) not in with_us]:
             if any(bag.get(g, 0) < worn[g] for _, g in here[i]["gear"] if g in self.gear):
                 worn -= collections.Counter(g for _, g in here[i]["gear"])
         out.update({f"item {i}": max(n - worn[i], 0) for i, n in state["items"] if i in self.gear})

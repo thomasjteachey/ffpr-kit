@@ -47,6 +47,7 @@ namespace PrKit.Ff6
                 menu.Close();
                 return string.Join("/", FieldParty.Parties().Select(p => string.Join(",", p)));
             };
+            HarnessPicture.Parties = FieldParty.Parties;
             Harness.Register("answer", Answer, "answer [N ...]: the next script menus (Select) answered N... at once, as the player " +
                 "would pick (0 = the first choice); no argument: the menus answered so far and the answers left");
             Harness.Register("story", Story, "story [flags CAT:I=V ... | undo | join ID ... | leave ID ...]: a story-state fixture: set story flags " +
@@ -332,6 +333,7 @@ namespace PrKit.Ff6
             if (answers == null) return "error: answer's hook on the scenes' menus isn't in";
             if (a.Length == 0) return $"answer: menus answered {(answered.Count == 0 ? "none" : string.Join(" | ", answered))}; left {answers.Count}";
             answers.Clear();
+            if (a[0] == "none") return "answer: the menus are the game's own";
             foreach (var x in a)
                 if (int.TryParse(x, out int n) && n >= 0) answers.Enqueue(n);
                 else return $"error: '{x}' is not a choice number";

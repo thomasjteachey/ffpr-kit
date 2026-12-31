@@ -118,6 +118,9 @@ namespace PrKit
             c.UpdateEquipParameter();
         }
 
+        // The characters of every party the game keeps at once (FF VI's three): those who aren't walking about wear their gear too.
+        internal static Func<int[][]> Parties;
+
         public static string Text()
         {
             try
@@ -141,6 +144,7 @@ namespace PrKit
                 {
                     ["map"] = udm.CurrentMapId, ["cell"] = new[] { cell.Item1, cell.Item2 }, ["flags"] = Flags(ds, 0), ["chests"] = Flags(ds, Segments),
                     ["gil"] = udm.OwendGil, ["items"] = items.Select(kv => new[] { kv.Key, kv.Value }).ToArray(), ["party"] = party,
+                    ["parties"] = Parties?.Invoke() ?? new[] { party },
                     ["characters"] = PartyRecords.Met().GroupBy(c => c.characterStatusId).ToDictionary(g => g.Key.ToString(), g => Character(g.First())),
                 });
             }

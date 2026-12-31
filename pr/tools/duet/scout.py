@@ -84,7 +84,10 @@ def _try(job):
     g.snes.restore(state)
     g.frames(2)
     g.wanted = []
-    rec = g.play(target, ("secs=300", *loose(g)), answers)
+    try:
+        rec = g.play(target, ("secs=300", *loose(g)), answers)
+    except ValueError:                          # (somebody to talk to, and the party stands on the world by now)
+        return target, answers, {"how": "failed", "why": "no longer there", "log": []}, 0, state, None, []
     asked = max((x[1] for x in rec["log"] if x[0] == "choice"), default=0)
     return target, answers, rec, asked, g.snes.state(), g.standing() if rec["how"] == "done" else None, g.offers() if rec["how"] == "done" else []
 

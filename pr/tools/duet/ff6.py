@@ -50,9 +50,13 @@ class Ff6(Player):
         self.wanted = []                        # the parties for the party menus to come
 
     # --- which program runs -----------------------------------------------------------------------------------------
+    CART = 0xA94D
+
     def mode(self):
         """The interrupt the running program installed ($1500: JML) names it."""
         s = self.snes
+        if s.rd(0x1503) == 0xEE and s.rd16(0x1501) == self.CART:      # (a ride of the world's program, with fights on the way)
+            return "mine cart"
         return {0xC0: FIELD, 0xEE: WORLD, 0xC1: BATTLE, 0xC2: BATTLE, 0xC3: MENU}.get(s.rd(0x1503), hex(s.rd(0x1503)))
 
     def event(self):

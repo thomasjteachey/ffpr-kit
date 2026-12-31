@@ -39,6 +39,9 @@ entry. Name no mod here.
 | A mod's own lines around a battle go missing | The remaster plays that battle's scene itself | Built in | the duet |
 | A line, room or treasure is right in one place and not in its copy | The remaster splits one SNES room into several, by place or by time of the story | Data: every copy is paired (below) | the duet, `test_snes_maps.py` |
 
+- A question the mod adds starts with the cursor on its first choice, as every one of the SNES game's does. Ours of "ready?" started
+  on "No", and whoever pressed straight on was sent back to the menu.
+
 ## Dialogue that keeps the remaster's words
 
 All of these looked the same in play: one vanilla sentence in the middle of a changed scene.
@@ -83,6 +86,9 @@ Look here before "fixing" one of these.
 - **A flag "differs" that both games used rightly**: the SNES uses bits 170 to 19F for one scene after another, where the
   remaster has a flag for each. `ff6_ids.reused` leaves them out; a table that ties such a bit to one flag is right in one place only.
 - **Nothing begins** at a `wait`: the remaster ended the scene with the talk before it. The stop counts as done where it leads.
+- **The port goes another way after a question**: the remaster's cursor starts on the second choice in a third of its questions,
+  the SNES one always on the first. The port is given what the SNES party picked.
+- **Extra gear in the bag** while there are several parties: the ones that wait wear theirs too.
 - **A timed question** (the opera's) goes on without a press: its answer still counts as given.
 - **"No way" in a corridor**: somebody stands in it. `loose` on the stop talks past them.
 - **A run's saves are gone**: a reinstall after the last case wiped them. The runner no longer reinstalls with nothing left to run.

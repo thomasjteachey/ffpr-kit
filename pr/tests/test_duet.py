@@ -163,6 +163,10 @@ class Compare(unittest.TestCase):
         self.assertEqual(ff6_ids.story_flags(maps, used), ({"1:15": [4], "1:16": [0x30]}, {"1:15"}))
         self.assertEqual(ff6_ids.story_flags(maps, used, {0x30}), ({"1:15": [4]}, {"1:15"}))      # (another scene's flag elsewhere)
 
+    def test_the_snes_answers_are_the_ports_too(self):
+        self.assertEqual(port.picks({"log": [["text", 5], ["choice", 2, 0], ["choice", 3, 2]]}), [0, 2])
+        self.assertEqual(port.picks(None), [])
+
     def test_a_wait_ends_where_the_scene_leads(self):
         class Here:
             everywhere = staticmethod(lambda step, m, x, y: {40: (x, y + 1)})
