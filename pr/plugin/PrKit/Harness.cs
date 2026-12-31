@@ -164,7 +164,7 @@ namespace PrKit
             Active = true;
             Port = port;
             harmony = h;
-            TestRun.Publish(TestRun.Settings);   // other plugins' kit copies join the run (TestRun.JoinIfRunning)
+            TestRun.Publish(TestRun.Shared);   // other plugins' kit copies join the run (TestRun.JoinIfRunning)
             RegisterBuiltIns();
             int n = HookInput(h);
             HookMessages(h);
@@ -560,6 +560,7 @@ namespace PrKit
 #if FF4_BUILD || FF5_BUILD || FF6_BUILD
             HarnessAtb.Register();
             HarnessFixture.Register();
+            HarnessPicture.Register();
             HarnessFights.Register();
             WeaponProcProbe.Register();
 #endif
@@ -939,6 +940,7 @@ namespace PrKit
             if (FieldBusy() is { } busy) return "error: " + busy;
             var mgr = SaveSlotManager.Instance();
             if (mgr == null) return "error: no save manager";
+            TestRun.LiftOtherBlocks();
             mgr.Save(slot, null, false);
             var sd = slot == 21 ? mgr.AutoSlot : slot == 22 ? mgr.SuspendedSlot : mgr.GetTargetSaveSlotData(slot);
             return $"saved slot {slot}: {sd?.TimeStamp} {sd?.CurrentArea}/{sd?.CurrentLocation}, map {ModSaves.MapId(sd)}";

@@ -1,0 +1,233 @@
+"""The Pixel Remaster side of a route: a batch for a test machine's own copy of the game, made from the route and from what the
+SNES game did (tape.py), and its log read back. The stops are played by the kit's story player (snesev play: the walk is skipped,
+the last step or the talk is real), so what the story runs of the audit know holds here too (audit/story.py)."""
+import collections
+import hashlib
+import json
+import os
+import re
+import shutil
+import zipfile
+
+from audit import story
+
+PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
+MESSAGE = re.compile(r"\[script message\] (\S+)")
+OWN = ["scriptmessages on", "snesev play names on"]
+ANSWER = {"ff6": "answer"}                    # the harness's word for the choices to come; the others' events run on the kit's VM
+OPENING = ["snesev play opening.0 free secs=400", r"until play (done|failed) opening\.0\b 420 check snesev play status every 1",
+           r"until play done opening\.0\b 2 check snesev play status every 1"]
+START = ["titlesettle", "newgame"]
+BEGUN = 20                                    # the save slot a New Game's first free moment is kept in (the legs begin at 1)
+LOAD = ["titlesettle", "load SLOT title", r"until scene field.*field state Player 60 check state every 1"]
+
+
+class Unplaced(Exception):
+    """A stop whose cell no room of the remaster stands for: the route has to say where (port=)."""
+
+
+def person(rec):
+    """Where the person a stop talks to stood, "x,y"; None when the tape doesn't say."""
+    return next((f"{x[1]},{x[2]}" for x in rec["log"] if x[0] == "person"), None)
+
+
+def target(stop, rec, ids):
+    """The story player's target of a stop, with its cells in the remaster's room."""
+    own = stop.option("port")
+    if own:
+        return own
+    if stop.target in ("ride", "land", "free", "switch"):
+        return stop.target
+    kind, cell = stop.target[0], stop.target.lstrip("caefly")
+    if stop.target.startswith("fly"):
+        kind = "fly"
+    if kind == "e":
+        kind, cell = "n", person(rec)
+        if cell is None:
+            raise Unplaced(f"{stop.id}: the tape doesn't say where person {stop.target} stood")
+    where = rec["from"][0], *map(int, cell.split(","))
+    at = kind == "c" and ids.door(*where, near=rec["from"][1:], to=rec["at"][0]) or ids.place(*where)
+    if at is None:
+        raise Unplaced(f"{stop.id}: no room of the remaster for {stop.target} on SNES map {rec['from'][0]}")
+    return f"{kind}{at[1]},{at[2]}"
+
+
+def elsewhere(stop, rec, ids, where):
+    """["in=<map>:<x>,<y>"]: the target's cell in the remaster's other rooms for the SNES one, where it isn't the same."""
+    kind = where[0]
+    if stop.option("port") or kind not in "can" or "," not in where:
+        return []
+    cells = ids.everywhere(kind == "c", rec["from"][0], *map(int, (person(rec) if kind == "n" else stop.target[1:]).split(",")), near=rec["from"][1:], to=rec["at"][0])
+    return [f"in={m}:{x},{y}" for m, (x, y) in sorted(cells.items()) if f"{kind}{x},{y}" != where]
+
+
+def translated(route, tapes, ids):
+    """The route as the story runner's: (Route, [problem])."""
+    out, bad = story.Route(""), []
+    for leg in route.legs:
+        if leg.id not in tapes:
+            break
+        mine = story.Leg(leg.id, leg.title)
+        for step in leg.steps:
+            if isinstance(step, str):
+                mine.steps.append(step)
+                continue
+            if step.skip == "port":
+                continue
+            rec = tapes[leg.id]["stops"].get(step.id)
+            if rec is None and step.skip != "snes":
+                break
+            try:
+                where = target(step, rec, ids)
+            except Unplaced as e:
+                bad.append(str(e))
+                continue
+            stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs="))] + elsewhere(step, rec, ids, where), step.answers, None, step.number)
+            # (what the SNES party ended a monster with that waits for it: `fights skill`)
+            stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
+            mine.steps.append(stop)
+        out.legs.append(mine)
+    return out, bad
+
+
+def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=False):
+    """begun: a New Game's opening was played before with this very data: go on from its save (keep_opening)."""
+    start = [x.replace("SLOT", str(BEGUN)) for x in LOAD] if begun else START
+    frame = {"batch": {"mod": mod}, "run": {"game": game, **(run or {})}}
+    doc = story.batch(name, route, start, LOAD, [], shots, frame, first, last, turbo)
+    if not shots:
+        doc["runs"][0]["graphics"] = False                      # (a game that draws nothing: any machine can, the Deck's copies too)
+    word = ANSWER.get(game, "snesev answer")
+    skills = {f"fights case {s.id}": s.skills for leg in route.legs for s in leg.stops if getattr(s, "skills", None)}
+    for k, r in enumerate(doc["runs"][0]["requests"]):
+        steps = []
+        for s in r["steps"]:
+            s = re.sub(r"^snesev answer(?=$| )", word, s)
+            if s.startswith("shot ") and not shots:
+                continue
+            if s == word and word == "answer":
+                continue                                        # (FF VI's forgets by itself: each `answer` starts anew)
+            steps.append(s)
+            if s in skills:
+                steps.append("fights skill " + " ".join(skills[s]))
+            m = re.match(r"until play done (\S+?)\\b", s)
+            if m and shots:
+                stop = m.group(1).replace("\\", "")
+                steps.insert(-1, f"shot {shots}/{stop}.png 640")     # (before the check: a stop that failed has its picture too)
+        if k == 0:
+            steps += OWN + ([] if "load" in " ".join(steps) else [*OPENING, f"save {BEGUN}"])
+        r["steps"] = steps
+    return doc
+
+
+def plain_batch(name, requests, game, mod, run=None, begun=False):
+    """A batch without a story: a New Game's first field (or the save made there: begun), then [(id, title, steps)]."""
+    start = [x.replace("SLOT", str(BEGUN)) for x in LOAD] if begun else START
+    # (an attack asked for outside its own scene can throw inside the game: the loader's note of that is no fault)
+    first = {"id": "start", "from": "a New Game", "steps": [*start, *story.OWN[:4], *([] if begun else OPENING)], "fail": r"\[Error|error:", "turbo": 1}
+    return {"name": name, "about": "generated by tools/duet_run.py", "mod": mod,
+            "runs": [{"name": name, "kind": "kit", "graphics": False, "reuse": False, "yield": False, "minutes": 30, "game": game, **(run or {}),
+                      "requests": [first, *({"id": i, "from": t, "steps": x, "fail": r"\[Error(?!\s*:Il2CppInterop\])", "keep_going": True, "turbo": 1} for i, t, x in requests)]}]}
+
+
+def package(zip_path, dll, out, beside=()):
+    """The player's zip as `out`, with another build of its plugin in it (dll) and the plugins of other mods' zips (beside: what
+    a player runs with it. A test copy may hold an old build of one, with an old kit that blocks the run's own saves)."""
+    if not dll and not beside:
+        return zip_path
+    name = os.path.basename(dll or "")
+    with zipfile.ZipFile(zip_path) as a, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as b:
+        hit = [i for i in a.namelist() if dll and i.endswith("/" + name)]
+        if len(hit) != bool(dll):
+            raise SystemExit(f"duet: {name} is in {zip_path} {len(hit)} times")
+        for i in a.namelist():
+            if i in hit:
+                b.write(dll, i)
+            else:
+                b.writestr(a.getinfo(i), a.read(i))
+        for other in beside:
+            with zipfile.ZipFile(other) as c:
+                for i in c.namelist():
+                    if i.startswith("BepInEx/plugins/") and not i.endswith("/") and i not in a.namelist():
+                        b.writestr(c.getinfo(i), c.read(i))
+    return out
+
+
+def data_key(zip_path):
+    """The player's zip without its code: what a save made with it holds."""
+    with zipfile.ZipFile(zip_path) as z:
+        return hashlib.sha1(repr(sorted((i.filename, i.CRC) for i in z.infolist() if not i.filename.lower().endswith((".dll", ".pdb")))).encode()).hexdigest()
+
+
+def opening(work, key, saves=None):
+    """Whether the opening's save for this data is here. saves: put it among the port's saves."""
+    here = os.path.join(work, "opening")
+    try:
+        with open(os.path.join(here, "key.txt"), encoding="utf-8") as f:
+            fine = f.read() == key
+    except OSError:
+        fine = False
+    if fine and saves:
+        shutil.copytree(os.path.join(here, "saves"), saves, dirs_exist_ok=True)
+    return fine
+
+
+def began(work, logs):
+    """Whether a run got through the opening and its save after it came back."""
+    def through(log):
+        with open(log, encoding="utf-8", errors="replace") as f:
+            return "play done opening.0" in f.read()
+    return any(map(through, logs)) and bool(set(os.listdir(os.path.join(work, "saves"))) - {"about.txt", "writesaves"})
+
+
+def keep_opening(work, key):
+    """The saves of a run that began with a New Game, kept as the opening's."""
+    here = os.path.join(work, "opening")
+    shutil.rmtree(here, ignore_errors=True)
+    shutil.copytree(os.path.join(work, "saves"), os.path.join(here, "saves"))
+    with open(os.path.join(here, "key.txt"), "w", encoding="utf-8") as f:
+        f.write(key)
+
+
+def play(doc, work, workshop, machine, zip_path):
+    """-> [run log]"""
+    saves = os.path.join(work, "saves")
+    if not os.path.isdir(saves):
+        os.makedirs(saves)
+        with open(os.path.join(saves, "about.txt"), "w", encoding="utf-8") as f:
+            f.write("the duet's own saves of the port, one a leg\n")
+    with open(os.path.join(saves, "writesaves"), "w") as f:         # (for a mod whose own request starts its runs: TestRun.cs)
+        f.write("1")
+    logs = story.play(doc, work, os.path.join(workshop, "pr"), machine, saves, {"TEST_BATCH_NO_REUSE": "1"}, zip_path=zip_path)
+    keep = os.path.join(work, "port")
+    os.makedirs(keep, exist_ok=True)
+    out = []
+    for path in logs:
+        out.append(os.path.join(keep, os.path.basename(path)))
+        shutil.copyfile(path, out[-1])
+    return out
+
+
+def read(path):
+    """A run's log -> {stop: {"how", "lines", "fights", "errors", "before", "after", "messages": [key]}}, in its order."""
+    out = story.read_log(path)
+    more, pending = collections.defaultdict(dict), []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            m = PICTURE.search(line)
+            if m:
+                more[m.group(1)][m.group(2)] = json.loads(m.group(3))
+                if m.group(2) == "before":
+                    pending = []
+                continue
+            m = MESSAGE.search(line)
+            if m:
+                pending.append(m.group(1))
+                continue
+            m = story.DONE.search(line)
+            if m:
+                more[m.group(2)]["messages"], pending = pending, []
+    for k, v in more.items():
+        if k in out:
+            out[k].update(v)
+    return out

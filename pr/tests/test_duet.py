@@ -1,0 +1,249 @@
+"""The duet's own rules (tools/duet, docs/duet.md): what a route may say, what a difference is and when it is told. No ROM, no game."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+from duet import compare, ff6_growth, ff6_hits, page, port, snes  # noqa: E402
+from duet.route import Route  # noqa: E402
+
+ROUTE = """# how it starts
+leg one The first
+c3,4            # a door
+e2 answer 1 0
+port do fights off
+leg two The second
+c5,6 side=below party=0,4/5
+a7,8 skip=port the chest is a scene here
+"""
+
+
+class Routes(unittest.TestCase):
+    def test_reads(self):
+        r = Route(ROUTE)
+        self.assertEqual([x.id for x in r.legs], ["one", "two"])
+        self.assertEqual([s.id for s in r.legs[0].stops], ["one.1", "one.2"])
+        self.assertEqual(r.legs[0].stops[1].answers, [1, 0])
+        self.assertEqual(r.legs[0].steps[2], "fights off")
+        self.assertEqual(r.legs[1].stops[0].parties, [[0, 4], [5]])
+        self.assertEqual((r.legs[1].stops[1].skip, r.legs[1].stops[1].why), ("port", "the chest is a scene here"))
+
+    def test_refuses(self):
+        for text in ("c1,2", "leg a A\nx1,2", "leg a A\nc1,2 upwards", "leg a A\nleg a B", "leg a A\nc1,2 skip=port"):
+            with self.assertRaises(ValueError, msg=text):
+                Route(text)
+
+    def test_a_tape_is_stale_from_the_change_on(self):
+        a, b = Route(ROUTE).keys(b"rom", "1"), Route(ROUTE.replace("c5,6", "c5,7")).keys(b"rom", "1")
+        self.assertEqual(a["one"], b["one"])
+        self.assertNotEqual(a["two"], b["two"])
+        self.assertNotEqual(a["one"], Route(ROUTE).keys(b"other", "1")["one"])
+        self.assertEqual(a, Route(ROUTE.replace("port do fights off\n", "")).keys(b"rom", "1"))        # (the SNES game doesn't play it)
+
+
+class Differ(unittest.TestCase):
+    def test_what_changed(self):
+        a = {"map": 1, "cell": (1, 2), "flags": {1, 2}, "gil": 10, "items": {1: 2}, "party": [0], "characters": {0: {"level": 1, "hp": 5}}}
+        b = {"map": 2, "cell": (3, 2), "flags": {2, 3}, "gil": 30, "items": {1: 1, 4: 1}, "party": [0, 1], "characters": {0: {"level": 2, "hp": 5}}}
+        self.assertEqual(snes.differ(a, b), {"flags": {"+": [3], "-": [1]}, "gil": 20, "items": {"1": -1, "4": 1}, "party": [[0], [0, 1]],
+                                             "characters": {"0": {"level": [1, 2]}}})
+
+
+class Ids:
+    """Both games alike, and every song and battle numbered the same."""
+    names = {}
+
+    def facts(self, state):
+        return state
+
+    pr_facts = facts
+
+    def same_place(self, snes_at, pr_map, cell):
+        return snes_at[0] == pr_map, (cell[0] - snes_at[1], cell[1] - snes_at[2])
+
+    def battle(self, monsters):
+        return monsters
+
+    def pr_battle(self, fight):
+        return fight["party"]
+
+    def song(self, n):
+        return n
+
+    def said(self, n):
+        return (n if isinstance(n, str) else n[1]).split()
+
+    pr_said = said
+
+    def unlogged(self, kind, line):
+        return kind == "monster"
+
+    def name(self, what):
+        return what
+
+
+def stop(at, state, log=()):
+    return {"from": [1, 0, 0], "at": at, "log": [list(x) for x in log], "state": state, "how": "done"}
+
+
+def seen(at, state, fights=(), messages=(), lines=()):
+    whole = {**state, "map": at[0], "cell": at[1:]}
+    return {"how": "done", "lines": list(lines), "errors": [], "before": whole, "after": whole, "messages": list(messages),
+            "fights": [{"party": p, "end": e, "over": True} for p, e in fights]}
+
+
+class Compare(unittest.TestCase):
+    def run_it(self, snes_stops, pr_stops, accepted=()):
+        route = Route("leg a A\n" + "c1,1\n" * len(snes_stops))
+        tape = {"a": {"start": pr_stops[0]["before"], "stops": {f"a.{k + 1}": s for k, s in enumerate(snes_stops)}}}
+        rows = compare.run(Ids(), route, tape, {f"a.{k + 1}": s for k, s in enumerate(pr_stops)}, accepted)
+        return [[d.what for d in found if d.grave and not d.why] for *_, found in rows]
+
+    def test_a_difference_is_told_once(self):
+        state = lambda gil: {"gil": gil, "map": 1, "cell": [1, 1]}  # noqa: E731
+        snes_side = [stop([1, 1, 1], state(g)) for g in (100, 200, 300)]
+        self.assertEqual(self.run_it(snes_side, [seen([1, 1, 1], state(g)) for g in (100, 250, 350)]), [[], ["gil"], []])
+        self.assertEqual(self.run_it(snes_side, [seen([1, 1, 1], state(g)) for g in (100, 250, 360)]), [[], ["gil"], ["gil"]])
+
+    def test_on_the_way(self):
+        s = {"map": 1, "cell": [1, 1]}
+        mine = [stop([1, 1, 1], s, [("text", "stay a while"), ("battle", 257, 7), ("song", 3)])]
+        self.assertEqual(self.run_it(mine, [seen([1, 1, 1], s, [(7, "Win")], ["stay a while"], ["song 3"])]), [[]])
+        found = self.run_it(mine, [seen([2, 1, 1], {**s, "map": 1}, [(8, "Lose")], ["go away now"], ["song 4"])])[0]
+        for word in ("another room", "battles differ", "ended Lose", "never says: stay", "only the port says: go", "another song"):
+            self.assertTrue(any(word in x for x in found), (word, found))
+
+    def test_what_is_said_in_a_battle(self):
+        s = {"map": 1, "cell": [1, 1]}
+        scene = [stop([1, 1, 1], s, [("speech", "scene", "don t attack the shell")])]
+        self.assertEqual(self.run_it(scene, [seen([1, 1, 1], s, messages=["don t attack the shell"])]), [[]])
+        self.assertIn("never says", self.run_it(scene, [seen([1, 1, 1], s)])[0][0])
+        # the port's log doesn't have what a monster says: told, not counted
+        self.assertEqual(self.run_it([stop([1, 1, 1], s, [("speech", "monster", "i m hungry")])], [seen([1, 1, 1], s)]), [[]])
+
+    def test_a_room_drawn_two_cells_wider(self):
+        s = {}
+        off = lambda x: any("cells off" in w for w in self.run_it([stop([1, 5, 5], s)], [seen([1, x, 5], s)])[0])  # noqa: E731
+        self.assertFalse(off(7))
+        self.assertTrue(off(9))
+
+    def test_one_character_is_one_difference(self):
+        was, now = {"character 0 vigor": 1, "character 0 speed": 1, "gil": 5}, {"character 0 vigor": 2, "character 0 speed": 3, "gil": 5}
+        level = {"character 0 level": 1, "map": 1, "cell": [1, 1]}
+        found = self.run_it([stop([1, 1, 1], {**was, **level})] * 2, [seen([1, 1, 1], {**was, **level}), seen([1, 1, 1], {**now, **level})])
+        self.assertEqual(found, [[], ["character 0: speed: SNES 1, port 3; vigor: SNES 1, port 2"]])
+
+    def test_chance_battles_pay_what_they_pay(self):
+        route = Route("leg a A\nc1,1 loose\n")
+        rows = compare.run(Ids(), route, {"a": {"start": {}, "stops": {"a.1": stop([1, 1, 1], {"gil": 5, "flag x": 1})}}},
+                           {"a.1": seen([1, 1, 1], {"gil": 9, "flag x": 2})})
+        self.assertEqual([(d.what, d.grave) for d in rows[0][3] if d.snes], [("flag x", True), ("gil", False)])
+
+    def test_a_party_that_got_lost_is_told_once(self):
+        s = {"map": 1, "cell": [1, 1]}
+        went, lost = {**stop([2, 1, 1], s), "from": [1, 0, 0]}, {**stop([2, 2, 2], s, [("battle", 257, 7)]), "from": [2, 1, 1]}
+        found = self.run_it([went, lost], [seen([1, 1, 1], s), seen([1, 2, 2], s)])
+        self.assertEqual((found[0][0], found[1]), ("the party ends in another room", []))
+
+    def test_accepted_with_a_reason(self):
+        s = {"map": 1, "cell": [1, 1]}
+        mine, theirs = [stop([1, 1, 1], s, [("battle", 257, 7)])], [seen([1, 1, 1], s, [(8, "Win")])]
+        self.assertEqual(len(self.run_it(mine, theirs)[0]), 1)
+        self.assertEqual(self.run_it(mine, theirs, [{"stop": "a.1", "what": "battles differ", "why": "one row for both"}]), [[]])
+
+
+class Port(unittest.TestCase):
+    def test_reads_a_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "run.log")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("[script message] BEFORE\n[fight] case a.1\n[picture] a.1 before " + json.dumps({"gil": 1}) + "\n[script message] HELLO\n"
+                        "[picture] a.1 after " + json.dumps({"gil": 2}) + "\n[play] play done a.1 | from 3 1,1; song 4; seconds 2.0\n")
+            got = port.read(path)["a.1"]
+        self.assertEqual((got["how"], got["before"], got["after"], got["messages"]), ("done", {"gil": 1}, {"gil": 2}, ["HELLO"]))
+
+
+class Chance(unittest.TestCase):
+    def test_only_what_chance_does_not_explain(self):
+        self.assertFalse(ff6_hits.apart(0.50, 128, 0.60, 100))
+        self.assertTrue(ff6_hits.apart(0.50, 128, 0.90, 100))
+        self.assertTrue(ff6_hits.apart(1.0, 128, 0.75, 100))
+        self.assertFalse(ff6_hits.apart(1.0, 128, 0.99, 100))
+
+
+class Growth(unittest.TestCase):
+    def test_what_a_level_is_worth(self):
+        g = ff6_growth.Growth.__new__(ff6_growth.Growth)
+        g.people = {0: type("Someone", (), {"hp": 60, "mp": 45})()}
+        g.hp, g.mp, g.exp, g.top = [12, 12, 14], [1, 1, 1], [8, 16, 24], 12
+        self.assertEqual(g.at(0, 4), {"max HP": 98, "max MP": 48, "experience": 384})
+        self.assertEqual(g.levels, [5, 10])                          # (the rows end at 12)
+        row = {"level": 4, "max_hp": 98, "max_mp": 50, "exp": 384}
+        self.assertEqual(ff6_growth.differences(g, {(0, 4): row}), [(0, 4, "max MP", 48, 50)])
+        self.assertEqual(ff6_growth.differences(g, {(0, 3): row}), [])
+
+
+class Hits(unittest.TestCase):
+    def test_a_battle_both_games_have(self):
+        import idmap as M
+        record = bytearray(32)
+        record[8] = 100
+        game = type("Game", (), {"_record": lambda self, m: bytes(record), "_monsters_of": lambda self, f: {5: [7, 7], 9: [7, 8]}.get(f, [])})()
+        self.assertEqual(ff6_hits.monsters(game, {40: [M.monster(7), M.monster(8)], 41: [M.monster(7)] * 3}), [(7, 5, 41)])
+        self.assertEqual(ff6_hits.monsters(game, {40: [M.monster(8)]}), [])
+
+
+class Awaited(unittest.TestCase):
+    def test_the_skill_a_monster_stands_waiting_for(self):
+        from duet import ff6
+        g = ff6.Ff6.__new__(ff6.Ff6)
+        g.rom = bytearray(ff6.Ff6.AI) + bytes.fromhex("fc 02 5d 5d f7 09 f3 01 00 f5 0b 04 ff fc 01 06 06 ff".replace(" ", ""))
+        g.snes = type("Snes", (), {"rd16": lambda self, a: 0})()
+        self.assertEqual(g.awaited(4), [(0x0A, 0x5D), (6, 0xFF)])   # (an FF among operands ends nothing)
+        g.rom[ff6.Ff6.AI] = 0xFF
+        self.assertEqual(g.awaited(4), [])
+
+
+class Batch(unittest.TestCase):
+    def test_the_skill_goes_to_the_port_too(self):
+        class Here(Ids):
+            def door(self, *a, **k):
+                return None
+
+            def place(self, m, x, y):
+                return m, x, y
+
+            def everywhere(self, *a, **k):
+                return {}
+
+            def skill(self, command, attack):
+                return f"{command + 5}:{attack}"
+        rec = {"from": [7, 1, 1], "at": [7, 1, 1], "log": [["person", 9, 9], ["skill", 10, 93]]}
+        route, bad = port.translated(Route("leg a A\nc3,4\ne0"), {"a": {"stops": {"a.1": {**rec, "log": []}, "a.2": rec}}}, Here())
+        self.assertEqual(bad, [])
+        steps = [s for r in port.batch("x", route, "ff6", "m", None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
+        self.assertEqual(steps[steps.index("fights case a.2") + 1], "fights skill 15:93")
+        self.assertEqual(sum(s.startswith("fights skill") for s in steps), 1)
+
+
+class Page(unittest.TestCase):
+    def test_a_stop_with_a_picture_missing(self):
+        leg = Route(ROUTE).legs[0]
+        with tempfile.TemporaryDirectory() as d:
+            shot = os.path.join(d, "one.1.png")
+            open(shot, "wb").close()
+            path = os.path.join(d, "report.html")
+            page.write(path, "a <b>", "two", [(leg.stops[0], None, None, []), (leg.stops[1], None, None, [compare.Difference("one.2", "gil", 1, 2)])],
+                       lambda s: shot if s.n == 1 else None, lambda s: None)
+            with open(path, encoding="utf-8") as f:
+                said = f.read()
+        self.assertIn('src="one.1.png"', said)
+        self.assertIn("gil: SNES 1, port 2", said)
+        self.assertEqual(said.count('class="ok"'), 1)
+        self.assertIn("a &lt;b&gt;", said)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Last.Battle;
+using Last.Data;
+using Last.Defaine;
 using Last.Management;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -17,6 +19,8 @@ namespace PrKit
     //                        again whenever a form or a script turned it off, with an attack on every monster at once
     //                        whenever its blows have hurt nobody for a while (a game that has one: Ff5/HarnessFights.cs)
     //   fights flee on|off   the party runs from each battle once it plays, the two escape keys held (off: it fights)
+    //   fights skill <command>:<ability> ...   (auto) a monster left standing with its last point gets one of these from
+    //                        whoever can act, in turn: one whose script waits for a certain skill. Till the next case
     //   fights off           no more
     //   fights               the battle under way as JSON, else the last one ("none" before any)
     //   fights clear         the count starts again
@@ -57,6 +61,7 @@ namespace PrKit
             public string End = "None", Phase = "", Case = "";
             public float Began, Game, StillNow, Still, Said, HurtAt;
             public bool Over, Held, NoBlows;
+            public int StandsAt = -1, Skilled;
             public readonly List<string> Phases = new List<string>(), Scripts = new List<string>();
             public readonly List<object> Forms = new List<object>();
             public string Who = "";
@@ -81,6 +86,9 @@ namespace PrKit
         static int count;
         static string caseName = "";
         static Fight now, last;
+        static readonly List<string[]> skills = new List<string[]>();
+        const int Standing = 4;             // so many actions while a monster stands with its last point before it gets the skill, and
+                                            // between two of them (a scene has none, and mustn't be broken into)
 
         public static void Register()
         {
@@ -109,6 +117,7 @@ namespace PrKit
                 case "clear": count = 0; last = null; return "fights: clear";
                 case "case":
                     caseName = a.Length > 1 ? a[1] : "";
+                    skills.Clear();
                     if (now != null) now.Held = true;
 #if PRKIT_PORTS && (FF4_BUILD || FF5_BUILD)
                     Events.SnesEventWalker.Command(new[] { "walk", "stop" });      // (the case before never came to its end)
@@ -118,6 +127,10 @@ namespace PrKit
                 case "flee":
                     flee = a.Length < 2 || a[1] != "off";
                     return "fights: " + (flee ? "the party runs" : "the party fights");
+                case "skill":
+                    skills.Clear();
+                    skills.AddRange(a.Skip(1).Select(x => x.Split(':')).Where(x => x.Length == 2));
+                    return "fights: skills " + string.Join(" ", skills.Select(x => string.Join(":", x)));
                 case "step": return StepAway(tick);
                 case "menu": return GameOverMenu(a.Length > 1 ? a[1] : null);
                 case "random":
@@ -132,7 +145,7 @@ namespace PrKit
                     Events.SnesEventPackage.Pack.Second = a[1] == "draw" ? (bool?)null : a[1] == "on";
                     return "fights: second formations " + a[1];
 #endif
-                default: return "error: fights [on [auto] | off | clear | case NAME | flee on|off | second on|off|draw | random on|off | step | menu [load|title]]";
+                default: return "error: fights [on [auto] | off | clear | case NAME | flee on|off | skill C:A .. | second on|off|draw | random on|off | step | menu [load|title]]";
             }
         }
 
@@ -221,6 +234,7 @@ namespace PrKit
             if (script.Length > 0 && !f.Scripts.Contains(script)) f.Scripts.Add(script);
             if (flee) { if (Time.frameCount % 20 == 0) Harness.HoldKey("switchleft+switchright", 24); }   // (BattleMenuController.UpdateController; not with auto battle on)
             else if (auto && Time.frameCount % 20 == 0) FightOn(!f.NoBlows);
+            if (auto && !flee && skills.Count > 0) UseSkill(f);
             f.StillNow += Time.deltaTime;
             f.Still = Math.Max(f.Still, f.StillNow);
             f.Down = (battle.GetPlayerUnits() ?? new BattlePlayerData[0]).Count(u => (u?.BattleUnitDataInfo?.Parameter?.CurrentHP ?? 1) <= 0);
@@ -293,6 +307,41 @@ namespace PrKit
             if (!done) return;
             if (++f.All >= Misses) f.NoBlows = true;
             Harness.Note($"fight {f.N}: {(f.NoBlows ? "no blows" : $"nobody hurt for {Unhurt:0} s")}, an attack on all");
+        }
+
+        // a monster stands with its last point, and no blow ends it: the skill its script waits for
+        static void UseSkill(Fight f)
+        {
+            var foes = HarnessUnits.Enemies();
+            int k = foes.FindIndex(u => u?.BattleUnitDataInfo?.Parameter is { } p && p.CurrentHP <= 1 && p.ConfirmedMaxHp() > 1 && !Has(p, ConditionType.UnableFight));
+            if (k < 0) { f.StandsAt = -1; return; }
+            if (f.StandsAt < 0) f.StandsAt = f.Acts;
+            if (f.Acts - f.StandsAt < Standing) return;
+            var skill = skills[f.Skilled % skills.Count];
+            var party = HarnessUnits.Players();
+            int who = party.FindIndex(u => Alive(u) && Knows(u, skill[0]));
+            if (who < 0) who = party.FindIndex(Alive);
+            if (who < 0) return;
+            f.StandsAt = f.Acts;
+            f.Skilled++;
+            Harness.Note($"fight {f.N}: it stands with its last point: " + HarnessUnits.Act(new[] { "p" + who, skill[0], skill[1], "e" + k, "turn" }));
+        }
+
+        static bool Alive(BattleUnitData u) => (u?.BattleUnitDataInfo?.Parameter?.CurrentHP ?? 0) > 0;
+
+        static bool Knows(BattleUnitData u, string command)
+        {
+            var list = u.TryCast<BattlePlayerData>()?.ownedCharacterData?.CommandList;
+            if (list != null) foreach (var c in list) if (c != null && c.Id.ToString() == command) return true;
+            return false;
+        }
+
+        static bool Has(CharacterParameterBase p, ConditionType what)
+        {
+            if (p.CurrentConditionList != null)
+                foreach (var c in p.CurrentConditionList)
+                    if (c != null && (ConditionType)c.ConditionType == what) return true;
+            return false;
         }
 
         static void FightOn(bool byBlows)

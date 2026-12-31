@@ -16,7 +16,8 @@ namespace PrKit
     // Every run blocks all saves (slots, autosaves, the bestiary, the config) and mutes the game
     // every frame; if the save hooks can't be installed the run quits instead of risking a save.
     //   savesandbox=DIR writesaves=1   a run that plays on from its own saves: slots and autosaves are written, into
-    //                            that folder only (ModSaves.Sandbox); the bestiary and the config still aren't
+    //                            that folder only (ModSaves.Sandbox); the bestiary and the config still aren't. A mod
+    //                            whose own request starts its runs says it with a file "writesaves" in that folder
     // FeatureHost.ApplyAll starts it and FeatureHost.Update ticks it.
     public static class TestRun
     {
@@ -156,7 +157,14 @@ namespace PrKit
         public static bool SavesBlocked => saveHooks > 0;
 
         // This run writes its own slots and autosaves, in its sandbox (never while the save folder is the player's)
-        public static bool WritesSaves => Running && Settings.TryGetValue("writesaves", out var v) && v == "1" && ModSaves.InSandbox;
+        public static bool WritesSaves => ModSaves.InSandbox && (Running && Settings.TryGetValue("writesaves", out var v) && v == "1" || SandboxSays);
+
+        static bool SandboxSays => !string.IsNullOrEmpty(ModSaves.Sandbox) && System.IO.File.Exists(System.IO.Path.Combine(ModSaves.Sandbox, "writesaves"));
+
+        // What the other plugins' copies of the kit are told of this run (their save blocks are hooked too): its settings, or
+        // the sandbox of a run a mod's own request started
+        internal static Dictionary<string, string> Shared => Running || !SandboxSays ? Settings
+            : new Dictionary<string, string>(Settings, StringComparer.OrdinalIgnoreCase) { ["savesandbox"] = ModSaves.Sandbox, ["writesaves"] = "1" };
 
         // The number of save methods hooked (0: the slot saves couldn't be, so nothing is safe).
         public static int BlockSaves(Harmony h)
@@ -191,6 +199,20 @@ namespace PrKit
             saveHooks = slotHooks == 0 ? 0 : n;
             Kit.Info($"[test] saves blocked for this run ({n} save methods hooked, {slotHooks} of them slot saves)");
             return saveHooks;
+        }
+
+        // A run that writes its own saves beside a plugin with an older copy of the kit, whose block can't tell: that copy's
+        // blocks of the slot saves come off. Only while the game's save folder is the run's sandbox.
+        internal static void LiftOtherBlocks()
+        {
+            if (!WritesSaves || Hooks.TypeByName("Last.Management.SaveSlotManager") is not { } slots) return;
+            foreach (var m in slots.GetMethods().Where(m => m.Name == "Save"))
+                foreach (var p in Harmony.GetPatchInfo(m)?.Prefixes.ToArray() ?? Array.Empty<Patch>())
+                    if (p.PatchMethod.DeclaringType is { } t && t.FullName == typeof(TestRun).FullName && t != typeof(TestRun))
+                    {
+                        new Harmony(p.owner).Unpatch(m, p.PatchMethod);
+                        Kit.Info($"[test] {t.Assembly.GetName().Name}'s block of the slot saves lifted: this run writes into its sandbox");
+                    }
         }
 
         static bool TryPatch(Harmony h, MethodInfo m, string prefix)

@@ -1,0 +1,108 @@
+"""What can be done from here, on the SNES game: every door, trigger, person and chest within reach is tried on a copy of the
+machine's state, and what came of it told. `explore` goes on by itself from what it finds: the way that got the story furthest
+first, so it drafts a route."""
+import heapq
+import itertools
+import os
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+from . import tape
+
+_game = None
+
+
+def _start(make):
+    global _game
+    _game = make()
+    _game.snes.run(5)
+
+
+def offers(game, state, everything=False):
+    game.snes.restore(state)
+    game.frames(2)
+    return game.offers(everything)
+
+
+def loose(game):
+    """With several parties on the map somebody hunts them: the battles on the way are chance."""
+    return ("loose",) if "switch" in game.offers() else ()
+
+
+def _try(job):
+    state, target, answers = job
+    g = _game
+    g.snes.restore(state)
+    g.frames(2)
+    g.wanted = []
+    rec = g.play(target, ("secs=300", *loose(g)), answers)
+    asked = max((x[1] for x in rec["log"] if x[0] == "choice"), default=0)
+    return target, answers, rec, asked, g.snes.state(), g.standing() if rec["how"] == "done" else None, g.offers() if rec["how"] == "done" else []
+
+
+class Scout:
+    def __init__(self, make, workers=4):
+        self.pool = ProcessPoolExecutor(workers, initializer=_start, initargs=(make,))
+
+    def close(self):
+        self.pool.shutdown(cancel_futures=True)
+
+    def look(self, state, targets):
+        """Each target tried from the state, and again with each other answer where it asks. -> [(target, answers, record, the
+        state after, where the story stands, what is on offer there)]"""
+        out, todo = [], [(state, t, ()) for t in targets]
+        while todo:
+            more = []
+            for target, answers, rec, asked, after, standing, offered in self.pool.map(_try, todo):
+                out.append((target, answers, rec, after, standing, offered))
+                if asked > 1 and not answers:
+                    more += [(state, target, (n,)) for n in range(1, asked)]
+            todo = more
+        return out
+
+    def explore(self, state, standing, offered, until=None, budget=600, avoid=(), log=print):
+        """Best first from `state`: the most story behind it, then the fewest stops. until(standing): it is there.
+        -> the lines of the way that got furthest, its state. self.failed: {(room, target): why} of what couldn't be tried."""
+        self.failed = {}
+        tick, began = itertools.count(), time.time()
+        # (a story sets bits and takes them back: each such change on the way is a step of it, once)
+        seen, best = {standing.key}, (0, [], state)
+        queue = [(0, 0, next(tick), standing, frozenset(), [], state, offered)]
+        while queue and time.time() - began < budget:
+            _, _, _, at, moved, way, here, targets = heapq.heappop(queue)
+            for target, answers, rec, after, then, more in self.look(here, [t for t in targets if t not in avoid]):
+                if then is None:
+                    self.failed[at.key[0], target] = rec.get("why")
+                if then is None or then.key in seen:
+                    continue
+                seen.add(then.key)
+                line = target + (" loose" if "switch" in targets and target[0] == "e" else "") + (f" answer {' '.join(map(str, answers))}" if answers else "")
+                now, story = [*way, line], moved | {(b, b in then.bits) for b in then.bits ^ at.bits if b in then.bits or b not in then.fleeting}
+                if len(story) > best[0]:
+                    best = (len(story), now, after)
+                    log(f"[{time.time() - began:.0f} s] {len(now)} stops, {len(story)} story bits changed: {line}: {tape.tell(rec)}")
+                if until and until(then):
+                    return now, after
+                heapq.heappush(queue, (-len(story), len(now), next(tick), then, story, now, after, more))
+        return best[1], best[2]
+
+
+class Standing:
+    """Where the story stands: a key (the same place in the same story is not gone on from twice) and the story's bits. fleeting:
+    those a room forgets, whose going is no step of the story."""
+
+    def __init__(self, key, bits, fleeting=()):
+        self.key, self.bits, self.fleeting = key, frozenset(bits), frozenset(fleeting)
+
+
+def run(make, state, limit=None, out=print):
+    """Print what each thing on offer does."""
+    g = make()
+    g.snes.run(5)
+    targets = offers(g, state, True)
+    s = Scout(make, min(os.cpu_count() // 2, 6))
+    try:
+        for target, answers, rec, _, _, _ in s.look(state, targets):
+            out(f"  {target}{' answer ' + ' '.join(map(str, answers)) if answers else ''}: {tape.tell(rec)}")
+    finally:
+        s.close()

@@ -1,0 +1,114 @@
+"""A duet's route: what the party does, once, for both games. One line a stop, in the SNES game's own rooms and cells:
+
+    # a comment
+    leg narshe The raid on Narshe           a leg: an id, a title. It ends with a save on both sides
+    c38,38                                  step onto the cell (a door, a trigger, a stair)
+    c14,12 side=below                       ... from that side
+    e3 answer 1                             talk to person 3 of the room, answer the second choice
+    a20,14                                  the action key at a cell (a chest, a sign)
+    ride | fly90,60 | land                  the airship
+    switch                                  the next of the parties a scene split the characters into
+    free                                    only wait until the party is the player's again
+    e5 party=0,4,5,6                        the party a party menu is to make (groups divided by /)
+    e2 loose                                enemies walk into the party on the way: fought, and not compared
+    c5,6 port=c7,9                          where the port's cell isn't the one the room table gives
+    c5,6 skip=port why the port has no such stop
+    port do fights on                       a step of the port's batch language, there only
+
+There is nothing to expect in it: what the SNES game does is what the port must do."""
+import hashlib
+import re
+
+TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$|switch$")
+OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|loose)$")
+
+
+class Stop:
+    def __init__(self, leg, n, line, number):
+        self.leg, self.n, self.line, self.number = leg, n, line, number
+        words = line.split()
+        self.target, self.answers, self.why, self.options = words[0], [], "", []
+        if not TARGET.match(self.target):
+            raise ValueError(f"line {number}: {self.target}?")
+        for k, w in enumerate(words[1:], 1):
+            if w == "answer":
+                self.answers = [int(x) for x in words[k + 1:]]
+                break
+            if not OPTION.match(w):
+                if self.skip:                               # (the rest is the reason)
+                    self.why = " ".join(words[k:])
+                    break
+                raise ValueError(f"line {number}: {w}?")
+            self.options.append(w)
+        if self.skip and not self.why:
+            raise ValueError(f"line {number}: skip= needs its reason")
+
+    def option(self, name):
+        return next((o.partition("=")[2] for o in self.options if o.startswith(name + "=")), None)
+
+    @property
+    def skip(self):
+        return self.option("skip")
+
+    @property
+    def id(self):
+        return f"{self.leg}.{self.n}"
+
+    @property
+    def parties(self):
+        return [[int(x) for x in g.split(",")] for g in (self.option("party") or "").split("/") if g]
+
+
+class Leg:
+    def __init__(self, name, title):
+        self.id, self.title, self.steps = name, title, []           # steps: Stop, or the text of a port's own step
+
+    @property
+    def stops(self):
+        return [s for s in self.steps if isinstance(s, Stop)]
+
+    @property
+    def text(self):
+        """What the SNES game plays of it: a change here makes its tape stale."""
+        return "\n".join(s.line for s in self.stops)
+
+
+class Route:
+    def __init__(self, text):
+        self.legs = []
+        for k, raw in enumerate(text.splitlines(), 1):
+            line = re.sub(r"(^|\s)#.*", "", raw).strip()
+            if not line:
+                continue
+            word, _, rest = line.partition(" ")
+            if word == "leg":
+                name, _, title = rest.strip().partition(" ")
+                if not re.fullmatch(r"[a-z0-9-]+", name) or any(x.id == name for x in self.legs):
+                    raise ValueError(f"line {k}: a leg needs an id of its own")
+                self.legs.append(Leg(name, title.strip()))
+            elif not self.legs:
+                raise ValueError(f"line {k}: a stop before the first leg")
+            elif word == "port":
+                self.legs[-1].steps.append(re.sub(r"^do ", "", rest.strip()))
+            else:
+                leg = self.legs[-1]
+                leg.steps.append(Stop(leg.id, len(leg.stops) + 1, line, k))
+
+    @classmethod
+    def read(cls, path):
+        with open(path, encoding="utf-8") as f:
+            return cls(f.read())
+
+    def leg(self, name):
+        hit = next((x for x in self.legs if x.id == name), None)
+        if hit is None:
+            raise SystemExit(f"duet: no leg {name} (legs: {', '.join(x.id for x in self.legs)})")
+        return hit
+
+    def keys(self, rom, driver):
+        """{leg: the tape's key}: the ROM, the driver's version and every leg up to this one."""
+        out, h = {}, hashlib.sha1(hashlib.sha1(rom).digest() + driver.encode())
+        for leg in self.legs:
+            h.update(f"\nleg {leg.id}\n{leg.text}".encode())
+            out[leg.id] = h.hexdigest()[:16]
+        return out
