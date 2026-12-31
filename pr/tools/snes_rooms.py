@@ -136,13 +136,21 @@ def variants():
         import vcache
         game = os.path.isdir(P.VANILLA) and pr_images.bundle_folder(GAME)
         import keep
-        doc = {} if not game else keep.apart("atlas_variants", vcache.stamp(), "snes_rooms", "_find_variants") \
+        doc = {} if not game else keep.apart("atlas_variants", (vcache.stamp(), GAME), "snes_rooms", "_variants_of", GAME, P.VANILLA) \
             if keep.on() else vcache.cached("atlas_variants_v2", _find_variants)
         _variants = {name: {g: frozenset(ns) for g, ns in groups.items()} for name, groups in doc.items()}
     return _variants
 
 
 _variants = None
+
+
+def _variants_of(game, vanilla):
+    """_find_variants in a process of its own (keep.apart), which starts with FF VI's folders: an FF IV or V port's are
+    given to it. (Without them a port with PRKIT_KEEP set learned FF IV's rooms from FF VI's pictures.)"""
+    global GAME
+    GAME, P.VANILLA = game, vanilla
+    return _find_variants()
 
 
 def _find_variants():

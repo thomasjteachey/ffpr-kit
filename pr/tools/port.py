@@ -1494,6 +1494,10 @@ def _main(profile):
     # plugin's PrKit.Ff6.FlagCommands (a mod's plugin data)
     import event_translate
     alloc = getattr(profile, "snes_event_alloc", None)
+    if not alloc and getattr(profile, "bind_events", False):   # no FlagAlloc file of the profile's (a one-button port): the port's own, the event binder's
+        import event_autobind
+        final = OUT[:-len(STAGE_SUFFIX)] if OUT.endswith(STAGE_SUFFIX) else OUT
+        alloc = event_autobind.flags_file(OUT, final if os.path.isdir(final) else None)
     port_effects.flag_commands = effects.flag_commands(lambda bit: event_translate.story_flag(bit, alloc))
     if getattr(profile, "rages_from_battles", False):
         for name, ids in port_effects.add_rages(van, mod, tables, log).items():

@@ -26,7 +26,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import kitpath  # noqa: E402,F401
+try:
+    import kitpath  # noqa: E402,F401  (a mod repository's: the kit on the path; the kit has none)
+except ImportError:
+    pass
 
 PAL_INDEX = 0x02CE2B        # C2/CE2B: each character slot's palette (0-7)
 
