@@ -17,6 +17,7 @@ and SNES end codes dropped. Left as the PR has them: lines dialog_map couldn't p
 item messages, speaker names, and the opera's sung lines (voiced: other words wouldn't match the singing).
 """
 import collections
+import glob
 import json
 import os
 import re
@@ -131,7 +132,8 @@ TAG_NAME = {"(TINA)": "terra", "(ROCK)": "locke", "(KAIEN)": "cyan", "(SHADOW)":
             "(MOG)": "mog", "(GAU)": "gau", "(GOGO)": "gogo", "(UMARO)": "umaro", "(KINGAKU)": "kefka"}
 SNES_NAME = ["terra", "locke", "cyan", "shadow", "edgar", "sabin", "celes", "strago", "relm", "setzer", "mog",
              "gau", "gogo", "umaro"]
-SAME = {"biggs": "biggs/wedge", "wedge": "biggs/wedge", "vicks": "biggs/wedge"}
+SAME = {"biggs": "biggs/wedge", "wedge": "biggs/wedge", "vicks": "biggs/wedge", "madonna": "madeline", "daryl": "darill",
+        "general leo": "leo", "the king": "king"}
 # speakers compared at all: named characters (generic NPC names differ between the scripts:
 # "Old Man" / "Man", "Soldier" / "Guard")
 NAMED = set(SNES_NAME) | {"kefka", "biggs/wedge", "banon", "leo", "gestahl", "ultros", "arvis", "cid", "duane",
@@ -196,6 +198,8 @@ def _segment(order, pr_text, mod_turns, key_speaker, guess, guess_weight=0.2):
                 s += guess_weight / (b - a)
             if ts[j] in NAMED and ks[i] in NAMED:
                 s += 0.15 if ts[j] == ks[i] else -0.6
+            elif ts[j] and ks[i] and (ts[j] in NAMED) != (ks[i] in NAMED):
+                s -= 0.1    # a soldier's answer isn't the king's line (nor the king's the soldier's)
         return s
 
     NEG = float("-inf")
@@ -302,6 +306,24 @@ def _give_back_first_pages(lines, pre, mode, st):
             st["first page given back"] += 1
 
 
+def unsaid(pre):
+    """The remaster's story lines nothing says: in no script and no other data of the game (the touch screen's wording
+    of an explanation, a line its scene lost). Keys a script puts together while it runs (an NPC's) don't count."""
+    import vcache
+
+    def named():
+        said = set()
+        for top in sorted(os.listdir(P.VANILLA)):
+            if not os.path.isdir(os.path.join(P.VANILLA, top)) or top in ("message", "master") or top[:3] in ("mo_", "ef_"):
+                continue
+            for f in glob.glob(os.path.join(P.VANILLA, top, "**", "*.json"), recursive=True):
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    said |= set(re.findall(r'"(E\d\w+)"', fh.read()))
+        return sorted(said)
+    said = set(vcache.cached("story_lines_named_v1", named))
+    return {k for k in pre if re.match(r"E\d+_\w+_a_\d+$", k) and k not in said}
+
+
 class Placement:
     """Where each PR story line sits in the SNES script (dialog_map.load_map: the line map with the kit's
     corrections) and how it takes a mod's text. A mod's own exceptions are data:
@@ -331,13 +353,14 @@ class Placement:
             if "♪" in v or any(r in lyric for r in rows if r) or \
                     (k.split("_")[-2:-1] == ["c"] and len(norm(v)) >= 8 and any(l.startswith(norm(v)) for l in lyric)):
                 mode[k] = None
+        self.unsaid = unsaid(pre)
         option = {k for k in pre if re.search(r"_c_\d+$", k)}   # choice options: options() gives their text
-        cha = {}
+        cha, self.names = {}, {}      # {PR key: speaker}: as compared, as shown
         with open(f"{P.MESSAGE}/story_cha_en.txt", encoding="utf-8") as f:
             for line in f.read().splitlines():
                 if "\t" in line:
                     k, v = line.split("\t", 1)
-                    cha[k] = speaker_key(v)
+                    cha[k], self.names[k] = speaker_key(v), v
         by_dlg = collections.defaultdict(list)
         for k, (d, a, b, score, how) in dmap.items():
             if k in pre and mode.get(k) and k not in option:
@@ -348,7 +371,7 @@ class Placement:
         """{PR key: [page, ...]} from caps ({dialogue: caption text}); dialogues: only these numbers; reused: numbers
         the mod gave to another scene (a line keeps the PR's text unless the mod's says much the same).
         Each placed key's turn speakers go to self.speakers (the last call's)."""
-        self.speakers = {}
+        self.speakers, self.said = {}, {}
         import dialog_align as DA
         lines = {}
         for d, keys in self.by_dlg.items():
@@ -362,8 +385,8 @@ class Placement:
             # the PR repeats a dialogue in several events (a scene's copy for each route): each
             # scene's lines get the whole dialogue, not a share of it
             scenes = collections.defaultdict(list)
-            for key in keys:
-                scenes[M.scene(key[2])].append(key)
+            for key in keys:                       # a line nothing says takes no turn from the ones that are said
+                scenes[M.scene(key[2]), key[2] in self.unsaid].append(key)
             for group in scenes.values():
                 for a, b, k in [key for key in group if self.mode[key[2]] == "obtained"]:
                     got = obtained(self.pre[k], caps.get(d, ""))
@@ -375,6 +398,7 @@ class Placement:
                     continue
                 for k, idx in distribute(group, self.jp[d], bt, self.cha, self.pre).items():
                     idx = self.turn_overrides.get(k, idx)
+                    self.said[k] = (d, idx)   # boxes(): which turns have a box
                     m = self.mode[k]
                     if m == "lyrics":
                         # sung lines only from the mod's own timed version (its <E$hh> waits)
@@ -402,6 +426,118 @@ class Placement:
                         st["key without text"] += 1
         _give_back_first_pages(lines, self.pre, self.mode, st)
         return lines
+
+    def boxes(self, caps, lines, reused=(), keep=(), heard=None):
+        """What the remaster's boxes don't show of the mod's scenes, after lines() (whose answer is completed here).
+        A dialogue's turns that no line says, in order:
+          * go to the lines beside them that still have the PR's own text and the turn's speaker;
+          * a page with no speaker of its own joins the line before it, where the page before went;
+          * the rest are boxes to add: [(PR key, "before" | "after", dialogue, turn), ...], in the order they show.
+        A line nothing says (unsaid()) shows nothing: its turns count as missing.
+        A PR line of a dialogue the scene's other lines say whole is a box to hide: {PR key, ...}.
+        keep: PR keys left as they are. heard: the dialogues the mod's events show (dialog_boxes.heard), None for all: no box
+        for a text its ROM holds and no scene says. Returns (add, hide): tools/dialog_boxes.py puts them into the scripts."""
+        def number(k):
+            m = re.match(r"(.+_)(\d+)$", k)
+            return (m.group(1), int(m.group(2))) if m else (k, 0)
+
+        def flat(t):
+            return " ".join(re.findall(r"\w+", t.lower()))
+
+        def free(k):
+            """A line showing the PR's own words where the mod has others."""
+            return k in self.pre and k not in lines and k not in keep and self.mode.get(k) == "plain" and \
+                k not in self.option and k not in self.unsaid and (k not in self.said or self.said[k][0] not in reused)
+
+        def beside(k, step):
+            """The free lines next to a line, up to the next one with a text of the mod's."""
+            stem, n = number(k)
+            width, out = len(k) - len(stem), []
+            for i in range(1, 7):
+                x = f"{stem}{n + step * i:0{width}d}"
+                if not free(x):
+                    if x in self.pre and x not in self.option:
+                        break
+                    continue
+                out.append(x)
+            return out if step > 0 else out[::-1]
+        self.named = {}              # {(dialogue, turn): speaker} of the boxes whose caption names none
+
+        def said_beside(k):
+            """(the said line next to one nothing says, "before" | "after"), None where it has none."""
+            stem, n = number(k)
+            width = len(k) - len(stem)
+            for step, side in ((1, "before"), (-1, "after")):
+                x = f"{stem}{n + step:0{width}d}"
+                if x in self.pre and x not in self.unsaid and x not in keep and x not in self.option:
+                    return x, side
+            return None
+        groups, lost = collections.defaultdict(list), collections.defaultdict(list)
+        for k, (d, idx) in self.said.items():
+            if d not in reused:
+                (lost if k in self.unsaid else groups)[d, M.scene(k)].append(k)
+        for (d, scene), keys in groups.items():      # the PR's same line once per way through its scene: the same words
+            for k in keys:
+                twin = next((x for x in keys if x in lines and self.pre[x] == self.pre[k]), None)
+                if twin and free(k):
+                    lines[k] = list(lines[twin])
+        shown = collections.defaultdict(set)         # {scene: every page its lines say}
+        for k, pages in lines.items():
+            if k in self.unsaid:
+                continue
+            shown[M.scene(k)] |= {flat(p) for p in pages}
+        add, whole = [], set()
+        for (d, scene), keys in sorted(groups.items(), key=lambda g: (g[0][1], g[0][0])):
+            bt = turns(caps.get(d, ""))
+            owner = {j: k for k in sorted(keys, key=number, reverse=True) if k in lines for j in self.said[k][1]}
+            if not owner:
+                continue
+            whole.add((d, scene))
+            runs, run = [], []
+            for j in range(len(bt) + 1):
+                if j < len(bt) and j not in owner:
+                    run.append(j)
+                elif run:
+                    runs.append(run)
+                    run = []
+            for run in runs:
+                before, after = owner.get(run[0] - 1), owner.get(run[-1] + 1)
+                spots = beside(before, 1) if before else beside(after, -1)
+                at, side = (before, "after") if before else (after, "before")
+                joined = before                      # the line the turn before this one is in
+                for j in run:
+                    page, name = convert(bt[j]), speaker_name(bt[j])
+                    if not page or not re.search(r"\w", page) or flat(page) in shown[scene]:
+                        continue
+                    who = turn_speaker(bt[j])
+                    n = next((i for i, k in enumerate(spots) if self.cha.get(k, "") == who), None)
+                    if n is not None:
+                        lines[spots[n]] = [page]
+                        self.speakers[spots[n]] = {who}
+                        at, side, joined, spots = spots[n], "after", spots[n], spots[n + 1:]
+                    elif not name:
+                        if joined in lines and joined not in keep and self.mode[joined] == "plain":
+                            lines[joined] = lines[joined] + [page]
+                        continue
+                    elif at not in keep and at.split("_")[-2] == "a":
+                        add.append((at, side, d, j))
+                        joined = None
+                    shown[scene].add(flat(page))
+        for (d, scene), keys in sorted(lost.items(), key=lambda g: (g[0][1], g[0][0])):
+            if (d, scene) in groups:                 # said by the scene's other lines, above
+                continue
+            bt = turns(caps.get(d, ""))
+            for k in sorted(keys, key=number):       # a line the remaster's scene lost: beside the scene's next one
+                # (one with its own pace belongs to a scene that runs by the clock, the opera's: a box would stop it)
+                near = None if re.search(r"<WAIT|<AUTO_P>|<CT>", self.pre[k]) else said_beside(k)
+                for j in self.said[k][1] if near else ():
+                    page = convert(bt[j])
+                    if page and re.search(r"\w", page) and flat(page) not in shown[scene]:
+                        self.named[d, j] = speaker_name(bt[j]) or self.names.get(k, "")
+                        add.append((*near, d, j))
+                        shown[scene].add(flat(page))
+        hide = {k for g in whole for k in groups[g] if free(k) and k.split("_")[-2] == "a" and self.dmap[k][3] >= 0.6}
+        return [b for b in add if heard is None or b[2] in heard], hide
 
     def lint(self, lines, reviewed=None):
         """tools/dialog_lint.py's findings for lines this placement made (the last lines() call)."""

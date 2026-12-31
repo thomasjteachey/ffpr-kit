@@ -83,7 +83,7 @@ class SharedCorrections(unittest.TestCase):
         import dialog_map as M
         c = M.corrections()
         self.assertEqual(c["place"]["E0959_00_314_a_06"], [832, 0, 0])
-        self.assertIn("E0062_01_067_a_02", c["keep_pr"])
+        self.assertIn("E0055_02_343_b_18", c["keep_pr"])
         self.assertFalse(set(c["keep_pr"]) & set(c["place"]))
 
     def test_shared_review_covers_scene_findings_only(self):

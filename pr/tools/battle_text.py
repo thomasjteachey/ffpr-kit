@@ -97,6 +97,25 @@ def scene_line(data, n):
     return who.strip(), "<PRESS>\\n".join(page for page in pages if page)
 
 
+def scene_captions(data):
+    """{n: line `n` of the battle events}, in the form of a FF3usME script (tools/dialog_place.py's captions)."""
+    out = {}
+    for n in range(256):
+        k = (SCENE_LINES & 0xFF0000) | data[SCENE_LINES + 2 * n] | data[SCENE_LINES + 2 * n + 1] << 8
+        text = []
+        while data[k]:
+            c = data[k]
+            if c == 0x02:
+                k += 1
+                text.append(f"<A$0{data[k]:X}>")
+            else:
+                text.append({0x01: "\n", 0x05: "<D>", 0x07: "<P>", 0xD3: '"', 0xC7: "_"}.get(c) or
+                            (" " if c < 0x20 or c >= 0xFE else S._NAME.get(c, "")))
+            k += 1
+        out[n] = re.sub(r"<P>\n?(?=.)", "<P>\n", "".join(text)).strip()
+    return out
+
+
 # The PR's own lines for the vanilla messages the seed mod's scripts show (the seed mod keeps them unchanged), so a
 # seed shows the game's text in the player's language and the ROM-free generator needs no SNES
 # dialogue: SNES message index -> story_mes keys, shown in turn (a multi-line SNES box can be
