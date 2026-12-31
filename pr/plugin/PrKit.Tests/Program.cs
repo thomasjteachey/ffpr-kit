@@ -97,6 +97,7 @@ static class Program
         Test("FF IV: spells, attacks and items, against the ROM's code", SpellChecks.Acts);
         Test("FF IV: the attack on every monster, and a thief's chance", FightChecks.Sweeps);
         Test("FF IV: the attack of what two hands hold", FightChecks.Arms);
+        Test("FF IV: consecutive scripted turns with the command menu still open", FightChecks.ScriptedTurns);
         Test("a number that moved in a battle goes back, a level gained stays", FightChecks.Moved);
         Test("SNES morph selectors: revealed slots and valid pairs", SnesMorphSelectors);
         Test("SNES AI: target a member just revealed by the same script", SnesRevealTargets);

@@ -44,6 +44,7 @@
     <Compile Include="..\PrKit\Ff5\ReequipRules.cs" />
     <!-- FF IV's: the arithmetic of a blow -->
     <Compile Include="..\PrKit\Ff4\SnesFightRules.cs" />
+    <Compile Include="..\PrKit\Ff4\SnesAutoWindow.cs" />
     <Compile Include="..\PrKit\Ff4\SnesSpellRules.cs" />
     <Compile Include="..\PrKit\Ff4\SnesArmsRules.cs" />
     <Compile Include="..\PrKit\Ff5\SnesAiFf5.cs" />
