@@ -18,6 +18,7 @@ item messages, speaker names, and the opera's sung lines (voiced: other words wo
 """
 import collections
 import glob
+import itertools
 import json
 import os
 import re
@@ -702,7 +703,7 @@ class Placement:
 
     def as_asked(self, d, opts):
         """A mod's options in the order the PR's scene takes them: the same answers in another order (No/Yes for Yes/No) go
-        back to vanilla's, whose branches the scene has."""
+        back to vanilla's, whose branches the scene has; so do reworded ones, where the order is plain from their words."""
         if self._van is None:
             import snes_dialog
             self._van = {}
@@ -713,7 +714,17 @@ class Placement:
             return re.sub(r"\W", "", o).lower()
         was = [key(o) for o in choices(self._van.get(d, "")) or ()]
         now = {key(o): o for o in opts or ()}
-        return [now[w] for w in was] if len(now) == len(opts or ()) and sorted(was) == sorted(now) else opts
+        if len(now) == len(opts or ()) and sorted(was) == sorted(now):
+            return [now[w] for w in was]
+        if not opts or len(was) != len(opts) or not 1 < len(opts) < 6:
+            return opts
+        def words(o):
+            return set(re.findall(r"[a-z0-9]+", o.lower())) - {"the", "a", "to", "it", "i"}
+        old, new = [words(o) for o in choices(self._van[d])], [words(o) for o in opts]
+        like = [[2 * len(a & b) / max(1, len(a) + len(b)) for b in new] for a in old]
+        order = max(itertools.permutations(range(len(opts))), key=lambda p: (sum(like[i][j] for i, j in enumerate(p)), p == tuple(range(len(p)))))
+        plain = [i for i, j in enumerate(order) if i != j and like[i][j] >= 0.6]      # (two answers that changed places, by their words)
+        return [opts[j] for j in order] if len(plain) > 1 and not any(like[i][i] >= like[i][order[i]] for i in plain) else opts
 
     def options(self, caps, st, extra_options=None):
         """({PR key: [option]}, {key the PR lacks: ["", option]}): each PR option group from the mod's choice in its

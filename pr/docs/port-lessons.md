@@ -110,6 +110,9 @@ to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
   its place (seven scenes in one mod).
 - **A message the mod put into a scene was never said.** The remaster's scene has no line for it. `dialog_boxes.inserted` finds
   the messages that stand between two lines of the original's, and the place step gives each a box of its own there.
+- **An answer does another one's thing.** Two mods list the airship's choices in another order and word them anew, so "Lift off"
+  stood on the answer that flies to the Floating Continent. `dialog_place.as_asked` puts a mod's answers back into vanilla's
+  order, whose branches the remaster's scene has; it knows reworded ones by their words now.
 - **A question kept the remaster's answers.** One scene of the remaster asks two questions of the SNES's in one group of
   answers, so none was placed; another took a neighbour's. Pair them in `dialog_map_corrections.json`. The dialogue check
   (`unsaid`) now names each reworded question whose answers were not placed, plain yes and no aside.
@@ -230,8 +233,8 @@ Look here before "fixing" one of these.
 - **A dream, a visitor, a find that only one side has**: look for a random jump in the SNES's script and `SetRandomValue` in the
   remaster's. With one in both it is luck: accept it, with the reason.
 - **"The step does something on the SNES"** where it only sets a bit the remaster has no flag for.
-- **"No vehicle on this map"** beside an airship one can see: a ship a scene has parked is a picture with a door beneath it until
-  its next scene begins. `ride` goes to that door.
+- **"No vehicle on this map"** beside an airship one can see: a ship a scene has parked is a picture until its next scene begins,
+  with an event beneath it that answers the action key. `ride` goes to that event.
 
 ## Still found only by playing
 

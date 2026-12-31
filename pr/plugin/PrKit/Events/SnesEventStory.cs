@@ -631,7 +631,7 @@ namespace PrKit.Events
                     // (the way aboard can leave the field the player's for a moment first)
                     // A flight event can take the party directly into a room on foot.
                     if (target == "ride" && busy == null && Riding == 0 &&
-                        !(SnesEventRouter.Routed > routed && MapScripts.MapId != before.Map))
+                        !((parked || SnesEventRouter.Routed > routed) && MapScripts.MapId != before.Map))
                     {
                         if (waited > 10f) Fail("the vehicle was asked, and the party isn't aboard");
                         return;
@@ -718,6 +718,7 @@ namespace PrKit.Events
         {
             var from = SnesEventRunner.PlayerCell() ?? before.Cell;
             fightsThen = fights;
+            parked = false;
             stands.Clear();
             at = default;
             var fc = Field;
@@ -775,18 +776,19 @@ namespace PrKit.Events
                     lines.Add($"vehicle {v.Id} at {v.X},{v.Y}");
                     cell = (v.X, v.Y);
                 }
-                // (a ship a scene has parked is no vehicle until its next scene begins: a picture, and a door beneath it)
+                // (a ship a scene has parked is no vehicle until its next scene begins: a picture, and what answers the action key beneath it)
                 else
                 {
                     foreach (var e in fc.entityList)
                     {
-                        if (e?.TryCast<GotoMapEventEntity>() == null) continue;
+                        if (e?.Property?.TryCast<PropertyEvent>() is not { ScriptId: > 0 } || e.TryCast<FieldNonPlayer>() != null) continue;
                         var c = SnesEventRunner.CellOf(fc, e.transform.position);
                         int far = Math.Abs(c.X - from.X) + Math.Abs(c.Y - from.Y);
                         if (far <= 4 && (who == null || far < Math.Abs(cell.Value.X - from.X) + Math.Abs(cell.Value.Y - from.Y))) (who, cell) = (e, c);
                     }
                     if (who == null) { Fail("no vehicle on this map"); return; }
-                    lines.Add($"a parked ship's door at {cell.Value.X},{cell.Value.Y}");
+                    parked = true;
+                    lines.Add($"a parked ship at {cell.Value.X},{cell.Value.Y}: e{who.Property.EntityId}");
                 }
             }
             else if (entities.Length > 0)
@@ -804,7 +806,7 @@ namespace PrKit.Events
                 cell = SnesEventRunner.CellOf(fc, who.transform.position);
                 lines.Add($"e{own} at {cell.Value.X},{cell.Value.Y} answers for it");
             }
-            bool walk = target[0] == 'c' || who != null && who.TryCast<EventTriggerEntity>() != null;
+            bool walk = target[0] == 'c' || !parked && who != null && who.TryCast<EventTriggerEntity>() != null;
             Plan(fc, cell.Value, walk);
             if (!Next(fc, who)) { Fail($"no place beside {cell.Value.X},{cell.Value.Y} to stand on"); return; }
             Go(walk ? Phase.Step : Phase.Turn);
@@ -812,6 +814,7 @@ namespace PrKit.Events
 
         // --- a vehicle steered by the direction keys: along one axis, then the other --------------------------------
 
+        static bool parked;            // the ship to board is one a scene left there
         static int step, blocked, heldFor;
         static (int X, int Y)? heldAt;
         static float perCell = 4f;     // frames a cell takes, measured from the holds before

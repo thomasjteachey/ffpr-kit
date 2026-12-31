@@ -173,6 +173,13 @@ class Boxes(unittest.TestCase):
         caps[8] = "Celes: What now?<EOP>\nCeles: Shall we?\n<C> Yes\n<C> No"      # (a question stays with its choice)
         self.assertEqual(self.shown(p, caps)[1:], ([], set()))
 
+    def test_answers_keep_the_branches_of_the_scene(self):
+        p = placed({}, {})
+        p._van = {7: "<C> (Find the Floating Continent)<C> (Lift-off)<C> (Not just yet)", 8: "<C> Yes<C> No", 9: "<C> Fight on<C> Run"}
+        self.assertEqual(p.as_asked(7, ["Lift off", "Go to the Floating Continent", "Do nothing"]), ["Go to the Floating Continent", "Lift off", "Do nothing"])
+        self.assertEqual(p.as_asked(8, ["No", "Yes"]), ["Yes", "No"])
+        self.assertEqual(p.as_asked(9, ["Run away", "Stay"]), ["Run away", "Stay"])      # (one word alike says nothing of the other)
+
 
 class Heard(unittest.TestCase):
     def test_the_dialogue_commands_of_the_event_code(self):
