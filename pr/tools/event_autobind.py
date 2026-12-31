@@ -669,7 +669,7 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
         if s["kind"] == "npc":
             spawner.npc(index, s["map"], s["source_detail"]["npc"])
         else:
-            room, why = spawner.tile(index, s["map"], *s["source_detail"], E.parse_addr(s["entry"]))
+            room, why = spawner.tile(index, s["map"], *s["source_detail"], E.parse_addr(s["source_entry"]))
             if room is None:
                 spawn_why["tile: " + why] += 1
     spawn_why.update(spawner.skipped)

@@ -61,8 +61,20 @@ def load_path(f):
     return json.load(open(f, encoding="utf-8"))
 
 
+def first_choice(script):
+    """The questions of a script the game doesn't have start on their first choice, as all of the SNES game's do: a third of
+    the remaster's start on the second, and a script made from one of those would too. -> the script"""
+    for m in script["Mnemonics"]:
+        ints = m["operands"].get("iValues") or []
+        if m["mnemonic"] == "Select" and any(ints[2:3]):
+            m["operands"] = {**m["operands"], "iValues": [*ints[:2], 0, *ints[3:]]}
+    return script
+
+
 def save_path(script, out_root, f):
     """Write a script copy where Magicite serves it (its vanilla file's relative path)."""
+    if not os.path.exists(f):
+        first_choice(script)
     rel_ = os.path.relpath(f, P.VANILLA).replace("\\", "/")
     dest = os.path.join(out_root, *rel_.split("/"))
     os.makedirs(os.path.dirname(dest), exist_ok=True)

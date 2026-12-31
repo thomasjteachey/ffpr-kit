@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
 using HarmonyLib;
 using Last.Interpreter;
 using Mnemonic = Last.Interpreter.Instructions.Format.Mnemonic;
@@ -39,6 +42,19 @@ namespace PrKit.Ff6
             hidden.Clear();
             if (boxes != null) shown.UnionWith(boxes);
             if (lines != null) hidden.UnionWith(lines);
+        }
+
+        // Shows what a port from the ROM alone wrote (tools/port.py): {"boxes": [key], "hide": [key]} in its folder,
+        // MagiciteDir.FolderPath("<Mod>"). Without the file: the game's own boxes.
+        public static void Load(string folder)
+        {
+            var path = folder == null ? null : Path.Combine(folder, "story_boxes.json");
+            if (path == null || !File.Exists(path)) { Show(null, null); return; }
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            IEnumerable<string> Keys(string name) =>
+                doc.RootElement.TryGetProperty(name, out var list) ? list.EnumerateArray().Select(k => k.GetString()) : null;
+            Show(Keys("boxes"), Keys("hide"));
+            Kit.Info($"story boxes: {shown.Count} added, {hidden.Count} of the remaster's hidden");
         }
 
         internal static bool Hides(string key) => key != null && (hidden.Contains(key) || key.StartsWith(Prefix) && !shown.Contains(key));

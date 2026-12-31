@@ -112,6 +112,11 @@ class Lint(Tmp):
             script(where, "Map_1_1", "sc_e_0002", [op("Select", i=[0, 0, 1])])
         self.assertEqual(lint.run(model.Port(self.port, self.van)), [])
 
+    def test_a_script_of_the_ports_own_is_written_with_its_cursor_first(self):
+        import pr_script
+        ask = lambda: {"Mnemonics": [op("Select", i=[0, 0, 1])]}  # noqa: E731
+        self.assertEqual(pr_script.first_choice(ask())["Mnemonics"][0]["operands"]["iValues"], [0, 0, 0])
+
     def test_a_fight_needs_its_party(self):
         self.table(self.van, "monster_party", [{"id": 1, "monster1": 5}])
         self.table(self.port, "monster_party", [{"id": 2000, "monster1": 6}])

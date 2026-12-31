@@ -44,6 +44,8 @@ class Result:
     index: dict = field(default_factory=dict)
     stats: collections.Counter = field(default_factory=collections.Counter)
     lint: list = field(default_factory=list)     # tools/dialog_lint.py findings on the placed lines
+    boxes: list = field(default_factory=list)    # turns the PR has no box for, and the PR's lines the mod's scenes don't have
+    hide: set = field(default_factory=set)       # (dialog_place.Placement.boxes; dialog_boxes.port puts them into the scripts)
 
 
 def compose(pr, pages):
@@ -135,6 +137,11 @@ def build(mod, van, prefix, placement=None, reviewed=None):
     pst = collections.Counter()
     lines = place.lines(caps, pst, dialogues=same)
     lines.update(place.captions(caps, van_caps, kept & same, pst))
+    import dialog_boxes
+    res.boxes, res.hide = place.boxes(caps, lines, heard=dialog_boxes.heard(mod) | set(other))
+    for k, (who, page) in dialog_boxes.texts(caps, res.boxes, place.named).items():
+        res.story[k], res.speakers[k] = compose("", [unquote(page)]), who
+    st["boxes added for turns the PR has none for"] = len(res.boxes)
     options, _ = place.options(caps, pst)
     res.lint = place.lint(lines, reviewed)
     for f in res.lint:

@@ -90,6 +90,17 @@ A new step that edits the remaster's scenes breaks three things that no single p
 - **The audit calls new lines "without text"**, because a plugin's lines aren't in the game's message files. Every table of lines
   a plugin adds goes into the audit's `extra_keys`.
 
+## A mod nobody has ported before
+
+The mods with tools of their own hide what the porter does alone. When a changed mod's ROM went through `tools/port.py --rom` as if
+it were new, three steps stopped it: a story bit without a flag file, a module only the mods have, a key the event rows don't
+have. After that it still lacked what the mods' own tools called: the added and hidden message boxes, and the gear that goes back
+to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
+
+- **A fix belongs in the porter, not in one mod's build.** When a mod's own tool calls a new shared step, let the porter call it
+  for a port from the ROM alone too, and run one: `python tools/port.py --rom <changed ROM> --name Fresh --ignore-moved`.
+- The plugin of such a port calls `StoryBoxes.Apply` and `Load`, and `FieldEquip.Enable`.
+
 ## Not faults: where the remaster differs on purpose
 
 Look here before "fixing" one of these.

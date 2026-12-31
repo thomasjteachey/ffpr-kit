@@ -1,4 +1,5 @@
 """Offline end-to-end checks for the FF6 binding review and Magicite build."""
+import os
 import copy
 import json
 from pathlib import Path
@@ -304,6 +305,18 @@ class Bindings(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous PointIn 1"):
             B.stage(mod, self.inventory, review, self.program)
         self.assertEqual((mod.assets, mod.tables), ({}, {}))
+
+
+class Rows(unittest.TestCase):
+    def test_the_binder_reads_what_the_inventory_has(self):
+        """A key the inventory's rows don't have stopped the first port whose rooms lacked an event tile."""
+        import re
+        tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools")
+        with open(os.path.join(tools, "event_port.py"), encoding="utf-8") as f:
+            has = set(re.findall(r'"(\w+)":', f.read()))
+        with open(os.path.join(tools, "event_autobind.py"), encoding="utf-8") as f:
+            bind = f.read().split("def bind(")[1].split("\ndef ")[0]
+        self.assertLessEqual(set(re.findall(r'\b(?:s|source)\["(\w+)"\]', bind)), has)
 
 
 if __name__ == "__main__":

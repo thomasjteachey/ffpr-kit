@@ -22,6 +22,7 @@ import pr_script as S
 import prdata as P
 
 KEYS = "dialog_boxes.json"     # the asset list of the scripts changed here, a file per map folder
+FILE = "story_boxes.json"      # in the port's folder: the added boxes that show and the lines that don't (StoryBoxes.Load)
 
 
 def key(dialogue, turn):

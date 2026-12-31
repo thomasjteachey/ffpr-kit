@@ -1031,6 +1031,20 @@ def story_lines(mod, van, profile, story, cha):
     log("dialogue: " + ", ".join(f"{k} {v}" for k, v in res.stats.items()) + f" ({path})")
     if clash:
         log(f"  {len(clash)} dialogue keys left to the battle/reward lines: {sorted(clash)[:5]}")
+    return res
+
+
+def scenes_as_the_mods(profile, said):
+    """What a port from the ROM alone changes in the remaster's own scenes, after every other step that writes scripts (a mod
+    with a build of its own calls these from there): the gear of whoever leaves goes back to the bag, the mod's extra
+    message boxes are in and the remaster's extra ones out. The mod's plugin: FieldEquip.Enable, StoryBoxes.Apply and Load."""
+    import dialog_boxes
+    import port_unequip
+    import snes_events
+    port_unequip.port(OUT, snes_events.Rom(profile.rom, snes_events.US_DIALECT, name=profile.mod_name), log)
+    hide = dialog_boxes.port(OUT, said.boxes, said.hide, log)
+    with open(os.path.join(OUT, dialog_boxes.FILE), "w", encoding="utf-8") as f:
+        json.dump({"boxes": sorted({dialog_boxes.key(*b[2:]) for b in said.boxes}), "hide": hide}, f, indent=1)
 
 
 def write_mod(tables, changed):
@@ -1425,6 +1439,16 @@ def port_room_overlays(profile):
         port_misses.REC.add_unknown("steps", {f"room overlays skipped ({type(e).__name__})": 1})
 
 
+def event_flags_file():
+    """Where a port without a table of its own keeps its story bits' flags: the event binder's file, with the last build's."""
+    path = os.path.join(OUT, "event_flags.json")
+    last = os.path.join(OUT[:-len(STAGE_SUFFIX)] if OUT.endswith(STAGE_SUFFIX) else OUT, "event_flags.json")
+    if not os.path.exists(path) and os.path.exists(last):
+        import shutil
+        shutil.copyfile(last, path)
+    return path
+
+
 def bind_events(profile, native_events=()):
     """The mod's field events bound to the triggers of its ported rooms (tools/event_autobind.py; profile.bind_events,
     on for a --rom port), after its maps and dialogue: confident matches only, the rest reported in
@@ -1518,7 +1542,7 @@ def _main(profile):
     # command swaps the mod forces while a story bit is set (its relic-effect hook), on the bit's PR flag: the
     # plugin's PrKit.Ff6.FlagCommands (a mod's plugin data)
     import event_translate
-    alloc = getattr(profile, "snes_event_alloc", None)
+    alloc = getattr(profile, "snes_event_alloc", None) or event_flags_file()
     port_effects.flag_commands = effects.flag_commands(lambda bit: event_translate.story_flag(bit, alloc))
     if getattr(profile, "rages_from_battles", False):
         for name, ids in port_effects.add_rages(van, mod, tables, log).items():
@@ -1790,7 +1814,7 @@ def _main(profile):
     story.update(gil_gift)
     cha = {k: "" for k in list(battle) + list(gil_gift)}
     if getattr(profile, "rom_dialogue", False):
-        story_lines(mod, van, profile, story, cha)
+        said = story_lines(mod, van, profile, story, cha)
     write_messages(messages, extra={"story_mes_en": story, "story_cha_en": cha})
     import port_native_counters
     import port_native_bits
@@ -1800,6 +1824,8 @@ def _main(profile):
     if getattr(profile, "native_bits", True):
         native += tuple(port_native_bits.port(profile.rom, OUT, log, scene_checks=getattr(profile, "scene_checks", True)))
     bind_events(profile, native)
+    if getattr(profile, "rom_dialogue", False):
+        scenes_as_the_mods(profile, said)
     # what the port kept from its templates or left behind (tools/port_misses.py): the list a gate compares
     port_misses.finish(OUT, profile.mod_name, sp, tables, log, M, P)
     with open(os.path.join(OUT, "port_report.txt"), "w", encoding="utf-8") as f:

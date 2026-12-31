@@ -566,12 +566,12 @@ namespace PrKit.Events
                     {
                         if (now - started > limit) { Fail("could not catch " + target); return; }
                         var here = SnesEventRunner.CellOf(fc, moving.transform.position);
-                        if (here != cell && !fc.player.IsMovingDestPosition)
+                        if (here != cell && !fc.player.IsMovingDestPosition && (cell != null || frames % 30 == 0))
                         {
                             stands.Clear();
                             cell = here;
                             Plan(fc, here, false);
-                            if (!Next(fc, moving)) { Fail("no way beside " + target); return; }
+                            if (!Next(fc, moving)) { cell = null; return; }     // (out of reach where they are now: they walk on)
                             Go(Phase.Turn);
                             return;
                         }
