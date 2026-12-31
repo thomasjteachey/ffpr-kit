@@ -63,7 +63,7 @@ class Ids:
             with zipfile.ZipFile(zip_path) as z:
                 told = json.loads(z.read(name))
             # (the boxes a port adds to its scenes: tools/dialog_boxes.py)
-            self.lines = {**told[part], **{k: page for k, (_, page) in ((told.get("boxes") or {}).get(part) or {}).items()}}
+            self.lines = {**told[part], **{k: [page] for k, (_, page) in ((told.get("boxes") or {}).get(part) or {}).items()}}
 
     def parties(self):
         """{the port's battle: [its monsters]}: the remaster's own, with the rows the player's zip replaces. (A port sorts its
