@@ -66,6 +66,17 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 | Nothing yet: the mod's changes to a room never arrive | The SNES reuses one room for several places (train cars, an opera house's foyer and dressing room); the remaster has one each, and `snes_maps.py` leaves out look-alikes and rooms whose door sits a cell off | Data: pair them by walking both games' doors in step, and take a pair where the party can walk on the same cells | `snes_maps.py unpaired`, `test_snes_maps.py`, the duet ("the party ends in another room") |
 | A treasure of the mod can't be had | The mod added or moved a chest to where the remaster has none | Each mod: the porter's log names them ("treasures of the mod the remaster has no chest for") | the porter's log |
 
+## Steps of the build that change the game's own scripts
+
+A new step that edits the remaster's scenes breaks three things that no single port shows:
+
+- **Two parts of one mod ship the same script**, and the merge stops with a conflict. Give the step the other folders and change
+  the script where it lives (`port_unequip.port(others=)`, `port_events.refight(folders)`).
+- **A seed made without the ROM lacks the step's files**: the player's generator only has the game files its bundle lists. The
+  step names what it reads (`game_files()`), and the bundle's list takes that in.
+- **The audit calls new lines "without text"**, because a plugin's lines aren't in the game's message files. Every table of lines
+  a plugin adds goes into the audit's `extra_keys`.
+
 ## Not faults: where the remaster differs on purpose
 
 Look here before "fixing" one of these.

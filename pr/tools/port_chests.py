@@ -1071,7 +1071,9 @@ def port(van, mod, out_dir, log, tables=None, deleted_gifts=None):
             continue                               # joins its neighbour's pick-up (below)
         if bit not in flags:
             skipped["no PR chest (new in the mod or unmatched)"] += 1
-            if not any(k[0] == bit[0] and c["bit"] == b["bit"] and same_chest(c, b) for k, c in vc.items() if k not in bc):
+            # (gone from another cell of its map, or the same treasure stands in another copy of the room, matched there)
+            if not any(k[0] == bit[0] and c["bit"] == b["bit"] and same_chest(c, b) for k, c in vc.items() if k not in bc) \
+                    and not any(k in flags and c["bit"] == b["bit"] and same_chest(c, b) for k, c in bc.items()):
                 unmatched.append(f"SNES map {bit[0]} at {bit[1]},{bit[2]} ({'changed' if v else 'new'}: type {b['type']:#x}, {b['contents']})")
             continue
         if b["type"] == ITEM:

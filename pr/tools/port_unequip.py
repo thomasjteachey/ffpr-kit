@@ -6,8 +6,11 @@ party's reach until they are back. SCENES pairs each such command of the unmodif
 whose events still run the command there gets it into its copy of the script, as the kit's "KIT:unequip <character>"
 (plugin/PrKit/Ff6/FieldEquip.cs, which the mod's plugin enables) or the game's own calls for the reserve and for everybody.
 
-    port(out_dir, rom, log)     rom: a snes_events.Rom, None: the events are the unmodified game's. After the mod's own
-                                scenes, before dialog_boxes.port. -> the files written, from out_dir on
+    port(out_dir, rom, log, others)     rom: a snes_events.Rom, None: the events are the unmodified game's. After the mod's own
+                                scenes, before dialog_boxes.port. -> the files written, from out_dir on.
+                                others: more folders of the mod's that are merged with out_dir: a scene one of them ships is
+                                changed there (it is in their own asset lists already)
+    game_files()                the game's scripts it reads (for a bundle that takes them from the player's game)
 
 The "Unequip those who aren't in your party" people (SNES map 189, and in the airships) work in the remaster as they are.
 """
@@ -64,7 +67,12 @@ def insert(sc, key, who):
     return True
 
 
-def port(out_dir, rom, log=print):
+def game_files():
+    """The scenes' scripts, relative to prdata.VANILLA."""
+    return sorted({os.path.relpath(S.path(name), P.VANILLA).replace("\\", "/") for _, _, name, _ in SCENES})
+
+
+def port(out_dir, rom, log=print, others=()):
     """The scenes the ROM's events still run the command in. A script an earlier step changed is changed further."""
     akeys, registered, done, gone, wrote = C.asset_keys(), {}, [], [], []
     if rom is not None:
@@ -76,7 +84,8 @@ def port(out_dir, rom, log=print):
         if at + shift not in runs:
             continue
         rel = os.path.relpath(S.path(name), P.VANILLA)
-        mine = os.path.join(out_dir, rel)
+        home = next((d for d in others if os.path.exists(os.path.join(d, rel))), out_dir)
+        mine = os.path.join(home, rel)
         with open(mine if os.path.exists(mine) else os.path.join(P.VANILLA, rel), encoding="utf-8") as f:
             sc = json.load(f)
         if any(str(s).startswith("KIT:unequip") or s in (RESERVE, ALL) for m in sc["Mnemonics"] if m["mnemonic"] == "SysCall" for s in m["operands"]["sValues"]):
@@ -84,11 +93,13 @@ def port(out_dir, rom, log=print):
         if not insert(sc, key, who):
             gone.append(name)                                       # (the mod's own scene stands there)
             continue
-        S.save_path(sc, out_dir, os.path.join(P.VANILLA, rel))
+        S.save_path(sc, home, os.path.join(P.VANILLA, rel))
+        done.append(name)
+        if home != out_dir:
+            continue
         group, value = rel.replace("\\", "/").split("/", 1)
         value = os.path.splitext(value)[0]
         registered.setdefault(group, {})[akeys[group, value]] = value
-        done.append(name)
         wrote.append(rel.replace("\\", "/"))
     for group, kv in registered.items():
         folder = os.path.join(out_dir, group, "keys")
