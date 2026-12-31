@@ -62,7 +62,7 @@ namespace PrKit.Events
         static float limit, since, started;
         static int frames, quiet, fights, tries, routed, ridingThen, inScene, noField, engineErrors;
         static float idle, idled;       // wait idle=: seconds of the game's clock to do nothing for, and those gone by
-        static bool inFight, failed, follow, loose, offered;
+        static bool inFight, failed, follow, loose, offered, onCell;     // onCell: a scene began on the stop's own cell
         static float namingSince;
         static readonly List<string> lines = new List<string>(), scripts = new List<string>();
         static readonly Queue<(int X, int Y, string Key)> stands = new Queue<(int, int, string)>();
@@ -120,7 +120,7 @@ namespace PrKit.Events
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
+            cell = stand = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -490,6 +490,8 @@ namespace PrKit.Events
             if (fight) { since = now; return; }         // (the run's own steps fight it; what follows gets its whole time)
             string script = MapScripts.MainCoreAlive(Integrator.Instance) ? Integrator.Instance.scriptName : null;
             if (!string.IsNullOrEmpty(script) && !script.StartsWith("sc_map_", StringComparison.Ordinal) && !scripts.Contains(script) && scripts.Count < 8) scripts.Add(script);
+            // (a trap that throws the party back never leaves it on its cell: what the cell sets off has happened all the same)
+            if (target[0] == 'c' && !string.IsNullOrEmpty(script) && !script.StartsWith("sc_map_", StringComparison.Ordinal) && SnesEventRunner.PlayerCell() == cell) onCell = true;
             if (script == "sc_game_over") { Fail("the party lost: Game Over"); return; }
             float waited = now - since;
             if (!NamingWindow.IsOpen) namingSince = now;
@@ -659,7 +661,7 @@ namespace PrKit.Events
 
         // whether a loose stop is still to be done: whoever it is for still stands there, or the party isn't on its cell
         static bool Waiting(FieldController fc) =>
-            entities.Length > 0 ? Find(fc) is { } who && SnesEventWalker.Shows(who) : target[0] == 'c' && SnesEventRunner.PlayerCell() != cell;
+            entities.Length > 0 ? Find(fc) is { } who && SnesEventWalker.Shows(who) : target[0] == 'c' && !onCell && SnesEventRunner.PlayerCell() != cell;
 
         // One step on the Veldt (FF VI's part sets it), and the fights there so far: `veldt` goes on until one brings somebody
         public static Func<string> VeldtStep;

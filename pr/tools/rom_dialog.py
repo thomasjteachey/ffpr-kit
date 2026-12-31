@@ -138,8 +138,10 @@ def build(mod, van, prefix, placement=None, reviewed=None):
     lines = place.lines(caps, pst, dialogues=same)
     lines.update(place.captions(caps, van_caps, kept & same, pst))
     import dialog_boxes
-    res.boxes, res.hide = place.boxes(caps, lines, heard=dialog_boxes.heard(mod) | set(other))
-    for k, (who, page) in dialog_boxes.texts(caps, res.boxes, place.named).items():
+    follows = {d: p for d, p in dialog_boxes.inserted(van, mod).items() if d not in {x for x, _ in place.said.values()}}
+    res.boxes, res.hide = place.boxes({**{d: mod_caps[d] for d in follows if d in mod_caps}, **caps}, lines,
+                                      heard=dialog_boxes.heard(mod) | set(other), follows=follows)
+    for k, (who, page) in dialog_boxes.texts(mod_caps, res.boxes, place.named).items():
         res.story[k], res.speakers[k] = compose("", [unquote(page)]), who
     st["boxes added for turns the PR has none for"] = len(res.boxes)
     options, _ = place.options(caps, pst)

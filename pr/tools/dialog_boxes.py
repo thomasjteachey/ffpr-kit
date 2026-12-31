@@ -42,12 +42,63 @@ def texts(captions, add, named=None):
     return out
 
 
+BY_THE_ENGINE = {*range(12), *range(2949, 2961)}      # the opening's and the chests' lines, whose scenes no map leads to
+
+
 def heard(data):
-    """The dialogues a ROM's scenes show: what its event code (banks CA to CC, commands 48 and 4B) names, and every line of
-    the battle events. A few too many (any two bytes behind such a value count), none too few."""
+    """The dialogues a ROM's scenes show: those of the event code its maps lead to (snes_events.Program), what the engine
+    starts itself, and every line of the battle events. A ROM whose events aren't read whole (commands nobody knows): what its
+    event code (banks CA to CC, commands 48 and 4B) may name, a few too many and none too few."""
+    battle = set(range(DP.M.BATTLE, DP.M.SPEECH + len(DP.M.corrections()["speech"])))
+    if len(data) >= 0x300000:
+        import event_diff
+        import event_layout
+        import snes_events as E
+        rom = event_diff.rom_for("rom", data=bytes(data))
+        event_layout.grow_code_ranges(rom)
+        prog = E.Program(rom).walk_all()
+        if sum(prog.unknown.values()) < 10:
+            return {i.args["dlg"] & 0x1FFF for i in prog.code.values() if "dlg" in i.args} | BY_THE_ENGINE | battle
     at, end = 0x0A0000, 0x0CE600
-    return {(data[i + 1] | data[i + 2] << 8) & 0x3FFF for i in range(at, end) if data[i] in (0x48, 0x4B)} | \
-        set(range(DP.M.BATTLE, DP.M.SPEECH + len(DP.M.corrections()["speech"])))
+    return {(data[i + 1] | data[i + 2] << 8) & 0x3FFF for i in range(at, end) if data[i] in (0x48, 0x4B)} | battle
+
+
+def _orders(data):
+    """{dialogue: the dialogues a script of the ROM shows right before it}, into and out of the scripts it calls."""
+    import event_diff
+    import event_layout
+    import snes_events as E
+    rom = event_diff.rom_for("rom", data=bytes(data))
+    event_layout.grow_code_ranges(rom)
+    code, out = E.Program(rom).walk_all().code, {}
+    for (off, _), first in code.items():
+        if "dlg" not in first.args:
+            continue
+        at, mode, back = off + first.size, first.next_mode, []
+        for _ in range(400):
+            i = code.get((at, mode)) or code.get((at, "field"))
+            if i is None or i.flow == "choice":
+                break
+            if "dlg" in i.args:
+                out.setdefault(i.args["dlg"] & 0x1FFF, set()).add(first.args["dlg"] & 0x1FFF)
+                break
+            if i.flow == "end":
+                if not back:
+                    break
+                at, mode = back.pop()
+                continue
+            at, mode = at + i.size, i.next_mode
+            if i.name == "call" and len(back) < 4:
+                back.append((at, mode))
+                at, mode = i.args["event"], "field"
+    return out
+
+
+def inserted(van, mod):
+    """{dialogue: the one before it} of the messages a mod put into a scene: its script shows one right after another, and no
+    script of the unmodified game shows that one after any the mod's still does."""
+    was, now = _orders(van), _orders(mod)
+    return {d: min(before) for d, before in now.items() if not before & was.get(d, set())}
 
 
 def _said(m):

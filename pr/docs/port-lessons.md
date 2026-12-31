@@ -99,6 +99,26 @@ to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
 
 - **A fix belongs in the porter, not in one mod's build.** When a mod's own tool calls a new shared step, let the porter call it
   for a port from the ROM alone too, and run one: `python tools/port.py --rom <changed ROM> --name Fresh --ignore-moved`.
+- **The script reader stopped at long scenes.** It looked 48 commands past a jump to the world map for the scene's end, and gave
+  up on people whose talk ends aboard a ship: 4,000 commands and 150 lines of the unmodified game were read by no tool (the
+  flight from Figaro, Cid's island, the ending). `snes_events.Program` reads them all now, and names the entries it can't read
+  (`bad_entries`): in the unmodified game there are none, so one in a mod is a fault of the mod's ROM.
+- **A line of a scene that is never run was added to a scene.** `dialog_boxes.heard` counted any bytes that look like a message
+  command; it goes by the scenes that can be reached now.
+- **A message the mod put into a scene was never said.** The remaster's scene has no line for it. `dialog_boxes.inserted` finds
+  the messages that stand between two lines of the original's, and the place step gives each a box of its own there.
+- **A question kept the remaster's answers.** One scene of the remaster asks two questions of the SNES's in one group of
+  answers, so none was placed; another took a neighbour's. Pair them in `dialog_map_corrections.json`. The dialogue check
+  (`unsaid`) now names each reworded question whose answers were not placed, plain yes and no aside.
+- **A riddle was half the mod's and half the original's.** The letters on four gravestones were left alone (a single letter is
+  too little to pair by itself), and so were the answers, while the mod asks another riddle there. A line paired by hand takes
+  any text now, and the 33 lines of that riddle are paired. When a mod changes a puzzle, look at every line of it.
+- **"The rescue is done" was true from the landing on.** The hand-made tie of SNES bit 090 went to the remaster's flag of an
+  earlier scene, so a changed event in that town took its later way at once. The two games' flags side by side after each stop
+  showed it (`snes_event_overrides.json`).
+- **A ROM opened by hand lost what stands after a question.** `snes_events.Rom` left its table of questions empty unless the
+  caller filled it, so a scene's later commands were not found (the gear of the four Gestahl keeps never came back). It reads
+  the table itself now.
 - **A room the remaster keeps twice needs a changed scene in both copies** (a train's car before and after a scene). The step that
   binds changed events took a second fitting room for doubt and bound neither, so naming more of the rooms' pairs lost events. It
   binds every copy now, and removes and adds people in each (`event_autobind.confident`, `rooms_for`).
@@ -199,6 +219,10 @@ Look here before "fixing" one of these.
 - **The original game goes black**: a mod's own script can be broken where it was never tried. Three guards in one room point
   two bytes before their script, and the first touch stops the SNES. `tame` keeps out of it; the port does what was meant.
 - **The last stop "never ends"**: the ending runs for over half an hour. `secs=5000`.
+- **The same fight again and again**: a trap that throws the party back never leaves it on its cell. A stop on a cell is done once
+  a scene began while the leader stood there.
+- **A dream, a visitor, a find that only one side has**: look for a random jump in the SNES's script and `SetRandomValue` in the
+  remaster's. With one in both it is luck: accept it, with the reason.
 - **"The step does something on the SNES"** where it only sets a bit the remaster has no flag for.
 
 ## Still found only by playing

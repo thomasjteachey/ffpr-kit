@@ -447,29 +447,30 @@ class Placement:
                 self.speakers[t] = self.speakers.get(k, set())
         return lines
 
-    def captions(self, caps, was, kept, st):
+    def captions(self, caps, was, kept, st, reused=()):
         """{PR key: [page]}: short centered lines ("Later that day...", a gravestone). mode_of leaves them the PR's,
         since most are the PR's own signs and names; here one takes the mod's words when nothing is in doubt: the very
         command vanilla says it with still says it (kept: rom_dialog.other_lines), the mod changed its words, it is
-        one turn in both, and nobody speaks it. A single letter (a cipher's, a puzzle's) stays."""
+        one turn in both, and nobody speaks it. A single letter (a cipher's, a puzzle's) stays, unless the line was
+        paired by hand (data/dialog_map_corrections.json): then the whole puzzle was."""
         def words(t):
             return re.findall(r"[a-z0-9]+", re.sub(r"<[^>]*>", " ", t).lower())
         lines = {}
-        for k, (d, _, _, score, _) in self.dmap.items():
-            pr = self.pre.get(k, "")
-            if "<CT>" not in pr or self.mode.get(k) or not score or k in self.option or k in self.touch or d not in kept or \
+        for k, (d, _, _, score, how) in self.dmap.items():
+            pr, sure = self.pre.get(k, ""), how == "corrected" and d not in reused
+            if "<CT>" not in pr or self.mode.get(k) or not (score or sure) or k in self.option or k in self.touch or not (d in kept or sure) or \
                     "(ITEM_N)" in pr or "(NUM)" in pr or "\u266a" in pr:
                 continue
             now, old = turns(caps.get(d, "")), turns(was.get(d, ""))
             if len(now) != 1 or len(old) != 1 or words(now[0]) == words(old[0]) or turn_speaker(now[0]):
                 continue
             page = convert(now[0], "lines", self.centered_widths.get(k, 34))
-            if page and (re.search(r"[a-z]{2}", page) or page.isdigit()):
+            if page and (sure or re.search(r"[a-z]{2}", page) or page.isdigit()):
                 lines[k] = [page]
                 st["short centered lines"] += 1
         return lines
 
-    def boxes(self, caps, lines, reused=(), keep=(), heard=None):
+    def boxes(self, caps, lines, reused=(), keep=(), heard=None, follows=None):
         """What the remaster's boxes don't show of the mod's scenes, after lines() (whose answer is completed here).
         A dialogue's turns that no line says, in order:
           * go to the lines beside them that still have the PR's own text and the turn's speaker;
@@ -481,7 +482,8 @@ class Placement:
         between two lines of one dialogue and says none of it, and one whose dialogue is the notice of an item its scene
         gives with a notice of its own.
         keep: PR keys left as they are. heard: the dialogues the mod's events show (dialog_boxes.heard), None for all: no box
-        for a text its ROM holds and no scene says. Returns (add, hide): tools/dialog_boxes.py puts them into the scripts."""
+        for a text its ROM holds and no scene says. follows: the messages the mod's scenes have more (dialog_boxes.inserted):
+        one no line of the PR's scene says comes after the line that says the one before it. Returns (add, hide): tools/dialog_boxes.py puts them into the scripts."""
         def number(k):
             m = re.match(r"(.+_)(\d+)$", k)
             return (m.group(1), int(m.group(2))) if m else (k, 0)
@@ -616,6 +618,27 @@ class Placement:
                         self.named[d, j] = speaker_name(bt[j]) or self.names.get(k, "")
                         add.append((*near, d, j))
                         shown[scene].add(flat(page))
+        ends = {}                                    # {(dialogue, scene): the line that says its last turn}
+        for (d, scene), keys in groups.items():
+            keys = [k for k in keys if k in lines and self.said[k][1] and k.split("_")[-2] == "a" and k not in keep]
+            if keys:
+                ends[d, scene] = max(keys, key=lambda k: (max(self.said[k][1]), number(k)))
+        fresh = set()
+        for _ in range(3):                           # (one put in may follow another put in)
+            for d, before in sorted((follows or {}).items()):
+                bt = turns(caps.get(d, ""))
+                if d in fresh or choices(caps.get(d, "")) or any(p and re.fullmatch(r"\W*(Got|Received|Found|Obtained|Learned)\b.*", p, re.S) for p in map(convert, bt)):
+                    continue
+                for scene in sorted(s for x, s in ends if x == before and (d, s) not in ends):
+                    at = ends[before, scene]
+                    for j, turn in enumerate(bt):
+                        page = convert(turn)
+                        if page and flat(page) and flat(page) not in shown[scene]:
+                            self.named[d, j] = speaker_name(turn)
+                            add.append((at, "after", d, j))
+                            shown[scene].add(flat(page))
+                            fresh.add(d)
+                    ends[d, scene] = at
         # a choice whose question the remaster's scene may not have: the mod's, before the choice comes up (dialog_boxes.port
         # puts it in only where a script shows the first option as its line, for want of a question)
         for ks in self.option_groups().values():
@@ -642,8 +665,12 @@ class Placement:
 
     def silent(self, changed):
         """{dialogue: text}: of the changed dialogues ({dialogue: caption}), those with words that no line or choice of the PR
-        is mapped to (after lines() and options()); an item notice is the chest's or the event's own."""
-        said = {self.dmap[k][0] for k in self.dmap if k in self.pre} | self.asked
+        is mapped to (after lines() and options()); an item notice is the chest's or the event's own. A question whose
+        answers were not placed counts too, plain yes and no aside: the remaster still asks it with its own."""
+        yes = re.compile(r"\W*(yes|no)\W*", re.I)
+        said = {self.dmap[k][0] for k in self.dmap if k in self.pre}
+        said -= {d for d in said if not all(map(yes.fullmatch, choices(changed.get(d, "")) or ()))}
+        said |= self.asked
         out = {d: re.sub(r"<[^>]*>|\s+", " ", t).strip() for d, t in changed.items() if d not in said}
         return {d: re.sub(" +", " ", t) for d, t in out.items()
                 if re.search(r"[A-Za-z]{2}", t) and not re.match(r"(Got|Found|Received|Obtained)\b[^.!?]*[\[\x22\d]", t)}

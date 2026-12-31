@@ -713,6 +713,12 @@
     "dx": 0,
     "dy": 0,
     "note": "Cid’s hut: island doorway enters (100,45) in both games; same position of Cid’s bed."
+   },
+   {
+    "pr": "Map_20291_2",
+    "dx": -8,
+    "dy": 3,
+    "note": "2026-12-31: the build paired no SNES map with this room, where only a scene leads: the hut again as Cid is ill, 4 lines are the same, 97% of its floor"
    }
   ],
   "398": [

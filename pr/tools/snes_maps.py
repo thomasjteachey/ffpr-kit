@@ -646,7 +646,7 @@ def unpaired_scenes(rom, keys=None):
                 continue
             spots = {(c[0] - r["x"], c[1] - r["y"]) for r in npcs(rom, m) for c in cells}
             best = max(((walk_agreement(rom, m, pr, dx, dy), dx, dy) for dx, dy in spots), key=lambda b: (b[0][0] or 0) * min(b[0][1], len(cells)), default=None)
-            if best and (best[0][0] or 0) >= UNPAIRED_WALK and best[0][1] >= len(cells) * 0.8:
+            if n >= 3 and best and (best[0][0] or 0) >= UNPAIRED_WALK and best[0][1] >= len(cells) * 0.8:
                 out.append((m, pr, best[1], best[2], round(best[0][0], 2), n))
     return out
 
