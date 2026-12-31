@@ -18,6 +18,7 @@ entry. Name no mod here.
 | Someone knows spells the mod took away, or joins without their first ones | The remaster builds two characters' magic into its code, and gives list spells only at a level-up | Built in: natural magic follows the mod's list, also at joining | the duet (spells after a join) |
 | Gear disappears with somebody who leaves | The SNES scenes undress them; the remaster's scenes don't | Built in: `port_unequip.py` puts it into those scenes | the duet (items after the stop) |
 | Magic evade on the menu pages is too high | The character's own part was counted twice | Built in | `mechanics` |
+| Optimize, or a scene that dresses somebody, puts on other gear | The remaster goes by attack and defense. A mod's menu can sort by a table of its own and leave other items out | Built in: `optimum_order.py` reads both, `OptimumOrder` follows them | `play` |
 
 ## Battles
 
@@ -113,6 +114,9 @@ to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
 - **An answer does another one's thing.** Two mods list the airship's choices in another order and word them anew, so "Lift off"
   stood on the answer that flies to the Floating Continent. `dialog_place.as_asked` puts a mod's answers back into vanilla's
   order, whose branches the remaster's scene has; it knows reworded ones by their words now.
+- **A question with answers of its own shows Yes and No.** Some scenes ask with a window that can only say those two, whatever
+  the texts beside the question are: a riddle ("Geshtal" or "Gestahl") could not be answered. `dialog_boxes.name_answers`
+  makes such a menu list the mod's answers, and turns the branches round where the SNES lists No first.
 - **A question kept the remaster's answers.** One scene of the remaster asks two questions of the SNES's in one group of
   answers, so none was placed; another took a neighbour's. Pair them in `dialog_map_corrections.json`. The dialogue check
   (`unsaid`) now names each reworded question whose answers were not placed, plain yes and no aside.
@@ -146,6 +150,8 @@ Look here before "fixing" one of these.
 
 ## Mistakes in the testing itself
 
+- **A guardian that only one command ends was hit until the clock ran out**: the player used that command only on a monster whose
+  full HP is above 1, and the fight had been shortened by giving it 1 of 1. It now goes by the last point alone.
 - **A hook that is installed and never runs**: the game's class has a helper of the same name for managed arrays beside its own
   method, and the first was hooked. `Patch` by name now takes the game's own. A new hook is proven by a line of its own in the log.
 - **"The spear is missing"**: somebody who only lent a hand earlier has a row with gear, which no bag ever held. Who hasn't

@@ -180,6 +180,17 @@ class Boxes(unittest.TestCase):
         self.assertEqual(p.as_asked(8, ["No", "Yes"]), ["Yes", "No"])
         self.assertEqual(p.as_asked(9, ["Run away", "Stay"]), ["Run away", "Stay"])      # (one word alike says nothing of the other)
 
+    def test_a_yes_no_window_takes_the_mods_own_answers(self):
+        said = {"E1_00_431_c_01": "No", "E1_00_431_c_02": "Yes", "E2_00_145_c_01": "Yes", "E2_00_145_c_02": "No"}
+        sc = script(("Msg", (), ("E1_00_431_a_01",)), ("Select", (0, 0, 1)), ("Branch", (0, 0, 5), ("MessageSelection", "=", "imm")), ("Exit",))
+        self.assertEqual(DB.named_answers(sc, {"E1_00_431_c_01": ["(Stay)"], "E1_00_431_c_02": ["(Jump)"]}, said), ["E1_00_431_a_01"])
+        ask, branch = (m["operands"] for m in sc["Mnemonics"][1:3])
+        self.assertEqual((ask["sValues"][:3], branch["iValues"][:3]), (["E1_00_431_c_01", "E1_00_431_c_02", ""], [0, 1, 5]))
+        sc = script(("Msg", (), ("E2_00_145_a_01",)), ("Select",), ("Branch", (0, 0, 5), ("MessageSelection", "=", "imm")), ("Exit",))
+        self.assertEqual(DB.named_answers(sc, {"E2_00_145_c_01": ["Yes"], "E2_00_145_c_02": ["No"]}, said), [])
+        self.assertEqual(DB.named_answers(sc, {"E2_00_145_c_01": ["Geshtal"], "E2_00_145_c_02": ["Gestahl"]}, said), ["E2_00_145_a_01"])
+        self.assertEqual(sc["Mnemonics"][2]["operands"]["iValues"][:3], [0, 0, 5])
+
 
 class Heard(unittest.TestCase):
     def test_the_dialogue_commands_of_the_event_code(self):

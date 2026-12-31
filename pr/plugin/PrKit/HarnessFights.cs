@@ -388,7 +388,7 @@ namespace PrKit
             var foes = HarnessUnits.Enemies();
             bool first = SkillsFirst(f);
             int k = first ? foes.FindIndex(Alive)
-                          : foes.FindIndex(u => u?.BattleUnitDataInfo?.Parameter is { } p && p.CurrentHP <= 1 && p.ConfirmedMaxHp() > 1 && !Has(p, ConditionType.UnableFight));
+                          : foes.FindIndex(u => u?.BattleUnitDataInfo?.Parameter is { } p && p.CurrentHP <= 1 && !Has(p, ConditionType.UnableFight));
             if (k < 0) { f.StandsAt = -1; return; }
             if (first)
             {

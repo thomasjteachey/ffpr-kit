@@ -1042,6 +1042,7 @@ def scenes_as_the_mods(profile, said):
     import port_unequip
     import snes_events
     port_unequip.port(OUT, snes_events.Rom(profile.rom, snes_events.US_DIALECT, name=profile.mod_name), log)
+    dialog_boxes.name_answers(OUT, {k: v if isinstance(v, list) else [v] for k, v in said.story.items()}, log)
     hide = dialog_boxes.port(OUT, said.boxes, said.hide, log)
     with open(os.path.join(OUT, dialog_boxes.FILE), "w", encoding="utf-8") as f:
         json.dump({"boxes": sorted({dialog_boxes.key(*b[2:]) for b in said.boxes}), "hide": hide}, f, indent=1)

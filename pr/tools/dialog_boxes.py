@@ -15,12 +15,14 @@ its choices, and a question with choices is never hidden.
 import copy
 import json
 import os
+import re
 
 import dialog_place as DP
 import port_chests as C
 import pr_script as S
 import prdata as P
 
+ANSWERS = "dialog_answers.json"     # the same for the questions name_answers() changed
 KEYS = "dialog_boxes.json"     # the asset list of the scripts changed here, a file per map folder
 FILE = "story_boxes.json"      # in the port's folder: the added boxes that show and the lines that don't (StoryBoxes.Load)
 
@@ -151,6 +153,65 @@ def insert(sc, places):
     return done, left
 
 
+def named_answers(sc, lines, said):
+    """The questions of one script the remaster asks with its own Yes / No window, though the mod's answers are others
+    ("Geshtal" / "Gestahl", "Stay" / "Jump"): the menu lists the mod's then, in the SNES's order. lines: {PR key: [page]}, the
+    mod's; said: the remaster's own messages. Returns the questions changed."""
+    ms, done, q = sc["Mnemonics"], [], None
+    for n, m in enumerate(ms):
+        q = _said(m) or q
+        if m["mnemonic"] != "Select" or any(m["operands"]["sValues"]) or not q:
+            continue
+        stem = "_".join(q.split("_")[:3])
+        ks = [f"{stem}_c_01", f"{stem}_c_02"]
+        words = ["".join(lines[k]).strip("()\". ").lower() if lines.get(k) else None for k in ks]
+        if None in words or set(words) <= {"yes", "no"} or f"{stem}_c_03" in said:
+            continue
+        m["operands"]["sValues"][:2] = ks
+        m["operands"]["iValues"][:3] = [0, 0, 0]
+        if re.match(r"\W*no\b", said[ks[0]].lower()):       # (the window's first answer is Yes: here the SNES lists No first)
+            for b in ms[n + 1:]:
+                if b["mnemonic"] == "Select":
+                    break
+                if b["mnemonic"] == "Branch" and b["operands"]["sValues"][0] == "MessageSelection" and b["operands"]["iValues"][1] in (0, 1):
+                    b["operands"]["iValues"][1] ^= 1
+        done.append(q)
+    return done
+
+
+def _register(out_dir, registered, name):
+    """The asset list of the scripts one step changed, a file per map folder."""
+    for group, kv in registered.items():
+        folder = os.path.join(out_dir, group, "keys")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as fh:
+            json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
+
+
+def name_answers(out_dir, lines, log=print):
+    """named_answers() for every script of the port (its own copy where an earlier step wrote one)."""
+    said, akeys, registered, done = P.messages("story_mes"), C.asset_keys(), {}, []
+    for rel in S._script_files():
+        f = os.path.join(P.VANILLA, rel)
+        mine = os.path.join(out_dir, rel)
+        with open(mine if os.path.exists(mine) else f, encoding="utf-8") as fh:
+            raw = fh.read()
+        if '"Select"' not in raw:
+            continue
+        sc = json.loads(raw)
+        put = named_answers(sc, lines, said)
+        if not put:
+            continue
+        done += put
+        S.save_path(sc, out_dir, f)
+        group, value = rel.replace("\\", "/").split("/", 1)
+        value = os.path.splitext(value)[0]
+        registered.setdefault(group, {})[akeys[group, value]] = value
+    _register(out_dir, registered, ANSWERS)
+    log(f"dialogue answers: {len(done)} questions of the remaster's Yes / No window take the mod's own" + (f" ({', '.join(sorted(set(done)))})" if done else ""))
+    return done
+
+
 def port(out_dir, add, hide, log=print):
     """Puts the boxes into the port's scripts (its own copy where an earlier step wrote one); returns the lines the
     plugin may hide. Call it after everything else that changes scripts."""
@@ -189,11 +250,7 @@ def port(out_dir, add, hide, log=print):
         value = os.path.splitext(value)[0]
         registered.setdefault(group, {})[akeys[group, value]] = value
         files += 1
-    for group, kv in registered.items():
-        folder = os.path.join(out_dir, group, "keys")
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, KEYS), "w", encoding="utf-8") as fh:
-            json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
+    _register(out_dir, registered, KEYS)
     # an NPC that says its line from its map entity, not a script (a choice's options are no line: its question is there)
     unsaid = sorted(k for k in set(places) - seen if k.split("_")[-2] != "c")
     log(f"dialogue boxes: {len(done)} added in {files} scripts, {len(hide & seen)} of the remaster's hidden" +
