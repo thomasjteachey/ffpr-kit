@@ -86,6 +86,23 @@ class ModRooms:
         return next(((mt.dx, mt.dy) for mt in self.matches(m) if mt.pr == pr_map), None)
 
 
+FLAGS = "event_flags.json"   # a port's own FlagAlloc file (event_translate.FlagAlloc): the PR flags of the mod's bits
+
+
+def flags_file(out, prev_dir=None):
+    """The port folder `out`'s FlagAlloc file (FLAGS), started from the last port's (`prev_dir`'s) when `out` has none
+    yet, so a bit keeps its flag from one build to the next. A port without a profile's own FlagAlloc file
+    (snes_event_alloc: a one-button port) gives every step that needs a mod bit's flag this one, the binder's, so
+    they agree (event_translate.story_flag)."""
+    path = os.path.join(out, FLAGS)
+    prev = os.path.join(prev_dir, FLAGS) if prev_dir else None
+    if not os.path.exists(path) and prev and os.path.exists(prev):
+        import shutil
+        os.makedirs(out, exist_ok=True)
+        shutil.copyfile(prev, path)
+    return path
+
+
 def flag_ranges(out):
     """The PR flags the mod's own bits take: the PR's free scenario flags (event_translate.FREE_FLAG_RANGES), then
     the treasure flags 512-767 above the port's new chests' (mod_maps.json's flag_id, given out from 300)."""
@@ -636,11 +653,7 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
     if os.path.exists(os.path.join(out, REPORT)) and os.path.abspath(prev_dir) == os.path.abspath(out):
         raise ValueError(f"{out} is bound already: port the mod again (port.py) and bind the fresh folder")
     ids = {k: v for k, v in prev.get("script_ids", {}).items()}
-    flags_path = os.path.join(out, "event_flags.json")
-    if not os.path.exists(flags_path) and os.path.exists(os.path.join(prev_dir, "event_flags.json")):
-        import shutil
-        shutil.copyfile(os.path.join(prev_dir, "event_flags.json"), flags_path)
-    alloc = T.FlagAlloc(flags_path, ranges=flag_ranges(out))
+    alloc = T.FlagAlloc(flags_file(out, prev_dir), ranges=flag_ranges(out))
     hook = dialog_hook(dialogue)
     mod = magicite.MagiciteMod(out, game, keys_name="event_bindings")
     mod.tables.update(tables)
@@ -669,7 +682,7 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
         if s["kind"] == "npc":
             spawner.npc(index, s["map"], s["source_detail"]["npc"])
         else:
-            room, why = spawner.tile(index, s["map"], *s["source_detail"], E.parse_addr(s["entry"]))
+            room, why = spawner.tile(index, s["map"], *s["source_detail"], E.parse_addr(s["source_entry"]))
             if room is None:
                 spawn_why["tile: " + why] += 1
     spawn_why.update(spawner.skipped)
