@@ -141,6 +141,12 @@ class Compare(unittest.TestCase):
                            {"a.1": seen([1, 1, 1], {"gil": 9, "flag x": 2})})
         self.assertEqual([(d.what, d.grave) for d in rows[0][3] if d.snes], [("flag x", True), ("gil", False)])
 
+    def test_a_party_that_got_lost_is_told_once(self):
+        s = {"map": 1, "cell": [1, 1]}
+        went, lost = {**stop([2, 1, 1], s), "from": [1, 0, 0]}, {**stop([2, 2, 2], s, [("battle", 257, 7)]), "from": [2, 1, 1]}
+        found = self.run_it([went, lost], [seen([1, 1, 1], s), seen([1, 2, 2], s)])
+        self.assertEqual((found[0][0], found[1]), ("the party ends in another room", []))
+
     def test_accepted_with_a_reason(self):
         s = {"map": 1, "cell": [1, 1]}
         mine, theirs = [stop([1, 1, 1], s, [("battle", 257, 7)])], [seen([1, 1, 1], s, [(8, "Win")])]

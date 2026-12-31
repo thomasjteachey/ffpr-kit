@@ -38,6 +38,11 @@ def fold(found):
     return out
 
 
+def away(ids, k, snes):
+    """Whether a fact is of a character the SNES game doesn't have now: nothing to tell about, and nothing has come right."""
+    return k.startswith("character ") and not any(x.startswith(" ".join(k.split()[:2]) + " ") for x in ids.facts(snes))
+
+
 def state(ids, snes, pr):
     """{what: (SNES, port)} of what differs between two states."""
     a, b = ids.facts(snes), ids.pr_facts(pr)
@@ -82,7 +87,7 @@ def happened(ids, stop, snes, pr, loose=False):
         add("the battles differ", fought, seen)
     for f in fights:
         if f["over"] and f["end"] != "Win":
-            add(f"battle {f['party']} ended {f['end']}")
+            add(f"battle {f['party']} ended {f['end']}", grave=f["end"] != "Forced")       # (forced: its own scene ended it)
     said = [ids.said(x[1] if x[0] == "text" else tuple(x[1:])) for x in snes["log"] if x[0] in ("text", "speech")]
     unlogged = [line for line, x in zip(said, (x for x in snes["log"] if x[0] in ("text", "speech"))) if ids.unlogged(x[1], line)]
     heard = [ids.pr_said(k) for k in pr.get("messages") or []]
@@ -129,6 +134,10 @@ def run(ids, route, tapes, seen, accepted=()):
             snes, pr = tape["stops"].get(stop.id), seen.get(stop.id)
             if snes is None or pr is None:
                 continue
+            if begun and pr.get("before") and not ids.same_place(snes["from"], pr["before"]["map"], pr["before"]["cell"])[0]:
+                # (it took another way before: what it does here says nothing)
+                out.append((stop, snes, pr, [Difference(stop.id, "not compared: the party isn't in the room the stop begins in", grave=False)]))
+                continue
             found = happened(ids, stop.id, snes, pr, "loose" in stop.options)
             if not begun and pr.get("before"):
                 # (how the two games start: told once, before the first stop)
@@ -139,6 +148,7 @@ def run(ids, route, tapes, seen, accepted=()):
             if pr.get("after") and pr["how"] != "failed":
                 # (a chest counts from where the two began: each game has bits of its own among them)
                 now = state(ids, *({**s, "chests": sorted(set(s.get("chests", ())) - b)} for s, b in zip((snes["state"], pr["after"]), shut)))
+                now.update({k: v for k, v in old.items() if away(ids, k, snes["state"])})
                 for k, pair in now.items():
                     if k not in old or size(old[k]) != size(pair):
                         # (after chance battles the two have other gil and experience)

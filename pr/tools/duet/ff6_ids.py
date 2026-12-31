@@ -17,6 +17,7 @@ EMPTY = 0xFF
 STATS = ("vigor", "speed", "stamina", "magic")
 GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
 STEPPED_ON = 2                          # the remaster's kind of object a step onto its cell sets off
+BESIDE = 2                              # ... from the cell of an event that is a door
 DOOR = 8                                # cells a remaster's door may be from the SNES game's
 
 
@@ -73,19 +74,23 @@ class Ids:
         best = min(cells, key=lambda c: abs(c[0] - start[1]) + abs(c[1] - start[2]), default=None) if start else None
         return best and (room, *best)
 
-    def door(self, m, x, y, near=None):
+    def door(self, m, x, y, near=None, to=None):
         """The remaster's own door for a SNES exit: (PR map name, x, y) of the one nearest to the cell that leads to a room
-        of the same place; None when the cell is no exit or no such door is near."""
+        of the same place; None when the cell is no exit or no such door is near. to: the SNES room the step led to, for a
+        cell whose event is the door."""
         out = next((e for e in SM.exits(self.rom, m) if (x, y) in map(tuple, e["tiles"])), None)
         here = self.place(m, x, y)
-        if out is None or here is None:
+        if here is None or out is None and to in (None, m):
             return None
-        there = {mt.pr for d in ((0, 1) if out["dest"] & 0x1FF >= 0x1FE else (out["dest"] & 0x1FF,)) for mt in SM.pr_maps(d)}
+        dest = to if out is None else out["dest"] & 0x1FF
+        there = {mt.pr for d in ((0, 1) if dest >= 0x1FE else (dest,)) for mt in SM.pr_maps(d)}
         doors, _ = SM.pr_links(SM.pr_map_dirs()[here[0]])
         far = lambda d: abs(d[0] - here[1]) + abs(d[1] - here[2])  # noqa: E731
         best = min((d for d in doors if self.names.get(d[2]) in there), key=far, default=None)
-        if best and far(best) <= DOOR:
+        if best and far(best) <= (DOOR if out else BESIDE):
             return here[0], best[0], best[1]
+        if out is None:
+            return None
         return self.edge(m, [tuple(t) for t in out["tiles"]], near or (x, y))
 
     def same_place(self, snes, pr_map, cell):
@@ -164,7 +169,8 @@ class Ids:
         """The SNES line, as plain words. index: a caption's number, or ("scene" or "monster", number) of what is said in a
         battle."""
         if isinstance(index, int):
-            return words(self.captions.get(index, ""))
+            line = words(self.captions.get(index, ""))
+            return line[:-2] if line[-2:] == ["yes", "no"] else line      # (the answers are a list of their own on the port)
         kind, n = index
         if kind == "scene":
             return words(battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n"))
@@ -178,7 +184,8 @@ class Ids:
     def pr_said(self, key):
         pages = self.lines.get(key)
         if pages is None:
-            pages = [P.messages().get(key, "")]
+            # (a line the mod leaves alone is the remaster's own)
+            pages = [re.sub(r"<[^>]*>", " ", P.messages("story_mes").get(key) or P.messages().get(key, ""))]
         return words(re.sub(r"\([A-Z]+\)", " ", "\n".join(p or "" for p in pages)))       # ("(TINA)": the ROM's have no name either)
 
     def name(self, what):

@@ -31,7 +31,7 @@ namespace PrKit.Events
     //       follow          for an entity that moves, plan again when it walks away during the approach
     //       ride            the action key at the nearest vehicle of this map
     //       fly<x>,<y>      the vehicle ridden steered to the cell by the direction keys
-    //       land            the action key until the party is on foot
+    //       land            the action key until the party is on foot (off a chocobo: the cancel key)
     //       free            nothing: only waits until the field is the player's
     //                                         side: where the party stands beside the target (default: the first side it can
     //                                         get to); stand, face: a cell and a direction of the stop's own (over a counter)
@@ -79,6 +79,7 @@ namespace PrKit.Events
                 return null;
             }
         }
+        const int Chocobo = 3;
         static int Riding => SnesEventRunner.Host.Quantity(null, "riding") ?? 0;
         static bool Playing => phase != Phase.Idle && phase != Phase.Done;
 
@@ -405,7 +406,7 @@ namespace PrKit.Events
                             return;
                         }
                     }
-                    if (frames % 60 == 1 && tries++ < 3) { Harness.HoldKey("action", 3); return; }
+                    if (frames % 60 == 1 && tries++ < 3) { Harness.HoldKey(target == "land" && Riding == Chocobo ? "cancel" : "action", 3); return; }
                     if (tries <= 3) return;
                     if (target is "land" or "climb") { Fail($"the vehicle didn't {target} here"); return; }
                     if (Next(Field, Find(Field))) { Go(Phase.Turn); return; }
