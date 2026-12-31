@@ -29,6 +29,21 @@ static class FightChecks
         if (!EqualityComparer<T>.Default.Equals(want, got)) throw new Exception($"{what}: {got}, expected {want}");
     }
 
+    public static void ScriptedTurns()
+    {
+        var window = new SnesAutoWindow();
+        Eq(true, window.Take(1, 1), "first fighter ready");
+        Eq(false, window.Take(1, 1), "same frame twice");
+        Eq(true, window.Take(2, 2), "next fighter ready immediately");
+        for (int frame = 3; frame <= 12; frame++)
+            Eq(false, window.Take(2, frame), "one choice while the window stays open");
+        Eq(true, window.Take(1, 12), "other fighter in the same frame");
+        Eq(false, window.Take(1, 17), "brief gap with the same fighter");
+        Eq(true, window.Take(1, 23), "same fighter after the window closed");
+        window = default;
+        Eq(true, window.Take(1, 24), "new battle");
+    }
+
     // what the ROM's own routine (03/99xx) gave a character of that level and strength with that gear
     public static void Arms()
     {
