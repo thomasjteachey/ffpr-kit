@@ -164,6 +164,30 @@
     "dx": 0,
     "dy": 3,
     "note": "2026-11-21: a mod's event spots no pair placed; South Figaro old man's house, WoR (ted-events); WoB twin Map_20071_23 at -22,3, same 103 walkable cells"
+   },
+   {
+    "pr": "Map_20071_19",
+    "dx": 1,
+    "dy": -20,
+    "note": "2026-12-31: as the build has it, named here so that the World of Balance room comes before its twin"
+   },
+   {
+    "pr": "Map_20071_20",
+    "dx": 1,
+    "dy": -43,
+    "note": "2026-12-31: as the build has it, named here so that the World of Balance room comes before its twin"
+   },
+   {
+    "pr": "Map_20361_19",
+    "dx": 1,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the World of Ruin twin of Map_20071_19 (the SNES's own grid), 97% of its floor"
+   },
+   {
+    "pr": "Map_20361_20",
+    "dx": 1,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the World of Ruin twin of Map_20071_20 (the SNES's own grid), all of its floor"
    }
   ],
   "92": [
@@ -717,6 +741,58 @@
     "dx": 0,
     "dy": 0,
     "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): its other-world twin"
+   }
+  ],
+  "89": [
+   {
+    "pr": "Map_20071_11",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; South Figaro's prison basement, World of Balance: the way back to map 83 at (105,53) is its door, 97% of its floor is the SNES floor; twin of Map_20361_11"
+   }
+  ],
+  "237": [
+   {
+    "pr": "Map_20160",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the opera house's hall: the doors at (60,52) and (82,32), all of its floor"
+   },
+   {
+    "pr": "Map_20440",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the opera house's hall in the World of Ruin, drawn as Map_20160"
+   }
+  ],
+  "238": [
+   {
+    "pr": "Map_20161_1",
+    "dx": 0,
+    "dy": 3,
+    "note": "2026-12-31: the build paired no SNES map with this room; the opera's room behind the hall's door at (82,32): the way back at (100,23) is its door at (100,26), all of its floor"
+   },
+   {
+    "pr": "Map_20441_1",
+    "dx": 0,
+    "dy": 3,
+    "note": "2026-12-31: the build paired no SNES map with this room; the World of Ruin's, drawn as Map_20161_1"
+   }
+  ],
+  "173": [
+   {
+    "pr": "Map_20351_2",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the chocobo stable behind map 169 (Map_20350)'s door: the way back at (87..88,47), 98% of its floor"
+   }
+  ],
+  "245": [
+   {
+    "pr": "Map_20221_1",
+    "dx": 2,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the inn behind map 242 (Map_20220)'s door at (30,50): the SNES enters at (7,57), the PR at (9,57), all of its floor"
    }
   ]
  },

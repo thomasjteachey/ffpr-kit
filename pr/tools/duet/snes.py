@@ -83,7 +83,15 @@ class Player:
         try:
             self.settle(secs)
             before = self.picture()
-            if target != "free":
+            if target == "wait":
+                for _ in range(90 * FPS):
+                    if self.busy():
+                        break
+                    self.frame()
+                else:
+                    raise Failed("nothing begins by itself")
+                self.settle(secs)
+            elif target != "free":
                 self.go(target, options)
                 self.settle(secs)
         except Failed as e:

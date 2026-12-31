@@ -1,10 +1,14 @@
 """What can be done from here, on the SNES game: every door, trigger, person and chest within reach is tried on a copy of the
 machine's state, and what came of it told. `explore` goes on by itself from what it finds: the way that got the story furthest
 first, so it drafts a route."""
+import hashlib
 import heapq
 import itertools
 import os
+import pickle
+import re
 import time
+import zlib
 from concurrent.futures import ProcessPoolExecutor
 
 from . import tape
@@ -25,26 +29,48 @@ def offers(game, state, everything=False):
     return game.offers(everything)
 
 
-def after(make, state, lines, out=print, shot=None):
+def after(make, state, lines, out=print, shot=None, keep=None):
     """The machine's state after these lines of a route, each told; None where one can't be played (shot: where the
-    screen it stopped at goes)."""
+    screen it stopped at goes). keep: a folder that holds where each line got to, so that the same way isn't played twice."""
+    stops = Route("\n".join(["leg then", *lines])).legs[0].stops
+    names = [os.path.join(keep, hashlib.sha1(repr((zlib.crc32(pickle.dumps(state)), made(), [s.line for s in stops[:n + 1]])).encode()).hexdigest()[:20])
+             for n in range(len(stops))] if keep else []
+    done = next((n + 1 for n in reversed(range(len(names))) if os.path.exists(names[n])), 0)
+    for name in names[:done]:
+        with open(name, "rb") as f:
+            told, state = pickle.load(f)
+        out(told)
+    if done == len(stops):
+        return state
     g = make()
     try:
         g.snes.run(5)
         g.snes.restore(state)
         g.frames(2)
-        for stop in Route("\n".join(["leg then", *lines])).legs[0].stops:
+        for n, stop in enumerate(stops[done:], done):
             g.wanted = [stop.parties] if stop.parties else []
             rec = g.play(stop.target, stop.options, stop.answers)
-            out(f"  {stop.line}: {tape.tell(rec)}")
+            told = f"  {stop.line}: {tape.tell(rec)}"
+            out(told)
             if rec["how"] != "done":
                 if shot:
                     g.snes.screenshot(shot, scale=2)
                     out(f"  the screen: {shot}")
                 return None
+            if keep:
+                os.makedirs(keep, exist_ok=True)
+                with open(f"{names[n]}.{os.getpid()}", "wb") as f:
+                    pickle.dump((told, g.snes.state()), f)
+                os.replace(f.name, names[n])
         return g.snes.state()
     finally:
         g.close()
+
+
+def made():
+    """What the player that plays the lines is made of: another one may get elsewhere."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    return [zlib.crc32(open(os.path.join(here, f), "rb").read()) for f in sorted(os.listdir(here)) if re.fullmatch(r"snes\.py|ff\d\.py", f)]
 
 
 def loose(game):

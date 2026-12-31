@@ -33,6 +33,7 @@ namespace PrKit.Events
     //       fly<x>,<y>      the vehicle ridden steered to the cell by the direction keys
     //       land            the action key until the party is on foot (off a chocobo: the cancel key)
     //       free            nothing: only waits until the field is the player's
+    //       wait            nothing, until something begins by itself (a scene on a clock)
     //                                         side: where the party stands beside the target (default: the first side it can
     //                                         get to); stand, face: a cell and a direction of the stop's own (over a counter)
     //   snesev play status                    "play ID: <phase>" while it runs; "play done ID | line; line; ..." or
@@ -115,7 +116,7 @@ namespace PrKit.Events
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
-            else if (target is not ("ride" or "land" or "climb" or "free" or "switch")) return "error: play: the target is c<x>,<y>, a<x>,<y>, n<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb, switch or free";
+            else if (target is not ("ride" or "land" or "climb" or "free" or "wait" or "switch")) return "error: play: the target is c<x>,<y>, a<x>,<y>, n<x>,<y>, e<id>[/<id>...], ride, fly<x>,<y>, land, climb, switch, wait or free";
             foreach (var x in a.Skip(3))
             {
                 string v = x.Substring(x.IndexOf('=') + 1);
@@ -400,6 +401,12 @@ namespace PrKit.Events
                     if (frames >= (follow ? 3 : 25) && !(Field?.player?.IsMovingDestPosition ?? false)) Go(Phase.Act);
                     return;
                 case Phase.Switch:
+                    if (target == "wait")       // a scene on a clock
+                    {
+                        if (busy != null) { lines.Add("it began by itself"); Go(Phase.Run); }
+                        else if (waited > 90f) Fail("nothing begins by itself");
+                        return;
+                    }
                     // the next of the parties a scene split the characters into: the game's own key for it
                     if (busy == null && Walkers() != walkers) { lines.Add("party " + Walkers()); Go(Phase.Run); return; }
                     if (busy == null && frames % 60 == 1) Harness.HoldKey(SwitchKeys[frames / 180 % SwitchKeys.Length], 3);
@@ -507,6 +514,7 @@ namespace PrKit.Events
             ridingThen = Riding;
             routed = SnesEventRouter.Routed;
             if (target == "free") { Finish(); return; }
+            if (target == "wait") { Go(Phase.Switch); return; }
             if (target == "switch") { walkers = Walkers(); Go(Phase.Switch); return; }
             var fc = Field;
             if (fc?.player == null) { Fail("not on the field"); return; }

@@ -259,8 +259,9 @@ class Ids:
         """The SNES line, as plain words. index: a caption's number, or ("scene" or "monster", number) of what is said in a
         battle."""
         if isinstance(index, int):
-            line = words(self.captions.get(index, ""))
-            return line[:-2] if line[-2:] == ["yes", "no"] else line      # (the answers are a list of their own on the port)
+            # (the answers are a list of their own on the port)
+            line = words(self.captions.get(index, "").split("<C>")[0])
+            return line[:-2] if line[-2:] == ["yes", "no"] else line
         kind, n = index
         line = battle_text.scene_line(self.rom, n)[1].replace("\\n", "\n") if kind == "scene" else "\n".join(battle_text.lines(self.rows, n, {}))
         return words(re.sub(r"\([A-Z]+\)", " ", line))

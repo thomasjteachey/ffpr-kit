@@ -71,9 +71,10 @@ def _next(ms, n):
 def insert(sc, places):
     """The boxes of one script: places {PR key: {"before": [key...], "after": [key...]}} -> the keys put in, and the
     ones that would come between a question and its choices."""
-    ms, done, left = sc["Mnemonics"], [], []
+    ms, done, left, last = sc["Mnemonics"], [], [], None
     for n in range(len(ms)):
-        want = places.get(_said(ms[n]))
+        again, last = last, _said(ms[n])        # (a scene may show one line twice running: its boxes come once)
+        want = places.get(last) if last != again else None
         if not want:
             continue
         after = want.get("after", [])
@@ -141,7 +142,8 @@ def port(out_dir, add, hide, log=print):
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, KEYS), "w", encoding="utf-8") as fh:
             json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
-    unsaid = sorted(set(places) - seen)        # an NPC that says its line from its map entity, not a script
+    # an NPC that says its line from its map entity, not a script (a choice's options are no line: its question is there)
+    unsaid = sorted(k for k in set(places) - seen if k.split("_")[-2] != "c")
     log(f"dialogue boxes: {len(done)} added in {files} scripts, {len(hide & seen)} of the remaster's hidden" +
         (f"; {len(left - done)} not put between a question and its choices" if left - done else "") +
         (f"; no script says {', '.join(unsaid)}" if unsaid else ""))

@@ -193,7 +193,7 @@ def main(argv=None):
         return int(bool(bad))
     state = d.state(a.at)
     if a.then:
-        state = scout.after(d.make, state, a.then, shot=os.path.join(d.work, "stopped.png"))
+        state = scout.after(d.make, state, a.then, shot=os.path.join(d.work, "stopped.png"), keep=os.path.join(d.work, "then"))
         if state is None:
             return 1
     if a.do == "scout":

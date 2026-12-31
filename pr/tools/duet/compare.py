@@ -8,6 +8,8 @@ The duet's file may hold "accepted": [{"stop": "narshe.2" or "*", "what": regex,
 known and fine. It stays in the report, with its reason, and isn't counted."""
 import re
 
+TAKEN = {"got", "took", "found", "received", "obtained"}      # the word of a notice of something taken: each game has its own
+SHORT = 10                                                   # ... and it is no more than so many words
 FAR = 2             # cells the party may stand elsewhere: rooms were redrawn a little here and there
 
 
@@ -88,7 +90,8 @@ def happened(ids, stop, snes, pr):
                 f"{ids.names.get(after['map'], after['map'])} at {after['cell'][0]},{after['cell'][1]}")
         elif max(map(abs, off)) > FAR and not roams(snes, pr):
             add(f"the party stands {off[0]:+d},{off[1]:+d} cells off")
-    if "stepped, nothing answers" in pr["lines"] and (snes["log"] or any((snes.get("change") or {}).values())):
+    if "stepped, nothing answers" in pr["lines"] and \
+            (any(x[0] != "song" for x in snes["log"]) or any((snes.get("change") or {}).values())):
         add("the step sets nothing off on the port, and something on the SNES (another cell there? port=c<x>,<y>)")
     fought = [ids.battle(x[2]) for x in snes["log"] if x[0] == "battle"]
     fights = pr.get("fights") or []
@@ -107,7 +110,7 @@ def happened(ids, stop, snes, pr):
     for mine, other, who in ((said, heard + found, "the port never says"), (heard, said, "only the port says")):
         whole = " " + " ".join(w for line in other for w in line) + " "
         for line in mine:
-            if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < 0.9:
+            if line and " " + " ".join(line) + " " not in whole and overlap(line, other) < (0.5 if TAKEN & {*line} and len(line) <= SHORT else 0.9):
                 add(f"{who}: {' '.join(line)[:140]}", grave=mine is said or line not in chance)
     song = next((x[1] for x in reversed(snes["log"]) if x[0] == "song"), None)
     if song is not None and ids.song(song):

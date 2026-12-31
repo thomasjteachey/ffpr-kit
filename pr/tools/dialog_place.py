@@ -577,6 +577,20 @@ class Placement:
                         self.named[d, j] = speaker_name(bt[j]) or self.names.get(k, "")
                         add.append((*near, d, j))
                         shown[scene].add(flat(page))
+        # a choice whose question the remaster's scene may not have: the mod's, before the choice comes up (dialog_boxes.port
+        # puts it in only where a script shows the first option as its line, for want of a question)
+        for ks in self.option_groups().values():
+            d = self.dmap[ks[0]][0] if ks[0] in self.dmap else None
+            scene = M.scene(ks[0])
+            if d is None or not self.own_choice(ks, caps) or any(self.pre[k] == "" or k in keep for k in ks) or \
+                    any(self.dmap[k][0] == d and M.scene(k) == scene for k in self.dmap if k in self.pre and k not in self.option):
+                continue
+            for j, turn in enumerate(turns(caps[d])):
+                page = convert(turn)
+                if page and flat(page) and flat(page) not in shown[scene]:
+                    self.named[d, j] = speaker_name(turn)
+                    add.append((ks[0], "before", d, j))
+                    shown[scene].add(flat(page))
         hide = {k for g in whole for k in groups[g] if free(k) and k.split("_")[-2] == "a" and self.dmap[k][3] >= 0.6}
         hide |= {k for k in between if free(k) and k.split("_")[-2] == "a"}
         return [b for b in add if heard is None or b[2] in heard], hide
@@ -586,24 +600,35 @@ class Placement:
         import dialog_lint
         return dialog_lint.check(lines, self.pre, self.cha, self.dmap, self.speakers, reviewed, named=NAMED)
 
+    def option_groups(self):
+        """{PR option group: [its keys, in order]} (_c_NN after its question)."""
+        groups = collections.defaultdict(list)
+        for k in sorted(self.option):   # sorted: a set's order follows each process's string hashes (identical ports, same bytes)
+            groups[k.rsplit("_", 1)[0]].append(k)
+        return groups
+
+    def own_choice(self, ks, caps):
+        """The dialogue that is these options' own choice, by the line map, when the mod's has as many; else None."""
+        placed = {self.dmap[k][0] for k in ks if k in self.dmap}
+        d = placed.pop() if len(placed) == 1 else None
+        return d if d is not None and len(choices(caps.get(d, "")) or ()) == len(ks) else None
+
     def options(self, caps, st, extra_options=None):
-        """({PR key: [option]}, {key the PR lacks: ["", option]}): each PR option group (_c_NN after its question)
-        from the mod's choice in its question's dialogue, when they have as many options. extra_options {PR option
-        group: [key, ...]}: options the mod adds after the PR's own."""
+        """({PR key: [option]}, {key the PR lacks: ["", option]}): each PR option group from the mod's choice in its
+        question's dialogue (in its own, where the scene has no question), when they have as many options. extra_options
+        {PR option group: [key, ...]}: options the mod adds after the PR's own."""
         lines, extra = {}, {}
         stem_dlg = collections.defaultdict(set)
         for k, (d, a, b, score, how) in self.dmap.items():
             if k in self.pre and k not in self.option:
                 stem_dlg["_".join(k.split("_")[:3])].add(d)
-        groups = collections.defaultdict(list)
-        for k in sorted(self.option):   # sorted: a set's order follows each process's string hashes (identical ports, same bytes)
-            groups[k.rsplit("_", 1)[0]].append(k)
-        for g, ks in groups.items():
-            ks.sort()
+        for g, ks in self.option_groups().items():
+            own = self.own_choice(ks, caps)
             ks = ks + (extra_options or {}).get(g, [])
             if any(self.mode.get(k) is None for k in ks if k in self.mode):
                 continue   # an option that quotes the opera's lyrics: the PR's choice stays
-            for d in sorted(stem_dlg.get("_".join(ks[0].split("_")[:3]), ())):
+            asked = sorted(stem_dlg.get("_".join(ks[0].split("_")[:3]), ()))
+            for d in asked + [own] * (own is not None and own not in asked):
                 opts = choices(caps.get(d, ""))
                 if opts and len(opts) == len(ks):
                     for k, o in zip(ks, opts):

@@ -9,6 +9,7 @@
     ride | fly90,60 | land                  the airship
     switch                                  the next of the parties a scene split the characters into
     free                                    only wait until the party is the player's again
+    wait                                    do nothing until something begins by itself (a scene on a clock), and watch it
     e5 party=0,4,5,6                        the party a party menu is to make (groups divided by /)
     e2 loose                                enemies walk into the party on the way: the port fights the same ones
     e0 does=5                               the party does this in the stop's battles, no blows: a SNES command (5: Steal), or a
@@ -21,7 +22,7 @@ There is nothing to expect in it: what the SNES game does is what the port must 
 import hashlib
 import re
 
-TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$|switch$")
+TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$|wait$|switch$")
 OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|loose)$")
 
 
