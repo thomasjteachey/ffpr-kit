@@ -30,6 +30,9 @@ namespace PrKit.Events
         // the values of the command's operand byte after which the screen is black, or lit (a scene of the game's own that ends
         // with a fade): the next fade toggle goes by it
         public int[] LeavesDark = Array.Empty<int>(), LeavesLit = Array.Empty<int>();
+        // what the command does to the screen, in a game whose events say so each time: "in" lights it, "out" leaves it black,
+        // "keep": a room comes up on the screen as it was ("": nothing of the kind). A fight's `dark` argument: black after it
+        public string Light = "";
         public bool LostEnds;         // skip_if: the event ends here when its last battle was lost
         public override string ToString() => $"{Code:X2} {Name}";
     }
@@ -124,6 +127,7 @@ namespace PrKit.Events
         // whoever the event turns, shows or hides first does so there, and only then does it fade in (SnesEventCurtain). Without
         // it the remaster lights each room by itself, as it is without the event.
         public bool RoomsOpenBlack;
+        public HashSet<string> SetUp = new HashSet<string>();  // primitives that take no time and are only setting up ({"set_up": [...]})
 
         // Object queues the script doesn't wait for go on beside what comes next, as on the SNES ("queues_beside"). Off: each is
         // waited for, as in every release so far; a game's scenes want a look in the game before theirs is turned on.
@@ -193,7 +197,8 @@ namespace PrKit.Events
             if (e.TryGetProperty("map_set_keeps", out var mk)) d.MapSetKeeps = mk.EnumerateArray().Select(v => v.GetInt32()).ToArray();
             d.NpcSwitchesAtLoad = e.TryGetProperty("npc_switches_at_load", out var sw) && sw.ValueKind == JsonValueKind.True;
             d.EventKeepsSong = e.TryGetProperty("event_keeps_song", out var ks) && ks.ValueKind == JsonValueKind.True;
-            d.RoomsOpenBlack = e.TryGetProperty("rooms_open_black", out var rb) && rb.ValueKind == JsonValueKind.True;
+            d.RoomsOpenBlack = e.TryGetProperty("rooms_open_black", out var rb) && rb.ValueKind is JsonValueKind.True or JsonValueKind.Object;
+            if (rb.ValueKind == JsonValueKind.Object && rb.TryGetProperty("set_up", out var su)) d.SetUp = su.EnumerateArray().Select(x => x.GetString()).ToHashSet();
             d.EventState = e.TryGetProperty("event_state", out var es) && es.ValueKind == JsonValueKind.True;
             d.PartyStaysHidden = e.TryGetProperty("party_stays_hidden", out var ph) && ph.ValueKind == JsonValueKind.True;
             d.TriggerRearms = e.TryGetProperty("trigger_rearms", out var ta) && ta.ValueKind == JsonValueKind.True;
@@ -238,6 +243,7 @@ namespace PrKit.Events
                     NoAfter = Int(o, "no_after", -1),
                     NoFrom = Int(o, "no_from", 0),
                     LeavesDark = Ints(o, "leaves_dark"), LeavesLit = Ints(o, "leaves_lit"),
+                    Light = o.TryGetProperty("light", out var li) ? li.GetString() : "",
                     LostEnds = o.TryGetProperty("lost_ends", out var le) && le.ValueKind == JsonValueKind.True,
                 };
                 if (o.TryGetProperty("characters", out var who)) op.Characters = who.EnumerateArray().Select(x => x.EnumerateArray().Select(v => v.GetInt32()).ToArray()).ToArray();
