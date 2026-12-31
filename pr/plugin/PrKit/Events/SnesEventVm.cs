@@ -171,6 +171,9 @@ namespace PrKit.Events
             Trace.Add("start", $"{addr:X6} map {SnesMap}");
         }
 
+        // the event starts on a black screen (after Start)
+        public void OnBlack() => dark = true;
+
         public void Stop(string why)
         {
             if (!Running) return;
@@ -1036,7 +1039,8 @@ namespace PrKit.Events
                                                             Actions = new[] { new SnesEventAction { Name = "hide", Args = Array.Empty<int>() } } });
                     Cleared(Dialect.LoadClears);
                     // a warp that fades in by itself lights a black screen; one without it leaves the screen as it was
-                    if (dark && ins.Arg("fades") != 0) { Fade(true); dark = false; }
+                    // (behind a curtain the room is lit once the event has set it up)
+                    if (dark && ins.Arg("fades") != 0) { if (!Dialect.RoomsOpenBlack) Fade(true); dark = false; }
                     break;
             }
         }

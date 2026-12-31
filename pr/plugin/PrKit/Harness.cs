@@ -1828,7 +1828,7 @@ namespace PrKit
         }
 
         // the screen fade (FadeOut, FadeIn and Flash of a script end once the renderer's alpha is the picture's, or 0)
-        static string FadeInfo()
+        internal static string FadeInfo()
         {
             var f = Il2CppSystem.Fade.FadeManager.Instance;
             if (f == null) return "fade: none";

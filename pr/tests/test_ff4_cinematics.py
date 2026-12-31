@@ -169,6 +169,32 @@ class VanillaTest(unittest.TestCase):
         self.assertEqual([entity for track, entity, *_ in tracks if track == 0 and entity != FC.PARTY],
                          [161, 161, FC.CAMERA, 160])
 
+    def test_a_view_goes_back_to_where_it_began(self):
+        # Damcyan's raid ends with the camera on the party, whom the world's arrival point has at the first castle's door
+        commands = self.scripts()["sn_e_0015"]["Mnemonics"]
+        self.assertTrue(any(c["mnemonic"] == "MoveTo" and FC.PARTY in c["operands"]["iValues"] for c in commands))
+        bodies = [c["operands"]["iValues"] for c in commands if c["mnemonic"] == "SetPuppet"]
+        starts = {}
+        for who in (FC.PARTY, FC.CAMERA):
+            run = [next(iter([c for c in commands[v[2]:v[2] + 4] if c["mnemonic"] == "SetPos"]), None) for v in bodies if v[1] == who]
+            starts[who] = [c["operands"]["iValues"][:2] for c in run if c][-1:]
+        self.assertEqual(starts[FC.PARTY], starts[FC.CAMERA])
+        self.assertEqual(starts[FC.PARTY], [[125, 54]])
+
+    def test_a_scene_away_from_the_party_ends_black(self):
+        # past its end the view is the player's again, who waits at the map's arrival point
+        scripts, seen = self.scripts(), 0
+        for row in self.rows.values():
+            for r in (row, row.get("else") or {}):
+                last = (r.get("scenes") or [{}])[-1]
+                if last.get("map") is None or "lands" in last:
+                    continue
+                seen += 1
+                self.assertNotIn("lit", r)
+                fades = [c["mnemonic"] for c in scripts[last["script"]]["Mnemonics"] if c["mnemonic"] in ("FadeIn", "FadeOut")]
+                self.assertIn("FadeOut", fades, last["script"])
+        self.assertGreater(seen, 20)
+
     def test_every_figure_of_an_effect_has_its_block(self):
         """A row's @names are labels of its own blocks: a script with a loose one is never built, and all its scene is lost."""
         rows = [r for row in self.rows.values() for r in (row, row.get("else") or {}) if r.get("blocks")]

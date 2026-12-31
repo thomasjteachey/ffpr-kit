@@ -51,6 +51,7 @@ namespace PrKit.Events
             {
                 Host.Pump();
                 SnesActors.Update();
+                if (Busy) Host.CheckPicture(Vm);
                 if (Vm.Running) Vm.Tick();
                 else if (finishing && Host.Idle)
                 {
@@ -377,7 +378,7 @@ namespace PrKit.Events
                 var way = MapRouteSearcher.Search(field, new UnityEngine.Vector3(from.X - o.X, from.Y - o.Y, z), new UnityEngine.Vector3(to.X - o.X, to.Y - o.Y, z), true);
                 return way != null && way.Count is 1 or 2;
             }
-            catch (Exception e) when (e.Message.Contains("Mapping data index out of range"))
+            catch (Exception e) when (e.Message.Contains("Mapping data index out of range") || e.Message.Contains("Index was outside the bounds"))
             {
                 // An exit on the last row has no approach from beyond the map. Try its other neighbours.
                 return false;

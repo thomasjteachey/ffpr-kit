@@ -110,7 +110,6 @@ TWICE = {0x18: [[P("sc_e_0053_5")], [P("sc_e_0053_7")]]}        # one command, a
 DWARVES = {26: "sc_e_0048", 23: "sc_e_0049", 22: "sc_e_0050"}   # FD 36, in the party's place: the PR row it stands on
 MOON_UP = [P("sc_ship_0003_1"), P("sc_ship_0003_2")]            # FD 2F: the whale to the moon, and back
 MOON_DOWN = [P("sc_ship_0004_1"), P("sc_ship_0004_2")]
-FADES_OUT = {0x2C}                      # ends black, though the remaster's scene goes on with the picture on
 
 # a scene's commands that are the remaster's story, not the picture
 STORY = {"StopBGM", "PlayBGM", "PauseBGM", "ReplayBgm", "SyncBGM", "SetFlag", "ResetFlag", "AutoSave", "ChangeScript", "RemoveCondition",
@@ -136,6 +135,10 @@ FPS = 60.0988
 
 def op(mnemonic, i=(), s=(), r=(), label="", kind=1):
     return PS.op(mnemonic, i, s, [float(v) for v in r], label=label, kind=kind)
+
+
+def fade_out():
+    return op("FadeOut", (0, 0, 0, 255), r=(0.7,))
 
 
 def puppets(bodies, name="p", wait=True):
@@ -189,7 +192,7 @@ class Scenes:
         self.entries = vcache.cached("scene_entries_v2_" + E.GAME, _entries)
         self.rooms = {pid: name for name, pid in self.mp.ids.items()}
         self.events = [None] + [list(E.walk(self.rom.code, self.rom.events[e], self.rom.dl)) for e in range(1, len(self.rom.events))]
-        self.lit, self.first, self.known = {}, {}, {}         # {cut: it ends with the picture on}, {PR map: point}
+        self.first, self.known = {}, {}                       # {PR map: point}
         self.stats = collections.Counter()
 
     # --- the events' commands ---
@@ -281,9 +284,10 @@ class Scenes:
         ends = self.left_on(cmds, run)
         # the end: the tail, a loop stopped, a tremor stopped, the vehicles shown again
         end = [*copy.deepcopy(list(tail)), *ends]
-        if self.picture_off(part) and lit:
-            end.append(op("FadeOut", (0, 0, 0, 255), r=(0.7,)))
-            lit = False
+        # the room changes after it: it goes black by itself. Past a script's end the view is the player's again, who waits at the
+        # map's arrival point: for a frame or two the world was seen there
+        if lit:
+            end.append(fade_out())
         if empty:
             end.append(op("SwitchVehicleActive", (0,)))
         end = PS.append(doc, "sn_end", [*end, op("Exit")])
@@ -295,7 +299,10 @@ class Scenes:
         # the beginning: nobody of ours in the picture
         begin = [op("SwitchVehicleActive", (1,))] if empty else []
         begin += [op("SetEntities", s=[lay]) for lay in loads]
-        bodies = [(PARTY, [op("Hide")]), *((e, [op("Hide")]) for e in part.hide)]
+        # a camera that goes back to the party: they wait, unseen, where the scene's picture begins, as in the remaster's story (the
+        # map's arrival point is the first castle's door: the view ran across the world to it)
+        back = part.camera and any(PARTY in c["operands"]["iValues"] for c in cmds if c["mnemonic"] in ("MoveTo", "Lerp", "SetPos"))
+        bodies = [(PARTY, [op("Hide"), *([op("SetPos", (*part.camera, 2))] if back else [])]), *((e, [op("Hide")]) for e in part.hide)]
         if part.camera:
             bodies.append((CAMERA, [op("SetPos", (*part.camera, 2))]))
         main, blocks = puppets(bodies, "sn_p")
@@ -306,9 +313,6 @@ class Scenes:
         if part.after:
             first = next(i for i in main_part(doc) if cmds[i]["mnemonic"] != "Nop" or not cmds[i]["label"])
         PS.hook(doc, first, "sn_begin", inline(begin, blocks, cut_at if part.after else "@vanilla"))
-        if lit:
-            doc.setdefault("SystemFlag", {})["KeepPlayerPuppet"] = 1
-        self.lit[name] = lit
         self.mp.script(room, name, doc)
         self.stats["scenes"] += 1
         return out
@@ -329,10 +333,6 @@ class Scenes:
             if cmd["mnemonic"] == "ChangeView":
                 opens = cmd["operands"]["iValues"][0]
         return opens
-
-    @staticmethod
-    def picture_off(part):
-        return part.script in {p.script for k in FADES_OUT for p in PICTURES[k]}
 
     @staticmethod
     def absent(part, entity, there):
@@ -620,7 +620,7 @@ class Scenes:
                 sail, more = puppets(list(bodies.items()), "go")
                 name = f"{PREFIX}sail_{len(out) + 1}"
                 self.script(GROUND, name, [op("SwitchVehicleActive", (1,)), op("SetEntities", s=["ev_e_0023"]), *main, op("FadeIn", (0, 0, 0, 255), r=(0.7,)),
-                                           *sail, op("SwitchVehicleActive", (0,))], puppet=blocks + more, keep=1)
+                                           *sail, fade_out(), op("SwitchVehicleActive", (0,))], puppet=blocks + more)
                 out[pos] = name, [p for p, o2, _n2 in run[k + 1:end] if E.is_actor(o2) or o2 == 0xEB]
         return out
 
@@ -790,7 +790,7 @@ class Scenes:
         return (ON_MOON, SHIP, WRECK), sorted({*RIDES.values(), WHALE_MOON})
 
     def scene_row(self, cuts, ops=(), **more):
-        return {"ops": list(ops), "scenes": cuts, **({"lit": True} if self.lit.get(cuts[-1]["script"]) else {}), **more}
+        return {"ops": list(ops), "scenes": cuts, **more}
 
     def next_bit(self, e, k, bit):
         """How the event writes an event switch next: OPENS (set), CLOSES (clear), or None."""
@@ -875,7 +875,7 @@ class Scenes:
             name, _steps = self.sails[pos]
             pid = self.mp.ids[GROUND]
             at = self.warp(pos)
-            return {"ops": [], "lit": True, "scenes": [{"map": pid, "point": self.first[pid], "script": name}],
+            return {"ops": [], "scenes": [{"map": pid, "point": self.first[pid], "script": name}],
                     **({"bits": [[SHIP, 0]]} if at[1:3] == SHIP_AT else {})}
         run, at = self.events[e], self.warp(pos)
         row, ahead, down = {}, False, False

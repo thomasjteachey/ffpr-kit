@@ -241,6 +241,8 @@ def dialect(ext=None):
         "trigger_rearms": True, "talk_turns_back": True, "npc_switches_at_load": True, "party_stays_hidden": True,
         # the remaster's own events play in the field's Event state (no minimap, menu hint or talk bubble)
         "event_state": True,
+        # a room an event warps to is seen once the event has set it up, and stays black where the SNES's does
+        "rooms_open_black": True,
         # a map an event loads doesn't start its song
         "event_keeps_song": True,
         "actions": {"dirs": DIRS},
