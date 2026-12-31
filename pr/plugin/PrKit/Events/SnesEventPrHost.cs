@@ -56,9 +56,8 @@ namespace PrKit.Events
                 viewKept = true;
                 if (startedInPlayer && !eventState) FieldMaps.EndEventState();
             }
-            // (a script that is over but still held hasn't put the player on its figure's cell yet: the view waits for that)
-            if (viewKept && SnesEventRunner.Dialect?.ActorFrames > 0 && InterpreterCores.Held() != null) FollowFigure();
-            else ReturnView();
+            // (a script that is over but still held hasn't put the player on its figure's cell yet: the view stays till then)
+            if (viewKept && !(SnesEventRunner.Dialect?.ActorFrames > 0 && InterpreterCores.Held() != null)) ReturnView();
             if (script.Empty || integ == null || MapScripts.Busy || StillHeld()) return;
             if (StepsEnding()) return;
             try { BeforeScript?.Invoke(script); }
@@ -169,7 +168,11 @@ namespace PrKit.Events
         static void FollowFigure()
         {
             if (!(SnesEventRunner.Dialect?.ActorFrames > 0) || FieldMaps.Controller?.cameraFollowing is not { } view) return;
-            if (SnesActors.Figure() is { } figure && (view.TargetEntity == null || view.TargetEntity.Pointer != figure.Pointer)) view.TargetEntity = figure;
+            try
+            {
+                if (SnesActors.Figure() is { } figure && (view.TargetEntity == null || view.TargetEntity.Pointer != figure.Pointer)) view.TargetEntity = figure;
+            }
+            catch (Exception e) { Hooks.WarnOnce("snesev-view", e); }       // (the interpreter throws when its script has no party)
         }
 
         // Each frame of an event: what a player would see go wrong with the picture is a fault (the walker's and the story
