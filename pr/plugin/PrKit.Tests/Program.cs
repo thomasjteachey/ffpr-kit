@@ -131,6 +131,7 @@ static class Program
         Test("colors: a randomizer's palette rule", ColorChecks.Swaps);
         Test("colors: one change after another, a weapon's", ColorChecks.Chains);
         Test("numbers too long for their places: digits, texts, sizes", WideNumberChecks.Rules);
+        Test("one mod's rules for another's settings: given, held, gone again", OptionRuleChecks.Rules);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
     }
