@@ -21,6 +21,7 @@ ITEMS = 0x185000
 SCRIPTS_OWN = 900                       # from here on the remaster's chest flags are notes of its scripts, no chests
 STATS = ("vigor", "speed", "stamina", "magic")
 HEROES = 16                             # the rows of those who keep their gear while they are away (Banon and Leo the last two)
+PLAYABLE = 14                           # ... and those of them who never leave for good
 GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
 ROOMS, MAP_PROPS, MAP_SIZE, MAP_SONG = 415, 0x2D8F00, 33, 28
 SHOWS = 0x300                           # the first SNES bit that shows somebody in a room (the story's are below it)
@@ -111,13 +112,17 @@ class Ids:
         return out
 
     def stepped_on(self, room):
-        """[(cell, script)]: what a step sets off in a room of the remaster."""
-        out = []
-        with open(os.path.join(SM.pr_map_dirs()[room], "entity_default.json"), encoding="utf-8") as f:
-            for o in (o for lay in json.load(f).get("layers", []) for o in lay.get("objects") or []):
-                p = {q["name"]: q["value"] for q in o.get("properties", [])}
-                if p.get("object_type") == STEPPED_ON and p.get("script_id"):
-                    out.append(((int(o["x"] // 16), int(o["y"] // 16) - ("gid" in o)), p["script_id"]))
+        """[(cell, script)]: what a step sets off in a room of the remaster, at some time of the story (ev_*: the objects of one)."""
+        out, folder = [], SM.pr_map_dirs()[room]
+        for name in sorted(os.listdir(folder)):
+            if not name.startswith(("entity_default", "ev_")) or not name.endswith(".json"):
+                continue
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                for o in (o for lay in json.load(f).get("layers", []) for o in lay.get("objects") or []):
+                    p = {q["name"]: q["value"] for q in o.get("properties", [])}
+                    one = ((int(o["x"] // 16), int(o["y"] // 16) - ("gid" in o)), p.get("script_id"))
+                    if p.get("object_type") == STEPPED_ON and one[1] and one not in out:
+                        out.append(one)
         return out
 
     def step(self, m, x, y, room=None):
@@ -222,7 +227,12 @@ class Ids:
         # (the guests' rows keep their gear when they leave the party, and the game has taken it by then)
         here = {i: c for i, c in state["characters"].items() if int(i) <= HEROES or int(i) in map(int, state["party"])}
         worn = collections.Counter(g for c in here.values() for _, g in c["gear"])
-        # (who left for good took it along: his gear is still on his row, and in no bag)
+        # (who left for good took it along: his gear is still on his row, and in no bag. A guest whose gear the bag can't hold
+        # whole is such a one)
+        bag = dict(map(tuple, state["items"]))
+        for i in [i for i in here if int(i) > PLAYABLE and int(i) not in map(int, state["party"])]:
+            if any(bag.get(g, 0) < worn[g] for _, g in here[i]["gear"] if g in self.gear):
+                worn -= collections.Counter(g for _, g in here[i]["gear"])
         out.update({f"item {i}": max(n - worn[i], 0) for i, n in state["items"] if i in self.gear})
         on = set(state["flags"])
         for flag in self.flags:

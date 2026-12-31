@@ -242,7 +242,11 @@ def play(doc, work, workshop, machine, zip_path):
             f.write("the duet's own saves of the port, one a leg\n")
     with open(os.path.join(saves, "writesaves"), "w") as f:         # (for a mod whose own request starts its runs: TestRun.cs)
         f.write("1")
-    logs = story.play(doc, work, os.path.join(workshop, "pr"), machine, saves, {"TEST_BATCH_NO_REUSE": "1"}, zip_path=zip_path)
+    try:
+        logs = story.play(doc, work, os.path.join(workshop, "pr"), machine, saves, {"TEST_BATCH_NO_REUSE": "1"}, zip_path=zip_path)
+    except story.SavesLost as e:
+        print(f"duet: {e}: what was played is compared all the same; the legs after it can't begin from here")
+        logs = e.logs
     keep = os.path.join(work, "port")
     os.makedirs(keep, exist_ok=True)
     out = []
