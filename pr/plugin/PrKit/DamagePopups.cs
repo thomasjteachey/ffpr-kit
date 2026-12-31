@@ -92,7 +92,7 @@ namespace PrKit
 
         static HookReport Install(Harmony h)
         {
-            var basic = SourceMethod();
+            var basic = Popup(typeof(BattleBasicFunction), SourceArgs);
             var group = new HookGroup(h, typeof(DamagePopups), HookName);
             if (basic != null && Hooks.ShortNativeCode(basic) is string reason)
             {
@@ -101,27 +101,29 @@ namespace PrKit
             }
             return group
                 .Add(basic, prefix: nameof(Begin), finalizer: nameof(End), optional: true)
-                .Add(typeof(BattleUtility), "CreateDamageView", postfix: nameof(Created), args: ViewArgs)
+                .Add(Popup(typeof(BattleUtility), ViewArgs), postfix: nameof(Created))
                 .Apply();
         }
 
-        // The function's popup call starts (unit, value, hit type, recovery) in every game. Some remasters add
-        // parameters after those (FF V: a MissType), which the hook leaves alone.
-        static System.Reflection.MethodInfo SourceMethod()
+        // CreateDamageView starts with these parameters in every game: (unit, value, hit type, recovery) in the battle
+        // function, (unit, value, recovery, miss) in the view's factory. Some remasters add parameters after those
+        // (FF V: a MissType; FF II: whether the sound plays, in both), which the hooks leave alone.
+        static System.Reflection.MethodInfo Popup(Type type, Type[] args)
         {
-            var exact = AccessTools.Method(typeof(BattleBasicFunction), "CreateDamageView", SourceArgs);
-            if (exact != null) return exact;
-            foreach (var method in AccessTools.GetDeclaredMethods(typeof(BattleBasicFunction)))
+            System.Reflection.MethodInfo longer = null;
+            foreach (var method in AccessTools.GetDeclaredMethods(type))
             {
                 if (method.Name != "CreateDamageView") continue;
                 var parameters = method.GetParameters();
-                if (parameters.Length < SourceArgs.Length) continue;
+                if (parameters.Length < args.Length) continue;
                 bool match = true;
-                for (int i = 0; i < SourceArgs.Length && match; i++)
-                    match = parameters[i].ParameterType == SourceArgs[i];
-                if (match) return method;
+                for (int i = 0; i < args.Length && match; i++)
+                    match = parameters[i].ParameterType == args[i];
+                if (!match) continue;
+                if (parameters.Length == args.Length) return method;
+                longer ??= method;
             }
-            return null;
+            return longer;
         }
 
         static DamagePopupKind Classify(HitType hit, BattleBasicFunction function, bool recovery)
