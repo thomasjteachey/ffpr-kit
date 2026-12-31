@@ -181,6 +181,20 @@ class VanillaTest(unittest.TestCase):
         self.assertEqual(starts[FC.PARTY], starts[FC.CAMERA])
         self.assertEqual(starts[FC.PARTY], [[125, 54]])
 
+    def test_a_scene_away_from_the_party_ends_black(self):
+        # past its end the view is the player's again, who waits at the map's arrival point
+        scripts, seen = self.scripts(), 0
+        for row in self.rows.values():
+            for r in (row, row.get("else") or {}):
+                last = (r.get("scenes") or [{}])[-1]
+                if last.get("map") is None or "lands" in last:
+                    continue
+                seen += 1
+                self.assertNotIn("lit", r)
+                fades = [c["mnemonic"] for c in scripts[last["script"]]["Mnemonics"] if c["mnemonic"] in ("FadeIn", "FadeOut")]
+                self.assertIn("FadeOut", fades, last["script"])
+        self.assertGreater(seen, 20)
+
     def test_every_figure_of_an_effect_has_its_block(self):
         """A row's @names are labels of its own blocks: a script with a loose one is never built, and all its scene is lost."""
         rows = [r for row in self.rows.values() for r in (row, row.get("else") or {}) if r.get("blocks")]
