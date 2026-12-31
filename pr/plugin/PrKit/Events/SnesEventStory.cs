@@ -575,6 +575,9 @@ namespace PrKit.Events
         {
             bool mine = SnesEventRouter.Routed > routed;
             if (!mine && busy == null && Riding == ridingThen) return false;
+            // (a person without a script of their own: the game shows the one line their entity names, past every script)
+            if (!mine && Harness.FieldState() is SubSceneManagerMainGame.State.Message
+                && Find(Field)?.Property?.TryCast<PropertyTalk>()?.MessageKey is { Length: > 0 } said) Kit.Info("[person message] " + said);
             lines.Add(mine ? "routed " + SnesEventRouter.LastRoute.Replace(';', ',') : Riding != ridingThen ? $"vehicle {ridingThen} to {Riding}" : "the game's own");
             Go(Phase.Run);
             return true;
@@ -589,7 +592,13 @@ namespace PrKit.Events
             ridingThen = Riding;
             routed = SnesEventRouter.Routed;
             if (target == "free") { Finish(); return; }
-            if (target == "wait") { Go(Phase.Switch); return; }
+            if (target == "wait")
+            {
+                // (this game's scene had begun, or ended, before: the party is where it leads already)
+                if (rooms.ContainsKey(MapScripts.MapId)) { lines.Add("it was over before"); Finish(); }
+                else Go(Phase.Switch);
+                return;
+            }
             if (target == "veldt")
             {
                 if (VeldtStep == null) { Fail("no Veldt in this game"); return; }

@@ -76,7 +76,13 @@ Look here before "fixing" one of these.
 ## Mistakes in the testing itself
 
 - **A boss never falls** in the SNES half: it heals more than the party's hits take. The tool now wears it down further with time.
+  The port's half does the same (`fights wear on`): the ghost train took four minutes to chip down before.
 - **"Another song plays"** where both are silent: SNES song 0 is silence, not a song.
+- **What ordinary people say was never compared**: a person without a script shows the line their entity names, which no script
+  hook sees. The story player logs it as `[person message]`.
+- **A flag "differs" that both games used rightly**: the SNES uses bits 170 to 19F for one scene after another, where the
+  remaster has a flag for each. `ff6_ids.reused` leaves them out; a table that ties such a bit to one flag is right in one place only.
+- **Nothing begins** at a `wait`: the remaster ended the scene with the talk before it. The stop counts as done where it leads.
 - **A timed question** (the opera's) goes on without a press: its answer still counts as given.
 - **"No way" in a corridor**: somebody stands in it. `loose` on the stop talks past them.
 - **A run's saves are gone**: a reinstall after the last case wiped them. The runner no longer reinstalls with nothing left to run.

@@ -14,7 +14,8 @@ namespace PrKit
 {
     // The harness's `fights`: a test run's battles fought to their own end and written down, so a runner (tools/audit/
     // fights.py) can say what a player would have seen: which monsters came, whether each was drawn and where, which
-    // forms and scripts followed, how it ended and what it gave. It never ends a battle, and never touches a monster.
+    // forms and scripts followed, how it ended and what it gave. It never ends a battle, and never touches a monster
+    // unless it is asked to (wear).
     //   fights on [auto]     every battle from now on is written down; auto: the party fights by auto battle, asked for
     //                        again whenever a form or a script turned it off, with an attack on every monster at once
     //                        whenever its blows have hurt nobody for a while (a game that has one: Ff5/HarnessFights.cs)
@@ -25,6 +26,9 @@ namespace PrKit
     //                        theft a scene asks about. After a dozen the party fights as always
     //   fights feed <monster>:<item content> ...   (auto) when that monster stands there alive, it gets the item from the
     //                        party, and no blows (Gau's stand-in on the Veldt). Till the next case
+    //   fights wear on|off   a monster loses a sixteenth of its HP every half second once the battle has gone on for a while,
+    //                        down to a twentieth, and lower the longer it lasts: a boss falls to a party of any level, by
+    //                        the party's own blow, and its script still sees every HP it asks about
     //   fights off           no more
     //   fights               the battle under way as JSON, else the last one ("none" before any)
     //   fights clear         the count starts again
@@ -63,7 +67,7 @@ namespace PrKit
         {
             public int N, Party, Acts, ActsThen, Raises, Down, All, Hp = -1;
             public string End = "None", Phase = "", Case = "";
-            public float Began, Game, StillNow, Still, Said, HurtAt, SkillAt;
+            public float Began, Game, StillNow, Still, Said, HurtAt, SkillAt, WornAt;
             public bool Over, Held, NoBlows;
             public int StandsAt = -1, Skilled;
             public readonly List<string> Phases = new List<string>(), Scripts = new List<string>();
@@ -86,7 +90,8 @@ namespace PrKit
         const float Alone = 20f;            // ... and when nobody has: each attack takes the front of the queue, and a monster that is down
                                             // falls (or takes its next form) in a turn of its own
         const int Misses = 3;               // so many of those attacks, or monsters raised, and the rest of the battle is fought without blows
-        static bool on, auto, flee, registered;
+        const float WearFrom = 8f, WearEvery = 0.5f, WearLower = 40f, WearStep = 10f;       // game seconds
+        static bool on, auto, flee, wear, registered;
         static int count;
         static string caseName = "";
         static Fight now, last;
@@ -120,7 +125,7 @@ namespace PrKit
             {
                 case "": return "fights: " + (now != null ? Text(now) : last != null ? Text(last) : on ? "none" : "off");
                 case "on": on = true; auto = a.Length > 1 && a[1] == "auto"; return "fights: on" + (auto ? ", auto battle" : "");
-                case "off": on = auto = flee = false; now = null; return "fights: off";
+                case "off": on = auto = flee = wear = false; now = null; return "fights: off";
                 case "clear": count = 0; last = null; return "fights: clear";
                 case "case":
                     caseName = a.Length > 1 ? a[1] : "";
@@ -137,6 +142,9 @@ namespace PrKit
                 case "flee":
                     flee = a.Length < 2 || a[1] != "off";
                     return "fights: " + (flee ? "the party runs" : "the party fights");
+                case "wear":
+                    wear = a.Length < 2 || a[1] != "off";
+                    return "fights: monsters " + (wear ? "wear down" : "keep their HP");
                 case "feed":
                     feeds.Clear();
                     foreach (var x in a.Skip(1).Select(x => x.Split(':')).Where(x => x.Length == 2)) feeds[int.Parse(x[0])] = x[1];
@@ -166,7 +174,7 @@ namespace PrKit
                     Events.SnesEventPackage.Pack.Second = a[1] == "draw" ? (bool?)null : a[1] == "on";
                     return "fights: second formations " + a[1];
 #endif
-                default: return "error: fights [on [auto] | off | clear | case NAME | flee on|off | skill [first] C:A .. | next P[,P] .. | second on|off|draw | random on|off | step | menu [load|title]]";
+                default: return "error: fights [on [auto] | off | clear | case NAME | flee on|off | wear on|off | skill [first] C:A .. | next P[,P] .. | second on|off|draw | random on|off | step | menu [load|title]]";
             }
         }
 
@@ -236,6 +244,17 @@ namespace PrKit
         }
 
         // each frame (Harness.Update)
+        static void WearDown(Fight f, IEnumerable<BattleEnemyData> units)
+        {
+            foreach (var p in units.Select(u => u?.BattleUnitDataInfo?.Parameter))
+            {
+                if (p == null) continue;
+                int hp = p.CurrentHP, most = p.ConfirmedMaxHp(), mark = most / 20 >> Math.Min(16, (int)(Math.Max(0f, f.Game - WearLower) / WearStep));
+                int worn = Math.Max(hp - Math.Max(1, most / 16), mark + 1);
+                if (hp > worn) p.CurrentHP = worn;
+            }
+        }
+
         internal static void Update()
         {
             if (!on) return;
@@ -275,6 +294,7 @@ namespace PrKit
 
             var units = battle.GetEnemyUnits() ?? new BattleEnemyData[0];
             if (auto && !flee) HitAllWhenNobodyIsHurt(f, battle, units);
+            if (wear && f.Game >= WearFrom && f.Game - f.WornAt >= WearEvery) { f.WornAt = f.Game; WearDown(f, units); }
             string who = string.Join(" ", units.Where(u => u != null).Select(u => $"{u.UniqueId}:{u.MonsterMaster?.Id}"));
             if (who != f.Who) { f.Who = who; f.ChangedAt = f.Game; }
             var seen = units.Where(u => u != null).Select(u => (Unit: u, Look: Drawn(battle, u))).ToList();

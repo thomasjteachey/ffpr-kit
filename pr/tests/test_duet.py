@@ -161,6 +161,14 @@ class Compare(unittest.TestCase):
         used = {("ScenarioFlag1", 15): {"test": [1], "reset": []}, ("ScenarioFlag3", 45): {"test": [], "reset": []},
                 ("ScenarioFlag1", 16): {"test": [1], "reset": [1]}}
         self.assertEqual(ff6_ids.story_flags(maps, used), ({"1:15": [4], "1:16": [0x30]}, {"1:15"}))
+        self.assertEqual(ff6_ids.story_flags(maps, used, {0x30}), ({"1:15": [4]}, {"1:15"}))      # (another scene's flag elsewhere)
+
+    def test_a_wait_ends_where_the_scene_leads(self):
+        class Here:
+            everywhere = staticmethod(lambda step, m, x, y: {40: (x, y + 1)})
+        stop = Route("leg a A\nwait").legs[0].stops[0]
+        self.assertEqual(port.elsewhere(stop, {"from": [7, 1, 1], "at": [0, 5, 6], "log": []}, Here(), "wait"), ["in=40:5,7"])
+        self.assertEqual(port.elsewhere(stop, {"from": [7, 1, 1], "at": [7, 5, 6], "log": []}, Here(), "wait"), [])
 
     def test_a_party_that_got_lost_is_told_once(self):
         s = {"map": 1, "cell": [1, 1]}

@@ -27,6 +27,7 @@ HEROES = 16                             # the rows of those who keep their gear 
 PLAYABLE = 14                           # ... and those of them who never leave for good
 GUESTS = {0x20: 31, 0x21: 32}           # who the remaster's list has in another place than the ROM's (one further on: the rest)
 ROOMS, MAP_PROPS, MAP_SIZE, MAP_SONG = 415, 0x2D8F00, 33, 28
+REUSED = range(0x170, 0x1A0)            # bits one scene after another uses for its own switches; the remaster has flags for each
 SHOWS = 0x300                           # the first SNES bit that shows somebody in a room (the story's are below it)
 SURE = 3                                # votes a song needs more than, to be known
 STEPPED_ON = 2                          # the remaster's kind of object a step onto its cell sets off
@@ -47,7 +48,7 @@ class Ids:
         M.SPELL_OVERRIDES.update({int(k): v for k, v in (doc.get("spells") or {}).items()})
         with open(P.data_file("snes_event_maps.json"), encoding="utf-8") as f:
             maps = json.load(f)
-        self.flags, self.kept = story_flags(maps["flags"], pr_flags.catalog())
+        self.flags, self.kept = story_flags(maps["flags"], pr_flags.catalog(), reused(rom_path))
         # (a bit the ROM's events ask for and none ever sets says nothing: the remaster's flag for it may well be used)
         put = ever_set(rom_path)
         self.flags = {k: bits for k, bits in self.flags.items() if put & set(bits)}
@@ -344,18 +345,30 @@ class Ids:
         return f"{said} (SNES bit {' or '.join(f'{b:X}' for b in bits)})" if bits else said
 
 
-def story_flags(maps, used):
+def story_flags(maps, used, reused=()):
     """({the remaster's flag: the SNES bits it stands for}, the flags the remaster never clears). maps: snes_event_maps.json's
     "flags"; used: pr_flags.catalog(). Only flags a script of the remaster asks for: one that nothing reads can't be wrong.
     Bits from SHOWS on say who stands in a room, which the remaster has no flags for. Several bits can share a flag, which is
-    on when one of them is; where events that set just that one name some of them, the bits found by votes are left out."""
+    on when one of them is; where events that set just that one name some of them, the bits found by votes are left out.
+    reused: bits that stand for one flag here and for another there, so for none."""
     found = collections.defaultdict(list)
     for k, v in maps.items():
-        if v[0].startswith("ScenarioFlag") and int(k, 16) < SHOWS and used.get((v[0], v[1]), {}).get("test"):
+        if v[0].startswith("ScenarioFlag") and int(k, 16) < SHOWS and int(k, 16) not in reused and used.get((v[0], v[1]), {}).get("test"):
             found[v[0], v[1]].append((int(k, 16), v[5].endswith("single")))
     name = lambda at: f"{re.sub(r'[^0-9]', '', at[0])}:{at[1]}"
     return ({name(at): [b for b, sure in bits if sure] or [b for b, _ in bits] for at, bits in found.items()},
             {name(at) for at in found if not used[at]["reset"]})
+
+
+def reused(rom_path, apart=0x400):
+    """The scratch bits (REUSED) that events far from each other set: each scene's own, cleared when it is over."""
+    rom = event_diff.rom_for(rom_path)
+    event_layout.grow_code_ranges(rom)
+    at = collections.defaultdict(set)
+    for i in E.Program(rom).walk_all().code.values():
+        if i.name == "bit_set" and "bit" in i.args and i.args["bit"][0] in REUSED:
+            at[i.args["bit"][0]].add(i.off)
+    return {b for b, offs in at.items() if any(y - x > apart for x, y in zip(sorted(offs), sorted(offs)[1:]))}
 
 
 def ever_set(rom_path):

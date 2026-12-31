@@ -227,6 +227,8 @@ class Ff6(Player):
         self.told = False
         return ("a",) if tick < 2 else ()
 
+    POISON = 0x04
+
     def fight(self, tick):
         """Nothing hurts the party or keeps it from acting; the monsters wear down (so that what they do at an HP mark
         happens) and the party's hits end them."""
@@ -251,6 +253,10 @@ class Ff6(Player):
                 new = max(hp - max(1, most // 16), mark + 1)
                 if hp > new:
                     s.wr(0x3BF4 + 2 * k, new & 255), s.wr(0x3BF5 + 2 * k, new >> 8)
+        if self.fighting > 1800 and self.fighting % 30 == 0:        # (foes that revive each other faster than one fighter fells them)
+            worn = [k for k in range(4, 10) if 0 < s.rd16(0x3BF4 + 2 * k) <= s.rd16(0x3C1C + 2 * k) // 16]
+            for k in worn if len(worn) > 1 else ():
+                s.wr(0x3EE4 + 2 * k, s.rd(0x3EE4 + 2 * k) | self.POISON)
         if self.does:
             self.use(*self.does)
         if self.fighting > 200:

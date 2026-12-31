@@ -14,8 +14,8 @@ from audit import story
 from .route import buys
 
 PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
-MESSAGE = re.compile(r"\[script message\] (\S+)")
-OWN = ["scriptmessages on", "snesev play names on", "kitmenu off"]    # (nobody closes a menu a scene opens)
+MESSAGE = re.compile(r"\[(?:script|person) message\] (\S+)")
+OWN = ["scriptmessages on", "snesev play names on", "kitmenu off", "fights wear on"]    # (nobody closes a menu a scene opens)
 ANSWER = {"ff6": "answer"}                    # the harness's word for the choices to come; the others' events run on the kit's VM
 OPENING = ["snesev play opening.0 free secs=400", r"until play (done|failed) opening\.0\b 420 check snesev play status every 1",
            r"until play done opening\.0\b 2 check snesev play status every 1"]
@@ -57,6 +57,9 @@ def target(stop, rec, ids):
 
 def elsewhere(stop, rec, ids, where):
     """["in=<map>:<x>,<y>"]: the target's cell in the remaster's other rooms for the SNES one, where it isn't the same."""
+    if where == "wait":                                         # (a scene that leads elsewhere: where it is over)
+        leads = ids.everywhere(False, *rec["at"]) if rec["at"][0] != rec["from"][0] else {}
+        return [f"in={m}:{x},{y}" for m, (x, y) in sorted(leads.items())]
     kind = where[0]
     if stop.option("port") or kind not in "can" or "," not in where:
         return []
