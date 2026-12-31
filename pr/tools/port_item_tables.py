@@ -17,7 +17,7 @@ PASSIVE = "Serial.FF6.Management.PassiveContentProvider"
 # (name, class, member, kind, key, accessories only, the effect in the original SNES game's item data). An effect is
 # ("bit", byte, bit) of the 30-byte record or ("special", n, ...): byte 27's high nibble, weapons only; ("any", ...) of
 # several (item_tables.select). Two effects of item_tables.py are not here, better Steal and better Sketch: the mod that
-# uses this list (T-Edition) has its own rules for them.
+# uses this list has its own rules for them.
 TABLES = (
     ("encounters_down", FLAGS, "EncountDownItemId", "id", None, False, ("bit", 5, 0)),
     ("no_encounters", FLAGS, "NonEncountItemId", "id", None, False, ("bit", 5, 1)),
@@ -34,7 +34,7 @@ TABLES = (
     ("two_weapons", CORRECTION, "PhysicalCorrectionAccessoryIds", "dict", 1, True, ("bit", 12, 4)),
     # whether a fighter strikes at all with the second weapon, or four times: the game asks for the Genji Glove and the
     # Offering themselves in a relic slot, while its equipment menu goes by what the gear can do. A mod's weapon with the
-    # effect could be held in both hands and struck once (T-Edition's Kunai).
+    # effect could be held in both hands and struck once.
     ("two_weapons", UTIL, "IsSecondlyAttack", "id", None, False, ("bit", 12, 4)),
     ("four_hits", UTIL, "IsDisorderlyShootAttack", "id", None, False, ("bit", 12, 0)),
     ("four_hits", EQUIP, "ProofOfEveryoneBiographyContentId", "id", None, False, ("bit", 12, 0)),
