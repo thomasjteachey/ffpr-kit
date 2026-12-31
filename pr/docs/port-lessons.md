@@ -45,7 +45,10 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 
 | Example | Why | Fix |
 |---|---|---|
-| About 150 story and battle lines | The line map had no pair for them | Data: `dialog_map_corrections.json`, "place" |
+| About 240 story and battle lines | The line map had no pair for them, or a twin's | Data: `dialog_map_corrections.json`, "place". The dialogue check now lists the rest as "unsaid" |
+| A joke in place of a line with none of its words | The line counted as another scene's | Built in: what the mod's event says at vanilla's own spot belongs there |
+| "No" does yes | The mod asks No/Yes where vanilla asks Yes/No, and the scene's branches are vanilla's | Built in: the same answers go back to vanilla's order |
+| Half a hint, or "Press ± to switch" | The remaster keeps a touch and a gamepad version of a hint, and they shared the text; the SNES font's button icons have no letter | Data: "touch" pairs. The dialogue check lists hints without a button as "icon"; the words are each mod's |
 | "Got 'em! Over here!" | Taken for an item notice, because it starts with "Got" | Built in: a notice also names a thing |
 | A dying man's last words | A pause before a new row was taken for sung text | Built in: only timed rows are |
 | A soldier's shout in a scene the mod moved to another map | The number counted as "given to another scene" | Built in for the mod that had it: only when the words changed too |
@@ -57,7 +60,8 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 
 | The player sees | Why | Fix | Found by |
 |---|---|---|---|
-| Nothing yet: the mod's changes to a room never arrive | The SNES reuses one room for several places (train cars, an opera house's foyer and dressing room); the remaster has one each, and `snes_maps.py` leaves out look-alikes and rooms whose door sits a cell off | Data: pair them by walking both games' doors in step, and take a pair where the party can walk on the same cells | the duet ("the party ends in another room") |
+| Nothing yet: the mod's changes to a room never arrive | The SNES reuses one room for several places (train cars, an opera house's foyer and dressing room); the remaster has one each, and `snes_maps.py` leaves out look-alikes and rooms whose door sits a cell off | Data: pair them by walking both games' doors in step, and take a pair where the party can walk on the same cells | `snes_maps.py unpaired`, `test_snes_maps.py`, the duet ("the party ends in another room") |
+| A treasure of the mod can't be had | The mod added or moved a chest to where the remaster has none | Each mod: the porter's log names them ("treasures of the mod the remaster has no chest for") | the porter's log |
 
 ## Not faults: where the remaster differs on purpose
 
@@ -65,20 +69,27 @@ Look here before "fixing" one of these.
 
 - A scene may start a cell earlier or later, or with the action key where the SNES waits for a step.
 - Two hidden treasures side by side may be one pick-up, in the room before (`port_chests.MERGED`).
+- A hidden treasure of the SNES sparkles in the remaster, and lies a cell lower where the wall was redrawn (`port=` in a route).
 - A fight can be a scene without a battle, and a place can be silent that has music on the SNES.
 - Who joins by chance, and which of several fights is drawn, differs from run to run in both games.
 
 ## Mistakes in the testing itself
 
 - **A boss never falls** in the SNES half: it heals more than the party's hits take. The tool now wears it down further with time.
+- **"Another song plays"** where both are silent: SNES song 0 is silence, not a song.
+- **A timed question** (the opera's) goes on without a press: its answer still counts as given.
 - **"No way" in a corridor**: somebody stands in it. `loose` on the stop talks past them.
 - **A run's saves are gone**: a reinstall after the last case wiped them. The runner no longer reinstalls with nothing left to run.
+- **A tool reports faults that are long fixed**: it read an older copy of the kit's tables. A tool outside the porter sets
+  `prdata.KIT_FIRST = True` before it loads the others.
+- **Matching lines by their English** finds little, since both games were translated anew. The Japanese of both is nearly the
+  same: compare that (`build/dialog/jp_turns.json` against the remaster's Japanese lines).
 - **The same fault on ten later stops**: money, items and levels carry on. Fix the first stop and compare again before reading on.
 
 ## Still found only by playing
 
 Each of these should become a check:
 
-- A changed dialogue whose number no line of the remaster says.
-- A room of the remaster that a paired room's door leads to and no SNES room is paired with.
-- A treasure of the mod's with no treasure on the remaster's side: the porter counts them, but doesn't say which.
+- A scene of the mod's that the remaster runs in another order.
+- A room copy that is paired already, but with another SNES room as well as the one it is missing for (the train's compartments).
+- A place where the mod walks, waits or plays music otherwise than the remaster's scene.

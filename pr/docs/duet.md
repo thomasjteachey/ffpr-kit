@@ -36,16 +36,26 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
 
     e2 loose                                enemies walk into the party on the way: the port fights the same ones first
     e0 does=5                               the party does this in the stop's battles, no blows (a SNES command; 5: Steal)
+    c46,9 loose                             somebody stands in the only way there: talk past them
     switch                                  the next of the parties a scene split the characters into
+    p6                                      talk to a character of the story who stands there (FF VI: 6 is Celes)
+    e8 party=1,4,5,6/0,2,11 answer 0        who goes in which party of a party menu, then the choice
+    e0 buy=254x3                            a shop: three of SNES item 254; all its goods and prices are compared
+    wait                                    do nothing until a scene on a clock begins
+    veldt                                   fight on the Veldt until Gau turns up (FF VI), and give him dried meat
+    a21,7 skip=port one chest there         a stop only the SNES has, and why
 
-The rest (the airship, the parties for a party menu, a cell that is elsewhere on the port, a stop only one of them has) is in
-`tools/duet/route.py`. A door is found on the port by where it leads (an event that is a door too, and a room's whole edge), and
+The rest is in `tools/duet/route.py`. `answer` comes last on its line. A door is found on the port by where it leads (an event that is a door too, and a room's whole edge), and
 a cell is told for each of the rooms the remaster has for the SNES one, so a redrawn room rarely needs a cell of its own.
 Where one does, the report says the step sets nothing off on the port: `c11,32 port=c11,31` gives the port's cell.
 The party on the SNES side can't be killed, and enemies die to a player's ordinary commands: a story battle is there for
 what it does to the story. A boss that stands at 0 HP until a certain skill hits it gets that skill, as its own script names it,
 on both games (`fights skill`). A battle the port's party loses fails the stop.
 How battles are fought is the mechanics pass.
+
+When a tape stops on the SNES side, `tape/<leg>/stopped.png` shows where. `scout --at LEG --then LINE LINE ...` tries route lines
+from a leg's end without writing them down; the states on the way are kept in `then/`, so the next try with the same first lines
+starts where the last one got to.
 
 ## What may differ
 
@@ -83,7 +93,9 @@ What attacks deal is the ROM judge's (`docs/rom-judge.md`): offline, for every a
 holds of one.
 
 `dialog`: where the player's zip holds the mod's lines. `items`: a function that sets the mod's own item numbers, from a module in
-`tools`. `run`: what its test batches need beside the usual. The last four can be left out.
+`tools`. `run`: what its test batches need beside the usual. The last four can be left out. `"work"`: another name for the output folder, when two files share a mod.
+
+What a run finds goes into [port-lessons.md](port-lessons.md) once it is fixed.
 
 A randomizer has a ROM for every seed. Its duet file belongs to one seed: the ROM, and the player's zip made from it.
 

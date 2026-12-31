@@ -59,6 +59,7 @@ class Ids:
                 if own.get(mt.pr):
                     rooms[self.rom[MAP_PROPS + MAP_SIZE * m + MAP_SONG]][own[mt.pr]] += 1
         self.songs.update({song: c.most_common(1)[0][0] for song, c in rooms.items() if c.most_common(1)[0][1] > SURE})
+        self.songs.pop(0, None)                # (0 is silence)
         self.names = {int(r["id"]): r["map_name"] for r in P.Table("map")}
         self.captions = snes_dialog.captions(self.rom)
         self.lines = {}

@@ -193,6 +193,8 @@ class Ff6(Player):
     GAME_OVER = 0xCCE566                        # the event that runs when a battle is lost
 
     # --- a busy game ------------------------------------------------------------------------------------------------
+    asking, told = None, False                  # the choice on the screen: (options, cursor); answered
+
     def tend(self):
         s, mode, tick = self.snes, self.mode(), self.snes.frame % 8
         if mode == BATTLE:
@@ -202,15 +204,24 @@ class Ff6(Player):
         if mode == FIELD and self.event() - self.GAME_OVER in range(8):
             raise Failed("the party lost: Game Over")
         most = s.rd(0x056F)
-        if mode == FIELD and most and s.rd(0xD3):               # a choice: the cursor goes to the answer first
+        asked = mode == FIELD and most and s.rd(0xD3)
+        if self.asking and not asked:                           # a choice on a clock (the opera's) took what the cursor was on
+            self.note("choice", *self.asking)
+            self.answers, self.asking = self.answers[1:], None
+        if asked:                                               # a choice: the cursor goes to the answer first
             want = min(self.answers[0] if self.answers else 0, most - 1)
             now = s.rd(0x056E)
+            if not self.told:
+                self.asking = most, now
             if now != want:
                 return ("down" if now < want else "up",) if tick < 2 else ()
             if tick == 0 and s.rd(0xD3) == 1:
-                self.note("choice", most, now)
-                if self.answers:
-                    self.answers.pop(0)
+                if not self.told:
+                    self.note("choice", most, now)
+                    self.answers = self.answers[1:]
+                self.told, self.asking = True, None
+            return ("a",) if tick < 2 else ()
+        self.told = False
         return ("a",) if tick < 2 else ()
 
     def fight(self, tick):
@@ -736,10 +747,12 @@ class Ff6(Player):
                     break
                 self.frame(KEY[way])
             self.frames(4)
+            bits = self.bits(0x1E80, 0xDC)
             self.frames(4, "a")
             self.frames(4)
-            if self.busy():
-                return
+            now = self.object(target) if someone else cell
+            if self.busy() or self.bits(0x1E80, 0xDC) != bits or now is None or abs(now[0] - cell[0]) + abs(now[1] - cell[1]) > 1:
+                return                                             # (or a short event, over already: a switch, a thing picked up)
         raise Failed(f"nothing answers at {target}")
 
     # --- the world map ----------------------------------------------------------------------------------------------
