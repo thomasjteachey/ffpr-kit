@@ -20,6 +20,8 @@ namespace PrKit.Events
 
         readonly Action<FieldRenderMask> beforeDraw;
         readonly HashSet<SpriteRenderer> looks = new HashSet<SpriteRenderer>();
+        readonly Dictionary<Camera, int> blank = new Dictionary<Camera, int>();     // cameras that draw nothing -> what they draw
+        static Camera drawing;
 
         // beforeDraw: run before the field camera draws each frame while armed; it calls Hide for what must not show
         public FieldRenderMask(Action<FieldRenderMask> beforeDraw) => this.beforeDraw = beforeDraw;
@@ -57,9 +59,20 @@ namespace PrKit.Events
             return n;
         }
 
+        // beforeDraw only: the camera about to draw draws nothing at all (a map nobody may see yet), until Restore
+        public void Blank()
+        {
+            if (drawing == null || drawing.cullingMask == 0) return;
+            blank[drawing] = drawing.cullingMask;
+            drawing.cullingMask = 0;
+        }
+
         // shows again every look this mask hid
         public void Restore()
         {
+            foreach (var (camera, layers) in blank)
+                try { if (camera != null) camera.cullingMask = layers; } catch (Exception) { }
+            blank.Clear();
             foreach (var look in looks)
                 try { if (look != null) look.forceRenderingOff = false; } catch (Exception) { }
             looks.Clear();
@@ -68,6 +81,7 @@ namespace PrKit.Events
         static void BeforeRender(Camera camera)
         {
             if (camera == null || !camera.name.StartsWith("CameraTileMap", StringComparison.Ordinal)) return;
+            drawing = camera;
             for (int i = armed.Count - 1; i >= 0; i--)
             {
                 try { armed[i].beforeDraw(armed[i]); }

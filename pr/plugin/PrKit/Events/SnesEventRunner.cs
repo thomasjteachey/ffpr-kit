@@ -51,6 +51,7 @@ namespace PrKit.Events
             {
                 Host.Pump();
                 SnesActors.Update();
+                if (Busy) Host.CheckPicture(Vm);
                 if (Vm.Running) Vm.Tick();
                 else if (finishing && Host.Idle)
                 {
