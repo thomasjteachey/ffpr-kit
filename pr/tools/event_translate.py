@@ -1850,6 +1850,8 @@ class Translator:
             if ops is None:
                 return self.left(ins, f"shop {a['shop']}")
             return ok(ops)
+        if n == "main_menu":                                    # a mod's own command (event_layout.grow_commands)
+            return ok([op("SysCall", s=["KIT:menu"])])           # FieldMenuStop.cs
         if n in ("hp_restore", "mp_restore", "status_remove", "status_add", "status_toggle"):
             return self.condition(ins)
         if n in ("tiles_set", "tiles_set_later", "tiles_refresh") and self.pr_map:
@@ -3382,6 +3384,9 @@ def check(sc):
             errs.append(f"{n} operands")
         for k in JUMP_OPERANDS.get(m["mnemonic"], ()):
             t = o["iValues"][k]
+            # (a scene the mod took apart comes back by a jump to the one that led away, and goes on after it: pr_script.hook)
+            if m["mnemonic"] == "Jump" and isinstance(t, int) and 0 <= t < n and ms[t]["mnemonic"] == "Jump":
+                continue
             if not isinstance(t, int) or not 0 <= t < len(ms) or ms[t]["mnemonic"] != "Nop" or not ms[t]["label"]:
                 errs.append(f"{n} {m['mnemonic']} -> {t}")
     return errs

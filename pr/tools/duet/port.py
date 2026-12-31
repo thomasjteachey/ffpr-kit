@@ -11,13 +11,16 @@ import zipfile
 
 from audit import story
 
+from .route import buys
+
 PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
-MESSAGE = re.compile(r"\[script message\] (\S+)")
-OWN = ["scriptmessages on", "snesev play names on"]
+MESSAGE = re.compile(r"\[(?:script|person) message\] (\S+)")
+OWN = ["scriptmessages on", "snesev play names on", "kitmenu off", "fights wear on"]    # (nobody closes a menu a scene opens)
 ANSWER = {"ff6": "answer"}                    # the harness's word for the choices to come; the others' events run on the kit's VM
 OPENING = ["snesev play opening.0 free secs=400", r"until play (done|failed) opening\.0\b 420 check snesev play status every 1",
            r"until play done opening\.0\b 2 check snesev play status every 1"]
 START = ["titlesettle", "newgame"]
+GAU, MEAT = 549, 24                            # who stands in for Gau after a fight on the Veldt, and the dried meat
 BEGUN = 20                                    # the save slot a New Game's first free moment is kept in (the legs begin at 1)
 LOAD = ["titlesettle", "load SLOT title", r"until scene field.*field state Player 60 check state every 1"]
 
@@ -36,17 +39,17 @@ def target(stop, rec, ids):
     own = stop.option("port")
     if own:
         return own
-    if stop.target in ("ride", "land", "free", "switch"):
+    if stop.target in ("ride", "land", "free", "wait", "veldt", "switch"):
         return stop.target
-    kind, cell = stop.target[0], stop.target.lstrip("caefly")
+    kind, cell = stop.target[0], stop.target.lstrip("caepfly")
     if stop.target.startswith("fly"):
         kind = "fly"
-    if kind == "e":
+    if kind in "ep":
         kind, cell = "n", person(rec)
         if cell is None:
             raise Unplaced(f"{stop.id}: the tape doesn't say where person {stop.target} stood")
     where = rec["from"][0], *map(int, cell.split(","))
-    at = kind == "c" and ids.door(*where, near=rec["from"][1:], to=rec["at"][0]) or ids.place(*where)
+    at = ids.place(*where) if kind != "c" else ids.door(*where, near=rec["from"][1:], to=rec["at"][0]) or ids.step(*where)
     if at is None:
         raise Unplaced(f"{stop.id}: no room of the remaster for {stop.target} on SNES map {rec['from'][0]}")
     return f"{kind}{at[1]},{at[2]}"
@@ -54,11 +57,36 @@ def target(stop, rec, ids):
 
 def elsewhere(stop, rec, ids, where):
     """["in=<map>:<x>,<y>"]: the target's cell in the remaster's other rooms for the SNES one, where it isn't the same."""
+    if where == "wait":                                         # (a scene that leads elsewhere: where it is over)
+        leads = ids.everywhere(False, *rec["at"]) if rec["at"][0] != rec["from"][0] else {}
+        return [f"in={m}:{x},{y}" for m, (x, y) in sorted(leads.items())]
     kind = where[0]
     if stop.option("port") or kind not in "can" or "," not in where:
         return []
     cells = ids.everywhere(kind == "c", rec["from"][0], *map(int, (person(rec) if kind == "n" else stop.target[1:]).split(",")), near=rec["from"][1:], to=rec["at"][0])
     return [f"in={m}:{x},{y}" for m, (x, y) in sorted(cells.items()) if f"{kind}{x},{y}" != where]
+
+
+def chance_fights(rec, ids):
+    """([the port's battle], [monsters it has no battle of]): what walked into the SNES party before a loose stop's own battle.
+    The port fights the same ones first, so that both come out with the same experience, gil and levels."""
+    parties, found, missing = ids.parties(), [], []
+    for monsters in [x[2] for x in rec["log"] if x[0] == "battle"][:-1]:
+        inside = ids.battle(monsters)
+        party = next((i for i, m in sorted(parties.items()) if ids.pr_monsters(m) == inside), None)
+        (missing.append(inside) if party is None else found.append(party))
+    return found, missing
+
+
+def draws(rec, ids):
+    """["92,310"]: the port's battles with the monsters of each battle of the SNES stop, for a scene that draws one of several."""
+    fights, out = [x[2] for x in rec["log"] if x[0] == "battle"], []
+    parties = ids.parties() if fights else {}
+    for monsters in fights:
+        inside = ids.battle(monsters)
+        same = [str(i) for i, m in sorted(parties.items()) if ids.pr_monsters(m) == inside]
+        out += [",".join(same)] if same else []
+    return out
 
 
 def translated(route, tapes, ids):
@@ -85,6 +113,17 @@ def translated(route, tapes, ids):
             stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs="))] + elsewhere(step, rec, ids, where), step.answers, None, step.number)
             # (what the SNES party ended a monster with that waits for it: `fights skill`)
             stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
+            if step.does:
+                stop.skills = ["first", *filter(None, [ids.skill(*step.does)])]
+            stop.options += ["buy=" + ",".join(f"{ids.item(i)}x{n}" for i, n in buys(step.options))] * bool(step.option("buy"))
+            cell = [rec["from"][0], *map(int, step.target[1:].split(","))] if rec and where[0] == "c" and not step.option("port") else None
+            if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):
+                stop.options += ["or=" + "/".join(f"{x},{y}" for x, y in other)]
+            stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in step.parties)] * bool(step.parties)
+            stop.draws = draws(rec, ids) if rec else []
+            if "loose" in step.options and rec:
+                stop.before, missing = chance_fights(rec, ids)
+                bad += [f"{stop.id}: the port has no battle of {', '.join(m)}" for m in missing]
             mine.steps.append(stop)
         out.legs.append(mine)
     return out, bad
@@ -99,6 +138,9 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
         doc["runs"][0]["graphics"] = False                      # (a game that draws nothing: any machine can, the Deck's copies too)
     word = ANSWER.get(game, "snesev answer")
     skills = {f"fights case {s.id}": s.skills for leg in route.legs for s in leg.stops if getattr(s, "skills", None)}
+    drawn = {f"fights case {s.id}": s.draws for leg in route.legs for s in leg.stops if getattr(s, "draws", None)}
+    veldt = {f"fights case {s.id}": s.id for leg in route.legs for s in leg.stops if s.target == "veldt"}
+    before = {f"fights case {s.id}": s.before for leg in route.legs for s in leg.stops if getattr(s, "before", None)}
     for k, r in enumerate(doc["runs"][0]["requests"]):
         steps = []
         for s in r["steps"]:
@@ -110,6 +152,15 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
             steps.append(s)
             if s in skills:
                 steps.append("fights skill " + " ".join(skills[s]))
+            if s in veldt:
+                steps += ["veldtopen", f"fights feed {GAU}:{MEAT}", "fights random on"]     # (the port's party has met few of its fights)
+            if s in drawn:
+                steps.append("fights next " + " ".join(drawn[s]))
+            for party in before.get(s, ()):
+                steps += [f"encount {party}", "until in battle 60 check state every 0.5", "sleep 5", "endfight",
+                          r"until scene field.*field state Player 60 check state every 0.5 repeat press action"]
+            if any(s.startswith(f"until play done {re.escape(i)}\\b") for i in veldt.values()):
+                steps.append("fights random off")
             m = re.match(r"until play done (\S+?)\\b", s)
             if m and shots:
                 stop = m.group(1).replace("\\", "")
@@ -198,7 +249,11 @@ def play(doc, work, workshop, machine, zip_path):
             f.write("the duet's own saves of the port, one a leg\n")
     with open(os.path.join(saves, "writesaves"), "w") as f:         # (for a mod whose own request starts its runs: TestRun.cs)
         f.write("1")
-    logs = story.play(doc, work, os.path.join(workshop, "pr"), machine, saves, {"TEST_BATCH_NO_REUSE": "1"}, zip_path=zip_path)
+    try:
+        logs = story.play(doc, work, os.path.join(workshop, "pr"), machine, saves, {"TEST_BATCH_NO_REUSE": "1"}, zip_path=zip_path)
+    except story.SavesLost as e:
+        print(f"duet: {e}: what was played is compared all the same; the legs after it can't begin from here")
+        logs = e.logs
     keep = os.path.join(work, "port")
     os.makedirs(keep, exist_ok=True)
     out = []

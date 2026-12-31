@@ -237,10 +237,57 @@ def _review_count(rom, count, reads, selected):
 EVENT_SPACE = 0x360000     # event addresses CA/0000-FF/FFFF (commands store 24-bit offsets from CA/0000)
 
 
+COMMANDS = 0x98C4          # the engine's table of command handlers (C0/98C4: a word per command from 35)
+NO_COMMAND = 0xB91A        # what vanilla's unused commands point at
+
+
+def _handler_length(data, at, steps=400):
+    """A handler's command length: it ends in LDA #n : JMP 9B5C (or 9B70, one frame later). None when it isn't read."""
+    menu, zeroed = False, False
+    for _ in range(steps):
+        op = data[at:at + 5]
+        if op[0] == 0xA9 and op[2] == 0x4C and op[3:5] in (b"\x5C\x9B", b"\x70\x9B"):
+            return op[1], menu and zeroed
+        if op[:3] == b"\x9C\x00\x02":              # STZ $0200: the menu to open is the party's own
+            zeroed = True
+        if op[:3] == b"\x20\xCA\xC6":              # JSR C6CA: opens a menu
+            menu = True
+        if op[0] in (0x60, 0x6B, 0x40):            # RTS, RTL, RTI
+            return None
+        at = op[1] | op[2] << 8 if op[0] == 0x4C else at + 1
+    return None
+
+
+def grow_commands(rom):
+    """Commands a mod gave the event engine (vanilla's unused numbers with handlers of their own) join the ROM's
+    dialect, with the length the handler itself steps by, so its scripts are read past them: "main_menu" for one that
+    opens the party's menu, "mod_XX" for the rest. -> {number: name} added."""
+    added, rows = {}, []
+    for number in range(0x35, 0x100):
+        at = COMMANDS + (number - 0x35) * 2
+        handler = int.from_bytes(rom.data[at:at + 2], "little")
+        if number in rom.dialect.ops or handler == NO_COMMAND:
+            continue
+        found = _handler_length(rom.data, handler)
+        if found and 1 <= found[0] <= 5:
+            size, menu = found
+            added[number] = "main_menu" if menu else f"mod_{number:02X}"
+            fields = " ".join(f"{field}:b" for field in "abcd"[:size - 1])
+            rows.append((number, added[number], size, fields, "next", "menu" if menu else "misc"))
+    if rows:
+        rom.dialect = copy(rom.dialect)
+        rom.dialect.ops = dict(rom.dialect.ops)
+        for row in rows:
+            rom.dialect.ops[row[0]] = E.Op(*row)
+    return added
+
+
 def grow_code_ranges(rom, rounds=8):
     """Event code a mod keeps outside its code ranges (more banks of scripts its calls and jumps lead to): each bank a
     decoded instruction's target lies in, when the target decodes as code, joins rom.tables.code_ranges, until no walk
-    finds another. -> the banks added (event addresses of their first byte)."""
+    finds another. The mod's own commands come first (grow_commands): a script is only read up to one it does not know.
+    -> the banks added (event addresses of their first byte)."""
+    grow_commands(rom)
     added = []
     for _ in range(rounds):
         prog = E.Program(rom).walk_all()

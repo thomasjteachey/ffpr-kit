@@ -63,6 +63,13 @@ class FlagGroups:
 LEVEL_FLAG = 0x40   # flags3 bit: the spell hits by level (its accuracy byte is the divisor), so never misses otherwise
 
 
+def wants(spell, flag, attr, mask):
+    """Whether the ROM's record means the flag. A physical attack with the hit rate 255 can't miss either (C2/22B3
+    skips Evade for both): the PR rolls a skill like that against Evade with its user's own accuracy, unless flag 1
+    is on it. A magic one needs nothing, MagicExecution doesn't roll 255."""
+    return bool(getattr(spell, attr) & mask) or flag == "1" and bool(spell.flags1 & 1) and spell.accuracy == 255
+
+
 def port(van, mod, tables, log, profile=None, templates=None, own=None, attacks=None, first_id=0):
     """`templates` ({ability: SNES slot of the vanilla spell its row was built on}): the row's flags are that spell's,
     so "changed" compares with it; without it, with the vanilla spell of the same slot. `own` ({ability: whether it does
@@ -81,12 +88,12 @@ def port(van, mod, tables, log, profile=None, templates=None, own=None, attacks=
             if aid is None or aid not in ab.rows or aid in seen:
                 continue
             seen.add(aid)
-            want = bool(getattr(m, attr) & mask)
+            want = wants(m, flag, attr, mask)
             v = vs[(templates or {}).get(aid, m.id)]
             direct = (own or {}).get(aid)
             if direct and flag == "1" and m.flags3 & LEVEL_FLAG:
                 want = True
-            if mode != "mod" and not direct and want == bool(getattr(v, attr) & mask):
+            if mode != "mod" and not direct and want == wants(v, flag, attr, mask):
                 continue
             row = ab[aid]
             flags = groups.flags(row["content_flag_group_id"])

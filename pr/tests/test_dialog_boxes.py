@@ -1,0 +1,154 @@
+"""The boxes a mod's scenes have and the remaster's don't (tools/dialog_boxes.py), without the game's files."""
+import collections
+import copy
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+import dialog_boxes as DB  # noqa: E402
+import dialog_place as DP  # noqa: E402
+import pr_script as S  # noqa: E402
+
+
+def script(*ops):
+    return {"Segments": [], "Mnemonics": [S.op(name, i=i, s=s, label=label) for name, i, s, label in
+                          ((*o, *((), (), "")[len(o) - 1:]) for o in ops)]}
+
+
+def play(sc, limit=60):
+    """What the script does, in the order the game does it: a Jump [t] goes on at t + 1."""
+    out, n, ms = [], 0, sc["Mnemonics"]
+    for _ in range(limit):
+        m = ms[n]
+        if m["mnemonic"] == "Exit":
+            return out
+        if m["mnemonic"] == "Jump":
+            n = m["operands"]["iValues"][0] + 1
+            continue
+        if m["mnemonic"] != "Nop":
+            out.append(DB._said(m) or m["mnemonic"])
+        n += 1
+    raise AssertionError("the script doesn't end")
+
+
+class Insert(unittest.TestCase):
+    def test_boxes_come_around_their_line(self):
+        sc = script(("Wait", (1,)), ("Msg", (), ("A",), "here"), ("Msg", (), ("B",)), ("Exit",))
+        done, left = DB.insert(sc, {"A": {"before": ["BOX_1"], "after": ["BOX_2", "BOX_3"]}, "B": {"after": ["BOX_4"]}})
+        self.assertEqual((done, left), (["BOX_1", "BOX_2", "BOX_3", "BOX_4"], []))
+        self.assertEqual(play(sc), ["Wait", "BOX_1", "A", "BOX_2", "BOX_3", "B", "BOX_4"])
+        self.assertEqual(sc["Mnemonics"][1]["label"], "here")          # (who jumps to the line still finds it)
+
+    def test_nothing_comes_between_a_question_and_its_choices(self):
+        sc = script(("Msg", (), ("Q",)), ("Select", (), ("C",)), ("Exit",))
+        done, left = DB.insert(sc, {"Q": {"before": ["BOX_1"], "after": ["BOX_2"]}})
+        self.assertEqual((done, left), (["BOX_1"], ["BOX_2"]))
+        self.assertEqual(play(sc), ["BOX_1", "Q", "Select"])
+
+    def test_a_line_said_twice(self):
+        sc = script(("Msg", (), ("A",)), ("Wait", (1,)), ("Msg", (), ("A",)), ("Exit",))
+        DB.insert(sc, {"A": {"after": ["BOX_1"]}})
+        self.assertEqual(play(sc), ["A", "BOX_1", "Wait", "A", "BOX_1"])
+
+    def test_a_script_without_the_lines_stays(self):
+        sc = script(("Msg", (), ("A",)), ("Exit",))
+        was = copy.deepcopy(sc)
+        self.assertEqual(DB.insert(sc, {"Z": {"after": ["BOX_1"]}}), ([], []))
+        self.assertEqual(sc, was)
+
+
+def placed(pre, dmap, cha=None, unsaid=()):
+    """A Placement over a few made-up lines (its own set-up reads the game's files)."""
+    p = object.__new__(DP.Placement)
+    p.turn_overrides, p.centered_widths, p.unsaid = {}, {}, set(unsaid)
+    p.pre, p.dmap, p.option = pre, dmap, set()
+    p.mode = {k: "plain" for k in pre}
+    p.names = {k: (cha or {}).get(k, "") for k in pre}
+    p.cha = {k: DP.speaker_key(v) for k, v in p.names.items()}
+    p.jp = {d: ["x"] * (1 + max(b for k, (e, a, b, *_) in dmap.items() if e == d)) for d, *_ in dmap.values()}
+    p.by_dlg = collections.defaultdict(list)
+    for k, (d, a, b, *_) in dmap.items():
+        p.by_dlg[d].append((a, b, k))
+    return p
+
+
+class Boxes(unittest.TestCase):
+    def shown(self, p, caps, **how):
+        lines = p.lines(caps, collections.Counter())
+        add, hide = p.boxes(caps, lines, **how)
+        return lines, add, hide
+
+    def test_a_turn_no_line_says_becomes_a_box(self):
+        pre = {"E1_00_001_a_01": "You will?", "E1_00_001_a_02": "I will."}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"], "E1_00_001_a_02": [8, 0, 0, 1.0, "jp"]},
+                   {"E1_00_001_a_01": "(EDGAR)", "E1_00_001_a_02": "(EDGAR)"})
+        p.jp[7] = ["x", "y"]
+        lines, add, _ = self.shown(p, {7: "<A4>: You will?<EOP>\n<A5>: Of course.", 8: "<A4>: Good."})
+        self.assertEqual(add, [("E1_00_001_a_01", "after", 7, 1)])
+        self.assertEqual(DB.texts({7: "<A4>: You will?<EOP>\n<A5>: Of course."}, add), {"BOX_0007_01": ["(MASH)", "Of course."]})
+
+    def test_a_reply_comes_between_the_halves_of_a_speech(self):
+        # (one line of the remaster's for what the mod's speaker says before and after somebody else)
+        pre = {"E1_00_001_a_01": "They've found us!", "E1_00_001_a_02": "Right."}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"], "E1_00_001_a_02": [8, 0, 0, 1.0, "jp"]},
+                   {"E1_00_001_a_01": "Banon", "E1_00_001_a_02": "(EDGAR)"})
+        p.turn_overrides = {"E1_00_001_a_01": [0, 2]}
+        p.jp[7] = ["x", "y", "z"]
+        caps = {7: "Banon: They've found us!<EOP>\n<A4>: What of the town?<EOP>\nBanon: We are doomed.<EOP>\nAll of us.", 8: "<A4>: Right."}
+        lines, add, _ = self.shown(p, caps)
+        self.assertEqual(lines["E1_00_001_a_01"], ["They've found us!"])
+        self.assertEqual(add, [("E1_00_001_a_01", "after", 7, 1), ("E1_00_001_a_01", "after", 7, 2), ("E1_00_001_a_01", "after", 7, 3)])
+        self.assertEqual(DB.texts(caps, add, p.named)["BOX_0007_03"], ["Banon", "All of us."])
+
+    def test_a_line_inside_a_dialogue_that_says_none_of_it_is_hidden(self):
+        pre = {"E1_00_001_a_01": "A chat with an esper.", "E1_00_001_a_02": "With an esper!?", "E1_00_001_a_03": "It may wake up.", "E1_00_001_a_04": "Esper?",
+               "E1_00_001_a_05": "Yes."}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"], "E1_00_001_a_03": [7, 1, 1, 1.0, "jp"], "E1_00_001_a_05": [7, 2, 2, 1.0, "jp"]},
+                   {"E1_00_001_a_01": "Banon", "E1_00_001_a_02": "(ROCK)", "E1_00_001_a_03": "Banon", "E1_00_001_a_04": "(TINA)", "E1_00_001_a_05": "(EDGAR)"})
+        p.turn_overrides = {"E1_00_001_a_01": [0], "E1_00_001_a_03": [1], "E1_00_001_a_05": [3]}
+        lines, add, hide = self.shown(p, {7: "Banon: A chat with an esper.<EOP>\nBanon: It may wake up.<EOP>\n<A0>: _<EOP>\n<A4>: Yes."})
+        self.assertEqual((add, hide), ([], {"E1_00_001_a_02"}))
+        self.assertEqual(lines["E1_00_001_a_04"], ["..."])             # (its speaker's turn, though it is only dots)
+
+    def test_a_line_whose_dialogue_is_an_items_notice_is_hidden(self):
+        pre = {"E1_00_001_a_01": "I want you to have this.", "E1_00_001_a_02": "<CT>Obtained Gauntlet!"}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"]})
+        p.mode["E1_00_001_a_02"] = "obtained"
+        self.assertEqual(self.shown(p, {7: "Got [Safety Glove]"})[2], {"E1_00_001_a_01"})
+
+    def test_a_line_nothing_says_takes_no_turn(self):
+        # (the touch screen's wording of an explanation: the said one has it all)
+        pre = {"E1_00_999_a_02": "Tap the button. Defeat him!", "E1_00_999_a_03": "Press the button. Defeat him!"}
+        dmap = {"E1_00_999_a_02": [7, 0, 1, 1.0, "jp"], "E1_00_999_a_03": [7, 0, 1, 1.0, "jp"]}
+        p = placed(pre, dmap, unsaid=["E1_00_999_a_02"])
+        p.jp = {7: ["x", "y"]}
+        lines, add, _ = self.shown(p, {7: "Press it.<EOP>\nDefeat him!"})
+        self.assertEqual(lines["E1_00_999_a_03"], ["Press it.", "Defeat him!"])
+        self.assertEqual(add, [])
+
+    def test_a_line_the_scene_lost_goes_beside_the_next_one(self):
+        pre = {"E1_00_318_a_01": "Now we've got her!", "E1_00_318_a_02": "Wonderful..."}
+        dmap = {"E1_00_318_a_01": [49, 0, 0, 1.0, "jp"], "E1_00_318_a_02": [50, 0, 0, 1.0, "jp"]}
+        caps = {49: "Now we've got her!", 50: "Bob: Great_"}
+        p = placed(pre, dmap, {"E1_00_318_a_01": "Guard"}, ["E1_00_318_a_01"])
+        _, add, _ = self.shown(p, caps)
+        self.assertEqual(add, [("E1_00_318_a_02", "before", 49, 0)])
+        self.assertEqual(DB.texts(caps, add, p.named), {"BOX_0031_00": ["Guard", "Now we've got her!"]})
+        self.assertEqual(self.shown(p, caps, heard={50})[1], [])                 # (no scene of the mod's says it)
+        p = placed({**pre, "E1_00_318_a_01": "Now!<WAIT04><AUTO_P>"}, dmap, unsaid=["E1_00_318_a_01"])
+        self.assertEqual(self.shown(p, caps)[1], [])                             # (a scene that runs by the clock)
+
+
+class Heard(unittest.TestCase):
+    def test_the_dialogue_commands_of_the_event_code(self):
+        rom = bytearray(0x0CE610)
+        rom[0x0A0010:0x0A0013] = bytes((0x4B, 0x31, 0x80))          # dialogue 0x31, the window at the bottom
+        rom[0x0B0000:0x0B0003] = bytes((0x48, 0x05, 0x41))
+        heard = DB.heard(rom)
+        self.assertTrue({0x31, 0x105, DP.M.BATTLE + 3} <= heard)
+        self.assertNotIn(0x32, heard)
+
+
+if __name__ == "__main__":
+    unittest.main()

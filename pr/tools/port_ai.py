@@ -13,6 +13,7 @@ are on screen (ENTRANCE_SCRIPTS). Those fights are hybrids: the mod's AI with it
 "bring in / hide" instructions left out, the PR routine handling entrances.
 Anything else (story events, the final battle's tiers) keeps the PR's script.
 """
+import copy
 import json
 import os
 from collections import Counter
@@ -361,11 +362,60 @@ def resolve_host_morphs(native_calls, script_parties, ai, pr_entrances):
         pr_entrances.update(new_native_forms)
 
 
-def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_calls=None):
+def lines_beside_event(ops, event):
+    """(what an AI section says before the battle event in the turn that has it, what it says after it): message numbers."""
+    turn, before, after = [], [], []
+    for op, args in [*ops, ("end", ())]:
+        if op not in ("wait", "endif", "end"):
+            turn.append((op, args))
+            continue
+        at = next((i for i, (o, a) in enumerate(turn) if o == "event" and a[0] == event), None)
+        for i, (o, a) in enumerate(turn):
+            if at is not None and o == "message":
+                (before if i < at else after).append(a[0] | (a[1] << 8 if len(a) > 1 else 0))
+        turn = []
+    return before, after
+
+
+def event_lines(monsters, ops, scene, mod_rom, text):
+    """What the mod's monsters say around a battle event the PR's script plays, in the places where the script has vanilla's
+    monsters say theirs: ({instruction: [line key...]}, [message with no place]). The plugin can't show those itself: the
+    scene has the message window. ops: the script's lines (ORIGINS); scene: instruction -> the scene it is in; text: message ->
+    line keys."""
+    put, homeless = {}, []
+    of = lambda o: o.get("origin") or [None]  # noqa: E731
+    for m in monsters:
+        events = {e for e, mode in profile_setting("snes_ai_events", {}).get(m, {}).items() if mode}
+        exits = profile_setting("snes_ai_entry_events", {}).get(m, {})
+        own = [o["at"] for o in ops if of(o)[0] == "message" and of(o)[2] == m]
+        talk = {e: [o["at"] for o in ops if of(o)[0] == "event" and e in of(o)[1]] for e in events}
+        talked = {scene(at[0]) for at in talk.values() if at}
+        for e, at in talk.items():
+            said = [[], []]
+            for section in A.script(mod_rom, m):
+                for side, new in zip(said, lines_beside_event(insert_entry_events(section, exits), e)):
+                    side += new
+            if at:
+                here = [i for i in own if scene(i) == scene(at[0])]
+                places = [i for i in here if i < at[0]], [i for i in here if i > at[0]]
+            else:                                # (an event of the mod's own: the scene none of the others talks in)
+                said, places = [said[0] + said[1]], ([i for i in own if scene(i) not in talked],)
+            for messages, free in zip(said, places):
+                keys = [k for n in messages for k in text(n)]
+                if not free:
+                    homeless += messages
+                elif keys:
+                    put.update({i: [k] for i, k in zip(free, keys)})
+                    put[free[min(len(free), len(keys)) - 1]] = keys[min(len(free), len(keys)) - 1:]
+    return put, homeless
+
+
+def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_calls=None, text=None):
     """In fights whose monsters all run the mod's SNES scripts in the plugin, the PR battle script's copy
     of their vanilla AI (ORIGINS) becomes Nops in the port's copy of the script (the copy an earlier
     step wrote, else vanilla's): a forced act and an AI message line always (the mod's script makes its
-    own acts and shows its own lines); a battle event's line when a fight monster's vanilla AI calls
+    own acts and shows its own lines, but for those around an event the script plays: they take the
+    places of vanilla's, event_lines); a battle event's line when a fight monster's vanilla AI calls
     that event and none of the mod's scripts for them does. host_entrance_calls lists native routines
     whose entry/exit behavior the host takes over. Lines of no known origin stay. The copies are
     listed in battle_script/keys/vanilla_ai_remnants.json. Returns log lines."""
@@ -418,6 +468,22 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_ca
 
         def sv0(m):
             return (m["operands"].get("sValues") or [""])[0]
+        said_at = {o["at"]: o["key"] for o in s["ops"] if "key" in o}
+        put, homeless = event_lines(mons, s["ops"], lambda i: max((k for k, m in enumerate(ms[:i]) if m["label"]), default=0),
+                                    mod_rom, text) if text else ({}, [])
+        for i in [i for i in put if sv0(ms[i]) != said_at[i]]:       # (an earlier step's own line there)
+            homeless.append(sv0(ms[i]))
+            del put[i]
+        for i, own in put.items():
+            ms[i]["operands"]["sValues"][0] = own[0]
+            n += 1
+            if own[1:]:
+                more = []
+                for k in own:
+                    more.append(copy.deepcopy(ms[i]))
+                    more[-1]["label"], more[-1]["operands"]["sValues"][0] = "", k
+                at = Sc.append(sc, f"said_{i}", [*more, Sc.op("Jump", i=[i])])
+                ms[i] = Sc.op("Jump", i=[at], label=ms[i]["label"], kind=ms[i].get("type", 1))
         # the scenes: labelled blocks with lines, all of them going
         starts = [i for i, m in enumerate(ms) if m["label"]] + [len(ms)]
         scenes = []
@@ -478,6 +544,8 @@ def drop_vanilla_ai_remnants(out_dir, mod_rom, plugin_monsters, host_entrance_ca
         actors = f" (SNES {', '.join(map(str, mons))})" if mons else ""
         out.append(f"vanilla AI remnants dropped from {name}{actors}: {len(lines)} lines, "
                    f"{len(scenes)} scenes, acts {sorted(acts) or 'none'}" +
+                   (f"; the mod's in their place: {', '.join(k for own in put.values() for k in own)}" if put else "") +
+                   (f"; no place for {homeless}" if homeless else "") +
                    (f"; {unknown} lines of unknown origin kept" if unknown else ""))
     for group, kv in keys.items():
         kdir = os.path.join(out_dir, group, "keys")
@@ -899,7 +967,7 @@ def port(van, mod, tables, out_dir, log, battle_messages=False):
             port_encounters.port_encounter_types(van, mod, tables["monster_party"], sa["formations"], log))
     sa["plugin"] = sorted(e for e in shimmed if e in compiled)
     entrance_calls = resolve_host_morphs(bosses.native_morph_calls, bosses.script_parties, sa, pr_entrances)
-    for line in drop_vanilla_ai_remnants(out_dir, mod, sa["plugin"], entrance_calls):
+    for line in drop_vanilla_ai_remnants(out_dir, mod, sa["plugin"], entrance_calls, battle_lines):
         log("  " + line)
     own_hp = own_low_hp(van, mod, mo, sa["plugin"], bosses)
     changed["monster"].update(e + 1 for e in own_hp)

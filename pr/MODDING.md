@@ -22,6 +22,8 @@ Everything is behind one command: `.venv/Scripts/python tools/kit.py <command>` 
 
 ## A new mod in five commands
 
+Read [what earlier ports got wrong](docs/port-lessons.md) first: what a player saw, why, and what finds or fixes it now.
+
 ```bash
 .venv/Scripts/python tools/kit.py games                          # what's installed, BepInEx/interop/Magicite
 .venv/Scripts/python tools/kit.py new-mod FiveJobs --game ff5    # plugin, feature, data script, test, manifest
@@ -34,6 +36,9 @@ Everything is behind one command: `.venv/Scripts/python tools/kit.py <command>` 
 The scaffold's plugin builds as made (`PRKIT_BUILD=1` in `tests/test_prkit.py` checks that).
 
 ## A new game (FF5 and the others)
+
+[What earlier ports got wrong](docs/port-lessons.md) lists the faults to expect; most came from tables and readers a new game
+needs too (the line map, the room pairs, the ROM's own records of guests and gear).
 
 None but FF6 is installed on this PC (2026-11-11). With one installed through Steam:
 

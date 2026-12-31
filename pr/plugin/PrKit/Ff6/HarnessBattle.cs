@@ -42,6 +42,7 @@ namespace PrKit.Ff6
             Harness.Register("skillhits", SkillHits, "skillhits <ability> [n]: how often it would hit each monster here by the game's own hit check (nothing applied)");
             HarnessHits.Register();   // hits on: each hit's inputs in the log
             HarnessSwdTech.Register();   // swdtech <1-8>: a Bushido technique's charge against the mod's SNES
+            HarnessStory.Register();   // (its `answer` in every mod: another plugin's older copy answered for one that had none)
             Harness.Register("endfight", _ => SnesAiHost.KillAllForTest("endfight"), "endfight: every enemy left dies the game's way");
             Harness.Register("bodies", _ => SnesAiHost.BodiesForTest(), "bodies: each monster's sprite as drawn: renderers, fade, material alpha/dissolve/tint, position");
             Harness.Register("aitimer", _ =>
@@ -58,6 +59,17 @@ namespace PrKit.Ff6
             Harness.Register("ticks", Ticks, "ticks [clear]: the kit's SNES status clock this run: Regen/Sap/Poison ticks per fighter (count, gaps in s)");
         }
 
+        // the battle goes on while skillhits asks: what the monsters did to the one who asks (Blind, a KO) goes first
+        static void CleanCaster(BattlePlugManager battle, BattleUnitData caster)
+        {
+            var p = caster?.BattleUnitDataInfo?.Parameter;
+            if (p?.CurrentConditionList == null) return;
+            var has = new List<ConditionType>();
+            foreach (var c in p.CurrentConditionList) if (c != null) has.Add((ConditionType)c.ConditionType);
+            foreach (var t in has) battle.BattleConditionController?.InterruptRemoveCondition(caster, t);
+            p.CurrentHP = p.ConfirmedMaxHp();
+        }
+
         static string SkillHits(string[] a)
         {
             if (a.Length < 1 || !int.TryParse(a[0], out int id)) return "error: skillhits <ability> [n]";
@@ -69,6 +81,7 @@ namespace PrKit.Ff6
             var players = battle.GetPlayerUnits();
             var enemies = battle.GetEnemyUnits();
             if (ability == null || command == null || players == null || players.Count == 0 || enemies == null) return $"error: no ability {id}, or nobody to use it";
+            CleanCaster(battle, players[0]);
             var said = new List<string>();
             var seen = new HashSet<int>();
             for (int i = 0; i < enemies.Count; i++)

@@ -206,7 +206,9 @@ namespace PrKit.Ff6
         internal static int Hits(BattleUnitData attacker, BattleUnitData target, Command cmd, Ability ab, int n)
             => Tries(attacker, target, cmd, ab, n, null);
 
-        // as Hits; said gets how each try came out, by hit type and value, and the game's two reasons for a sure miss
+        // With said it asks about any skill: said gets how each of its functions came out ("BattleFunction2 Hit":
+        // the damage, "BattleFunction4 Miss": the status), and the game's two reasons for a sure miss, and a try hits when any of them does, as a blow whose
+        // status misses has still hit. Without it the last function speaks.
         internal static int Tries(BattleUnitData attacker, BattleUnitData target, Command cmd, Ability ab, int n, SortedDictionary<string, int> said)
         {
             var fns = ParameterActFunctionManagment.GetFunction(ab);
@@ -223,7 +225,7 @@ namespace PrKit.Ff6
                 var results = new Il2CppSystem.Collections.Generic.Dictionary<BattleUnitData, ICalcResult>();
                 var attacks = new Il2CppSystem.Collections.Generic.Dictionary<BattleUnitData, ICalcResult>();
                 HitType last = HitType.Non;
-                int value = 0;
+                bool any = false;
                 foreach (var f in fns)
                 {
                     if (f == null) continue;
@@ -231,17 +233,24 @@ namespace PrKit.Ff6
                     f.FixedTarget();
                     f.HitCalc();
                     var dic = f.ICalcResultDic ?? results;
-                    if (dic != null && dic.ContainsKey(target)) { last = dic[target].GetHitType(); value = dic[target].GetValue(); }
+                    if (dic != null && dic.ContainsKey(target)) {
+                        last = dic[target].GetHitType();
+                        any |= Landed(last);
+                        if (said != null)
+                        {
+                            var k = $"{f.TryCast<Il2CppSystem.Object>()?.GetIl2CppType()?.Name} {last}";
+                            said[k] = said.TryGetValue(k, out int c) ? c + 1 : 1;
+                        }
+                    }
                     if (said != null && i == 0)
                     {
                         var basic = f.TryCast<BattleBasicFunction>();
-                        said[$"{f.TryCast<Il2CppSystem.Object>()?.GetIl2CppType()?.Name}"] = 1;
                         if (basic != null && basic.IsMissTarget(target)) said["miss target"] = 1;
                         if (basic != null && basic.IsInvalidBoss(target)) said["invalid boss"] = 1;
                     }
                 }
-                if (Landed(last)) hits++;
-                if (said != null) { var k = value != 0 ? $"{last} with damage" : $"{last}"; said[k] = said.TryGetValue(k, out int c) ? c + 1 : 1; }
+                if (said != null && last == HitType.Non) said["Non"] = said.TryGetValue("Non", out int none) ? none + 1 : 1;
+                if (said != null ? any : Landed(last)) hits++;
             }
             return hits;
         }

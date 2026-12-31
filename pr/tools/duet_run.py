@@ -1,7 +1,9 @@
 """Play one route on the SNES game and on its Pixel Remaster port, and tell where they differ (docs/duet.md).
 
     python tools/duet_run.py CONFIG tape [--to LEG]          record the SNES side (only what changed since the last time)
-    python tools/duet_run.py CONFIG scout [--at LEG]         from the end of a leg: what each thing within reach does
+    python tools/duet_run.py CONFIG scout [--at LEG] [--then LINE ...]
+                                                             from the end of a leg (and these route lines): what each thing within
+                                                             reach does
     python tools/duet_run.py CONFIG explore [--at LEG] [--minutes N] [--bit HEX | --map N]
                                                              ... and go on by itself: drafts the lines of the next leg
     python tools/duet_run.py CONFIG play --zip ZIP [--dll DLL] [--machine laptop+LANE] [--from LEG] [--to LEG] [--dry]
@@ -24,8 +26,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 WORKSHOP = os.environ.get("FFPR_WORKSHOP", r"C:\Projects\Gamedev\ffpr\workshop")
 os.environ.setdefault("FF6PR_ROOT", os.path.join(WORKSHOP, "pr"))       # where the game's own tables are (prdata reads it as it loads)
+import prdata  # noqa: E402
 from duet import compare, page, port, scout, tape  # noqa: E402
 from duet.route import Route  # noqa: E402
+
+prdata.KIT_FIRST = True         # the room, flag and line tables beside these tools
 
 GAMES = {"ff6": "Ff6"}
 
@@ -40,7 +45,7 @@ class Duet:
         self.workshop = workshop
         self.rom = os.path.join(workshop, self.doc["rom"])
         self.route_path = os.path.join(os.path.dirname(self.path), self.doc["route"])
-        self.work = os.path.join(workshop, "pr", "build", "duet", self.doc["mod"])
+        self.work = os.path.join(workshop, "pr", "build", "duet", self.doc.get("work", self.doc["mod"]))
         self.module = importlib.import_module("duet." + self.doc["game"])
         for more in self.doc.get("tools", ()):                    # (the mod's own modules, for its ids)
             sys.path.insert(0, os.path.join(os.path.dirname(self.path), more))
@@ -154,7 +159,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
     ap.add_argument("do", choices=("tape", "scout", "explore", "play", "compare", "mechanics"))
-    ap.add_argument("--to"), ap.add_argument("--at"), ap.add_argument("--bit"), ap.add_argument("--map", type=int)
+    ap.add_argument("--to"), ap.add_argument("--at"), ap.add_argument("--bit"), ap.add_argument("--map", type=int), ap.add_argument("--then", nargs="*")
     ap.add_argument("--minutes", type=float, default=10), ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--zip"), ap.add_argument("--dll"), ap.add_argument("--beside", nargs="*", default=()), ap.add_argument("--machine", default="laptop"), ap.add_argument("--from")
     ap.add_argument("--turbo", type=int, default=1), ap.add_argument("--dry", action="store_true"), ap.add_argument("--log", nargs="*")
@@ -187,6 +192,10 @@ def main(argv=None):
         print(said)
         return int(bool(bad))
     state = d.state(a.at)
+    if a.then:
+        state = scout.after(d.make, state, a.then, shot=os.path.join(d.work, "stopped.png"), keep=os.path.join(d.work, "then"))
+        if state is None:
+            return 1
     if a.do == "scout":
         scout.run(d.make, state)
         return 0

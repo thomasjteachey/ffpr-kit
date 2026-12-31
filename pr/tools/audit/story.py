@@ -312,6 +312,14 @@ def replace_saves(back, saves):
     shutil.rmtree(backup, ignore_errors=True)
 
 
+class SavesLost(RuntimeError):
+    """The run is over and its log is here; its saves aren't (the next run took the copy first). logs: the run's."""
+
+    def __init__(self, why, logs):
+        super().__init__(why)
+        self.logs = logs
+
+
 def play(doc, work, workshop, machine, saves, env, dry=False, whole=True, *, zip_path=None):
     """Run the batch on a test machine through the workshop's runner -> [run log]. saves: this PC's folder with the run's
     own saves. zip_path sends a player package through the same installer as a walk. The save folder
@@ -346,7 +354,7 @@ def play(doc, work, workshop, machine, saves, env, dry=False, whole=True, *, zip
         if walker.fetch(workshop, source, run["game"], "BepInEx/test-sandbox/" + os.path.basename(sent), back):
             replace_saves(back, saves)
         elif zip_path:
-            raise RuntimeError(f"story: couldn't recover the run's saves from {source} ({os.path.basename(sent)})")
+            raise SavesLost(f"story: couldn't recover the run's saves from {source} ({os.path.basename(sent)})", logs)
         else:
             print("story: the run's saves didn't come back: --from goes on from the ones before")
     shutil.rmtree(sent, ignore_errors=True)

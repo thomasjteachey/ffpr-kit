@@ -1,0 +1,150 @@
+"""Message boxes a mod's scenes have and the remaster's don't, and the other way round (FF VI).
+
+dialog_place.Placement.boxes() finds them: a turn of the mod's dialogue no line of the PR says ("That would be our hope."),
+and a PR line whose dialogue the mod says whole in the lines around it ("Return to the castle and pass the word along.").
+
+    add, hide = place.boxes(captions, lines, reused, keep)
+    hide = dialog_boxes.port(out_dir, add, hide)              # the scripts; hide without what must stay
+    texts = dialog_boxes.texts(captions, add, place.named)    # {key: [speaker, page]} for the plugin
+
+port() puts a Msg for each added box beside its line's, in every script that shows the line (field scripts only). What shows
+is the plugin's to say (PrKit/Ff6/StoryBoxes.cs): the added boxes of the script and language the player has on, and none of
+the lines to hide; with the game's own text on, the scenes are the PR's again. A box is never put between a question and
+its choices, and a question with choices is never hidden.
+"""
+import copy
+import json
+import os
+
+import dialog_place as DP
+import port_chests as C
+import pr_script as S
+import prdata as P
+
+KEYS = "dialog_boxes.json"     # the asset list of the scripts changed here, a file per map folder
+
+
+def key(dialogue, turn):
+    """The message key of an added box (StoryBoxes.cs knows them by the prefix)."""
+    return f"BOX_{dialogue:04X}_{turn:02d}"
+
+
+def texts(captions, add, named=None):
+    """{key: [speaker, page]} of the added boxes, in the words of one of the mod's scripts. named: Placement.named, who
+    says the ones whose caption doesn't tell."""
+    out = {}
+    for _, _, d, j in add:
+        bt = DP.turns(captions.get(d, ""))
+        page = DP.convert(bt[j]) if j < len(bt) else None
+        if page:
+            out[key(d, j)] = [DP.speaker_name(bt[j]) or (named or {}).get((d, j), ""), page]
+    return out
+
+
+def heard(data):
+    """The dialogues a ROM's scenes show: what its event code (banks CA to CC, commands 48 and 4B) names, and every line of
+    the battle events. A few too many (any two bytes behind such a value count), none too few."""
+    at, end = 0x0A0000, 0x0CE600
+    return {(data[i + 1] | data[i + 2] << 8) & 0x3FFF for i in range(at, end) if data[i] in (0x48, 0x4B)} | \
+        set(range(DP.M.BATTLE, DP.M.SPEECH + len(DP.M.corrections()["speech"])))
+
+
+def _said(m):
+    """The line a Msg shows, else None."""
+    values = (m.get("operands") or {}).get("sValues") or [None]
+    return values[0] if m["mnemonic"] == "Msg" else None
+
+
+def _next(ms, n):
+    """The instruction the game goes on with after ms[n], past labels and jumps (a Jump [t] goes on at t + 1)."""
+    for _ in range(16):
+        n += 1
+        if n >= len(ms):
+            return None
+        if ms[n]["mnemonic"] == "Jump":
+            n = ms[n]["operands"]["iValues"][0]
+        elif ms[n]["mnemonic"] != "Nop":
+            return ms[n]
+    return None
+
+
+def insert(sc, places):
+    """The boxes of one script: places {PR key: {"before": [key...], "after": [key...]}} -> the keys put in, and the
+    ones that would come between a question and its choices."""
+    ms, done, left, last = sc["Mnemonics"], [], [], None
+    for n in range(len(ms)):
+        again, last = last, _said(ms[n])        # (a scene may show one line twice running: its boxes come once)
+        want = places.get(last) if last != again else None
+        if not want:
+            continue
+        after = want.get("after", [])
+        follow = _next(ms, n)
+        if after and follow is not None and follow["mnemonic"] == "Select":
+            left += after
+            after = []
+        before = want.get("before", [])
+        if not before and not after:
+            continue
+        line = copy.deepcopy(ms[n])
+        line["label"] = ""
+
+        def box(k):
+            m = copy.deepcopy(line)          # shown as its neighbour is (the pace of a scene that goes on by itself)
+            m["operands"]["sValues"][0] = k
+            return m
+        block = [box(k) for k in before] + [line] + [box(k) for k in after] + [S.op("Jump", i=[n])]
+        at = S.append(sc, f"boxes_{n}", block)
+        ms[n] = S.op("Jump", i=[at], label=ms[n]["label"], kind=ms[n].get("type", 1))
+        done += before + after
+    return done, left
+
+
+def port(out_dir, add, hide, log=print):
+    """Puts the boxes into the port's scripts (its own copy where an earlier step wrote one); returns the lines the
+    plugin may hide. Call it after everything else that changes scripts."""
+    places = {}
+    for k, side, d, j in add:
+        boxes = places.setdefault(k, {}).setdefault(side, [])
+        if key(d, j) not in boxes:
+            boxes.append(key(d, j))
+    want, hide = set(places) | set(hide), set(hide)
+    akeys, registered = C.asset_keys(), {}
+    done, left, files, seen = set(), set(), 0, set()
+    for rel in S._script_files():
+        f = os.path.join(P.VANILLA, rel)
+        mine = os.path.join(out_dir, rel)
+        with open(mine if os.path.exists(mine) else f, encoding="utf-8") as fh:
+            raw = fh.read()
+        if not any(k in raw for k in want):
+            continue
+        sc = json.loads(raw)
+        ms = sc["Mnemonics"]
+        for n, m in enumerate(ms):
+            k = _said(m)
+            if k in hide:
+                follow = _next(ms, n)
+                if follow is not None and follow["mnemonic"] == "Select":
+                    hide.discard(k)
+            if k in want:
+                seen.add(k)
+        put, kept = insert(sc, places)
+        done |= set(put)
+        left |= set(kept)
+        if not put:
+            continue
+        S.save_path(sc, out_dir, f)
+        group, value = rel.replace("\\", "/").split("/", 1)
+        value = os.path.splitext(value)[0]
+        registered.setdefault(group, {})[akeys[group, value]] = value
+        files += 1
+    for group, kv in registered.items():
+        folder = os.path.join(out_dir, group, "keys")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, KEYS), "w", encoding="utf-8") as fh:
+            json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
+    # an NPC that says its line from its map entity, not a script (a choice's options are no line: its question is there)
+    unsaid = sorted(k for k in set(places) - seen if k.split("_")[-2] != "c")
+    log(f"dialogue boxes: {len(done)} added in {files} scripts, {len(hide & seen)} of the remaster's hidden" +
+        (f"; {len(left - done)} not put between a question and its choices" if left - done else "") +
+        (f"; no script says {', '.join(unsaid)}" if unsaid else ""))
+    return sorted(hide & seen)

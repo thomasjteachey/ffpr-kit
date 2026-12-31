@@ -90,17 +90,43 @@ def same_scene(mod_cap, van_cap):
     return 2 * len(x & y) / max(1, len(x) + len(y)) >= SAME_WORDS
 
 
+def other_lines(van, mod):
+    """{dialogue: the one the mod's events show in its place}, every dialogue the mod shows, those it says just where vanilla does: a command of the event code that names another line in the
+    mod's ROM than in vanilla's, the same for every place vanilla shows the dialogue in. (The remaster's scene still says its
+    own version of the first; the mod's number for it may be left over, or say something else.)"""
+    import event_diff
+    import event_layout
+    import snes_events as E
+
+    def shown(data):
+        rom = event_diff.rom_for("rom", data=data)
+        event_layout.grow_code_ranges(rom)
+        return {off: ins.args["dlg"] & 0x3FFF for (off, _), ins in E.Program(rom).walk_all().code.items()
+                if ins.cls == "dialog" and "dlg" in ins.args}
+    was, now = shown(van), shown(mod)
+    uses = collections.defaultdict(set)
+    for off, d in was.items():
+        uses[d].add(now.get(off))
+    out = {d: next(iter(to)) for d, to in uses.items() if len(to) == 1 and to != {d} and None not in to}
+    kept = {d for d, to in uses.items() if to == {d}}
+    return out, set(now.values()), kept
+
+
 def build(mod, van, prefix, placement=None, reviewed=None):
     """placement: a dialog_place.Placement with the mod's own exceptions (None: the kit's line map as it is)."""
     res = Result()
     mod_caps, van_caps = D.captions(mod), D.captions(van)
     st = res.stats
+    other, said, kept = other_lines(van, mod)
+    other = {d: to for d, to in other.items() if d not in said and max(d, to) < D.COUNT and mod_caps.get(to)}
+    mod_caps.update({d: mod_caps[to] for d, to in other.items()})
+    st["dialogues the mod's scenes say another line for"] = len(other)
     st["dialogues"] = len(mod_caps)
     same, own = set(), []
     for n, cap in sorted(mod_caps.items()):
         if n < D.COUNT and cap == van_caps.get(n):
             st["kept as vanilla's (the PR's text)"] += 1
-        elif n < D.COUNT and same_scene(cap, van_caps.get(n, "")):
+        elif n in other or n in kept or n < D.COUNT and same_scene(cap, van_caps.get(n, "")):
             same.add(n)
         else:
             own.append(n)
@@ -119,6 +145,9 @@ def build(mod, van, prefix, placement=None, reviewed=None):
             placed_dlg[d].append(k)
     for k, pages in lines.items():
         res.story[k] = compose(place.pre[k], [unquote(p) for p in pages])
+    silent = place.silent({n: mod_caps[n] for n in kept & same})
+    res.lint += dialog_lint.unsaid(silent, reviewed=reviewed)
+    st["changed, but no line of the PR says it"] = len(silent)
     st["changed, same scene: onto the PR's lines"] = len(placed_dlg)
     st["PR lines given the mod's text"] = len(lines)
     for n in sorted(same - set(placed_dlg)):

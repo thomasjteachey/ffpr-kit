@@ -155,6 +155,29 @@ class Place(unittest.TestCase):
         lines, extra = self.place().options(caps, collections.Counter(), {"E0001_00_001_c": ["MOD_c_03"]})
         self.assertEqual((lines["E0001_00_001_c_02"], extra), (["Two"], {"MOD_c_03": ["", "Three"]}))
 
+    def test_the_same_answers_in_another_order(self):
+        """The mod asks No/Yes where vanilla asks Yes/No: the scene's first branch is still Yes."""
+        p = self.place()
+        p._van = {1: "Go?<C>Yes<C>No"}
+        lines, _ = p.options({1: "Go on?<C>No!<C>Yes!"}, collections.Counter())
+        self.assertEqual(lines, {"E0001_00_001_c_01": ["Yes!"], "E0001_00_001_c_02": ["No!"]})
+        lines, _ = p.options({1: "Go on?<C>Stay<C>Leave"}, collections.Counter())
+        self.assertEqual(lines["E0001_00_001_c_01"], ["Stay"])          # (other answers are the mod's own)
+
+    def test_a_touch_hint_says_what_the_gamepads_does(self):
+        both = {"touch": {"E0001_00_001_a_01": "E0001_00_001_a_02"}, "place": {}, "speech": []}
+        with mock.patch.object(DP.M, "corrections", lambda: both):
+            p = self.place()
+            got = p.lines({1: "<A0>: One.<EOP><A1>: Two."}, collections.Counter())
+        self.assertEqual(got["E0001_00_001_a_01"], got["E0001_00_001_a_02"])
+        self.assertIn("Two.", got["E0001_00_001_a_02"])
+
+    def test_what_no_line_says(self):
+        p = self.place()
+        p.options(self.CAPS, collections.Counter())
+        self.assertEqual(p.silent({1: "Hi there", 7: "<A0>: Nobody<EOP>says this", 8: "Got [Potion]!", 9: "<D>_"}),
+                         {7: ": Nobody says this"})
+
 
 if __name__ == "__main__":
     unittest.main()
