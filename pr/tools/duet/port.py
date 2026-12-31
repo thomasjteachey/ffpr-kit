@@ -159,7 +159,7 @@ def translated(route, tapes, ids):
                 bad.append(str(e))
                 continue
             told = picks(rec, ids)
-            if step.answers and [str(x).split(":")[0] for x in told] != [str(x) for x in step.answers]:
+            if step.answers and [str(x).split(":")[0] for x in told][:len(step.answers)] != [str(x) for x in step.answers]:
                 told = step.answers
             stop = story.Stop(leg.id, step.n, where, [o for o in step.options if o.startswith(("side=", "secs=", "idle=")) or o == "loose"] + elsewhere(step, rec, ids, where), told, None, step.number)
             # (what the SNES party ended a monster with that waits for it: `fights skill`)

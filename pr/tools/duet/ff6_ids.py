@@ -434,8 +434,14 @@ class Ids:
             for key, at in dialog_map.load_map().items():
                 if "_c_" in key:
                     self._lists[at[0]].append(key)
+            self._said = collections.defaultdict(list)
+            for key in {**P.messages("story_mes"), **P.messages(), **self.lines}:
+                if "_c_" in key:
+                    self._said[tuple(self.pr_said(key))].append(key)
         said = dict(enumerate(self.options(index))).get(pick)
-        return [k for k in self._lists.get(index, ()) if said and self.pr_said(k) == said]
+        own = [k for k in self._lists.get(index, ()) if said and self.pr_said(k) == said]
+        # (a list can borrow another question's answer: those that say the same, a plain yes or no aside)
+        return own + [k for k in self._said.get(tuple(said), ()) if k not in own] if said and len(said) > 1 else own
 
     def untouched(self, index):
         """Whether a caption's words are still the old game's."""
