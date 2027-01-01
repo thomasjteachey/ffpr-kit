@@ -40,6 +40,7 @@ namespace PrKit.Ff6
             Events.SnesEventStory.LeaveScript = e => e.TryCast<Last.Entity.Field.EventSwitchTriggerEntity>()?.LeaveScriptId ?? 0;
             Events.SnesEventStory.LeftFloor = e => e.TryCast<Last.Entity.Field.EventSwitchTriggerEntity>()?.LeaveTriggerFinished();
             Events.SnesEventStory.VeldtStep = () => VeldtWalk(Array.Empty<string>());
+            Events.SnesEventStory.HandsOff = () => Last.UI.ColosseumWindowManager.Instance?.IsOpen == true;
             Events.SnesEventStory.PartyMenu = (make, parties) =>
             {
                 var menu = PartySettingClient.Instance;

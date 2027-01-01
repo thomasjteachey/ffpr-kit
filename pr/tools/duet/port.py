@@ -224,7 +224,8 @@ def translated(route, tapes, ids):
 def wager(item, fighter):
     """The steps that bet an item at the Coliseum and send a fighter, in the game's own menu."""
     at = lambda what: rf"until coliseum: window open; arena False; {what} 60 check coliseumstate"  # noqa: E731
-    return [at("ItemSelect"), "wait 45", f"coliseumfocus {item}", "wait 24", f"coliseumfocus {item}", "wait 12", "press action", "wait 24",
+    # (the list takes no key until it has an item under its cursor, which is some time after the window opens)
+    return [at("ItemSelect, wager [1-9]"), "sleep 0.5", f"coliseumfocus {item}", "wait 24", f"coliseumfocus {item}", "sleep 0.5", "press action", "sleep 0.5",
             "press left 2", "press action", at(f"ChallengerSelect, wager {item}"), "wait 90", *["press down", "wait 12"] * fighter,
             "until in battle 60 check state every 0.5 repeat press action"]
 

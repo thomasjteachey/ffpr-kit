@@ -294,6 +294,10 @@ Look here before "fixing" one of these.
 
 - **"A battle ended Held"**: a monster that walks about caught the party after the stop was done, and the next stop began in the
   middle of that fight. Only a note now.
+- **"2 differences", and half the route not played**: the report joins a run with the ones before it, so a run that stopped early
+  still looked whole. It says now how many stops weren't played, and from where.
+- **A bet that is never placed**: the player presses the action key every few frames while a scene runs, also in the middle of the
+  steps that work the Coliseum's menu, so its question came and went. It keeps its hands off while that window is open.
 - **The way out isn't taken**, now and then: the remaster asks "Leave?" there, and the direction still held from the last step moved
   the cursor to "No". The player answers that question itself now.
 

@@ -205,6 +205,8 @@ namespace PrKit.Events
         // The shop a scene opens is told (its wares: "content:price ..."), sells what buy= asks for and is left again. The game's
         // own part sets these: the open shop's wares, "" while it opens, null when none is; one bought, null or what kept it from it
         public static Func<string> ShopWares;
+        // A window the run's own steps work (the Coliseum's wagers): no key of the player's own. The game's part sets it
+        public static Func<bool> HandsOff;
         public static Func<int, string> ShopBuy;
         static readonly List<(int Content, int Count)> buys = new();
         static int inShop;
@@ -562,7 +564,7 @@ namespace PrKit.Events
             // while: pressed as the party arrives somewhere, it would work what stands there (a ship's wheel under its feet)
             // (a chest says what is in it in a state of the field's own)
             inScene = busy != null && Harness.FieldState() is SubSceneManagerMainGame.State.Event or SubSceneManagerMainGame.State.Message ? inScene + 1 : 0;
-            if (inScene > 90 && (phase is Phase.Ready or Phase.Run || phase == Phase.Switch && idle > 0) && frames % 12 == 0 && !NamingWindow.IsOpen) Harness.HoldKey("action", 2);
+            if (inScene > 90 && (phase is Phase.Ready or Phase.Run || phase == Phase.Switch && idle > 0) && frames % 12 == 0 && !NamingWindow.IsOpen && HandsOff?.Invoke() != true) Harness.HoldKey("action", 2);
             // a page over the whole screen (the controls' help that ends a New Game's opening) closes with Start
             noField = phase == Phase.Ready && busy == "no field map" ? noField + 1 : 0;
             if (noField > 150 && noField % 40 == 0) Harness.HoldKey("start", 2);

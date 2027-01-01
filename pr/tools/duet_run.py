@@ -137,6 +137,13 @@ class Duet:
                    lambda s: os.path.join(tape.folder(self.work, s.leg), f"{s.id}.png"), lambda s: os.path.join(self.work, "port", "shots", f"{s.id}.png"))
         return said, bad
 
+    def unplayed(self, a, logs):
+        """The stops a run was to play and didn't come to."""
+        seen = {k for path in logs for k in port.read(path)}
+        ids = [leg.id for leg in self.route.legs]
+        first, last = ids.index(getattr(a, "from") or ids[0]), ids.index(a.to or ids[-1])
+        return [s.id for leg in self.route.legs[first:last + 1] for s in leg.stops if s.id not in seen]
+
     def state(self, leg):
         """The machine's state at the end of a leg (None: where a New Game gives the party to the player)."""
         if leg is None:
@@ -189,10 +196,15 @@ def main(argv=None):
         if a.do == "play":
             if not a.zip:
                 ap.error("play needs --zip")
-            if not d.play(a):
+            logs = d.play(a)
+            if not logs:
                 return 0 if a.dry else 1
+            left = d.unplayed(a, logs)
         said, bad = d.compare(a.log if a.do == "compare" else None)
         print(said)
+        if a.do == "play" and left:
+            print(f"the run stopped: {len(left)} stops not played, from {left[0]} on (what is said of them above is an earlier run's)")
+            return 1
         return int(bool(bad))
     state = d.state(a.at)
     if a.then:
