@@ -1819,6 +1819,8 @@ def _main(profile):
     if getattr(profile, "native_bits", True):
         native += tuple(port_native_bits.port(profile.rom, OUT, log, scene_checks=getattr(profile, "scene_checks", True)))
     bind_events(profile, native)
+    if getattr(profile, "native_bits", True):
+        port_misses.gifts(profile.rom, OUT, M)
     if getattr(profile, "rom_dialogue", False):
         scenes_as_the_mods(profile, said)
     # what the port kept from its templates or left behind (tools/port_misses.py): the list a gate compares

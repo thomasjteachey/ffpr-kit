@@ -39,6 +39,8 @@ entry. Name no mod here.
 | A choice comes up without its question, or with the wrong options | The remaster asks it elsewhere | Built in | the duet |
 | A mod's own event command is skipped with all that follows | The reader stops at a command it doesn't know | Built in: `event_layout.grow_commands` learns its length from its handler. What it *does* is each mod's | `event_diff.py` |
 | A mod's own lines around a battle go missing | The remaster plays that battle's scene itself | Built in | the duet |
+| A scene hands out the original's item, or nothing where the mod rewards the player | The remaster's scene gives its own; a mod's gift sits in a command or two of a scene that looks unchanged | The port's script gives the mod's (each mod) | `event_diff.py <rom> --effects --port <folder>`; the build's `port_misses` (stage "gifts") |
+| A counter moves by the original's steps (how much a fish heals somebody, points at a dinner) | The remaster has these numbers in its scenes, now and then others than the SNES's | The numbers from the ROM (each mod) | `event_diff.py --effects`, the `word_` lines: go through them one by one |
 | A line, room or treasure is right in one place and not in its copy | The remaster splits one SNES room into several, by place or by time of the story | Data: every copy is paired (below) | the duet, `test_snes_maps.py` |
 
 - A question the mod adds starts with the cursor on its first choice, as every one of the SNES game's does. Ours of "ready?" started
@@ -221,6 +223,8 @@ Look here before "fixing" one of these.
 - **The espers are missing from the bag**: the remaster keeps them in a list of their own.
 - **The opera is lost**: it is a scene of the game's own code with a choice window of its own, and a timed button in the dance.
   `answer` reaches both now (`HarnessOpera`), and its lines are in the log like any others.
+- **Cid doesn't die**: on the SNES he is dead once his health is under 30 and the party comes back into the room. The remaster
+  wants him spoken to once more, lying in bed, and the party out and in again.
 - **Somebody far below the SNES's level after a scene**: a mod raises a character by an event command of its own, and the
   remaster has no join at that place for the plugin to hang it on (somebody who never left the party). List the mod's level
   commands (`snes_events.py`: 77, or what the mod made of a free command) and give each scene without a join a

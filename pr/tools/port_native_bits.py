@@ -32,7 +32,6 @@ import pr_script as Sc
 import snes_events as E
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "snes_native_bits.json"
-CODE_END = 0x360000   # the event code the reader walks: the vanilla banks and a mod's expanded bank
 KEYS_FILE = "port_native_bits.json"
 BATTLE_SCRIPTS = os.path.join(P.VANILLA, "battle_script", "Assets", "GameAssets", "Serial", "Res", "Battle", "BattleScript")
 
@@ -47,11 +46,14 @@ def rules(game="ff6", path=DATA):
 
 def program(rom_path):
     """Every event instruction reachable from the ROM's entry points (entries kept for scene lookups)."""
-    rom = E.Rom(rom_path, E.US_DIALECT, E.Tables(code_ranges=[(0, CODE_END)])) if rom_path else E.load("us")
-    prog = E.Program(rom)
-    prog.entries = list(E.entry_points(rom))
-    prog.walk(prog.entries)
-    return prog
+    if not rom_path:
+        return E.Program(E.load("us")).walk_all()
+    import event_diff
+    from event_layout import grow_code_ranges
+
+    rom = event_diff.rom_for(rom_path)          # (with the commands the mod added, and its own code in other banks:
+    grow_code_ranges(rom)                       #  a walk that stops at the first of either misses what comes after)
+    return E.Program(rom).walk_all()
 
 
 def battle_bits_set(prog):
