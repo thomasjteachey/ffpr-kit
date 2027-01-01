@@ -52,6 +52,8 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     e9 bet=41                               bet an item (its SNES id) at the Coliseum; `bet=41:2` sends the third of the party
     c13,13 tame                             the room's people are taken away first (on the port those who walk about): guards
                                             that throw the party out, or a mod's own broken script that stops the original game
+    e1 loose does=2:21                      the party does this command with this attack (Magic, spell 21)
+    port do snesev play rolls 1             on a line of its own: a harness command on the port, before the next stop (here: a draw)
     a21,7 skip=port one chest there         a stop only the SNES has, and why
 
 The rest is in `tools/duet/route.py`. `answer` comes last on its line. A door is found on the port by where it leads (an event that is a door too, and a room's whole edge), and
@@ -61,6 +63,10 @@ The party on the SNES side can't be killed, and enemies die to a player's ordina
 what it does to the story. A boss that stands at 0 HP until a certain skill hits it gets that skill, as its own script names it,
 on both games (`fights skill`). A battle the port's party loses fails the stop.
 How battles are fought is the mechanics pass.
+
+A fight that can't be ended by blows is ended for the port's party when the SNES one is over, and the report says so. A stop of many
+fights gets more time by itself; `secs=` sets it. What a scene draws by chance is the SNES tape's to say: `snesev play rolls 1 2` makes the
+port's next draws 1, then 2.
 
 `explore --avoid c14,16 a41,17` keeps away from places (a hoist out of the room). A cell that asks for a button is offered as a
 press (`a14,16 side=below`), one that wants the party to walk in facing it with the side it comes from.
@@ -80,6 +86,9 @@ report, greyed out, and isn't counted. A lasting difference (an item too many) i
 those of one character are one. A story flag is compared when a script of the remaster asks for it, and one the remaster never
 clears may stay on after the SNES has cleared it. When the party ends in another room than on the SNES, that is told, and the stops after it aren't
 compared until both are in the same room again.
+
+**Who is on screen during a scene** is compared too. At every line, fight and choice both sides note who stands where; a scene in which
+the party splits up on one side only is told, even if both end alike.
 
 ## The mechanics pass
 
@@ -105,7 +114,8 @@ What attacks deal is the ROM judge's (`docs/rom-judge.md`): offline, for every a
 `--beside ZIP` lays another mod's plugins over the player's zip, as players run them. It also replaces what a test copy still
 holds of one.
 
-`dialog`: where the player's zip holds the mod's lines. `items`: a function that sets the mod's own item numbers, from a module in
+`dialog`: where the player's zip holds the mod's lines. Without it, any `story_mes_en.txt` and `system_en.txt` in the zip are read. `without`: harness commands
+the mod's plugin doesn't have, left out of its runs. `items`: a function that sets the mod's own item numbers, from a module in
 `tools`. `run`: what its test batches need beside the usual. `"rooms"`: the
 rooms the port adds to the remaster's: `{SNES map: {"pr": name, "id": number, "like": the remaster's room it is a copy of}}`. The last
 five can be left out. `"work"`: another name for the output folder, when two files share a mod.

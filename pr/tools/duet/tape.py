@@ -82,7 +82,7 @@ def play(game, leg, key, work, log=print):
         rec = one(stop)
         # (killed under something that comes down on a clock of its own, or shut in by people who walk about: this stop a moment
         # later, then the one before, ...)
-        for back, later in ((b, n) for b in range(1, min(BACK, len(done)) + 1) for n in LATER):
+        for back, later in ((b, n) for b in range(1, min(BACK, len(done)) + 1) for n in (LATER if b == 1 else LATER[::3])):
             if rec["how"] != "failed" or not any(w in rec["why"] for w in CHANCE):
                 break
             game.snes.restore(done[-back][1])

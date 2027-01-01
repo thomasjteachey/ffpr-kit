@@ -68,7 +68,7 @@ namespace PrKit
         {
             public int N, Party, Acts, ActsThen, Raises, Down, All, Hp = -1;
             public string End = "None", Phase = "", Case = "";
-            public float Began, Game, StillNow, StillSaid, Still, Said, HurtAt, SkillAt, WornAt;
+            public float Began, Game, StillNow, StillSaid, Still, Said, HurtAt, SkillAt, WornAt, LastPointAt;
             public bool Over, Held, NoBlows, Lose;
             public int StandsAt = -1, Skilled;
             public readonly List<string> Phases = new List<string>(), Scripts = new List<string>();
@@ -324,6 +324,7 @@ namespace PrKit
             var units = battle.GetEnemyUnits() ?? new BattleEnemyData[0];
             if (auto && !flee) HitAllWhenNobodyIsHurt(f, battle, units);
             if (wear && !f.Lose && f.Game >= WearFrom && f.Game - f.WornAt >= WearEvery) { f.WornAt = f.Game; WearDown(f, units); }
+            if (wear && auto && !flee && !f.Lose) EndUnhittable(f, units);
             string who = string.Join(" ", units.Where(u => u != null).Select(u => $"{u.UniqueId}:{u.MonsterMaster?.Id}"));
             if (who != f.Who) { f.Who = who; f.ChangedAt = f.Game; }
             var seen = units.Where(u => u != null).Select(u => (Unit: u, Look: Drawn(battle, u))).ToList();
@@ -390,6 +391,19 @@ namespace PrKit
             if (!done) return;
             if (++f.All >= Misses) f.NoBlows = true;
             Harness.Note($"fight {f.N}: {(f.NoBlows ? "no blows" : $"nobody hurt for {Unhurt:0} s")}, an attack on all");
+        }
+
+        // the foes stand with their last point and nothing the party does reaches them (one of the party takes every blow
+        // meant for a boss, for as long as that one lives, and nobody dies here): after a good while they are felled
+        const float Unhittable = 40f;
+
+        static void EndUnhittable(Fight f, BattleEnemyData[] units)
+        {
+            var left = units.Select(u => u?.BattleUnitDataInfo?.Parameter?.CurrentHP ?? 0).Where(hp => hp > 0).ToArray();
+            if (left.Length == 0 || left.Any(hp => hp > 1)) { f.LastPointAt = f.Game; return; }
+            if (f.Game - f.LastPointAt < Unhittable || HarnessUnits.KillAll == null) return;
+            f.LastPointAt = f.Game;
+            Harness.Note($"fight {f.N}: nothing has reached the last point for {Unhittable:0} s: " + HarnessUnits.KillAll());
         }
 
         // a monster stands with its last point, and no blow ends it: the skill its script waits for

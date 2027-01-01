@@ -24,6 +24,7 @@ class Player:
     def __init__(self, rom_path):
         self.rom_path = rom_path
         self.snes = Snes(rom_path)
+        self.cast = {}                          # who of the characters a scene showed: {who: [frames, cells walked, first, last cell]}
         self.answers, self.log = [], []         # the answers still to give; what happened in the stop under way
         self.watchers = [self.watch]
 
@@ -75,7 +76,7 @@ class Player:
 
     def play(self, target, options=(), answers=()):
         """A stop -> its record: {"how": "done" | "failed", "why", "from", "at", "came", "change": {...}, "log": [...]}."""
-        self.answers, self.log = list(answers), []
+        self.answers, self.log, self.cast = list(answers), [], {}
         secs = next((float(o[5:]) for o in options if o.startswith("secs=")), 1800)
         began = self.snes.frame
         out = {"how": "done"}
@@ -100,7 +101,7 @@ class Player:
                     out["came"] = sum(x[0] == "battle" for x in self.log) - (led == "beaten")
                     self.settle(secs)
                     # (a word to somebody who had just walked on: nothing said, nothing changed. Once more)
-                    if target[0] not in "ep" or any(x[0] != "person" for x in self.log) or differ(before, self.picture()):
+                    if led == "answered" or target[0] not in "ep" or any(x[0] != "person" for x in self.log) or differ(before, self.picture()):
                         break
         except Failed as e:
             out.update(how="failed", why=str(e))
@@ -109,7 +110,8 @@ class Player:
         after = self.picture()
         before = before or after
         out.update({"from": [before["map"], *before["cell"]], "at": [after["map"], *after["cell"]], "change": differ(before, after),
-                    "log": [list(x) for x in self.log], "frames": self.snes.frame - began})
+                    "log": [list(x) for x in self.log],
+                    "cast": {str(k): list(v) for k, v in self.cast.items()}, "frames": self.snes.frame - began})
         return out
 
     def close(self):

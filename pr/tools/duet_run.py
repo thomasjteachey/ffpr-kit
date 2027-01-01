@@ -85,7 +85,7 @@ class Duet:
         first = None if first == route.legs[0].id else first
         begun = first is None and not a.fresh and port.opening(self.work, key)
         doc = port.batch(f"duet-{self.doc['mod']}", route, self.doc["game"], self.doc["mod"], first, a.to or route.legs[-1].id,
-                         None if a.no_pictures else shots.replace("\\", "/"), a.turbo, self.doc.get("run"), begun)
+                         None if a.no_pictures else shots.replace("\\", "/"), a.turbo, self.doc.get("run"), begun, self.doc.get("without", ()))
         if a.dry:
             print(json.dumps(doc, indent=1))
             return []

@@ -14,6 +14,7 @@ from audit import story
 from .route import bets, buys
 
 PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
+CAST = re.compile(r"\[cast\] (\S+) (\{.*\})\s*$")
 MESSAGE = re.compile(r"\[(?:script|person) message\] (\S+)")
 OWN = ["scriptmessages on", "snesev play names on", "kitmenu off", "fights wear on"]    # (nobody closes a menu a scene opens)
 ANSWER = {"ff6": "answer"}                    # the harness's word for the choices to come; the others' events run on the kit's VM
@@ -197,6 +198,8 @@ def translated(route, tapes, ids):
                 stop.skills = ["first", *filter(None, [ids.skill(*step.does)])]
             if stop.skills and not step.option("secs"):
                 stop.options.append("secs=600")         # (a boss that heals itself: how long that goes on is chance)
+            elif (many := len([x for x in (rec or {"log": []})["log"] if x[0] == "battle"])) > 2 and not step.option("secs"):
+                stop.options.append(f"secs={210 + 60 * many}")      # (a row of fights with no step between them, on a slow machine)
             stop.options += ["buy=" + ",".join(f"{ids.item(i)}x{n}" for i, n in buys(step.options))] * bool(step.option("buy"))
             cell = [rec["from"][0], *map(int, step.target[1:].split(","))] if rec and where[0] == "c" and not step.option("port") else None
             if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):
@@ -230,8 +233,9 @@ def wager(item, fighter):
             "until in battle 60 check state every 0.5 repeat press action"]
 
 
-def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=False):
-    """begun: a New Game's opening was played before with this very data: go on from its save (keep_opening)."""
+def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=False, without=()):
+    """begun: a New Game's opening was played before with this very data: go on from its save (keep_opening).
+    without: harness commands the mod's plugin doesn't have (the kit part behind them is off in it)."""
     start = [x.replace("SLOT", str(BEGUN)) for x in LOAD] if begun else START
     frame = {"batch": {"mod": mod}, "run": {"game": game, **(run or {})}}
     doc = story.batch(name, route, start, LOAD, [], shots, frame, first, last, turbo)
@@ -276,7 +280,7 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
                 stop = m.group(1).replace("\\", "")
                 steps.insert(-1, f"shot {shots}/{stop}.png 640")     # (before the check: a stop that failed has its picture too)
         if k == 0:
-            steps += OWN + ([] if "load" in " ".join(steps) else [*OPENING, f"save {BEGUN}"])
+            steps += [s for s in OWN if s.split()[0] not in without] + ([] if "load" in " ".join(steps) else [*OPENING, f"save {BEGUN}"])
         r["steps"] = steps
     return doc
 
@@ -384,6 +388,10 @@ def read(path):
                 more[m.group(1)][m.group(2)] = json.loads(m.group(3))
                 if m.group(2) == "before":
                     pending = []
+                continue
+            m = CAST.search(line)
+            if m:
+                more[m.group(1)]["cast"] = json.loads(m.group(2))
                 continue
             m = MESSAGE.search(line)
             if m:

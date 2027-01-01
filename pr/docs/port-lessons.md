@@ -21,6 +21,9 @@ entry. Name no mod here.
 | Optimize, or a scene that dresses somebody, puts on other gear | The remaster goes by attack and defense. A mod's menu can sort by a table of its own and leave other items out | Built in: `optimum_order.py` reads both, `OptimumOrder` follows them | `play` |
 | Somebody comes back in the middle of a battle far below the SNES's level | The remaster's battle join asks for no level, so the mod's rule for who comes back never ran | Built in: `SnesRecruitLevels` asks the rule there too | the duet (a level more than five off after one fight) |
 | Somebody joins with empty hands, though the SNES gives them gear | A scene takes the gear off everybody who *could* be in the party. On the SNES somebody who never joined has nothing yet and gets their gear at the meeting; the remaster had already filled their hands | Built in: `port_unequip.py` undresses such a character only once they have joined, and dresses them at a late first meeting | the duet (gear after a join) |
+| Everybody's HP and MP grow along other numbers from one level to the next | The US and the Japanese game have different tables of growth, and the remaster follows the Japanese one | Built in: the porter writes the ROM's own curve when the mod's differs from the remaster's | `mechanics` (growth) |
+| Somebody who joins late has far too much experience | The mod raises newcomers to the party's level, and the port added the difference on top of what the remaster had already raised | Each mod: set the experience, don't add it | the duet (experience after a join) |
+| Gear the party wore at the start is in the bag as well | The bag of the remaster counts what is worn. A start that takes "what is in the bag" away, or compares it, takes or finds the worn pieces | Each mod: undress first (`Wardrobe.Dress(who, empty)`), then deal out | the duet, at the first stop |
 
 ## Battles
 
@@ -34,6 +37,7 @@ entry. Name no mod here.
 | A boss says its last words again and again, and the fight never ends | The fight waits for lines still to be shown, and the count of them went on from fight to fight: one that had ended in the middle of a speech left it uneven until the game was closed | Built in: every fight counts its own, and the wait has an end | the duet, in a run of many fights without a restart |
 | A boss with two acts in a turn does only the first, and its line never shows | The remaster lets the monsters take only so many acts in a row before the party has one (one for a lone boss) and throws the rest away without a word | Built in: monsters on their SNES scripts are free of it (`Ai/EnemyTurnLimit.cs`) | the duet (speech); "0 acts" after a turn the log planned with two |
 | The game logs errors, and a monster stands half drawn, when a boss calls its partner back | The partner comes back in the very place of the one that fell, while the blow that felled it still plays: the rest of the blow looks for the one that is gone | Built in: the newcomer waits until that blow is over (`SnesAiHostEntries.cs`, `UnderBlow`) | the duet ("the port logs an error"), with an attacker strong enough to fell one of the two |
+| A fight on a ride, or one a scene picks by chance, has monsters of another place | The SNES event names a battle group of its own there; the port followed the remaster's party of the same look, which another event shares | Each mod: the seed or the data says which group each *script* fights, not only which party stands for which | the duet (who fights); list every battle command of the events with its group |
 | What bosses say is the remaster's | Their lines sit in the monsters' own scripts, which the line map left out | Data, and the porter reads them | the duet (speech) |
 
 ## Scenes
@@ -41,6 +45,9 @@ entry. Name no mod here.
 | The player sees | Why | Fix | Found by |
 |---|---|---|---|
 | A scene lacks a line, or has one the mod cut | The mod's dialogue has more or fewer turns than the remaster has boxes | Built in: `dialog_boxes.py` adds and hides boxes | the duet ("the port never says", "only the port says") |
+| The party steps apart and comes together again for no reason | The mod cut a line together with the movement around it; the port hid the line and left the movement | Each mod: cut the staging with the line | the duet (who stands where during a scene) |
+| A scene runs straight on where the SNES leaves the party free to walk | A port joined two SNES events into one script because both belonged to the same check | Each mod: let the first scene end as the SNES one does, and hang the second on its own steps | the duet ("the party ends in another room", then "the step sets nothing off") |
+| A ride or a chase is longer than the mod's and has more fights | The mod shortened a table that isn't an event (the mine cart's list of turns and fights) | Each mod: the port's scripts for the left-out stretches are passed over | the duet (the battles differ in number) |
 | A choice comes up without its question, or with the wrong options | The remaster asks it elsewhere | Built in | the duet |
 | A mod's own event command is skipped with all that follows | The reader stops at a command it doesn't know | Built in: `event_layout.grow_commands` learns its length from its handler. What it *does* is each mod's | `event_diff.py` |
 | A mod's own lines around a battle go missing | The remaster plays that battle's scene itself | Built in | the duet |
@@ -58,6 +65,8 @@ entry. Name no mod here.
 | Somebody says two lines that contradict each other ("I have no idea what you mean", then the offer) | The mod says one or the other, by a question its script asks first; the original said both in a row, and so does the remaster's scene | Built in: the question is asked before the first line too (`dialog_boxes.either_or`, `part`) | the duet ("only the port says") |
 | A line, room or treasure is right in one place and not in its copy | The remaster splits one SNES room into several, by place or by time of the story | Data: every copy is paired (below) | the duet, `test_snes_maps.py` |
 
+- **A fix in a scene isn't in the test.** Some ports ship their scripts as a recipe made by another step than the plugin's build. After a
+  change to the scripts, make the recipe again before packing, or the old scene is tested.
 - A question the mod adds starts with the cursor on its first choice, as every one of the SNES game's does. Ours of "ready?" started
   on "No", and whoever pressed straight on was sent back to the menu. The audit's lint finds one now ("cursor").
 

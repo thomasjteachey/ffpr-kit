@@ -14,6 +14,7 @@ TAKEN = {"got", "took", "found", "received", "obtained"}      # the word of a no
 SHORT = 10                                                   # ... and it is no more than so many words
 WALKED = "others walked into the party"
 FAR = 2             # cells the party may stand elsewhere: rooms were redrawn a little here and there
+GLIMPSE = 0.5       # seconds: a character shown for less is no part of a scene
 
 
 class Difference:
@@ -175,6 +176,8 @@ def happened(ids, stop, snes, pr, loose=False):
         plays = next((x.split()[1] for x in pr["lines"] if x.startswith("song ")), None)
         if plays is not None and int(plays) != ids.song(song):
             add("another song plays at the end", ids.song(song), plays)
+    for what in cast(ids, snes, pr):
+        add(*what)
     for x in pr["errors"]:
         add("the port logs an error: " + x)
     taken = next((x for x in pr["lines"] if x.startswith("taken to ")), None)
@@ -182,6 +185,30 @@ def happened(ids, stop, snes, pr, loose=False):
         add("an earlier stop left the party in another room; the tool took it to the one this stop begins in", grave=False)
     if "way none" in pr["lines"]:
         add("the port's own route search finds no way on foot to it", grave=False)
+    return out
+
+
+def cast(ids, snes, pr):
+    """[(what, SNES, port)] of the characters a scene shows beside the party's leader: who is on one side only, and who walks
+    on one side only. (Neither a state after the stop nor its lines tell of a party that splits up and comes together again.)"""
+    if "cast" not in snes or "before" not in pr:
+        return []                                               # (a tape or a build from before somebody looked)
+    mine = {ids.actor(snes["state"], int(i)): (c[0] / 60, c[1], c[3]) for i, c in snes["cast"].items()}
+    theirs = {int(i): (c[0], c[1], c[3]) for i, c in (pr.get("cast") or {}).items()}
+    twice = {int(i) for i, c in (pr.get("cast") or {}).items() if c[4] >= GLIMPSE}
+    # (whoever leads on one side alone is no stranger on the other: the leader is on no list)
+    leaders = {(x.get("party") or [None])[0] for x in (pr["before"], pr.get("after") or {})}
+    shown = lambda c: f"shown {c[0]:.1f} s, walks {c[1]} cells" if c else "not shown"  # noqa: E731
+    out = []
+    for i in sorted({*mine, *theirs}):
+        a, b = (c if c and c[0] >= GLIMPSE else None for c in (mine.get(i), theirs.get(i)))
+        who = ids.name(f"character {i}")
+        if i in twice:
+            out.append((f"{who} is on the screen twice, as the leader and beside them", "", shown(theirs[i])))
+        elif bool(a) != bool(b) and i not in leaders:
+            out.append((f"{who} takes part in the scene on one side only", shown(a), shown(b)))
+        elif a and b and (a[1] > FAR) != (b[1] > FAR) and abs(a[1] - b[1]) > FAR:
+            out.append((f"{who} walks in the scene on one side only", shown(a), shown(b)))
     return out
 
 

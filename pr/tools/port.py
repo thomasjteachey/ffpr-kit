@@ -215,9 +215,7 @@ def port_characters(van, mod, tables, messages=None):
 
     g = tables["growth_curve"]
     gch = set()
-    if hp_v == hp_b and mp_v == mp_b:
-        log("growth curve: unchanged by the mod")
-        return {"character_status": changed, "growth_curve": gch}
+    # (also where the mod left the SNES game's own: the remaster has the Japanese game's MP curve, and the US ROM's gives less)
     for r in g:
         lv = int(r["lv"])
         if 2 <= lv <= 99:

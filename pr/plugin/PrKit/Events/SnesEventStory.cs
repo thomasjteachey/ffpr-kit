@@ -111,6 +111,7 @@ namespace PrKit.Events
                     offered = a.Length > 2 && a[2] == "on";
                     return "play names " + (offered ? "as offered" : "by the run");
                 case "on": case "off": On = sub == "on"; return "play " + sub;
+                case "rolls": return StoryRolls.Tell(a.Skip(2));
                 case "status":
                     return phase == Phase.Idle ? "play: none" : phase == Phase.Done ? result
                         : $"play {id}: {phase} {Time.realtimeSinceStartup - since:0.0} s ({SnesEventWalker.Busy() ?? "free"})";
@@ -183,6 +184,7 @@ namespace PrKit.Events
         {
             var after = SnesEventWalker.Take();
             HarnessPicture.Log(id, "after");
+            SceneCast.Log(id);
             if (before != null) SnesEventWalker.Differ(before, after, lines);
             for (int i = 0; i < fights; i++) lines.Add("battle");
             foreach (var e in HarnessUnityErrors.Since(engineErrors)) lines.Add("engine error " + e.Replace(';', ','));
@@ -545,6 +547,7 @@ namespace PrKit.Events
             inFight = fight;
             if (Shopping() || Organizing()) { inScene = 0; since = now; return; }
             if (fight && HarnessFights.GameOver) { Fail("the party lost: Game Over"); return; }
+            if (!fight && busy != null && busy != "no field map") SceneCast.Look();
             if (fight) { since = now; return; }         // (the run's own steps fight it; what follows gets its whole time)
             string script = MapScripts.MainCoreAlive(Integrator.Instance) ? Integrator.Instance.scriptName : null;
             if (!string.IsNullOrEmpty(script) && !script.StartsWith("sc_map_", StringComparison.Ordinal) && !scripts.Contains(script) && scripts.Count < 8) scripts.Add(script);
@@ -800,6 +803,7 @@ namespace PrKit.Events
         {
             before = SnesEventWalker.Take();
             HarnessPicture.Log(id, "before");
+            SceneCast.Clear();
             var from = before.Cell;
             lines.Add($"from {MapScripts.MapId} {from.X},{from.Y}");
             ridingThen = Riding;

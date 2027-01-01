@@ -93,17 +93,18 @@ class Ids:
         self.monsters = {str(M.monster(e.id)): f"{e.name} {e.id}" for e in reversed(S.enemies(rom))}
         self.gear = {M.item_content(i) for i in range(255) if M.item(i)} | {M.esper_content(e) for e in range(27)}
         self.zip_path, self._parties, self._old, self._lists = zip_path, None, None, None
+        names = dict(P.messages())
+        if zip_path:
+            # (what its monsters say in a fight is among the game's own messages)
+            with zipfile.ZipFile(zip_path) as z:
+                for file in z.namelist():
+                    if file.endswith(("/Message/story_mes_en.txt", "/Message/system_en.txt")):
+                        rows = [x.split("\t", 1) for x in z.read(file).decode("utf-8-sig").splitlines() if "\t" in x]
+                        names.update(rows) if "system" in file else self.lines.update({k: [text] for k, text in rows})
         if zip_path and doc.get("dialog"):
             name, part = doc["dialog"]
             with zipfile.ZipFile(zip_path) as z:
-                told, names = json.loads(z.read(name)), dict(P.messages())
-                # (what its monsters say in a fight is among the game's own messages)
-                for file in z.namelist():
-                    if file.endswith("/Message/story_mes_en.txt"):
-                        rows = (x.split("\t", 1) for x in z.read(file).decode("utf-8-sig").splitlines() if "\t" in x)
-                        self.lines.update({k: [text] for k, text in rows})
-                    if file.endswith("/Message/system_en.txt"):
-                        names.update(x.split("\t", 1) for x in z.read(file).decode("utf-8-sig").splitlines() if "\t" in x)
+                told = json.loads(z.read(name))
             # (the boxes a port adds to its scenes: tools/dialog_boxes.py)
             own = lambda what: ((told.get(what) or {}).get(part) or {}).items()  # noqa: E731
             self.lines = {**self.lines, **told[part], **{k: [page] for k, (_, page) in own("boxes")}, **{k: x[1:] for k, x in own("added")}}

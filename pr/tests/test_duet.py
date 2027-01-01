@@ -70,6 +70,9 @@ class Ids:
     def strangers(self, state):
         return ()
 
+    def actor(self, state, i):
+        return i + 1
+
     def inside(self, m):
         return []
 
@@ -175,6 +178,17 @@ class Compare(unittest.TestCase):
         found = self.run_it(mine, [seen([2, 1, 1], {**s, "map": 1}, [(8, "Lose")], ["go away now"], ["song 4"])])[0]
         for word in ("another room", "battles differ", "ended Lose", "never says: stay", "only the port says: go", "another song"):
             self.assertTrue(any(word in x for x in found), (word, found))
+
+    def test_who_a_scene_shows(self):
+        s = {"map": 1, "cell": [1, 1], "party": [5, 7]}
+        both = lambda mine, theirs: self.run_it([{**stop([1, 1, 1], s), "cast": mine}], [{**seen([1, 1, 1], s), "cast": theirs}])[0]  # noqa: E731
+        there, walks = [120, 0, [1, 1], [1, 1]], [240, 6, [1, 1], [7, 1]]
+        self.assertEqual(both({"6": there}, {"7": [1.5, 1, [1, 1], [1, 1], 0]}), [])
+        self.assertEqual(both({}, {"7": [0.2, 0, [1, 1], [1, 1], 0]}), [])                      # (a glimpse)
+        self.assertEqual(both({}, {"5": [3.0, 2, [1, 1], [1, 1], 0]}), [])                      # (the leader, whom no list has)
+        self.assertEqual(both({}, {"7": [3.0, 2, [1, 1], [1, 1], 0]}), ["character 7 takes part in the scene on one side only"])
+        self.assertEqual(both({"6": walks}, {"7": [3.0, 0, [1, 1], [1, 1], 0]}), ["character 7 walks in the scene on one side only"])
+        self.assertEqual(both({}, {"5": [3.0, 2, [1, 1], [1, 1], 2.0]}), ["character 5 is on the screen twice, as the leader and beside them"])
 
     def test_what_is_said_in_a_battle(self):
         s = {"map": 1, "cell": [1, 1]}
