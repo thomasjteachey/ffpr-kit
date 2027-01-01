@@ -41,18 +41,29 @@ SCENES = [
     (0x1ECAE, [3], "sc_e_0540_1", "E0540_00_180_a_01"),             # Thamasa: Shadow after the fire
     (0x249D9, [0], "sc_e_0650", "E0650_00_212_a_01"),               # Mobliz: Terra against Humbaba
     (0x27E6A, [6], "sc_e_0402", "E0402_00_403_a_22"),               # the Magitek factory: Celes stays behind
-    (0x29040, [11, 10, 2, 4, 5, 9], "sc_e_0504", "E0504_00_177_a_16"),      # Vector: those Gestahl keeps
+    (0x29040, [11, (10, "1:215"), 2, 4, 5, 9], "sc_e_0504", "E0504_00_177_a_16"),      # Vector: those Gestahl keeps (Mog, if he is one of them)
+]
+# (where the event gives a character who was seen before their own record again, 40 <character> <record>; who; the remaster's
+# script; the line it comes after): they join in the gear of that record, whatever became of it since
+DRESSED = [
+    (0x23A4C, 10, "sc_e_0778", "E0438_00_020_a_02"),                # Narshe in ruins: Mog, if he never joined before
 ]
 
 
 def calls(who):
     """The script commands for whose gear comes off."""
-    return [S.op("SysCall", s=[x]) for x in ([who] if isinstance(who, str) else [f"KIT:unequip {c + 1}" for c in who])]
+    def one(c):
+        return f"KIT:unequip {c[0] + 1} {c[1]}" if isinstance(c, tuple) else f"KIT:unequip {c + 1}"
+    return [S.op("SysCall", s=[x]) for x in ([who] if isinstance(who, str) else map(one, who))]
 
 
 def insert(sc, key, who):
-    """Puts the commands after the line `key` of a script and the lines that go straight on from it (the window stays up from
+    """Puts calls(who) after the line `key` of a script and the lines that go straight on from it (the window stays up from
     one to the next). False: no such line."""
+    return insert_ops(sc, key, calls(who))
+
+
+def insert_ops(sc, key, ops, name="unequip"):
     ms = sc["Mnemonics"]
     at = [n for n, m in enumerate(ms) if m["mnemonic"] == "Msg" and m["operands"]["sValues"][0] == key]
     if not at:
@@ -63,13 +74,13 @@ def insert(sc, key, who):
             n += 1
         if ms[n].get("label"):
             return False
-        S.hook(sc, n, f"unequip_{n}", calls(who))
+        S.hook(sc, n, f"{name}_{n}", ops)
     return True
 
 
 def game_files():
     """The scenes' scripts, relative to prdata.VANILLA."""
-    return sorted({os.path.relpath(S.path(name), P.VANILLA).replace("\\", "/") for _, _, name, _ in SCENES})
+    return sorted({os.path.relpath(S.path(name), P.VANILLA).replace("\\", "/") for _, _, name, _ in SCENES + DRESSED})
 
 
 def port(out_dir, rom, log=print, others=()):
@@ -77,20 +88,23 @@ def port(out_dir, rom, log=print, others=()):
     akeys, registered, done, gone, wrote = C.asset_keys(), {}, [], [], []
     if rom is not None:
         event_layout.grow_code_ranges(rom)                          # (a mod's events go on in banks of their own)
-    runs = {at for at, *_ in SCENES} if rom is None else \
-        {off for (off, _), i in E.Program(rom).walk_all().code.items() if i.name == "char_unequip"}
+    code = {} if rom is None else {off: i for (off, _), i in E.Program(rom).walk_all().code.items() if i.name in ("char_unequip", "char_props")}
+    runs = {at for at, *_ in SCENES} if rom is None else {off for off, i in code.items() if i.name == "char_unequip"}
     shift = max((0, JP), key=lambda by: sum(at + by in runs for at, *_ in SCENES))
-    for at, who, name, key in SCENES:
-        if at + shift not in runs:
+    for at, who, name, key in SCENES + DRESSED:
+        dressed = (at, who, name, key) in DRESSED
+        if not dressed and at + shift not in runs or dressed and rom is not None and \
+                not (at + shift in code and code[at + shift].args.get("char") == code[at + shift].args.get("props") == who):
             continue
         rel = os.path.relpath(S.path(name), P.VANILLA)
         home = next((d for d in others if os.path.exists(os.path.join(d, rel))), out_dir)
         mine = os.path.join(home, rel)
         with open(mine if os.path.exists(mine) else os.path.join(P.VANILLA, rel), encoding="utf-8") as f:
             sc = json.load(f)
-        if any(str(s).startswith("KIT:unequip") or s in (RESERVE, ALL) for m in sc["Mnemonics"] if m["mnemonic"] == "SysCall" for s in m["operands"]["sValues"]):
+        mine_did = ("KIT:dress",) if dressed else ("KIT:unequip", RESERVE, ALL)
+        if any(str(s).startswith(mine_did) for m in sc["Mnemonics"] if m["mnemonic"] == "SysCall" for s in m["operands"]["sValues"]):
             continue                                                # (the mod's own step did it)
-        if not insert(sc, key, who):
+        if not (insert_ops(sc, key, [S.op("SysCall", s=[f"KIT:dress {who + 1}"])], "dress") if dressed else insert(sc, key, who)):
             gone.append(name)                                       # (the mod's own scene stands there)
             continue
         S.save_path(sc, home, os.path.join(P.VANILLA, rel))
@@ -107,5 +121,5 @@ def port(out_dir, rom, log=print, others=()):
         with open(os.path.join(folder, KEYS), "w", encoding="utf-8") as fh:
             json.dump({"keys": list(kv), "values": list(kv.values())}, fh, indent=1)
         wrote.append(f"{group}/keys/{KEYS}")
-    log(f"gear of those who leave: back to the bag in {len(done)} scenes" + (f"; not in {', '.join(gone)}: another scene there" if gone else ""))
+    log(f"gear of those who leave (and of who comes as new): {len(done)} scenes" + (f"; not in {', '.join(gone)}: another scene there" if gone else ""))
     return wrote

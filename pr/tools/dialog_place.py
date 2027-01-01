@@ -782,6 +782,17 @@ class Placement:
                 if page and flat(page) and turn_speaker(turn):
                     add.append((k, "after", d, j))
                     hide.add(k)
+        # the mod says what its scene gives where the remaster's line gives way and no notice of the scene's tells it
+        self.news = set()
+        for k in sorted(hide, key=number):
+            d, idx = self.said.get(k, (None, ()))
+            bt = turns(caps.get(d, ""))
+            got = [re.fullmatch(r"\s*(?:Got|Received|Found|Obtained)\s+\[([^\]]+)\]\W*", bt[j]) for j in idx if j < len(bt)]
+            if got and all(got) and self.mode.get(k) == "plain" and \
+                    not any(M.scene(x) == M.scene(k) and x not in hide and ("(ITEM_N)" in self.pre[x] or m == "obtained") for x, m in self.mode.items() if x in self.pre):
+                lines[k] = [f"Obtained {g.group(1).strip()}!" for g in got]
+                self.news.add(k)
+                hide.discard(k)
         return [b for b in add if heard is None or b[2] in heard], hide
 
     def _vanilla(self):
@@ -798,7 +809,7 @@ class Placement:
         """{PR key: the name on its box} of the lines whose mod text names somebody else than the remaster's box does, or
         somebody where it has no name: the SNES writes the speaker into the text ("LEEROY: ..."), which convert() takes out.
         (A generic speaker the mod left as the original has them keeps the remaster's word for them.) After boxes()."""
-        out = {}
+        out = {k: "" for k in getattr(self, "news", ()) if self.names.get(k)}      # (a notice in the box of somebody's line)
         for k, pages in lines.items():
             if k not in self.said or self.mode.get(k) != "plain" or k in self.unsaid or k in self.option:
                 continue

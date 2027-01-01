@@ -19,6 +19,7 @@ entry. Name no mod here.
 | Gear disappears with somebody who leaves | The SNES scenes undress them; the remaster's scenes don't | Built in: `port_unequip.py` puts it into those scenes | the duet (items after the stop) |
 | Magic evade on the menu pages is too high | The character's own part was counted twice | Built in | `mechanics` |
 | Optimize, or a scene that dresses somebody, puts on other gear | The remaster goes by attack and defense. A mod's menu can sort by a table of its own and leave other items out | Built in: `optimum_order.py` reads both, `OptimumOrder` follows them | `play` |
+| Somebody joins with empty hands, though the SNES gives them gear | A scene takes the gear off everybody who *could* be in the party. On the SNES somebody who never joined has nothing yet and gets their gear at the meeting; the remaster had already filled their hands | Built in: `port_unequip.py` undresses such a character only once they have joined, and dresses them at a late first meeting | the duet (gear after a join) |
 
 ## Battles
 
@@ -45,6 +46,8 @@ entry. Name no mod here.
 | A person, door or lesson doesn't wait for what the mod makes it wait for | The mod's events ask for a story bit the original's don't, and the remaster's scene knows nothing of it | Each mod: `event_gaps.py <mod.sfc> --conditions` lists every such question with its place and the lines near by | the list, then a play |
 | Somebody the SNES has isn't in the remaster at all (a couple behind the houses) | The remaster left them out, so the mod's words for them have nobody to say them | Each mod: put the person back as a new one in the room, with the SNES's own bits as flags | the duet: nobody at the spot |
 | A notice of the remaster's ("Obtained X-Potion!...") where the mod has somebody speak | The line map pairs the two, but a notice has no speaker, so the line stayed the remaster's | Built in: the spoken turns come as boxes and the notice goes | `event_gaps.py --lines` |
+| A present arrives without a word | The notice and somebody's answer were one dialogue: the answer got its box, the line for the notice was hidden as said | Built in: a gift no other notice of the scene tells takes the line that gives way (`dialog_place.boxes`) | the duet ("the port never says") |
+| The room stays silent after a boss | The port sends the party to another room and back after the fight, and nothing starts the room's song again | Each mod: a script that brings the party back plays the room's song. Its number is in the map table, or in the map's own script where that is 0 | the duet ("another song plays at the end") |
 | A line that only a certain member of the party says is missing | The SNES calls a small script of its own for that character; the reader of the order of lines didn't look there | Built in: the box is put in with "if they are in the party" | `event_gaps.py --lines` |
 | A line, room or treasure is right in one place and not in its copy | The remaster splits one SNES room into several, by place or by time of the story | Data: every copy is paired (below) | the duet, `test_snes_maps.py` |
 
@@ -303,3 +306,8 @@ Each of these should become a check:
   keeps hold of the very one it found.
 - **A battle the story wants lost never ends**: the test player keeps its party alive, and some scenes only go on once it has
   fallen. The tape says which battles were lost on the SNES, and the port's side loses those too (`fights lose`).
+- **Walked into somebody again and again**: on a narrow bridge the people of the room stood in the player's way, and one threw the
+  party down. A stop marked `tame` sends those who stroll aside first.
+- **"Ends in another room" after a change of parties**: the step was over before the other party's room had loaded. It waits for it now.
+- **A shared file that only builds for one game**: three spots of the test player asked for things only FF VI has, and nobody
+  noticed, since only FF VI was built. Before a change to `plugin/PrKit` goes out, build a plugin for each of the six games.

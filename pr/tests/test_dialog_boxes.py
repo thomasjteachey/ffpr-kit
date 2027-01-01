@@ -219,6 +219,16 @@ class Boxes(unittest.TestCase):
         p.mode["E1_00_001_a_02"] = "obtained"
         self.assertEqual(self.shown(p, {7: "Got [Safety Glove]"})[2], {"E1_00_001_a_01"})
 
+    def test_a_gift_no_notice_tells_takes_the_line_it_hides(self):
+        pre = {"E1_00_001_a_01": "Those are all the treasures!", "E1_00_001_a_02": "Let's go."}
+        dmap = {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"], "E1_00_001_a_02": [7, 1, 1, 1.0, "jp"]}
+        caps = {7: "Got [Tear]<EOP>\n<A6>: That makes sense."}
+        lines, _, hide = self.shown(placed(pre, dmap), caps)
+        self.assertEqual((lines["E1_00_001_a_01"], hide), (["Obtained Tear!"], set()))
+        p = placed(pre, dmap, {"E1_00_001_a_01": "Bob"})
+        lines = self.shown(p, caps)[0]
+        self.assertEqual(p.plates(caps, lines).get("E1_00_001_a_01"), "")          # (the box was Bob's)
+
     def test_a_line_nothing_says_takes_no_turn(self):
         # (the touch screen's wording of an explanation: the said one has it all)
         pre = {"E1_00_999_a_02": "Tap the button. Defeat him!", "E1_00_999_a_03": "Press the button. Defeat him!"}

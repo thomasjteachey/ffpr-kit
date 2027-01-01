@@ -43,7 +43,9 @@ namespace PrKit
                 foreach (var c in info.BattleConditionFunction)
                     if (c != null && (!c.IsEnd() || c.isVisibleDescription))
                         parts.Add($"{who} {c.ConditionType}{(c.IsEnd() ? "" : " shown")}{(c.isVisibleDescription ? $" described {c.descriptionVisibleTime:0.0}" : "")}");
+#if FF6_BUILD
                 if (u.GetAnimStateController()?.isAnywhereEscaping == true) parts.Add($"{who} moving away");
+#endif
             }
             return parts.Count == 0 ? "nobody" : string.Join(", ", parts);
         }

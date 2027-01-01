@@ -30,6 +30,16 @@ class Insert(unittest.TestCase):
         self.assertTrue(U.insert(sc, "A", [1, 6]))
         self.assertEqual(play(sc), ["A", "B", "KIT:unequip 2", "KIT:unequip 7", "Wait"])
 
+    def test_who_may_not_have_joined_is_asked_for_first(self):
+        sc = script(("Msg", (), ("A",)), ("Wait", (1,)), ("Exit",))
+        U.insert(sc, "A", [11, (10, "1:215")])
+        self.assertEqual(play(sc), ["A", "KIT:unequip 12", "KIT:unequip 11 1:215", "Wait"])
+
+    def test_somebody_new_comes_in_their_own_gear(self):
+        sc = script(("Msg", (), ("A",)), ("Wait", (1,)), ("Exit",))
+        U.insert_ops(sc, "A", [S.op("SysCall", s=["KIT:dress 11"])], "dress")
+        self.assertEqual(play(sc), ["A", "KIT:dress 11", "Wait"])
+
     def test_the_games_own_call_for_everybody(self):
         sc = script(("Msg", (), ("A",)), ("Wait", (1,)), ("Exit",))
         U.insert(sc, "A", U.ALL)

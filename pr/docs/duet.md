@@ -50,8 +50,8 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     veldt                                   fight on the Veldt until Gau turns up (FF VI), and give him dried meat
     hunt                                    fight where the party stands until a fight takes it elsewhere (the Zone Eater)
     e9 bet=41                               bet an item (its SNES id) at the Coliseum; `bet=41:2` sends the third of the party
-    c13,13 tame                             the room's people are taken away first (SNES side only): a mod whose own script is
-                                            broken there stops the original game at a touch
+    c13,13 tame                             the room's people are taken away first (on the port those who walk about): guards
+                                            that throw the party out, or a mod's own broken script that stops the original game
     a21,7 skip=port one chest there         a stop only the SNES has, and why
 
 The rest is in `tools/duet/route.py`. `answer` comes last on its line. A door is found on the port by where it leads (an event that is a door too, and a room's whole edge), and

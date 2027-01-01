@@ -33,6 +33,7 @@ namespace PrKit.Events
     //                       where somebody stood in the SNES game and not who that is here
     //       a<x>,<y>        the action key, the party beside the cell and turned to it (what has no object of its own)
     //       follow          for an entity that moves, plan again when it walks away during the approach
+    //       tame            the room's people who walk about are taken away first (guards that throw the party out at a touch)
     //       loose           others walk into the party on the way: after such a fight the stop goes on
     //       ride            the action key at the nearest vehicle of this map
     //       fly<x>,<y>      the vehicle ridden steered to the cell by the direction keys
@@ -64,7 +65,7 @@ namespace PrKit.Events
         static float limit, since, started;
         static int frames, quiet, fights, tries, routed, ridingThen, inScene, noField, engineErrors;
         static float idle, idled;       // wait idle=: seconds of the game's clock to do nothing for, and those gone by
-        static bool inFight, failed, follow, loose, offered, onCell;     // onCell: a scene began on the stop's own cell
+        static bool inFight, failed, follow, loose, tame, offered, onCell;     // onCell: a scene began on the stop's own cell
         static float namingSince;
         static readonly List<string> lines = new List<string>(), scripts = new List<string>();
         static readonly Queue<(int X, int Y, string Key)> stands = new Queue<(int, int, string)>();
@@ -118,11 +119,11 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [idle=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [door=MAP:X,Y:MAP ..] [or=X,Y/..] [by=SCRIPT/..] [home=X,Y] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [tame] [secs=N] [idle=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [door=MAP:X,Y:MAP ..] [or=X,Y/..] [by=SCRIPT/..] [home=X,Y] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = home = null; met = IntPtr.Zero; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; goal = Array.Empty<int>(); rooms.Clear(); starts.Clear(); within.Clear(); lead = null; taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
+            cell = stand = home = null; met = IntPtr.Zero; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = tame = onCell = false; again = 0; goal = Array.Empty<int>(); rooms.Clear(); starts.Clear(); within.Clear(); lead = null; taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -134,6 +135,7 @@ namespace PrKit.Events
                 else if (x.StartsWith("face=")) face = v;
                 else if (x == "follow") follow = true;
                 else if (x == "loose") loose = true;
+                else if (x == "tame") tame = true;
                 else if (x.StartsWith("stand=")) stand = Cell(v);
                 else if (x.StartsWith("in=")) rooms[int.Parse(v.Split(':')[0])] = Cell(v.Split(':')[1]);
                 else if (x.StartsWith("from=")) starts.Add((int.Parse(v.Split(':')[0]), Cell(v.Split(':')[1])));
@@ -674,7 +676,7 @@ namespace PrKit.Events
                         if (waited > 10f) Fail("the vehicle was asked, and the party isn't aboard");
                         return;
                     }
-                    if (quiet < 30) { if (waited > limit) Fail("never over: " + busy + Held()); return; }
+                    if (quiet < (target == "switch" ? 90 : 30)) { if (waited > limit) Fail("never over: " + busy + Held()); return; }
                     // (a door that only opened, and the party still before it: the step goes on)
                     if (target[0] == 'c' && at.Key != null && doors++ < 2 && scripts.Count == 0 && fights == 0 && SnesEventRouter.Routed == routed &&
                         MapScripts.MapId == before.Map && SnesEventRunner.PlayerCell() == (at.X, at.Y)) { lines.Add("the door opened"); Go(Phase.Step); return; }
@@ -766,8 +768,23 @@ namespace PrKit.Events
             Approach();
         }
 
+        static void Tame(FieldController fc)
+        {
+            int gone = 0;
+            if (fc?.entityList != null)
+                foreach (var e in fc.entityList)
+                    if (e?.TryCast<FieldNonPlayer>() != null && e.Property?.TryCast<PropertyNpc>() is { MoveType: > 0 } && SnesEventWalker.Shows(e))
+                    {
+                        e.transform.position += new Vector3(0f, 100000f, 0f);
+                        e.gameObject.SetActive(false);
+                        gone++;
+                    }
+            if (gone > 0) lines.Add($"{gone} taken away");
+        }
+
         static void Approach()
         {
+            if (tame) Tame(Field);
             var from = SnesEventRunner.PlayerCell() ?? before.Cell;
             fightsThen = fights;
             parked = false;
@@ -890,7 +907,11 @@ namespace PrKit.Events
         static float turned;
         static readonly List<string> track = new List<string>();
         static int pressed, beside;
+#if FF6_BUILD
         static bool Above => Field?.IsBirdView == true;
+#else
+        static bool Above => false;
+#endif
 
         // (a ship doesn't set down on every cell, and the two games' maps differ by a cell here and there: the ones around it, nearest
         // first)
