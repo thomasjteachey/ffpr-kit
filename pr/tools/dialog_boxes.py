@@ -65,34 +65,80 @@ def heard(data):
     return {(data[i + 1] | data[i + 2] << 8) & 0x3FFF for i in range(at, end) if data[i] in (0x48, 0x4B)} | battle
 
 
-def _orders(data):
-    """{dialogue: the dialogues a script of the ROM shows right before it}, into and out of the scripts it calls."""
+def _code(data):
     import event_diff
     import event_layout
     import snes_events as E
     rom = event_diff.rom_for("rom", data=bytes(data))
     event_layout.grow_code_ranges(rom)
-    code, out = E.Program(rom).walk_all().code, {}
+    return E.Program(rom).walk_all().code
+
+
+def _orders(data):
+    """{dialogue: the dialogues a script of the ROM shows right before it}, into and out of the scripts it calls: also those
+    it calls for one character of the party (a switch goes on after its case)."""
+    code, out = _code(data), {}
     for (off, _), first in code.items():
         if "dlg" not in first.args:
             continue
-        at, mode, back = off + first.size, first.next_mode, []
+        ways = [(off + first.size, first.next_mode, ())]
         for _ in range(400):
+            if not ways:
+                break
+            at, mode, back = ways.pop()
             i = code.get((at, mode)) or code.get((at, "field"))
             if i is None or i.flow == "choice":
-                break
+                continue
             if "dlg" in i.args:
                 out.setdefault(i.args["dlg"] & 0x1FFF, set()).add(first.args["dlg"] & 0x1FFF)
-                break
+                continue
             if i.flow == "end":
-                if not back:
-                    break
-                at, mode = back.pop()
+                if back:
+                    ways.append((*back[-1], back[:-1]))
                 continue
             at, mode = at + i.size, i.next_mode
+            if i.name == "switch" and len(back) < 4:
+                ways += [(to, "field", (*back, (at, mode))) for _, to in i.args["cases"]]
             if i.name == "call" and len(back) < 4:
-                back.append((at, mode))
+                back = (*back, (at, mode))
                 at, mode = i.args["event"], "field"
+            ways.append((at, mode, back))
+    return out
+
+
+def party_only(data):
+    """{dialogue: the character (the SNES's number)} of the messages a ROM's events show in one place alone, a script of their
+    own that runs when the character is in the party (a switch's case)."""
+    code = _code(data)
+    shown, jumps, before = {}, {}, {off + i.size: i for (off, _), i in code.items()}
+
+    def by_party(off):
+        """Whether the switch there asks who is in the party: the last load of the case word before it in its script, or
+        its caller's, which is taken for that (a comparison of a counter, the leader or the roster is another question)."""
+        i = before.get(off)
+        while i is not None and i.flow != "end":
+            if i.name == "word_cmp" or i.name.startswith("case_"):
+                return i.name in ("case_party", "case_active_party")
+            i = before.get(i.off)
+        return True
+    for (off, _), i in code.items():
+        if "dlg" in i.args:
+            shown.setdefault(i.args["dlg"] & 0x1FFF, set()).add(off)
+        for to in {t for _, t in i.targets} | ({i.args["event"]} if i.name == "call" else set()):
+            jumps.setdefault(to, set()).add(off)
+    out = {}
+    for (off, _), i in code.items():
+        for who, at in i.args["cases"] if i.name == "switch" else ():
+            if who >= 14 or jumps.get(at) != {off} or not by_party(off):
+                continue
+            mode = "field"
+            for _ in range(200):
+                step = code.get((at, mode)) or code.get((at, "field"))
+                if step is None or step.flow == "end" or step.flow == "choice":
+                    break
+                if "dlg" in step.args and shown[step.args["dlg"] & 0x1FFF] == {at}:
+                    out[step.args["dlg"] & 0x1FFF] = who
+                at, mode = at + step.size, step.next_mode
     return out
 
 
@@ -165,9 +211,10 @@ def _flat(text):
     return " ".join(re.findall(r"\w+", re.sub(r"<[^>]*>|\\n", " ", " ".join(text) if isinstance(text, (list, tuple)) else text or "").lower()))
 
 
-def insert(sc, places, told=None):
+def insert(sc, places, told=None, only=None):
     """The boxes of one script: places {PR key: {"before": [key...], "after": [key...]}} -> the keys put in, and the
-    ones that would come between a question and its choices."""
+    ones that would come between a question and its choices. only: {box key: character}, a box that comes up with them in the
+    party alone (party_only)."""
     ms, done, left, last = sc["Mnemonics"], [], [], None
     for n in range(len(ms)):
         asks = _unasked(ms, n, places, told)
@@ -196,8 +243,9 @@ def insert(sc, places, told=None):
         def box(k):
             m = copy.deepcopy(line)          # shown as its neighbour is (the pace of a scene that goes on by itself)
             m["operands"]["sValues"][0] = k
-            return m
-        block = [box(k) for k in before] + [line] + [box(k) for k in after] + [S.op("Jump", i=[n])]
+            who = (only or {}).get(k)
+            return [m] if who is None else [S.op("BranchByCharacter", i=[who + 1, 1, 0, f"@without_{k}"]), m, S.label(f"without_{k}")]
+        block = [m for k in before for m in box(k)] + [line] + [m for k in after for m in box(k)] + [S.op("Jump", i=[n])]
         at = S.append(sc, f"boxes_{n}", block)
         ms[n] = S.op("Jump", i=[at], label=ms[n]["label"], kind=ms[n].get("type", 1))
         done += before + after
@@ -263,10 +311,11 @@ def name_answers(out_dir, lines, log=print):
     return done
 
 
-def port(out_dir, add, hide, log=print, told=None):
+def port(out_dir, add, hide, log=print, told=None, only=None):
     """Puts the boxes into the port's scripts (its own copy where an earlier step wrote one); returns the lines the
-    plugin may hide. told: {key: text} of the lines and the boxes (_unasked). Call it after everything else that changes scripts."""
-    places = {}
+    plugin may hide. told: {key: text} of the lines and the boxes (_unasked). only: {dialogue: character} of the
+    messages said with them in the party alone (party_only). Call it after everything else that changes scripts."""
+    places, only = {}, {key(d, j): only[d] for _, _, d, j in add if d in (only or {})}
     for k, side, d, j in add:
         boxes = places.setdefault(k, {}).setdefault(side, [])
         if key(d, j) not in boxes:
@@ -291,7 +340,7 @@ def port(out_dir, add, hide, log=print, told=None):
                     hide.discard(k)
             if k in want:
                 seen.add(k)
-        put, kept = insert(sc, places, told)
+        put, kept = insert(sc, places, told, only)
         done |= set(put)
         left |= set(kept)
         if not put:

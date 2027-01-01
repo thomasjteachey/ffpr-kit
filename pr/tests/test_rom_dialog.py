@@ -50,6 +50,13 @@ def rom(reader, size):
     return d
 
 
+class MovedLines(unittest.TestCase):
+    def test_a_line_said_a_few_bytes_away_is_no_other_line(self):
+        was = {0x1000: 7, 0x1010: 8, 0x5000: 9}
+        now = {0xFF0: 7, 0x1000: 8, 0x5000: 10, 0x9000: 9}
+        self.assertEqual(R.moved_lines(was, now, {7: 8, 9: 10}), {7})      # (9: said again, but in another scene)
+
+
 class Reader(unittest.TestCase):
     def test_vanilla_layout(self):
         d = rom(VANILLA, 0x300000)

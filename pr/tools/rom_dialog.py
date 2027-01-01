@@ -45,6 +45,7 @@ class Result:
     stats: collections.Counter = field(default_factory=collections.Counter)
     lint: list = field(default_factory=list)     # tools/dialog_lint.py findings on the placed lines
     boxes: list = field(default_factory=list)    # turns the PR has no box for, and the PR's lines the mod's scenes don't have
+    only: dict = field(default_factory=dict)     # {dialogue: character} of the boxes one of the party has to be there for
     hide: set = field(default_factory=set)       # (dialog_place.Placement.boxes; dialog_boxes.port puts them into the scripts)
 
 
@@ -93,9 +94,11 @@ def same_scene(mod_cap, van_cap):
 
 
 def other_lines(van, mod):
-    """{dialogue: the one the mod's events show in its place}, every dialogue the mod shows, those it says just where vanilla does: a command of the event code that names another line in the
-    mod's ROM than in vanilla's, the same for every place vanilla shows the dialogue in. (The remaster's scene still says its
-    own version of the first; the mod's number for it may be left over, or say something else.)"""
+    """{dialogue: the one the mod's events show in its place}, every dialogue the mod shows, those it says just where vanilla
+    does: a command of the event code that names another line in the mod's ROM than in vanilla's, the same for every place
+    vanilla shows the dialogue in. (The remaster's scene still says its own version of the first; the mod's number for it may
+    be left over, or say something else.) A scene the mod wrote a few bytes longer or shorter only moved its lines: a dialogue
+    the mod still says within MOVED bytes of each of its places is no other line, and counts as said where it was."""
     import event_diff
     import event_layout
     import snes_events as E
@@ -111,7 +114,22 @@ def other_lines(van, mod):
         uses[d].add(now.get(off))
     out = {d: next(iter(to)) for d, to in uses.items() if len(to) == 1 and to != {d} and None not in to}
     kept = {d for d, to in uses.items() if to == {d}}
-    return out, set(now.values()), kept
+    moved = moved_lines(was, now, out)
+    return {d: to for d, to in out.items() if d not in moved}, set(now.values()), kept | moved
+
+
+MOVED = 0x80
+
+
+def moved_lines(was, now, others):
+    """The dialogues of others ({dialogue: the one at its place now}) the mod still says near each of their old places.
+    was, now: {offset of the command: dialogue}."""
+    places, still = collections.defaultdict(list), collections.defaultdict(list)
+    for off, d in was.items():
+        places[d].append(off)
+    for off, d in now.items():
+        still[d].append(off)
+    return {d for d in others if all(any(abs(a - b) <= MOVED for b in still[d]) for a in places[d])}
 
 
 def build(mod, van, prefix, placement=None, reviewed=None):
@@ -144,6 +162,7 @@ def build(mod, van, prefix, placement=None, reviewed=None):
     follows = {d: p for d, p in dialog_boxes.inserted(van, mod).items() if d not in {x for x, _ in place.said.values()}}
     res.boxes, res.hide = place.boxes({**{d: mod_caps[d] for d in follows if d in mod_caps}, **caps}, lines,
                                       heard=dialog_boxes.heard(mod) | set(other), follows=follows)
+    res.only = dialog_boxes.party_only(mod)
     for k, (who, page) in dialog_boxes.texts(mod_caps, res.boxes, place.named).items():
         res.story[k], res.speakers[k] = compose("", [unquote(page)]), who
     st["boxes added for turns the PR has none for"] = len(res.boxes)

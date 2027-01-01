@@ -40,6 +40,17 @@ class Insert(unittest.TestCase):
         self.assertEqual(play(sc), ["Wait", "BOX_1", "A", "BOX_2", "BOX_3", "B", "BOX_4"])
         self.assertEqual(sc["Mnemonics"][1]["label"], "here")          # (who jumps to the line still finds it)
 
+    def test_a_box_for_one_member_of_the_party(self):
+        sc = script(("Msg", (), ("A",)), ("Exit",))
+        DB.insert(sc, {"A": {"after": ["BOX_1", "BOX_2"]}}, only={"BOX_2": 5})
+        ms = sc["Mnemonics"]
+        n = next(i for i, m in enumerate(ms) if m["mnemonic"] == "BranchByCharacter")
+        self.assertEqual(ms[n]["operands"]["iValues"][:3], [6, 1, 0])      # (character 5 is the remaster's 6: not here -> past the box)
+        self.assertEqual(DB._said(ms[n + 1]), "BOX_2")
+        self.assertEqual(ms[n]["operands"]["iValues"][3], n + 2)
+        self.assertEqual(ms[n + 2]["mnemonic"], "Nop")
+        self.assertEqual([DB._said(m) for m in ms if DB._said(m)], ["A", "BOX_1", "BOX_2"])
+
     def test_nothing_comes_between_a_question_and_its_choices(self):
         sc = script(("Msg", (), ("Q",)), ("Select", (), ("C",)), ("Exit",))
         done, left = DB.insert(sc, {"Q": {"before": ["BOX_1"], "after": ["BOX_2"]}})
@@ -84,6 +95,28 @@ class Captions(unittest.TestCase):
         self.assertEqual(p.captions(caps, was, set(caps), collections.Counter()),
                          {"E1_00_001_a_01": ["Just a damn minute!"], "E1_00_001_a_03": ["10"]})
         self.assertEqual(p.captions(caps, was, set(), collections.Counter()), {})       # (another scene says it now)
+
+    def test_a_sign_in_capitals_is_no_single_letter(self):
+        p = placed({"E1_00_001_a_01": "<CT>HERE LIES DARILL"}, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"]})
+        p.touch, p.mode = {}, {k: DP.mode_of(v) for k, v in p.pre.items()}
+        self.assertEqual(p.captions({7: "R.I.P. DARYL"}, {7: "DARYL SLEEPS HERE"}, {7}, collections.Counter()),
+                         {"E1_00_001_a_01": ["R.I.P. DARYL"]})
+
+    def test_speech_in_a_notices_place_is_a_box_and_the_notice_goes(self):
+        pre = {"E1_00_001_a_01": "<CT>Obtained X-Potion!<P>\\n<CT>Obtained Elixir!", "E1_00_002_a_01": "<CT>Take it along?",
+               "E1_00_002_a_02": "What now?", "E1_00_003_a_01": "<CT>He purged his mind."}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 1, 1.0, "jp"], "E1_00_002_a_02": [8, 0, 0, 1.0, "jp"],
+                         "E1_00_002_a_01": [8, 1, 1, 1.0, "jp"], "E1_00_003_a_01": [9, 0, 0, 1.0, "jp"]})
+        p.touch, p.instead, p.said, p.speakers = {}, {}, {}, {}
+        p.mode = {k: DP.mode_of(v) for k, v in pre.items()}
+        was = {7: "[X-Potion]!<EOP>\n[Elixir]!", 8: "What now?<EOP>\nTake it?", 9: "His soul cleared itself."}
+        caps = {7: "<A1>: Here, I didn't use this.", 8: "<A4>: What now?<EOP>\n<A4>: Take it?",
+                9: "<A2>: I must believe!<EOP>\n Got [Sword]"}
+        lines = p.captions(caps, was, set(caps), collections.Counter())
+        self.assertEqual(p.spoken, {"E1_00_001_a_01": 7, "E1_00_003_a_01": 9})      # (8: a line beside it says the dialogue)
+        add, hide = p.boxes(caps, lines)
+        self.assertEqual(add, [("E1_00_001_a_01", "after", 7, 0), ("E1_00_003_a_01", "after", 9, 0)])
+        self.assertEqual(hide, {"E1_00_001_a_01", "E1_00_003_a_01"})
 
 
 class Boxes(unittest.TestCase):

@@ -158,10 +158,14 @@ class Ids:
         """The scripts of the room's people that set the remaster's flag for one of the SNES story bits: of several who walk
         about, the one the stop is with. (Only flags that stand for one bit; none when half the room does it.)"""
         want = {k for k, own in self.flags.items() if len(own) == 1 and own[0] in bits}
-        here = self.place(*at) if want else None
-        if here is None:
-            return []
-        out, folder = set(), SM.pr_map_dirs()[here[0]]
+        # (every room the remaster has for the place: after the world's end it is another one, with other people in it)
+        rooms = {mt.pr for mt in SM.pr_maps(at[0]) if mt.pr in SM.pr_map_dirs() and self.place(*at, mt.pr)} if want else ()
+        found = [i for room in sorted(rooms) for i in self.doers_in(SM.pr_map_dirs()[room], want)]
+        return sorted(set(found)) if len(set(found)) <= 3 else []
+
+    def doers_in(self, folder, want):
+        """The scripts of one room's people that set a flag of `want`."""
+        out = set()
         people = {one["script_id"] for name in os.listdir(folder) if name.startswith(("entity_default", "ev_")) and name.endswith(".json")
                   for one in self.objects(os.path.join(folder, name)) if one.get("script_id") and one.get("object_type") != STEPPED_ON}
         for i in people:
@@ -172,7 +176,7 @@ class Ids:
                     re.findall(r'"mnemonic":\s*"SetFlag",\s*"operands":\s*\{\s*"iValues":\s*\[\s*(\d+)[^\]]*\][^}]*?"(ScenarioFlag\d)"', t)}
             if sets & want:
                 out.add(i)
-        return sorted(out) if len(out) <= 3 else []
+        return out
 
     @staticmethod
     def objects(path):

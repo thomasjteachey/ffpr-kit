@@ -41,6 +41,10 @@ entry. Name no mod here.
 | A mod's own lines around a battle go missing | The remaster plays that battle's scene itself | Built in | the duet |
 | A scene hands out the original's item, or nothing where the mod rewards the player | The remaster's scene gives its own; a mod's gift sits in a command or two of a scene that looks unchanged | The port's script gives the mod's (each mod) | `event_diff.py <rom> --effects --port <folder>`; the build's `port_misses` (stage "gifts") |
 | A counter moves by the original's steps (how much a fish heals somebody, points at a dinner) | The remaster has these numbers in its scenes, now and then others than the SNES's | The numbers from the ROM, for every mod that changes them: `data/snes_native_counters.json` (`amounts`) lists the SNES commands beside the remaster's own | `event_diff.py --effects`, the `word_` lines: go through them one by one; a new one gets a row in that table |
+| A person, door or lesson doesn't wait for what the mod makes it wait for | The mod's events ask for a story bit the original's don't, and the remaster's scene knows nothing of it | Each mod: `event_gaps.py <mod.sfc> --conditions` lists every such question with its place and the lines near by | the list, then a play |
+| Somebody the SNES has isn't in the remaster at all (a couple behind the houses) | The remaster left them out, so the mod's words for them have nobody to say them | Each mod: put the person back as a new one in the room, with the SNES's own bits as flags | the duet: nobody at the spot |
+| A notice of the remaster's ("Obtained X-Potion!...") where the mod has somebody speak | The line map pairs the two, but a notice has no speaker, so the line stayed the remaster's | Built in: the spoken turns come as boxes and the notice goes | `event_gaps.py --lines` |
+| A line that only a certain member of the party says is missing | The SNES calls a small script of its own for that character; the reader of the order of lines didn't look there | Built in: the box is put in with "if they are in the party" | `event_gaps.py --lines` |
 | A line, room or treasure is right in one place and not in its copy | The remaster splits one SNES room into several, by place or by time of the story | Data: every copy is paired (below) | the duet, `test_snes_maps.py` |
 
 - A question the mod adds starts with the cursor on its first choice, as every one of the SNES game's does. Ours of "ready?" started
@@ -68,6 +72,9 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 | "Hold it right there!", a gravestone, "Two years later..." | Short centered lines stayed the remaster's, taken for its own signs and names | Built in: `dialog_place.captions` gives one the mod's words when the mod changed them and the same command still says it |
 | One person says the other's half | One box for a dialogue of two speakers | Built in: the box keeps its speaker's part, the other gets a box |
 | A scene ends with a sentence that belongs elsewhere, or says its last line twice | The remaster gives each speaker a line, the SNES has them in one dialogue: a short answer ("Where's she?", "What!?") found no pair or a weak guess, and its half of the dialogue became an extra box | Data: 35 lines placed. The dialogue check names the likeliest line for each "unsaid" dialogue. Built in: `dialog_lint.passed_over` finds a line beside a turn nobody says; its test keeps the shared map clean |
+| "...", "Kupo!", "Fire!" stay the remaster's | Too short to be known by their words, so the line map had no pair | Data, found by place: `event_gaps.py --pairs` lists the people of both games who stand at one spot and whose lines have no pair | `event_gaps.py --lines` |
+| A speaker says the sentence that comes after theirs | The mod made the scene a few bytes shorter, and the next line's command now stands where the old one's was | Built in: a dialogue the mod still says within 128 bytes was only moved | reading the lines of one scene |
+| R.I.P. on a gravestone stays "Here lies" | A sign all in capitals was taken for a cipher's letters | Built in | `event_gaps.py --lines` |
 | A friend's short line is a boss's taunt | "Everyone's here..." matched on its English alone, 1300 dialogues away. The same guess put story lines on battle messages | Built in: a match on the English alone counts only near the other lines of its event. Data: 9 lines |
 | "...nice going. Idiot." in a scene that hasn't it | The line was placed by hand on a dialogue vanilla never shows, and the mod put a joke of another scene there | Data: placed again. A dialogue no event of vanilla shows is no place for a line |
 | "Biff!" "...biff?" loses its echo | The same words twice running counted as a repeat | Built in |
@@ -143,6 +150,10 @@ to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
   binds changed events took a second fitting room for doubt and bound neither, so naming more of the rooms' pairs lost events. It
   binds every copy now, and removes and adds people in each (`event_autobind.confident`, `rooms_for`).
 - The plugin of such a port calls `StoryBoxes.Apply` and `Load`, and `FieldEquip.Enable`.
+
+After the first port that runs, go through the three lists of `tools/event_gaps.py` (`--lines`, `--conditions`, `--pairs`): what the
+mod's events say that the port says nowhere, what they wait for that the original's don't, and the people whose lines are paired
+with nobody's.
 
 ## Not faults: where the remaster differs on purpose
 

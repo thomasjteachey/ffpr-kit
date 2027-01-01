@@ -3,7 +3,9 @@ import json
 import os
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from duet import compare, ff6_growth, ff6_hits, ff6_ids, page, port, snes  # noqa: E402
@@ -285,7 +287,8 @@ class Compare(unittest.TestCase):
     def test_the_doors_inside_a_room_of_the_snes(self):
         class Here:
             inside = staticmethod(lambda m: [(40, 9, 4, 41)] if m == 7 else [])
-        self.assertEqual(port.between({"from": [7, 1, 1]}, Here()), ["door=40:9,4:41"])
+        self.assertEqual(port.between({"from": [7, 1, 1]}, Here(), ["in=41:2,2"]), ["door=40:9,4:41"])
+        self.assertEqual(port.between({"from": [7, 1, 1]}, Here(), ["in=40:2,2"]), [])
 
     def test_a_party_that_got_lost_is_told_once(self):
         s = {"map": 1, "cell": [1, 1]}
@@ -556,8 +559,9 @@ class Steps(unittest.TestCase):
                     json.dump(data, f, indent=1)
             ff6_ids.SM.pr_map_dirs, ff6_ids.port_chests.script_name = lambda: {"Room": d}, {11: "sc_a", 12: "sc_b"}.get
             try:
-                self.assertEqual(ids.doers([1, 5, 5], [0x30]), [11])
-                self.assertEqual(ids.doers([1, 5, 5], [0x31]), [])      # (a flag that stands for two bits tells nothing)
+                with mock.patch.object(ff6_ids.SM, "pr_maps", lambda m: [types.SimpleNamespace(pr="Room")]):
+                    self.assertEqual(ids.doers([1, 5, 5], [0x30]), [11])
+                    self.assertEqual(ids.doers([1, 5, 5], [0x31]), [])      # (a flag that stands for two bits tells nothing)
             finally:
                 ff6_ids.SM.pr_map_dirs, ff6_ids.port_chests.script_name = dirs, name
 

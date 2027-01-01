@@ -477,17 +477,28 @@ class Placement:
                 self.speakers[t] = self.speakers.get(k, set())
         return lines
 
+    ITEM_NOTICE = re.compile(r"\s*(Got|Received|Found|Obtained|Learned)\b")
+    spoken = {}     # {a notice of the PR's: the dialogue somebody speaks in its place}, filled by captions()
+
     def captions(self, caps, was, kept, st, reused=()):
         """{PR key: [page]}: short centered lines ("Later that day...", a gravestone). mode_of leaves them the PR's,
         since most are the PR's own signs and names; here one takes the mod's words when nothing is in doubt: the very
         command vanilla says it with still says it (kept: rom_dialog.other_lines), the mod changed its words, it is
         one turn in both, and nobody speaks it. A single letter (a cipher's, a puzzle's) stays, unless the line was
-        paired by hand (data/dialog_map_corrections.json): then the whole puzzle was."""
+        paired by hand (data/dialog_map_corrections.json): then the whole puzzle was. Where the mod has somebody speak in the
+        notice's place, boxes() puts the spoken turns there and takes the notice out (self.spoken)."""
         def words(t):
             return re.findall(r"[a-z0-9]+", re.sub(r"<[^>]*>", " ", t).lower())
-        lines = {}
+        lines, self.spoken = {}, {}
         for k, (d, _, _, score, how) in self.dmap.items():
             pr, sure = self.pre.get(k, ""), how == "corrected" and d not in reused
+            if "<CT>" in pr and self.mode.get(k) in (None, "obtained") and (d in kept or sure) and (score >= 0.6 or sure):
+                now, old = ([t for t in turns(c.get(d, "")) if t.strip()] for c in (caps, was))
+                speech = [t for t in now if not self.ITEM_NOTICE.match(t)]
+                alone = not any(x != k and e[0] == d and M.scene(x) == M.scene(k) for x, e in self.dmap.items())
+                if alone and speech and all(map(turn_speaker, speech)) and not any(map(turn_speaker, old)) and \
+                        (speech == now or not self.mode.get(k)):
+                    self.spoken[k] = d
             if "<CT>" not in pr or self.mode.get(k) or not (score or sure) or k in self.option or k in self.touch or not (d in kept or sure) or \
                     "(ITEM_N)" in pr or "(NUM)" in pr or "\u266a" in pr:
                 continue
@@ -495,7 +506,7 @@ class Placement:
             if len(now) != 1 or len(old) != 1 or words(now[0]) == words(old[0]) or turn_speaker(now[0]):
                 continue
             page = convert(now[0], "lines", self.centered_widths.get(k, 34))
-            if page and (sure or re.search(r"[a-z]{2}", page) or page.isdigit()):
+            if page and (sure or re.search(r"[a-z]{2}|\w\W+[A-Z]{3}", page) or page.isdigit()):
                 lines[k] = [page]
                 st["short centered lines"] += 1
         return lines
@@ -706,13 +717,22 @@ class Placement:
                     shown[scene].add(flat(page))
 
         def left_over(k):
-            """Whether the line right before this one says the rest of the dialogue, which a mod made shorter (a loose match by
-            itself, but no other dialogue is between them)."""
+            """Whether the line right before or after this one says the rest of the dialogue, which a mod made shorter (a loose
+            match by itself, but no other dialogue is between them)."""
             stem, n = number(k)
-            x = f"{stem}{n - 1:0{len(k) - len(stem)}d}"
-            return not self.said[k][1] and x in lines and x not in self.unsaid and self.said.get(x, (None,))[0] == self.said[k][0]
+            return not self.said[k][1] and any(
+                x in lines and x not in self.unsaid and self.said.get(x, (None,))[0] == self.said[k][0]
+                for x in (f"{stem}{i:0{len(k) - len(stem)}d}" for i in (n - 1, n + 1)))
         hide = {k for g in whole for k in groups[g] if free(k) and k.split("_")[-2] == "a" and (self.dmap[k][3] >= 0.6 or left_over(k))}
         hide |= {k for k in between if free(k) and k.split("_")[-2] == "a"}
+        for k, d in sorted(self.spoken.items()):
+            if k in keep or k in lines or k.split("_")[-2] != "a":
+                continue
+            for j, turn in enumerate(turns(caps.get(d, ""))):
+                page = convert(turn)
+                if page and flat(page) and turn_speaker(turn):
+                    add.append((k, "after", d, j))
+                    hide.add(k)
         return [b for b in add if heard is None or b[2] in heard], hide
 
     def silent(self, changed):

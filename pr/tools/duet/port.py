@@ -110,10 +110,11 @@ def begins(rec, ids):
     return [f"from={m}:{x},{y}" for m, (x, y) in sorted(cells.items(), key=lambda c: (first(c[0]), c[0]))]
 
 
-def between(rec, ids):
-    """["door=<map>:<x>,<y>:<map>"]: the doors between the remaster's rooms for the one the stop is in: somebody who stands
-    behind one is out of reach until the party goes through it."""
-    return [f"door={m}:{x},{y}:{to}" for m, x, y, to in ids.inside(rec["from"][0])]
+def between(rec, ids, rooms):
+    """["door=<map>:<x>,<y>:<map>"]: the doors between the remaster's rooms for the one the stop is in, to one of `rooms` (the
+    target's, "in=<map>:<x>,<y>"): somebody who stands behind one is out of reach until the party goes through it."""
+    there = {int(r[3:].split(":")[0]) for r in rooms if r.startswith("in=")}
+    return [f"door={m}:{x},{y}:{to}" for m, x, y, to in ids.inside(rec["from"][0]) if to in there]
 
 
 def chance_fights(rec, ids):
@@ -187,7 +188,7 @@ def translated(route, tapes, ids):
                 stop.options += ["or=" + "/".join(f"{x},{y}" for x, y in other)]
             stop.options += begins(rec, ids) + (ends(rec, ids) if where != "wait" else [])
             if where[0] == "n" and "," in where:
-                stop.options += between(rec, ids) if rec else []
+                stop.options += between(rec, ids, stop.options) if rec else []
             if where[0] == "n" and (own := ids.doers(rec["from"], ((rec.get("change") or {}).get("flags") or {}).get("+", ()))):
                 stop.options += ["by=" + "/".join(map(str, own))]
             stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in groups(step, rec))] * bool(groups(step, rec))
