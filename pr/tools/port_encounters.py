@@ -766,6 +766,10 @@ class EncounterPorter:
         self.stats["layout copied" if self.last_layout else "layout from grid"] += 1
         return pid
 
+    def note_feet(self, pid, f):
+        """PARTY_FEET for a party another porter copied for formation f (port_chests.on_ground)."""
+        PARTY_FEET[pid] = snes_slots(self.mp.rows[pid], formation(self.mod, f), self.feet)
+
     def party_row(self, f, template_row, pid, *, include_hidden=False):
         """A party row for formation f as the mod has it: the template's other columns (look,
         battle script, escape...), the formation's monsters on a vanilla party's hand-tuned layout
