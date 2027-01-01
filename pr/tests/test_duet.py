@@ -328,6 +328,8 @@ class Chance(unittest.TestCase):
         self.assertFalse(compare.raised("character 6 level", old, (12, 12)))    # (an average one off)
         self.assertFalse(compare.raised("character 6 exp", old, (18432, 5837)))
         self.assertTrue(compare.raised("character 9 level", old, (21, 10)))
+        self.assertTrue(compare.raised("character 9 level", old, (21, 6), fought=True))     # (one fight pays no fifteen levels)
+        self.assertFalse(compare.raised("character 6 level", old, (16, 12), fought=True))
 
 
 class Growth(unittest.TestCase):

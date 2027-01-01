@@ -19,6 +19,7 @@ entry. Name no mod here.
 | Gear disappears with somebody who leaves | The SNES scenes undress them; the remaster's scenes don't | Built in: `port_unequip.py` puts it into those scenes | the duet (items after the stop) |
 | Magic evade on the menu pages is too high | The character's own part was counted twice | Built in | `mechanics` |
 | Optimize, or a scene that dresses somebody, puts on other gear | The remaster goes by attack and defense. A mod's menu can sort by a table of its own and leave other items out | Built in: `optimum_order.py` reads both, `OptimumOrder` follows them | `play` |
+| Somebody comes back in the middle of a battle far below the SNES's level | The remaster's battle join asks for no level, so the mod's rule for who comes back never ran | Built in: `SnesRecruitLevels` asks the rule there too | the duet (a level more than five off after one fight) |
 | Somebody joins with empty hands, though the SNES gives them gear | A scene takes the gear off everybody who *could* be in the party. On the SNES somebody who never joined has nothing yet and gets their gear at the meeting; the remaster had already filled their hands | Built in: `port_unequip.py` undresses such a character only once they have joined, and dresses them at a late first meeting | the duet (gear after a join) |
 
 ## Battles
@@ -309,6 +310,14 @@ Each of these should become a check:
   fallen. The tape says which battles were lost on the SNES, and the port's side loses those too (`fights lose`).
 - **Walked into somebody again and again**: on a narrow bridge the people of the room stood in the player's way, and one threw the
   party down. A stop marked `tame` sends those who stroll aside first.
-- **"Ends in another room" after a change of parties**: the step was over before the other party's room had loaded. It waits for it now.
+- **"Ends in another room" after a change of parties**: the game learns which room a party stays in when it saves, at every change of
+  room, and a test run skips those saves. It then took both parties to be in one room and loaded nothing. The step notes the room
+  as a save does, and waits for the other room. (Players were never affected: their game does save.)
+- **Sideways stairs "can't be climbed"**: the remaster moves the party up a cell as it walks left or right there. The player knows
+  stairs by their cells now, and starts each try on the floor before them.
+- **A floor switch stays up**: a fall had carried the party across it, which left the game a "stepped off" to answer, and the test
+  player jumps to the cell beside the switch. It steps on again when the switch doesn't count as pressed.
+- **A statue doesn't fight**: on the SNES the step before it starts the scene, in the remaster the action key at the statue does.
+  The player presses the key when the same scene hangs on both.
 - **A shared file that only builds for one game**: three spots of the test player asked for things only FF VI has, and nobody
   noticed, since only FF VI was built. Before a change to `plugin/PrKit` goes out, build a plugin for each of the six games.

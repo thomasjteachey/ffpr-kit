@@ -50,11 +50,25 @@ namespace PrKit.Ff6
             choose = chooseTarget;
             applied = onApplied;
             return new HookGroup(harmony, typeof(SnesRecruitLevels), "recruit levels")
-                .Add(typeof(SysCall), "CorrectLevel", prefix: nameof(Prefix)).Apply().Success;
+                .Add(typeof(SysCall), "CorrectLevel", prefix: nameof(Prefix))
+                .Add(typeof(SysCall), "JoinGauInBattle", prefix: nameof(VeldtPrefix), postfix: nameof(VeldtPostfix)).Apply().Success;
+        }
+
+        // Gau back from the Veldt joins in the battle, where the game asks for no level: the mod's rule for who comes back
+        // holds there too (on the SNES any return of his goes through the same command)
+        const int Gau = 12;
+        static bool asked;
+
+        public static void VeldtPrefix() => asked = false;
+
+        public static void VeldtPostfix()
+        {
+            if (!asked && Find(Gau, false) != null) Prefix(Gau, false);
         }
 
         public static bool Prefix(int characterStatusId, bool isFirstTimeJoin)
         {
+            asked = true;
             var context = new RecruitLevelContext(characterStatusId, isFirstTimeJoin);
             int? target;
             try { target = choose?.Invoke(context); }

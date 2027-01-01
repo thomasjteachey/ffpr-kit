@@ -206,10 +206,10 @@ def earned(k, now):
     return k == "gil" or bool(who) and f"{who.group()}exp" in now and bool(re.search(r" (exp|level|max_hp|max_mp|spell \d+)$", k))
 
 
-def raised(k, old, pair):
-    """Whether a stop without a fight moved somebody's level on one side alone: the story's doing, never chance's (a
-    character who joins at the party's average may differ by a level or two where the averages do)."""
-    return k.endswith(" level") and abs(size(pair) - (size(old[k]) if k in old else 0)) > 2
+def raised(k, old, pair, fought=False):
+    """Whether a stop moved somebody's level on one side alone: the story's doing, never chance's (a character who joins
+    at the party's average may differ by a level or two where the averages do; fights on the way pay a few more)."""
+    return k.endswith(" level") and abs(size(pair) - (size(old[k]) if k in old else 0)) > (5 if fought else 2)
 
 
 def person(ids, k, first=""):
@@ -264,7 +264,7 @@ def run(ids, route, tapes, seen, accepted=()):
                 quiet = not pr.get("fights") and not any(x[0] == "battle" for x in snes["log"])
                 for k, pair in now.items():
                     if k not in old or size(old[k]) != size(pair):
-                        by_luck = luck and earned(k, now) and not (quiet and raised(k, old, pair))
+                        by_luck = luck and earned(k, now) and not raised(k, old, pair, not quiet)
                         found.append(Difference(stop.id, ids.name(k), *pair, grave=not by_luck, of="by the fights that came by chance" if by_luck else person(ids, k)))
                 found += [Difference(stop.id, ids.name(k), grave=False, of="the same again") for k in old if k not in now]
                 old = now

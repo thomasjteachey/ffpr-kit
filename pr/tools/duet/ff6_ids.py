@@ -244,7 +244,8 @@ class Ids:
         things = {at for at, _ in self.stepped_on(here[0], USED)}
         if here[1:] in things:
             return here
-        taken = {at[1:] for e in events - {(x, y)} if (at := self.place(m, *e, here[0]))}
+        # (another event's cell isn't this one's, unless a step there sets off something too: that is the other event then)
+        taken = {at[1:] for e in events - {(x, y)} if (at := self.place(m, *e, here[0]))} - {at for at, _ in self.stepped_on(here[0])}
         near = [t for t in things - taken if abs(t[0] - here[1]) + abs(t[1] - here[2]) == 1]
         return (here[0], *near[0]) if len(near) == 1 else None
 

@@ -154,7 +154,7 @@ namespace PrKit.Events
             if (side != null && !Sides.Any(s => s.Word == side)) return "error: play: side=above|below|left|right";
             if (mine.Length > 0 && entities.Length > 0 && stand == null) (follow, misses) = (true, 5);     // (they roam; out of reach at the start is no reason to wait)
             if (follow && (entities.Length == 0 || stand != null)) return "error: play: follow needs an entity and no fixed stand";
-            lines.Clear(); scripts.Clear(); stands.Clear(); tried.Clear(); at = default; floor = null; doors = 0;
+            lines.Clear(); scripts.Clear(); stands.Clear(); tried.Clear(); at = default; floor = null; doors = 0; offFirst = false;
             fights = 0; inFight = failed = expecting = false; result = "";
             On = true;
             Harness.SkipMessages = true;
@@ -411,6 +411,17 @@ namespace PrKit.Events
         }
 
         static int misses;
+        static bool offFirst;
+        // The floor switch on the target's cell whose script for stepping off answered the step onto it, and not its own: a scene
+        // had carried the party across it (a fall). Somebody who walks there has that behind them.
+        static EventSwitchTriggerEntity Unpressed(FieldController fc)
+        {
+            bool ran(int id) => id > 0 && Master.Get<Last.Data.Master.Script>(id)?.ScriptName is { Length: > 0 } name && scripts.Contains(name);
+            foreach (var e in OnCell(fc))
+                if (e.TryCast<EventSwitchTriggerEntity>() is { } floor && ran(floor.LeaveScriptId) && !(e.Property.TryCast<PropertyEvent>() is { } its && ran(its.ScriptId))) return floor;
+            return null;
+        }
+
         static (int X, int Y)[] others = Array.Empty<(int, int)>();
         // whether something waits for a step onto the cell
         static bool Waits(FieldController fc, (int X, int Y) at)
@@ -482,11 +493,27 @@ namespace PrKit.Events
             return hit;
         }
 
+        // where the game has each of several parties (the story's counters), and the room it says this one is in
+        static string Rooms()
+        {
+            try
+            {
+                var store = Last.Interpreter.DataStorage.Instance;
+                return "counters " + string.Join(" ", Enumerable.Range(0, 16).Select(i => store.Get(Last.Interpreter.DataStorage.Category.kScenarioVariable, i))) + $", saved room {SaveMapManager.Instance?.SaveData?.MapId}, room {MapScripts.MapId}";
+            }
+            catch (Exception e) { return "counters: " + e.Message; }
+        }
+
+        static float? stumbled;
+
         // each frame (SnesEventRunner.Update)
         public static void Update()
         {
             if (!Playing) return;
-            try { Tick(); }
+            float now = Time.realtimeSinceStartup;
+            try { Tick(); stumbled = null; }
+            // (a room that is being left or loaded has no cells for a moment)
+            catch (Exception) when (phase == Phase.Run && now - (stumbled ??= now) < 10f) { }
             catch (Exception e)
             {
                 Kit.Warn("[play] " + e);
@@ -651,6 +678,8 @@ namespace PrKit.Events
                     {
                         var p = SnesEventRunner.PlayerCell();
                         bool there = p != null && p == cell;
+                        // (that answer has been given: it isn't asked for again as the party is put beside the switch)
+                        if (offFirst && frames < 30) { if (!there) Unpressed(Field)?.LeaveTriggerFinished(); return; }
                         if (Took(busy)) return;
                         if (!there && waited < 3f) { if (frames % 45 == 1) Harness.HoldKey(at.Key, Press()); return; }
                         if (there && quiet++ < 45) return;
@@ -663,7 +692,8 @@ namespace PrKit.Events
                     Steer(waited);
                     return;
                 case Phase.Run:
-                    quiet = busy == null && !Carried() ? quiet + 1 : 0;
+                    // (a screen that stays black for eight seconds was left so; before that it may be the way into another room)
+                    quiet = busy == null && !Carried() && (waited > 8f || Screen() == null) ? quiet + 1 : 0;
                     if (expecting)
                     {
                         if (busy != null) { expecting = false; goal = Array.Empty<int>(); lines.Add($"it went on by itself after {waited:0} s"); Go(Phase.Run); return; }
@@ -679,7 +709,9 @@ namespace PrKit.Events
                         if (waited > 10f) Fail("the vehicle was asked, and the party isn't aboard");
                         return;
                     }
-                    if (quiet < (target == "switch" ? 90 : 30)) { if (waited > limit) Fail("never over: " + busy + Held()); return; }
+                    // (the other party's room comes a moment after the change)
+                    if (target == "switch" && MapScripts.MapId == before.Map && waited < 3f) return;
+                    if (quiet < 30) { if (waited > limit) Fail("never over: " + busy + Held()); return; }
                     // (a door that only opened, and the party still before it: the step goes on)
                     if (target[0] == 'c' && at.Key != null && doors++ < 2 && scripts.Count == 0 && fights == 0 && SnesEventRouter.Routed == routed &&
                         MapScripts.MapId == before.Map && SnesEventRunner.PlayerCell() == (at.X, at.Y)) { lines.Add("the door opened"); Go(Phase.Step); return; }
@@ -703,6 +735,13 @@ namespace PrKit.Events
                     {
                         again++;
                         lines.Add("somebody walked into the party");
+                        Approach();
+                        return;
+                    }
+                    if (target[0] == 'c' && !offFirst && scripts.Count > 0 && MapScripts.MapId == before.Map && SnesEventRunner.PlayerCell() == cell && Unpressed(Field) != null)
+                    {
+                        offFirst = true;
+                        lines.Add("the switch answered for stepping off, once more");
                         Approach();
                         return;
                     }
@@ -767,7 +806,16 @@ namespace PrKit.Events
                 Go(Phase.Switch);
                 return;
             }
-            if (target == "switch") { walkers = Walkers(); Go(Phase.Switch); return; }
+            if (target == "switch")
+            {
+                // the game learns which room this party stays in when it saves, at every change of room, and a test run skips those
+                // saves: without this it takes the other party to be here too, and never loads that party's room
+                SaveMapManager.Instance?.ToJson(false);
+                lines.Add(Rooms());
+                walkers = Walkers();
+                Go(Phase.Switch);
+                return;
+            }
             Approach();
         }
 
