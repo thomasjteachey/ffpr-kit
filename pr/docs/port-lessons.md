@@ -221,6 +221,10 @@ Look here before "fixing" one of these.
 - **The espers are missing from the bag**: the remaster keeps them in a list of their own.
 - **The opera is lost**: it is a scene of the game's own code with a choice window of its own, and a timed button in the dance.
   `answer` reaches both now (`HarnessOpera`), and its lines are in the log like any others.
+- **Somebody far below the SNES's level after a scene**: a mod raises a character by an event command of its own, and the
+  remaster has no join at that place for the plugin to hang it on (somebody who never left the party). List the mod's level
+  commands (`snes_events.py`: 77, or what the mod made of a free command) and give each scene without a join a
+  `SysCall "KIT:level_least <character> <level>"`. The comparison calls no jump of more than two levels chance.
 - **The same fault on ten later stops**: money, items and levels carry on. Fix the first stop and compare again before reading on.
 - **The question gets the other answer**: the remaster lists some choices the other way round ("Leave her" before "Take her").
   The port is told which message the answer is, not its place in the list, and the two lists are compared.

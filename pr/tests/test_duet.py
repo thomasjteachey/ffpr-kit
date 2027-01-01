@@ -311,6 +311,14 @@ class Chance(unittest.TestCase):
         self.assertFalse(ff6_hits.apart(1.0, 128, 0.99, 100))
 
 
+    def test_a_scene_that_raises_somebody_is_no_chance(self):
+        old = {"character 6 level": (10, 11)}
+        self.assertTrue(compare.raised("character 6 level", old, (18, 11)))
+        self.assertFalse(compare.raised("character 6 level", old, (12, 12)))    # (an average one off)
+        self.assertFalse(compare.raised("character 6 exp", old, (18432, 5837)))
+        self.assertTrue(compare.raised("character 9 level", old, (21, 10)))
+
+
 class Growth(unittest.TestCase):
     def test_what_a_level_is_worth(self):
         g = ff6_growth.Growth.__new__(ff6_growth.Growth)

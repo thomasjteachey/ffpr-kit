@@ -82,15 +82,24 @@ namespace PrKit.Ff6
         // "KIT:level_avg <PR character id>": an event raises one character to the party's average level (the SNES's 77),
         // answered while isActive holds (the kit's event VM: while its package is loaded)
         public const string LevelAverage = "KIT:level_avg";
-        static bool levelCommand;
+        // "KIT:level_least <PR character id> <level>": raises the character to that level, never lowers them (a mod's own
+        // command on the SNES; needed wherever the remaster's scene keeps somebody in the party the SNES takes back in)
+        public const string LevelLeast = "KIT:level_least";
+        static readonly System.Collections.Generic.List<Func<bool>> levelGates = new();
 
-        public static void EnableLevelAverage(Harmony h, Func<bool> isActive)
+        public static void EnableLevelAverage(Harmony h, Func<bool> mine)
         {
-            if (levelCommand) return;
-            levelCommand = true;
+            levelGates.Add(mine);
+            if (levelGates.Count > 1) return;
+            Func<bool> isActive = () => levelGates.Exists(g => g());
             SysCalls.Register(h, LevelAverage, (args, mc) =>
             {
                 if (args.Length == 1 && int.TryParse(args[0], out int who)) Raise(who, Average(who), false);
+                return 0;
+            }, isActive);
+            SysCalls.Register(h, LevelLeast, (args, mc) =>
+            {
+                if (args.Length == 2 && int.TryParse(args[0], out int who) && int.TryParse(args[1], out int least)) Raise(who, least, false);
                 return 0;
             }, isActive);
         }
