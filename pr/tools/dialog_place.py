@@ -600,6 +600,14 @@ class Placement:
                 if names and names <= NAMED and not choices(caps.get(d, "")) and all(free(k) and k.split("_")[-2] == "a" and self.cha.get(k) in NAMED - names for k in keys):
                     lost[d, scene] += [k for k in keys if said_beside(k)]
                     given.add((d, scene))
+                # (the line of this dialogue already says the end of the one before: this one's comes after it)
+                elif names and names <= NAMED and d < M.BATTLE and not choices(caps.get(d, "")) and len(keys) == 1 and keys[0] in lines and keys[0] not in keep and \
+                        keys[0].split("_")[-2] == "a" and not self.said[keys[0]][1] and names.isdisjoint(self.speakers.get(keys[0]) or {self.cha.get(keys[0])}):
+                    for j, turn in enumerate(bt):
+                        page = convert(turn)
+                        if page and flat(page) and flat(page) not in shown[scene]:
+                            add.append((keys[0], "after", d, j))
+                            shown[scene].add(flat(page))
                 continue
             whole.add((d, scene))
             for k in sorted(set(owner.values()), key=number):

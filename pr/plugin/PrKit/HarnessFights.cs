@@ -259,6 +259,9 @@ namespace PrKit
             Kit.Info(on ? "[fight] nobody acts: turbo eased to small frames: " + (WhyStill?.Invoke() ?? "?") : "[fight] somebody acts: turbo at its own pace again");
         }
 
+        // the last battle was lost for good: its menu waits for an answer, and the game still calls that a battle
+        internal static bool GameOver => now == null && last?.Phase == "GameOverPopup" && Harness.InBattle;
+
         // each frame (Harness.Update)
         static void WearDown(Fight f, IEnumerable<BattleEnemyData> units)
         {

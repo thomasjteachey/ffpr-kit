@@ -39,7 +39,7 @@ def program(data):
 def bare(text):
     """A turn's letters and digits alone: no speaker, names, control codes or stage directions of either side's text."""
     text = text.replace("_", " ").split("<C>")[0]
-    text = re.sub(r"<[^>]*>|\\n|\([A-Z]+\)", " ", text)
+    text = re.sub(r"<[^>]*>|\\n|\([A-Z0-9_]+\)", " ", text)
     text = re.sub(r"^\s*[\w ']*:", "", text, flags=re.M)
     return re.sub(r"[^a-z0-9]", "", text.lower())
 

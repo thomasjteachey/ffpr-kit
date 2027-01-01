@@ -277,7 +277,9 @@ class Ids:
         there = {mt.pr for d in ((0, 1) if dest >= 0x1FE else (dest,)) for mt in SM.pr_maps(d)}
         doors, _ = SM.pr_links(SM.pr_map_dirs()[here[0]])
         far = lambda d: abs(d[0] - here[1]) + abs(d[1] - here[2])  # noqa: E731
-        best = min((d for d in doors if self.names.get(d[2]) in there), key=far, default=None)
+        others = {at[1:] for e in SM.exits(self.rom, m) if (x, y) not in map(tuple, e["tiles"]) for t in e["tiles"]
+                  if (at := self.place(m, *t, here[0]))}     # (a door on another exit's own cell is that exit's)
+        best = min((d for d in doors if self.names.get(d[2]) in there and tuple(d[:2]) not in others), key=far, default=None)
         if best and far(best) <= (DOOR if out else BESIDE):
             return here[0], best[0], best[1]
         if out is None:

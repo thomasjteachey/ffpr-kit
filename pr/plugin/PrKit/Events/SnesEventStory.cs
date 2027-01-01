@@ -493,6 +493,7 @@ namespace PrKit.Events
             if (fight && !inFight) fights++;
             inFight = fight;
             if (Shopping() || Organizing()) { inScene = 0; since = now; return; }
+            if (fight && HarnessFights.GameOver) { Fail("the party lost: Game Over"); return; }
             if (fight) { since = now; return; }         // (the run's own steps fight it; what follows gets its whole time)
             string script = MapScripts.MainCoreAlive(Integrator.Instance) ? Integrator.Instance.scriptName : null;
             if (!string.IsNullOrEmpty(script) && !script.StartsWith("sc_map_", StringComparison.Ordinal) && !scripts.Contains(script) && scripts.Count < 8) scripts.Add(script);

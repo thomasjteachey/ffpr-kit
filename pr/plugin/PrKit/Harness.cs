@@ -1914,6 +1914,7 @@ namespace PrKit
             Last.Defaine.ConditionType.Paralysis, Last.Defaine.ConditionType.Stop, Last.Defaine.ConditionType.Kappa,
             Last.Defaine.ConditionType.Frog, Last.Defaine.ConditionType.Pig, Last.Defaine.ConditionType.Zombie,
             Last.Defaine.ConditionType.Blind, Last.Defaine.ConditionType.Doom, Last.Defaine.ConditionType.Manipulate,
+            (Last.Defaine.ConditionType)671,        // DoomZonbie: its count makes the whole party zombies at one moment, and the battle is lost before the next cure
         };
 
         // a party member stood back up, those statuses cured and the HP full; whether anything changed

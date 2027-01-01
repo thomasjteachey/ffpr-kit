@@ -538,6 +538,17 @@ class Steps(unittest.TestCase):
         finally:
             ff6_ids.SM.event_tiles = tiles
 
+    def test_a_door_on_another_exits_cell_is_not_this_exits(self):
+        ids = ff6_ids.Ids.__new__(ff6_ids.Ids)
+        ids.rom, ids.names = b"", {9: "There"}
+        ids.place = lambda m, x, y, room=None: ("Room", x, y)
+        ids.edge = lambda m, tiles, near, room=None: ("Room", *tiles[0])
+        exits = [{"tiles": [(10, 2)], "dest": 90}, {"tiles": [(4, 4)], "dest": 90}]
+        with mock.patch.multiple(ff6_ids.SM, exits=lambda rom, m: exits, pr_maps=lambda m: [types.SimpleNamespace(pr="There")],
+                                 pr_map_dirs=lambda: {"Room": "."}, pr_links=lambda folder: ([(4, 4, 9)], [])):
+            self.assertEqual(ids.door(68, 10, 2), ("Room", 10, 2))      # (a ride there, no door of the remaster's)
+            self.assertEqual(ids.door(68, 4, 4), ("Room", 4, 4))
+
     def test_a_wide_exit_with_a_trigger_on_one_cell(self):
         ids = ff6_ids.Ids.__new__(ff6_ids.Ids)
         ids.place = lambda m, x, y, room=None: ("Room", x, y)

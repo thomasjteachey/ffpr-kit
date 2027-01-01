@@ -125,6 +125,14 @@ class Boxes(unittest.TestCase):
         add, hide = p.boxes(caps, lines, **how)
         return lines, add, hide
 
+    def test_a_line_that_says_the_dialogue_before_gets_its_own_after_it(self):
+        pre = {"E1_00_001_a_01": "How does that say gentleman?", "E1_00_001_a_02": "What did you say!?"}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"], "E1_00_001_a_02": [8, 0, 0, 1.0, "jp"]},
+                   {"E1_00_001_a_01": "(EDGAR)", "E1_00_001_a_02": "(ROCK)"})
+        lines, add, _ = self.shown(p, {7: "<A4>: How does that say gentleman?<EOP>\n<A1>: You're a tool.", 8: "<A4>: At least I'm no thief."})
+        self.assertEqual(lines["E1_00_001_a_02"], ["You're a tool."])
+        self.assertEqual(add, [("E1_00_001_a_02", "after", 8, 0)])
+
     def test_a_turn_no_line_says_becomes_a_box(self):
         pre = {"E1_00_001_a_01": "You will?", "E1_00_001_a_02": "I will."}
         p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"], "E1_00_001_a_02": [8, 0, 0, 1.0, "jp"]},

@@ -282,3 +282,8 @@ Each of these should become a check:
 - A scene of the mod's that the remaster runs in another order.
 - A room copy that is paired already, but with another SNES room as well as the one it is missing for (the train's compartments).
 - A place where the mod walks, waits or plays music otherwise than the remaster's scene.
+- **Everybody a zombie at once**: a boss's curse counts down on the whole party, and the battle is lost the moment it ends, full HP
+  or not. `keepalive fit` cures the curse itself now. A run also stops at the Game Over window at once: the game still calls that a
+  battle, and the run used to wait there for half an hour.
+- **A ride "goes nowhere"**: the turtle's spot stands on the cell of another exit, and the player took that exit's door instead. A
+  door on another SNES exit's own cell isn't this exit's (`ff6_ids.door`).
