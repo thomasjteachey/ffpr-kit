@@ -590,6 +590,23 @@ class Placement:
                             del owner[j]
                     return
 
+        def one_voice(k, d, bt, owner, scene):
+            """Leaves line k the turns of one speaker (its own, where they have some): the box has one name on it, and the
+            others' turns count as missing, so each gets a box with its own."""
+            idx = [j for j in self.said[k][1] if convert(bt[j])]
+            who = [turn_speaker(bt[j]) for j in idx]
+            if k in keep or self.mode.get(k) != "plain" or k.split("_")[-2] != "a" or choices(caps.get(d, "")) or \
+                    len(set(who) - {""}) < 2 or lines[k] != [convert(bt[j]) for j in idx] or re.search(r"<WAIT|<AUTO_P>|<CT>", self.pre[k]):
+                return
+            a = who.index(self.cha[k]) if self.cha.get(k) in who else 0
+            b = next((n for n in range(a + 1, len(who)) if who[n] not in ("", who[a] or self.cha.get(k))), len(who))
+            lines[k] = lines[k][a:b]
+            self.speakers[k] = {who[a]}
+            for j in idx[:a] + idx[b:]:
+                shown[scene].discard(flat(convert(bt[j])))
+                if owner.get(j) == k:
+                    del owner[j]
+
         add, whole, between, given = [], set(), set(), set()
         for (d, scene), keys in sorted(groups.items(), key=lambda g: (g[0][1], g[0][0])):
             bt = turns(caps.get(d, ""))
@@ -612,6 +629,7 @@ class Placement:
             whole.add((d, scene))
             for k in sorted(set(owner.values()), key=number):
                 cut(k, d, bt, owner, scene)
+                one_voice(k, d, bt, owner, scene)
             runs, run = [], []
             for j in range(len(bt) + 1):
                 if j < len(bt) and j not in owner:
@@ -743,6 +761,36 @@ class Placement:
                     hide.add(k)
         return [b for b in add if heard is None or b[2] in heard], hide
 
+    def _vanilla(self):
+        """The original's captions."""
+        if self._van is None:
+            import snes_dialog
+            self._van = {}
+            if P.VANILLA_ROM and os.path.exists(P.VANILLA_ROM):
+                with open(P.VANILLA_ROM, "rb") as f:
+                    self._van = snes_dialog.captions(f.read())
+        return self._van
+
+    def plates(self, caps, lines):
+        """{PR key: the name on its box} of the lines whose mod text names somebody else than the remaster's box does, or
+        somebody where it has no name: the SNES writes the speaker into the text ("LEEROY: ..."), which convert() takes out.
+        (A generic speaker the mod left as the original has them keeps the remaster's word for them.) After boxes()."""
+        out = {}
+        for k, pages in lines.items():
+            if k not in self.said or self.mode.get(k) != "plain" or k in self.unsaid or k in self.option:
+                continue
+            d, idx = self.said[k]
+            bt = turns(caps.get(d, ""))
+            said = [bt[j] for j in idx if j < len(bt) and convert(bt[j]) in pages]
+            name = speaker_name(said[0]) if said else ""
+            if not name or self.cha.get(k, "") in {turn_speaker(t) for t in said} - {""} or pages[0].startswith(name + ":"):
+                continue
+            plate = self.names.get(k, "")
+            if plate and speaker_key(name) not in NAMED and name.lower() in {speaker_name(t).lower() for t in turns(self._vanilla().get(d, ""))}:
+                continue
+            out[k] = name
+        return out
+
     def silent(self, changed):
         """{dialogue: text}: of the changed dialogues ({dialogue: caption}), those with words that no line or choice of the PR
         is mapped to (after lines() and options()); an item notice is the chest's or the event's own. A question whose
@@ -776,12 +824,8 @@ class Placement:
     def as_asked(self, d, opts):
         """A mod's options in the order the PR's scene takes them: the same answers in another order (No/Yes for Yes/No) go
         back to vanilla's, whose branches the scene has; so do reworded ones, where the order is plain from their words."""
-        if self._van is None:
-            import snes_dialog
-            self._van = {}
-            if P.VANILLA_ROM and os.path.exists(P.VANILLA_ROM):
-                with open(P.VANILLA_ROM, "rb") as f:
-                    self._van = snes_dialog.captions(f.read())
+        self._vanilla()
+
         def key(o):
             return re.sub(r"\W", "", o).lower()
         was = [key(o) for o in choices(self._van.get(d, "")) or ()]

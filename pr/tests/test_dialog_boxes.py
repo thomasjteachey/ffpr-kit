@@ -84,6 +84,38 @@ def placed(pre, dmap, cha=None, unsaid=()):
     return p
 
 
+class Voices(unittest.TestCase):
+    KEYS = ("E1_00_001_a_01", "E1_00_001_a_02")
+
+    def shown(self, text, names=("Owner", "Owner"), van="", lines=2):
+        keys = self.KEYS[:lines]
+        p = placed({k: "The remaster's own words" for k in keys}, {k: [7, n, n, 1.0, "jp"] for n, k in enumerate(keys)}, dict(zip(keys, names)))
+        p.touch, p.instead, p.said, p.speakers, p.turn_overrides, p._van = {}, {}, {}, {}, {}, {7: van}
+        if lines == 1:
+            p.jp = {7: ["x"]}
+        caps = {7: text}
+        got = p.lines(caps, collections.Counter())
+        add, hide = p.boxes(caps, got)
+        return p, caps, got, [(k, side, j) for k, side, d, j in add], hide
+
+    def test_a_box_has_one_speaker(self):
+        text = "Owner: It's mine!<EOP><A8>: You've had enough of it_<EOP>Owner: One last time!<EOP><A8>: No!"
+        p, caps, got, add, _ = self.shown(text, lines=1)
+        self.assertEqual(got, {self.KEYS[0]: ["It's mine!"]})
+        self.assertEqual(add, [(self.KEYS[0], "after", 1), (self.KEYS[0], "after", 2), (self.KEYS[0], "after", 3)])
+
+    def test_the_mods_name_on_the_box(self):
+        p, caps, got, _, _ = self.shown("Leeroy: I am Leeroy!", van="GUNGHO: I am Gungho!", lines=1)
+        self.assertEqual(p.plates(caps, got), {self.KEYS[0]: "Leeroy"})
+        p, caps, got, _, _ = self.shown("<A5>: There are a lot of them.", names=("",), lines=1)
+        self.assertEqual(p.plates(caps, got), {self.KEYS[0]: DP.NAMES[5]})
+        # (the original's own word for them: the remaster's translation of it stays; and a name already right)
+        p, caps, got, _, _ = self.shown("Trooper: Halt, you!", names=("Soldier",), van="TROOPER: Halt!", lines=1)
+        self.assertEqual(p.plates(caps, got), {})
+        p, caps, got, _, _ = self.shown("Owner: Halt, you!", lines=1)
+        self.assertEqual(p.plates(caps, got), {})
+
+
 class Captions(unittest.TestCase):
     def test_a_short_centered_line_takes_the_mods_words(self):
         pre = {"E1_00_001_a_01": "<CT>Hold it right there!", "E1_00_001_a_02": "<CT>Z", "E1_00_001_a_03": "<CT>10 soldiers",

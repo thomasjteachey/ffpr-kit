@@ -165,6 +165,7 @@ def build(mod, van, prefix, placement=None, reviewed=None):
     res.only = dialog_boxes.party_only(mod)
     for k, (who, page) in dialog_boxes.texts(mod_caps, res.boxes, place.named).items():
         res.story[k], res.speakers[k] = compose("", [unquote(page)]), who
+    res.speakers.update(place.plates(caps, lines))
     st["boxes added for turns the PR has none for"] = len(res.boxes)
     options, _ = place.options(caps, pst)
     res.lint = place.lint(lines, reviewed)
