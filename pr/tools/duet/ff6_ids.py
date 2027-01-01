@@ -55,7 +55,8 @@ class Ids:
 
     def __init__(self, rom_path, doc, zip_path=None):
         """doc: the duet's file: "items" names a function that sets the mod's own item rows ("module:function"), "dialog" the
-        file and part of the player's zip that hold its lines, "spells" the attacks the port gives rows of their own."""
+        file and part of the player's zip that hold its lines, "spells" the attacks the port gives rows of their own, "rooms" the rooms it
+        adds to the remaster's ({SNES map: {"pr", "id", "like": the remaster's room it is a copy of, "dx", "dy"}})."""
         self.rom_path = rom_path
         with open(rom_path, "rb") as f:
             self.rom = f.read()
@@ -82,6 +83,9 @@ class Ids:
         self.songs.update({song: c.most_common(1)[0][0] for song, c in rooms.items() if c.most_common(1)[0][1] > SURE})
         self.songs.pop(0, None)                # (0 is silence)
         self.names = {int(r["id"]): r["map_name"] for r in P.Table("map")}
+        for m, new in (doc.get("rooms") or {}).items():
+            SM.add_room(int(m), new["pr"], new["id"], new["like"], new.get("dx", 0), new.get("dy", 0))
+            self.names[new["id"]] = new["pr"]
         self.captions = snes_dialog.captions(self.rom)
         self.lines = {}
         self.rows = rom = S.Rom(rom_path)
@@ -128,6 +132,20 @@ class Ids:
     def place(self, m, x, y, room=None):
         """SNES (map, cell) -> (PR map name, x, y), or None. room: in this one of the remaster's."""
         return SM.to_pr(m, x, y, room)
+
+    def no_floor(self, tapes):
+        """[line]: where the SNES party stood and the remaster's room for it has nothing to stand on near by: the room isn't
+        paired with that part of the SNES map (data/snes_pr_maps_overrides.json "maps")."""
+        told, out = set(), []
+        for t in tapes.values():
+            for name, stop in t["stops"].items():
+                for m, x, y in (c for c in (stop.get("from"), stop.get("at")) if c and c[0] > 2 and any(c[1:]) and tuple(c) not in told):
+                    told.add((m, x, y))
+                    at = self.place(m, x, y)
+                    floor = at and SM.pr_walkable(at[0])
+                    if not at or floor and not any((at[1] + a, at[2] + b) in floor for a in (-1, 0, 1) for b in (-1, 0, 1)):
+                        out.append(f"{name}: SNES map {m} at {x},{y}" + (f", the remaster's {at[0]} at {at[1]},{at[2]}" if at else ""))
+        return out
 
     def everywhere(self, step, m, x, y, near=None, to=None):
         """{PR map id: (x, y)}: the cell in each of the remaster's rooms for the SNES one (it has a room of its own for some

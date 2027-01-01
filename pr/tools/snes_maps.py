@@ -55,7 +55,7 @@ UNUSED_FILE = os.path.join(HERE, "..", "data", "snes_unused_maps.json")
 SIZES = (16, 32, 64, 128)
 
 Match = namedtuple("Match", "pr pr_id dx dy how share share_pr coverage bits entities size walk world cross lookalike "
-                            "scene", defaults=(None, None, False, False, False))
+                            "scene", defaults=(1.0, 1.0, 1.0, 0, (0, 0), (0, 0), None, None, False, False, False))
 
 
 # --- SNES map data ------------------------------------------------------------------------------
@@ -1352,6 +1352,13 @@ def table():
             _table[m] = [Match(pr, ids.get(pr), dx, dy, "manual", 1.0, 1.0, 1.0, 0, [0, 0], [0, 0],
                                scene=(m, pr) in scenes)] + rest
     return _table
+
+
+def add_room(snes_map, pr_map, pr_id, like, dx=0, dy=0):
+    """A room a port adds to the remaster's, a copy of its room `like`: the SNES map's first match from now on."""
+    table()[snes_map] = [Match(pr_map, pr_id, dx, dy, "manual")] + [t for t in pr_maps(snes_map) if t.pr != pr_map]
+    _pr_map_dirs(P.VANILLA)[pr_map] = pr_map_dirs()[like]
+    _walkable[pr_map] = pr_walkable(like)
 
 
 def pr_maps(snes_map):

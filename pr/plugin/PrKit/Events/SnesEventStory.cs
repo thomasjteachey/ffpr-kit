@@ -307,7 +307,7 @@ namespace PrKit.Events
             // (a hall over the floor its side door is on: the party goes on to the floor that has a way onto the cell)
             // (not where a door stands on the party's own floor: no side of a sideways stair is open, and on another floor it leads nowhere)
             if (step && !OnCell(fc).Any(e => e.TryCast<EventTriggerEntity>() != null && SnesEventRunner.Floor(e) == SnesEventRunner.Floor(fc.player))
-                && SnesEventWalker.ToOpenFloor(fc, to) is { } floor) lines.Add(floor);
+                && SnesEventWalker.ToOpenFloor(fc, to) is { } opened) lines.Add(opened);
             var able = new List<(int X, int Y, string Key, int Way)>();
             if (stand is { } own)
                 able.Add((own.X, own.Y, face ?? Sides.FirstOrDefault(s => (to.X + s.X, to.Y + s.Y) == own).Key, Way(fc, from, own)));
@@ -320,11 +320,12 @@ namespace PrKit.Events
                     if (step && !SnesEventRunner.OneStep(fc, c, to)) continue;
                     able.Add((c.Item1, c.Item2, s.Key, Way(fc, from, c)));
                 }
-            if (step && able.Count == 0 && stand == null)      // (its cell's edges say no: the key is tried all the same)
+            bool shut = able.Count == 0;
+            if (step && shut && stand == null)      // (its cell's edges say no: the key is tried all the same)
                 foreach (var s in Sides.Where(s => side == null || side == s.Word))
                     if (SnesEventRunner.Walkable(fc, fc.player, to.X + s.X, to.Y + s.Y)) able.Add((to.X + s.X, to.Y + s.Y, s.Key, Way(fc, from, (to.X + s.X, to.Y + s.Y))));
             // a sideways stair: a step to the side goes a cell up or down with it
-            if (step && stand == null && !able.Any(c => c.Way >= 0))
+            if (step && stand == null && (shut || !able.Any(c => c.Way >= 0)))
                 foreach (var (dx, key, word) in new[] { (-1, "right", "left"), (1, "left", "right") })
                     foreach (int dy in new[] { -1, 1 })
                     {
@@ -334,6 +335,8 @@ namespace PrKit.Events
                     }
             floor = null;
             if (step && stand == null && !able.Any(c => c.Way >= 0) && Over(fc, from, to) is { Count: > 0 } over) able = over;
+            // (no side of it is open on any floor: the top of a stair. Each try starts on the door's floor, which a try before may have left)
+            if (step && shut && floor == null && stand == null && OnCell(fc).Where(e => e.TryCast<EventTriggerEntity>() != null).Select(SnesEventRunner.Floor).Distinct().ToArray() is { Length: 1 } doorOn) { floor = doorOn[0]; lines.Add($"from {floor}"); }
             // each pursuit must start within walking distance, unless none has for a while (the way search knows one floor)
             if (follow && (misses = able.Any(c => c.Way >= 0) ? 0 : misses + 1) is > 0 and < 6) able.RemoveAll(c => c.Way < 0);
             foreach (var c in able.OrderBy(c => c.Way < 0).ThenBy(c => c.Way)) stands.Enqueue((c.X, c.Y, c.Key));

@@ -508,6 +508,30 @@
     "note": "Gogo inside the Zone Eater: his native recruitment and the return door agree with (+2,+3). Pixel Remaster inserts more rooms before this chamber."
    }
   ],
+  "293": [
+   {
+    "pr": "Map_30871_1",
+    "dx": 0,
+    "dy": 0,
+    "note": "2027-01-01: the remaster joined map 293's hall (west, (27..33, 44..58)) and map 339's (east, x 36..41)"
+   }
+  ],
+  "339": [
+   {
+    "pr": "Map_30871_1",
+    "dx": 0,
+    "dy": 0,
+    "note": "as 293"
+   }
+  ],
+  "410": [
+   {
+    "pr": "Map_30871_2",
+    "dx": 0,
+    "dy": 0,
+    "note": "2027-01-01: the remaster joined map 410's first part (Inferno's hall, (25..49, 12..28)) and map 296"
+   }
+  ],
   "283": [
    {
     "pr": "Map_30771_4",

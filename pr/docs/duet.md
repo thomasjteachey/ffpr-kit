@@ -105,7 +105,9 @@ What attacks deal is the ROM judge's (`docs/rom-judge.md`): offline, for every a
 holds of one.
 
 `dialog`: where the player's zip holds the mod's lines. `items`: a function that sets the mod's own item numbers, from a module in
-`tools`. `run`: what its test batches need beside the usual. The last four can be left out. `"work"`: another name for the output folder, when two files share a mod.
+`tools`. `run`: what its test batches need beside the usual. `"rooms"`: the
+rooms the port adds to the remaster's: `{SNES map: {"pr": name, "id": number, "like": the remaster's room it is a copy of}}`. The last
+five can be left out. `"work"`: another name for the output folder, when two files share a mod.
 
 What a run finds goes into [port-lessons.md](port-lessons.md) once it is fixed.
 

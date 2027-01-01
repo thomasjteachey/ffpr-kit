@@ -77,6 +77,8 @@ class Duet:
         route, bad = port.translated(self.route, tapes, ids)
         for b in bad:
             print("  no place: " + b)
+        for b in ids.no_floor(tapes) if hasattr(ids, "no_floor") else ():
+            print("  no floor: " + b)
         shots = os.path.join(self.work, "port", "shots")
         os.makedirs(shots, exist_ok=True)
         key, first = port.data_key(a.zip), getattr(a, "from")

@@ -93,6 +93,7 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 | The player sees | Why | Fix | Found by |
 |---|---|---|---|
 | Nothing yet: the mod's changes to a room never arrive | The SNES reuses one room for several places (train cars, an opera house's foyer and dressing room); the remaster has one each, and `snes_maps.py` leaves out look-alikes and rooms whose door sits a cell off, or takes one of four alike caves for another | Data: pair them by walking both games' doors in step, and take a pair where the party can walk on the same cells. Where only a scene leads (a lift down to a mine cart), by the lines said there | `snes_maps.py unpaired`, `test_snes_maps.py`, the duet ("the party ends in another room") |
+| A hall of the mod keeps the original's people, chests and events | The remaster joined the halves of two SNES maps in one room, and only one of the two maps was paired with it | Data: both are paired (`snes_pr_maps_overrides.json` "maps") | `duet_run.py ... play` lists such places first, before a game starts ("no floor") |
 | A treasure of the mod can't be had | The mod added or moved a chest to where the remaster has none | Each mod: the porter's log names them ("treasures of the mod the remaster has no chest for") | the porter's log |
 
 ## Steps of the build that change the game's own scripts
