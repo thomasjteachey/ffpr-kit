@@ -59,7 +59,7 @@
  "shared": [
   "art_folder", "attack_looks", "callers", "color_grade", "engine_package", "engine_routines", "extract", "game_harness", "gen_bundle", "groups", "hook_audit", "hook_scan", "hook_sites", "kit", "kit_cs_check", "kit_data",
   "layer_check", "learn", "magicite_check", "magicite_merge", "nes_common", "package_mod", "patch_catalog", "port_diff",
-  "pr_atlas", "pr_bundle", "pr_chests", "pr_flags", "pr_images", "pr_rewards", "pr_scene_cut", "pr_script", "prdata",
+  "pr_atlas", "pr_bundle", "pr_chests", "pr_flags", "pr_images", "pr_rewards", "pr_scene_cut", "pr_script", "pr_script_text", "prdata",
   "prkit", "quick_mirror", "room_grades", "room_layouts", "room_levels", "script_machine", "snes_asm", "snes_basedata", "snes_cpu", "snes_disasm", "snes_event_common", "snes_field_alignment",
   "snes_font", "snes_harness", "snes_hooks", "snes_idmap", "snes_japanese",
   "snes_line_map", "snes_line_map_ja", "snes_map_twins", "snes_native_scripts", "snes_patch", "snes_port",

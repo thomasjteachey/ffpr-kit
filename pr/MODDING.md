@@ -10,6 +10,7 @@ how to build on them.
 |---|---|---|
 | Game registry | `tools/prkit/games.py` | the six PRs, found through Steam's own library list, else the Xbox app's folders; every path (exe, `_Data`, bundles, BepInEx, Magicite, the Deck's copy) |
 | Game data | `tools/prkit/data.py`, `magicite.py` | read the extracted tables/text; write a Magicite folder (changed rows only); check one loads |
+| Scripts | `tools/pr_script.py`, `tools/pr_script_text.py` | find, print and change an event script from Python; any event, AI or battle script as text, one line per command, to read, compare or edit, and back to the game's JSON |
 | Manifest | `pr/modkit.json`, `tools/prkit/mods.py` | every mod: its game, plugin, data, build steps, conflicts |
 | Build, install, ship | `tools/prkit/deploy.py`, `package.py`, `bepinex.py` | PC + Steam Deck installs, player zips, BepInEx for a new game |
 | Tests | `tools/prkit/headless.py`, `plugin/PrKit/TestRun.cs`, `Harness.cs` | headless runs (no window, no sound, no saves), commands over TCP |
