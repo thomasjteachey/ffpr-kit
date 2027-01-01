@@ -258,7 +258,7 @@ namespace PrKit
             return $"finishfight: {enemies} enemies at {hp} HP, {fit} party members made fit to fight";
         }
 
-        static string Act(string[] a)
+        internal static string Act(string[] a)
         {
             const string usage = "error: " + ActUsage;
             if (a.Length < 4 || !int.TryParse(a[1], out int command)) return usage;

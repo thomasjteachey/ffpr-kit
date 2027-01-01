@@ -76,11 +76,15 @@ namespace PrKit.Ff6
                 int monster = enemies[i]?.TryCast<BattleEnemyData>()?.GetMonster()?.Id ?? 0;
                 if (monster <= 0 || !seen.Add(monster)) continue;
                 var why = new SortedDictionary<string, int>();
-                int hits = SnesSuplex.Tries(players[0], enemies[i], command, ability, n, why);
+                int hits;
+                try { hits = SnesSuplex.Tries(players[0], enemies[i], command, ability, n, why); }
+                catch (Exception e) { said.Add($"monster {monster} can't be asked twice ({e.Message.Split('\n')[0]})"); continue; }     // (a Throw: it notes who throws)
                 why.Remove("Non", out int elsewhere);   // (an ability that picks its target at random aimed at another monster)
                 said.Add($"monster {monster} {hits}/{n - elsewhere} ({string.Join(", ", why.Select(x => $"{x.Key} {x.Value}"))})");
             }
-            return $"skillhits {id}: {(said.Count > 0 ? string.Join(", ", said) : "no monster")}";
+            string answer = $"skillhits {id}: {(said.Count > 0 ? string.Join(", ", said) : "no monster")}";
+            Kit.Info("[hits] " + answer);
+            return answer;
         }
 
         // the SNES status clock's record (SnesStatusTicks.Log, kept in test runs): per fighter and kind
