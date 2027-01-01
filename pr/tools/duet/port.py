@@ -110,6 +110,12 @@ def begins(rec, ids):
     return [f"from={m}:{x},{y}" for m, (x, y) in sorted(cells.items(), key=lambda c: (first(c[0]), c[0]))]
 
 
+def between(rec, ids):
+    """["door=<map>:<x>,<y>:<map>"]: the doors between the remaster's rooms for the one the stop is in: somebody who stands
+    behind one is out of reach until the party goes through it."""
+    return [f"door={m}:{x},{y}:{to}" for m, x, y, to in ids.inside(rec["from"][0])]
+
+
 def chance_fights(rec, ids):
     """([the port's battle], [monsters it has no battle of]): what walked into the SNES party before a loose stop's own battle.
     The port fights the same ones first, so that both come out with the same experience, gil and levels."""
@@ -180,6 +186,8 @@ def translated(route, tapes, ids):
             if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):
                 stop.options += ["or=" + "/".join(f"{x},{y}" for x, y in other)]
             stop.options += begins(rec, ids) + (ends(rec, ids) if where != "wait" else [])
+            if where[0] == "n" and "," in where:
+                stop.options += between(rec, ids) if rec else []
             if where[0] == "n" and (own := ids.doers(rec["from"], ((rec.get("change") or {}).get("flags") or {}).get("+", ()))):
                 stop.options += ["by=" + "/".join(map(str, own))]
             stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in groups(step, rec))] * bool(groups(step, rec))

@@ -68,6 +68,9 @@ class Ids:
     def strangers(self, state):
         return ()
 
+    def inside(self, m):
+        return []
+
     def pr_facts(self, state, strangers=()):
         return self.facts(state)
 
@@ -278,6 +281,11 @@ class Compare(unittest.TestCase):
         stop = Route("leg a A\nwait").legs[0].stops[0]
         self.assertEqual(port.elsewhere(stop, {"from": [7, 1, 1], "at": [0, 5, 6], "log": []}, Here(), "wait"), ["in=40:5,7"])
         self.assertEqual(port.elsewhere(stop, {"from": [7, 1, 1], "at": [7, 5, 6], "log": []}, Here(), "wait"), [])
+
+    def test_the_doors_inside_a_room_of_the_snes(self):
+        class Here:
+            inside = staticmethod(lambda m: [(40, 9, 4, 41)] if m == 7 else [])
+        self.assertEqual(port.between({"from": [7, 1, 1]}, Here()), ["door=40:9,4:41"])
 
     def test_a_party_that_got_lost_is_told_once(self):
         s = {"map": 1, "cell": [1, 1]}

@@ -21,6 +21,7 @@ namespace PrKit.Events
     //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [loose] [secs=N] [idle=N] [buy=CONTENT[xN],..]
     //     [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y[/X,Y..]] [to=MAP[/MAP..]]
     //     to: the rooms it ends in: a party that is still where it began waits there for what comes on a clock (Expect seconds)
+    //     [door=MAP:X,Y:MAP ..]: doors between the rooms of in=: taken first when who the stop is for isn't in this one
     //     from: the rooms the stop begins in: a party an earlier stop left elsewhere is taken to the first ("taken to")
     //                                         the next stop, started once the field is the player's. Cells are the room's
     //                                         tilemap cells. TARGET:
@@ -117,11 +118,11 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [idle=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y/..] [by=SCRIPT/..] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [idle=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [door=MAP:X,Y:MAP ..] [or=X,Y/..] [by=SCRIPT/..] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; goal = Array.Empty<int>(); rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
+            cell = stand = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; goal = Array.Empty<int>(); rooms.Clear(); starts.Clear(); within.Clear(); lead = null; taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -136,6 +137,7 @@ namespace PrKit.Events
                 else if (x.StartsWith("stand=")) stand = Cell(v);
                 else if (x.StartsWith("in=")) rooms[int.Parse(v.Split(':')[0])] = Cell(v.Split(':')[1]);
                 else if (x.StartsWith("from=")) starts.Add((int.Parse(v.Split(':')[0]), Cell(v.Split(':')[1])));
+                else if (x.StartsWith("door=") && v.Split(':') is { Length: 3 } d) within.Add((int.Parse(d[0]), Cell(d[1]), int.Parse(d[2])));
                 else if (x.StartsWith("buy="))
                     foreach (var one in v.Split(',')) { var c = one.Split('x'); buys.Add((int.Parse(c[0]), c.Length > 1 ? int.Parse(c[1]) : 1)); }
                 else if (x.StartsWith("by=")) mine = v.Split('/').Select(int.Parse).ToArray();
@@ -342,6 +344,8 @@ namespace PrKit.Events
         static int doors;
         static readonly Dictionary<int, (int X, int Y)> rooms = new Dictionary<int, (int X, int Y)>();     // in=MAP:X,Y: the target's cell in that room
         static readonly List<(int Map, (int X, int Y) Cell)> starts = new List<(int, (int, int))>();     // from=MAP:X,Y: where the stop begins
+        static readonly List<(int Map, (int X, int Y) Cell, int To)> within = new List<(int, (int, int), int)>();     // door=MAP:X,Y:MAP
+        static (string Target, (int X, int Y)? Cell, int To)? lead;     // whom the stop is for, while the party goes through such a door
         static (int Map, (int X, int Y) Cell)? taken;     // the room the party is being taken to
         // A party that an earlier stop left in another room goes to the one this stop begins in, or every stop after it
         // would be played in the wrong place. -> true: on the way there
@@ -657,6 +661,15 @@ namespace PrKit.Events
                         Go(Phase.Switch);
                         return;
                     }
+                    if (lead is { } on)
+                    {
+                        if (MapScripts.MapId != on.To) { Fail($"the door {target} didn't lead to {on.To}"); return; }
+                        (target, cell, lead) = (on.Target, on.Cell, null);
+                        within.Clear();
+                        routed = SnesEventRouter.Routed;
+                        Approach();
+                        return;
+                    }
                     if (loose && fights > fightsThen && MapScripts.MapId == before.Map && again < 20 && Waiting(Field))
                     {
                         again++;
@@ -775,6 +788,17 @@ namespace PrKit.Events
             if (target[0] == 'n' && again == 0)
             {
                 who = Nearest(fc, cell.Value);
+                if (who == null && lead == null && within.Where(d => d.Map == MapScripts.MapId && rooms.ContainsKey(d.To)).ToArray() is { Length: > 0 } ways)
+                {
+                    lead = (target, cell, ways[0].To);
+                    cell = ways[0].Cell;
+                    target = $"c{cell.Value.X},{cell.Value.Y}";
+                    lines.Add($"by the door {target} to {ways[0].To}");
+                    Plan(fc, cell.Value, true);
+                    if (!Next(fc, null)) { Fail($"no place beside the door {cell.Value.X},{cell.Value.Y}"); return; }
+                    Go(Phase.Step);
+                    return;
+                }
                 if (who == null) { Fail("nobody near " + target.Substring(1)); return; }
                 entities = new[] { who.Property.EntityId };
                 cell = SnesEventRunner.CellOf(fc, who.transform.position);

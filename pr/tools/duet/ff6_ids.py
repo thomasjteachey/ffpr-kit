@@ -280,6 +280,14 @@ class Ids:
             return None
         return self.edge(m, [tuple(t) for t in out["tiles"]], near or (x, y), room)
 
+    def inside(self, m):
+        """[(PR map id, x, y, the PR map id it leads to)]: the doors between the remaster's rooms for one SNES map (a cellar
+        that map holds too, its stairs a jump inside it)."""
+        own = {mt.pr for mt in SM.pr_maps(m)}
+        ids = {i for i, name in self.names.items() if name in own}
+        return [(i, *d[:3]) for i in sorted(ids) if self.names[i] in SM.pr_map_dirs()
+                for d in SM.pr_links(SM.pr_map_dirs()[self.names[i]])[0] if d[2] in ids - {i}]
+
     def same_place(self, snes, pr_map, cell):
         """(whether the PR map is a room of the SNES map's, how far the cell is off, or None)."""
         name = self.names.get(pr_map)
