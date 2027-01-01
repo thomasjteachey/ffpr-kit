@@ -21,7 +21,7 @@ The list, by section (each entry has a stable "key"):
            close copies; this lists what they leave.
   unknown  the porters' own "not portable as data" counters (port_effects, port_resist, the command list), and a
            step the port skipped after an error and went on without (stage "steps": the room overlays, the events);
-           an item or money the mod's events give and no script of the port does (stage "gifts": event_diff.py --effects).
+           an item, money or an esper the mod's events give and no script of the port does (stage "gifts": event_diff.py --effects).
   lookups  (not gated) every learned lookup that had no entry: column, SNES field, value, how often, which rows. A
            lookup may be answered another way afterwards (a spell's element set gets a group of its own): `kept`
            says whether the row ended up with the template's value.
@@ -199,8 +199,11 @@ def finish(out_dir, mod_name, sp, tables, log, M, P):
     return doc
 
 
+FIRST_ESPER = 0x36      # an event names an esper by its spell's number
+
+
 def gifts(rom_path, out_dir, M):
-    """What the mod's events give (items, money) and no script of the port does, as `unknown` entries of stage "gifts".
+    """What the mod's events give (items, money, espers) and no script of the port does, as `unknown` entries of stage "gifts".
     A profile whose scenes don't come from the remaster's (native_bits = False) has its own check."""
     import event_diff
     import port_native_bits
@@ -211,8 +214,9 @@ def gifts(rom_path, out_dir, M):
     if len(mod.bad_entries) > FOREIGN:
         return          # (its maps keep their events in a layout of their own: what was read here isn't code)
     changes = event_diff.effect_changes(port_native_bits.program(None), mod)
-    for name, args, at in event_diff.not_ported(changes, out_dir, M.item_content):
-        REC.unknown["gifts", f"{name[:-4]} {args.get('item', args.get('gil'))} ({', '.join(at[:4])})"] += 1
+    for name, args, at in event_diff.not_ported(changes, out_dir, M.item_content, esper=lambda n: M.esper_content(n - FIRST_ESPER),
+                                                given=event_diff.effects(mod)):
+        REC.unknown["gifts", f"{name[:-4]} {next(iter(args.values()))} ({', '.join(at[:4])})"] += 1
 
 
 # --- the list on disk: show, check, accept ------------------------------------------------------------------------

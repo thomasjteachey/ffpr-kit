@@ -615,9 +615,18 @@ namespace PrKit.Events
                         if (Next(still, roamer)) { tries = 0; Go(Phase.Turn); }
                         return;
                     }
+                    // (what answers there may come and go, like the turtle that swims up to the bank: every side again, once a second)
+                    if (now - started < 40f && cell is { } spot && Field is { } shore && OnCell(shore).Count > 0)
+                    {
+                        if (frames % 60 != 0) return;
+                        stands.Clear();
+                        Plan(shore, spot, false);
+                        if (Next(shore, Find(shore))) Go(Phase.Turn);
+                        return;
+                    }
                     // (who walks into the party was that very one: beaten, and only its figure is left)
                     if (loose && fights > 0) { lines.Add("beaten on the way"); Go(Phase.Run); again = 20; return; }
-                    Fail("nothing answers the action key" + (SnesEventRouter.Routed == routed ? $" ({SnesEventRouter.LastRoute})" : "") + $" (tried: {string.Join(", ", tried)}; {There(Field)})");
+                    Fail("nothing answers the action key" + (SnesEventRouter.Routed == routed ? $" ({SnesEventRouter.LastRoute})" : "") + $" (tried: {string.Join(", ", tried.Distinct())}; {There(Field)})");
                     return;
                 case Phase.Step:
                     {

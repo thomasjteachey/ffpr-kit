@@ -40,6 +40,7 @@ entry. Name no mod here.
 | A mod's own event command is skipped with all that follows | The reader stops at a command it doesn't know | Built in: `event_layout.grow_commands` learns its length from its handler. What it *does* is each mod's | `event_diff.py` |
 | A mod's own lines around a battle go missing | The remaster plays that battle's scene itself | Built in | the duet |
 | A scene hands out the original's item, or nothing where the mod rewards the player | The remaster's scene gives its own; a mod's gift sits in a command or two of a scene that looks unchanged | The port's script gives the mod's (each mod) | `event_diff.py <rom> --effects --port <folder>`; the build's `port_misses` (stage "gifts") |
+| An esper nobody can get, and the scene around it gone | Our own list said the mod gives nothing there and had the gift and its lines taken out. The mod still plays the scene | The list corrected. Built in: the build also names a gift the port took out while the mod's events still give it, espers too | the build's `port_misses` (stage "gifts"); a mod's test that no event shows a dialogue its list calls cut |
 | A counter moves by the original's steps (how much a fish heals somebody, points at a dinner) | The remaster has these numbers in its scenes, now and then others than the SNES's | The numbers from the ROM, for every mod that changes them: `data/snes_native_counters.json` (`amounts`) lists the SNES commands beside the remaster's own | `event_diff.py --effects`, the `word_` lines: go through them one by one; a new one gets a row in that table |
 | A person, door or lesson doesn't wait for what the mod makes it wait for | The mod's events ask for a story bit the original's don't, and the remaster's scene knows nothing of it | Each mod: `event_gaps.py <mod.sfc> --conditions` lists every such question with its place and the lines near by | the list, then a play |
 | Somebody the SNES has isn't in the remaster at all (a couple behind the houses) | The remaster left them out, so the mod's words for them have nobody to say them | Each mod: put the person back as a new one in the room, with the SNES's own bits as flags | the duet: nobody at the spot |
@@ -285,5 +286,7 @@ Each of these should become a check:
 - **Everybody a zombie at once**: a boss's curse counts down on the whole party, and the battle is lost the moment it ends, full HP
   or not. `keepalive fit` cures the curse itself now. A run also stops at the Game Over window at once: the game still calls that a
   battle, and the run used to wait there for half an hour.
+- **The turtle doesn't answer**, one time in three: what swims up to the bank may be away just then. The player tries every side
+  again for a while, as somebody would.
 - **A ride "goes nowhere"**: the turtle's spot stands on the cell of another exit, and the player took that exit's door instead. A
   door on another SNES exit's own cell isn't this exit's (`ff6_ids.door`).

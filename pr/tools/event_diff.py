@@ -270,6 +270,27 @@ def effect_changes(van, mod):
             for k in sorted({*a, *b}, key=str) if len(a.get(k, ())) != len(b.get(k, ()))]
 
 
+def _gives(path):
+    """[(content, how many)] of a script's GetItems."""
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    for m in doc.get("Mnemonics", ()) if isinstance(doc, dict) else ():
+        if m["mnemonic"] == "GetItem":
+            what, n = m["operands"]["iValues"][:2]
+            yield (what, n) if what == GIL else (what,)
+
+
+def given_by(folder, vanilla=None):
+    """Everything some script of the port gives, the remaster's own scripts it leaves alone among them."""
+    import prdata as P
+    vanilla, out = vanilla or P.VANILLA, set()
+    mine = {os.path.relpath(p, folder): p for p in glob.glob(os.path.join(folder, "**", "sc_*.json"), recursive=True)}
+    theirs = {os.path.relpath(p, vanilla): p for p in glob.glob(os.path.join(vanilla, "**", "sc_*.json"), recursive=True)}
+    for path in {**theirs, **mine}.values():
+        out.update(_gives(path))
+    return out
+
+
 def gifts(folder, vanilla=None):
     """{(content, how many, None or the amount of gil): how many more of these GetItems the port's scripts have than the remaster's}."""
     import prdata as P
@@ -277,24 +298,32 @@ def gifts(folder, vanilla=None):
     for path in glob.glob(os.path.join(folder, "**", "sc_*.json"), recursive=True):
         for file, sign in ((path, 1), (os.path.join(vanilla, os.path.relpath(path, folder)), -1)):
             if os.path.exists(file):
-                with open(file, encoding="utf-8") as f:
-                    doc = json.load(f)
-                for m in doc.get("Mnemonics", ()) if isinstance(doc, dict) else ():
-                    if m["mnemonic"] == "GetItem":
-                        what, n = m["operands"]["iValues"][:2]
-                        out[(what, n) if what == GIL else (what,)] += sign
+                for key in _gives(file):
+                    out[key] += sign
     return out
 
 
-def not_ported(changes, folder, content, vanilla=None):
-    """The mod's gifts (items, money) that no script of the port gives: [(command, operands, addresses)]. content(item) ->
-    the port's id. What the mod took away is not told: the remaster may never have given it."""
-    have, out = gifts(folder, vanilla), []
+def not_ported(changes, folder, content, vanilla=None, esper=None, given=None):
+    """The mod's gifts (items, money, espers) that no script of the port gives: [(command, operands, addresses)].
+    content(item), esper(esper) -> the port's id. What the mod took away is not told: the remaster may never have given it.
+    given: the mod's effects(). A gift the port took out of the remaster's scripts, and no script of its own gives, while the
+    mod's events still give it as often as the original's is told too."""
+    have, out, fewer = gifts(folder, vanilla), [], set()
+
+    def key(name, a):
+        return ((content(a["item"]),) if name == "item_add" else (GIL, a["gil"]) if name == "gil_add"
+                else (esper(a["esper"]),) if esper and name == "esper_add" else None)
     for name, args, _, new, more in changes:
-        a = dict(args)
-        key = (content(a["item"]),) if name == "item_add" else (GIL, a["gil"]) if name == "gil_add" else None
-        if key and more > 0 and have[key] <= 0:
-            out.append((name, a, [E.fmt(x) for x in new]))
+        k = key(name, dict(args))
+        if k and more > 0 and have[k] <= 0:
+            out.append((name, dict(args), [E.fmt(x) for x in new]))
+        elif more < 0:
+            fewer.add((name, args))
+    told = {key(name, a) for name, a, _ in out}
+    lost = [(k, name, args, at) for (name, args), at in (given or {}).items() for k in [key(name, dict(args))]
+            if k and have[k] < 0 and (name, args) not in fewer and k not in told]
+    left = given_by(folder, vanilla) if lost else ()
+    out += [(name, dict(args), [E.fmt(x) for x in sorted(set(at))]) for k, name, args, at in lost if k not in left]
     return out
 
 

@@ -35,6 +35,23 @@ class Effects(unittest.TestCase):
             lost = D.not_ported(changes, os.path.join(root, "port"), lambda i: i + 100, os.path.join(root, "van"))
         self.assertEqual([(name, args) for name, args, _ in lost], [("item_add", {"item": 6})])     # (the money is given)
 
+    def test_a_gift_the_port_took_out(self):
+        give = lambda *what: {"Mnemonics": [{"mnemonic": "GetItem", "operands": {"iValues": list(w)}} for w in what]}  # noqa: E731
+        van = program((1, "esper_add", {"esper": 7}), (2, "esper_add", {"esper": 8}), (3, "item_add", {"item": 5}))
+        mod = program((1, "esper_add", {"esper": 7}), (9, "esper_add", {"esper": 8}))
+        files = {"van": {"sc_e_1": give((207, 1)), "sc_e_2": give((208, 1)), "sc_e_3": give((105, 1))},
+                 "port": {"sc_e_1": give(), "sc_e_2": give(), "sc_e_3": give(), "sc_new": give((208, 1))}}
+        with tempfile.TemporaryDirectory() as root:
+            for folder, scripts in files.items():
+                os.makedirs(os.path.join(root, folder, "map"))
+                for name, doc in scripts.items():
+                    with open(os.path.join(root, folder, "map", name + ".json"), "w", encoding="utf-8") as f:
+                        json.dump(doc, f)
+            lost = D.not_ported(D.effect_changes(van, mod), os.path.join(root, "port"), lambda i: i + 100, os.path.join(root, "van"),
+                                esper=lambda e: e + 200, given=D.effects(mod))
+        # (the second esper is another script's now, and the mod gives no item either)
+        self.assertEqual([(name, args) for name, args, _ in lost], [("esper_add", {"esper": 7})])
+
 
 if __name__ == "__main__":
     unittest.main()
