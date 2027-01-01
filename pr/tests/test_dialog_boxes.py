@@ -205,6 +205,14 @@ class Boxes(unittest.TestCase):
         _, _, hide = self.shown(p, {7: "<A0>: That's odd_ <D>where are the soldiers?", 8: "<A0>: Let's get this over with."})
         self.assertEqual(hide, {"E1_00_001_a_02"})
 
+    def test_the_last_of_several_lines_the_mod_left_out_is_hidden_too(self):
+        pre = {"E1_00_001_a_01": "I'm not gonna cry!", "E1_00_001_a_02": "I'll be good!", "E1_00_001_a_03": "Don't forget, you promised!", "E1_00_001_a_04": "Thank you."}
+        p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"], "E1_00_001_a_02": [7, 1, 1, 0.67, "order"],
+                         "E1_00_001_a_03": [7, 2, 2, 0.38, "order"], "E1_00_001_a_04": [8, 0, 0, 1.0, "jp"]})
+        p.turn_overrides = {"E1_00_001_a_02": [], "E1_00_001_a_03": []}
+        _, _, hide = self.shown(p, {7: "I'm not gonna cry!", 8: "Thank you."})
+        self.assertEqual(hide, {"E1_00_001_a_02", "E1_00_001_a_03"})
+
     def test_a_line_whose_dialogue_is_an_items_notice_is_hidden(self):
         pre = {"E1_00_001_a_01": "I want you to have this.", "E1_00_001_a_02": "<CT>Obtained Gauntlet!"}
         p = placed(pre, {"E1_00_001_a_01": [7, 0, 0, 1.0, "jp"]})

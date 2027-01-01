@@ -747,12 +747,18 @@ class Placement:
                     shown[scene].add(flat(page))
 
         def left_over(k):
-            """Whether the line right before or after this one says the rest of the dialogue, which a mod made shorter (a loose
-            match by itself, but no other dialogue is between them)."""
+            """Whether the line before or after this one says the rest of the dialogue, which a mod made shorter (a loose
+            match by itself, but no other dialogue is between them; what is may be more of the same that nothing says)."""
+            if self.said[k][1]:
+                return False
             stem, n = number(k)
-            return not self.said[k][1] and any(
-                x in lines and x not in self.unsaid and self.said.get(x, (None,))[0] == self.said[k][0]
-                for x in (f"{stem}{i:0{len(k) - len(stem)}d}" for i in (n - 1, n + 1)))
+            for step in (-1, 1):
+                i = n + step
+                while self.said.get(x := f"{stem}{i:0{len(k) - len(stem)}d}", (None,))[0] == self.said[k][0]:
+                    if x in lines and x not in self.unsaid:
+                        return True
+                    i += step
+            return False
         hide = {k for g in whole for k in groups[g] if free(k) and k.split("_")[-2] == "a" and (self.dmap[k][3] >= 0.6 or left_over(k))}
         hide |= {k for k in between if free(k) and k.split("_")[-2] == "a"}
         for k, before in sorted((asks or {}).items()):

@@ -122,7 +122,7 @@ namespace PrKit.Events
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = home = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; goal = Array.Empty<int>(); rooms.Clear(); starts.Clear(); within.Clear(); lead = null; taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
+            cell = stand = home = null; met = IntPtr.Zero; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; goal = Array.Empty<int>(); rooms.Clear(); starts.Clear(); within.Clear(); lead = null; taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -434,9 +434,14 @@ namespace PrKit.Events
             return $"at {to.X},{to.Y}: {string.Join(", ", here.DefaultIfEmpty("nothing"))}; the party on {SnesEventRunner.Floor(fc.player)}";
         }
 
+        static IntPtr met;      // the very one a "n" stop found nearest: several things of a room can have no number (0)
+
         static FieldEntity Find(FieldController fc)
         {
             FieldEntity hit = null;
+            if (met != IntPtr.Zero && fc?.entityList != null)
+                foreach (var e in fc.entityList)
+                    if (e?.Property != null && e.Pointer == met && entities.Contains(e.Property.EntityId)) return e;
             if (fc?.entityList != null)
                 foreach (int want in entities)
                     foreach (var e in fc.entityList)
@@ -812,9 +817,10 @@ namespace PrKit.Events
                     return;
                 }
                 // (somebody at large comes by sooner or later)
-                if (who == null && Time.realtimeSinceStartup - started < 40f) { quiet = 0; return; }
+                if (who == null && Time.realtimeSinceStartup - started < 40f) { quiet = 0; if (lines.Count > 0) lines.RemoveRange(1, lines.Count - 1); return; }
                 if (who == null) { Fail("nobody near " + target.Substring(1)); return; }
                 entities = new[] { who.Property.EntityId };
+                met = who.Pointer;
                 cell = SnesEventRunner.CellOf(fc, who.transform.position);
                 lines.Add($"e{entities[0]} at {cell.Value.X},{cell.Value.Y} is nearest");
             }

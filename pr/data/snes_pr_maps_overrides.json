@@ -508,6 +508,14 @@
     "note": "Gogo inside the Zone Eater: his native recruitment and the return door agree with (+2,+3). Pixel Remaster inserts more rooms before this chamber."
    }
   ],
+  "283": [
+   {
+    "pr": "Map_30771_4",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: Umaro's den: the four caves of Map_30771 share one layout. The fall through the skull (281, 40,11) leads to 283 at (58,21), and sc_e_0788 to Map_30771_4 at the same cell; its esper, its sculpture (57,15) and Umaro are in this one"
+   }
+  ],
   "297": [
    {
     "pr": "Map_30650",

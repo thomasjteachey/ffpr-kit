@@ -89,7 +89,7 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 
 | The player sees | Why | Fix | Found by |
 |---|---|---|---|
-| Nothing yet: the mod's changes to a room never arrive | The SNES reuses one room for several places (train cars, an opera house's foyer and dressing room); the remaster has one each, and `snes_maps.py` leaves out look-alikes and rooms whose door sits a cell off | Data: pair them by walking both games' doors in step, and take a pair where the party can walk on the same cells. Where only a scene leads (a lift down to a mine cart), by the lines said there | `snes_maps.py unpaired`, `test_snes_maps.py`, the duet ("the party ends in another room") |
+| Nothing yet: the mod's changes to a room never arrive | The SNES reuses one room for several places (train cars, an opera house's foyer and dressing room); the remaster has one each, and `snes_maps.py` leaves out look-alikes and rooms whose door sits a cell off, or takes one of four alike caves for another | Data: pair them by walking both games' doors in step, and take a pair where the party can walk on the same cells. Where only a scene leads (a lift down to a mine cart), by the lines said there | `snes_maps.py unpaired`, `test_snes_maps.py`, the duet ("the party ends in another room") |
 | A treasure of the mod can't be had | The mod added or moved a chest to where the remaster has none | Each mod: the porter's log names them ("treasures of the mod the remaster has no chest for") | the porter's log |
 
 ## Steps of the build that change the game's own scripts
@@ -297,5 +297,7 @@ Each of these should become a check:
   again for a while, as somebody would.
 - **A ride "goes nowhere"**: the turtle's spot stands on the cell of another exit, and the player took that exit's door instead. A
   door on another SNES exit's own cell isn't this exit's (`ff6_ids.door`).
+- **Followed a doorway instead of the person**: several things of a remaster room have no number of their own (0). The player
+  keeps hold of the very one it found.
 - **A battle the story wants lost never ends**: the test player keeps its party alive, and some scenes only go on once it has
   fallen. The tape says which battles were lost on the SNES, and the port's side loses those too (`fights lose`).
