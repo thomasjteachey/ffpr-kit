@@ -500,7 +500,7 @@ class Placement:
                         (speech == now or not self.mode.get(k)):
                     self.spoken[k] = d
             # (an item's notice stays the PR's, whose script gives its own item, but for one in words of the mod's own: "Bought lubricant!")
-            own = self.mode.get(k) == "obtained" and "[" not in caps.get(d, "") and not self.ITEM_NOTICE.match(caps.get(d, "")) and k not in self.said
+            own = self.mode.get(k) == "obtained" and "[" not in caps.get(d, "") and (sure or not self.ITEM_NOTICE.match(caps.get(d, ""))) and k not in self.said
             if "<CT>" not in pr or self.mode.get(k) and not own or not (score or sure) or k in self.option or k in self.touch or not (d in kept or sure) or \
                     "(ITEM_N)" in pr or "(NUM)" in pr or "\u266a" in pr:
                 continue

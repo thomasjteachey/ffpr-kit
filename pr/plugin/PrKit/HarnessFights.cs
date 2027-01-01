@@ -29,6 +29,7 @@ namespace PrKit
     //   fights wear on|off   a monster loses a sixteenth of its HP every half second once the battle has gone on for a while,
     //                        down to a twentieth, and lower the longer it lasts: a boss falls to a party of any level, by
     //                        the party's own blow, and its script still sees every HP it asks about
+    //   fights lose          the next battle is one the story wants lost: nobody is kept from harm in it (keepalive), and its monsters keep their HP
     //   fights off           no more
     //   fights               the battle under way as JSON, else the last one ("none" before any)
     //   fights clear         the count starts again
@@ -68,7 +69,7 @@ namespace PrKit
             public int N, Party, Acts, ActsThen, Raises, Down, All, Hp = -1;
             public string End = "None", Phase = "", Case = "";
             public float Began, Game, StillNow, StillSaid, Still, Said, HurtAt, SkillAt, WornAt;
-            public bool Over, Held, NoBlows;
+            public bool Over, Held, NoBlows, Lose;
             public int StandsAt = -1, Skilled;
             public readonly List<string> Phases = new List<string>(), Scripts = new List<string>();
             public readonly List<object> Forms = new List<object>();
@@ -98,7 +99,7 @@ namespace PrKit
                                             // falls (or takes its next form) in a turn of its own
         const int Misses = 3;               // so many of those attacks, or monsters raised, and the rest of the battle is fought without blows
         const float WearFrom = 8f, WearEvery = 0.5f, WearLower = 40f, WearStep = 10f;       // game seconds
-        static bool on, auto, flee, wear, registered;
+        static bool on, auto, flee, wear, registered, lose;
         static int count;
         static string caseName = "";
         static Fight now, last;
@@ -119,7 +120,8 @@ namespace PrKit
             BattleLifecycle.Entered += _ =>
             {
                 if (!on) return;
-                now = new Fight { N = ++count, Case = caseName, Began = Time.realtimeSinceStartup, Said = Time.realtimeSinceStartup };
+                now = new Fight { N = ++count, Case = caseName, Began = Time.realtimeSinceStartup, Said = Time.realtimeSinceStartup, Lose = lose };
+                lose = false;
                 if (last?.End == "Restart" && last.Case == caseName) PreferHitAll(now);
             };
             BattleLifecycle.Exited += r => Close(r.ToString());
@@ -140,6 +142,7 @@ namespace PrKit
                     feeds.Clear();
                     skillFirst = false;
                     wanted.Clear();
+                    lose = false;
                     if (now != null) now.Held = true;
 #if PRKIT_PORTS && (FF4_BUILD || FF5_BUILD)
                     Events.SnesEventWalker.Command(new[] { "walk", "stop" });      // (the case before never came to its end)
@@ -149,6 +152,7 @@ namespace PrKit
                 case "flee":
                     flee = a.Length < 2 || a[1] != "off";
                     return "fights: " + (flee ? "the party runs" : "the party fights");
+                case "lose": lose = true; return "fights: the next one is to be lost";
                 case "wear":
                     wear = a.Length < 2 || a[1] != "off";
                     return "fights: monsters " + (wear ? "wear down" : "keep their HP");
@@ -259,6 +263,9 @@ namespace PrKit
             Kit.Info(on ? "[fight] nobody acts: turbo eased to small frames: " + (WhyStill?.Invoke() ?? "?") : "[fight] somebody acts: turbo at its own pace again");
         }
 
+        // the battle under way is one to lose
+        internal static bool ToLose => now?.Lose == true;
+
         // the last battle was lost for good: its menu waits for an answer, and the game still calls that a battle
         internal static bool GameOver => now == null && last?.Phase == "GameOverPopup" && Harness.InBattle;
 
@@ -316,7 +323,7 @@ namespace PrKit
 
             var units = battle.GetEnemyUnits() ?? new BattleEnemyData[0];
             if (auto && !flee) HitAllWhenNobodyIsHurt(f, battle, units);
-            if (wear && f.Game >= WearFrom && f.Game - f.WornAt >= WearEvery) { f.WornAt = f.Game; WearDown(f, units); }
+            if (wear && !f.Lose && f.Game >= WearFrom && f.Game - f.WornAt >= WearEvery) { f.WornAt = f.Game; WearDown(f, units); }
             string who = string.Join(" ", units.Where(u => u != null).Select(u => $"{u.UniqueId}:{u.MonsterMaster?.Id}"));
             if (who != f.Who) { f.Who = who; f.ChangedAt = f.Game; }
             var seen = units.Where(u => u != null).Select(u => (Unit: u, Look: Drawn(battle, u))).ToList();

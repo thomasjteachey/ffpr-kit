@@ -207,6 +207,7 @@ def translated(route, tapes, ids):
             if where[0] == "n" and (own := ids.doers(rec["from"], ((rec.get("change") or {}).get("flags") or {}).get("+", ()))):
                 stop.options += ["by=" + "/".join(map(str, own))]
             stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in groups(step, rec))] * bool(groups(step, rec))
+            stop.lose = "lose" in step.options
             stop.draws = draws(rec, ids) if rec else []
             stop.hunts = stop.draws.pop().split(",")[0] if step.target == "hunt" and stop.draws else None
             stop.bets = (ids.item(own[0]), own[1]) if (own := bets(step.options)) else None
@@ -236,6 +237,7 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
     word = ANSWER.get(game, "snesev answer")
     skills = {f"fights case {s.id}": s.skills for leg in route.legs for s in leg.stops if getattr(s, "skills", None)}
     drawn = {f"fights case {s.id}": s.draws for leg in route.legs for s in leg.stops if getattr(s, "draws", None)}
+    lost = {f"fights case {s.id}" for leg in route.legs for s in leg.stops if getattr(s, "lose", False)}
     veldt = {f"fights case {s.id}": s.id for leg in route.legs for s in leg.stops if s.target == "veldt"}
     hunts = {f"fights case {s.id}": s.hunts for leg in route.legs for s in leg.stops if getattr(s, "hunts", None)}
     wagers = {s.id: s.bets for leg in route.legs for s in leg.stops if getattr(s, "bets", None)}
@@ -251,6 +253,8 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
             steps.append(s)
             if s in skills:
                 steps.append("fights skill " + " ".join(skills[s]))
+            if s in lost:
+                steps.append("fights lose")
             if s in veldt:
                 steps += ["veldtopen", f"fights feed {GAU}:{MEAT}", "fights random on"]     # (the port's party has met few of its fights)
             if s in drawn:

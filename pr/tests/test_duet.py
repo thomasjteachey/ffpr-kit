@@ -399,6 +399,15 @@ class Batch(unittest.TestCase):
                          [["home=10,8"], []])
         self.assertEqual([stop((14, 9), False), stop((14, 9), True), stop((9, 40), False)], ["14,9", "9,8", "9,40"])
 
+    def test_a_battle_the_story_wants_lost(self):
+        rec = {"from": [7, 1, 1], "at": [7, 1, 1], "log": []}
+        ids = types.SimpleNamespace(door=lambda *a, **k: None, used=lambda *a: None, step=lambda m, x, y: (7, x, y), everywhere=lambda *a, **k: {}, also=lambda *a: [],
+                                    place=lambda m, x, y: (7, x, y), skill=lambda *a: None)
+        route, _ = port.translated(Route("leg a A\nc3,4 lose\nc3,5"), {"a": {"stops": {"a.1": rec, "a.2": rec}}}, ids)
+        steps = [s for r in port.batch("x", route, "ff6", "m", None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
+        self.assertEqual(steps[steps.index("fights case a.1") + 1], "fights lose")
+        self.assertEqual(steps.count("fights lose"), 1)
+
     def test_who_a_party_menu_took(self):
         s = Route("leg a A\ne0\ne0 party=4,5").legs[0].stops
         self.assertEqual(port.groups(s[0], {"log": [("party menu", [1, 6, 255, 255])]}), [[1, 6]])

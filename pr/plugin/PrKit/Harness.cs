@@ -1956,7 +1956,7 @@ namespace PrKit
 
         static void KeepAliveTick()
         {
-            if (!keepAlive || Time.frameCount % 15 != 0 || !InBattle) return;
+            if (!keepAlive || Time.frameCount % 15 != 0 || !InBattle || HarnessFights.ToLose) return;
             try
             {
                 // (a fallen fighter raised while the battle still sets its units up leaves it in phase InBattle for good)

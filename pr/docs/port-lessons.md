@@ -296,3 +296,5 @@ Each of these should become a check:
   again for a while, as somebody would.
 - **A ride "goes nowhere"**: the turtle's spot stands on the cell of another exit, and the player took that exit's door instead. A
   door on another SNES exit's own cell isn't this exit's (`ff6_ids.door`).
+- **A battle the story wants lost never ends**: the test player keeps its party alive, and some scenes only go on once it has
+  fallen. The tape says which battles were lost on the SNES, and the port's side loses those too (`fights lose`).
