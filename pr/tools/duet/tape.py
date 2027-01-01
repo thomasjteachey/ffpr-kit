@@ -54,21 +54,44 @@ def resume(game, work, leg):
     game.frames(2)
 
 
+LATER, BACK = (20, 45, 75, 110, 150, 200, 260), 3     # how many frames later a stop that chance spoiled is tried again, and how many stops back
+CHANCE = "Game Over", "no way to"
+
+
 def play(game, leg, key, work, log=print):
     here = folder(work, leg.id)
     shutil.rmtree(here, ignore_errors=True)
     os.makedirs(here)
     began, frames, tape = time.time(), game.snes.frame, {"leg": leg.id, "key": key, "stops": {}}
     tape["start"] = plain(game.picture())
-    for stop in leg.stops:
-        if stop.skip == "snes":
-            continue
+    def one(stop, later=0):
+        game.frames(later)
         game.wanted = [stop.parties] if stop.parties else []
-        rec = game.play(stop.target, stop.options, stop.answers)
+        rec = {**game.play(stop.target, stop.options, stop.answers), **({"later": later} if later else {})}
         rec["state"] = plain(game.picture())
         tape["stops"][stop.id] = rec
         game.snes.screenshot(os.path.join(here, f"{stop.id}.png"), scale=1)
         log(f"  {stop.id} {stop.line}: {tell(rec)}")
+        return rec
+
+    done = []                                                       # [(a stop, the game before it)]
+    for stop in leg.stops:
+        if stop.skip == "snes":
+            continue
+        done.append((stop, game.snes.state()))
+        rec = one(stop)
+        # (killed under something that comes down on a clock of its own, or shut in by people who walk about: this stop a moment
+        # later, then the one before, ...)
+        for back, later in ((b, n) for b in range(1, min(BACK, len(done)) + 1) for n in LATER):
+            if rec["how"] != "failed" or not any(w in rec["why"] for w in CHANCE):
+                break
+            game.snes.restore(done[-back][1])
+            for k in range(len(done) - back, len(done)):
+                done[k] = done[k][0], game.snes.state()
+                rec = one(done[k][0], later if k == len(done) - back else 0)
+                if rec["how"] == "failed":
+                    break
+        done = done[-BACK:]
         if rec["how"] == "failed":
             tape["failed"] = f"{stop.id} (line {stop.number}): {rec['why']}"
             break

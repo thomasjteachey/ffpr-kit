@@ -94,6 +94,8 @@ class Profile:
                           # (its own scripts or dialog tool) or keeps the PR's
     native_bits = True    # changes to event bits the PR keeps in its own scripts and items (tools/port_native_bits.py);
                           # False: the mod brings its own
+    scene_checks = True   # a check of the story the mod took out of a scene goes from the remaster's scene too (same tool);
+                          # False: the mod's own tools and plugin run its scenes (a randomizer's)
     dialog_reviewed = {}  # tools/dialog_lint.py findings on the mod's dialogue looked at and kept ({PR key: why});
                           # an open error (a page count that can soft-lock a scene) stops the port
     seed = None           # a randomized seed's own rules (seed_rules.SeedRules), set by its seed tool
@@ -137,6 +139,12 @@ class Profile:
     def story_lines(self, messages):
         """{PR story key: text} of lines the mod's own scenes show (messages: the port's own keys so far)."""
         return {}
+
+
+# what a port made from a ROM alone (port.py --rom) takes from it too. A mod's profile switches each on once somebody has looked
+# at its cells; an unknown mod has nobody who would notice what stayed the remaster's
+FROM_ROM = {"port_exp_table": True, "event_fights": True, "sync_monster_copies": True, "monster_names": True, "character_names": True,
+            "hit_flags": "mod", "defense_flags": "mod", "runic_flags": "mod", "split_flags": "mod"}
 
 
 RENAMED = {"tool_rules": "drill_saps"}   # a setting of an older kit -> its name now

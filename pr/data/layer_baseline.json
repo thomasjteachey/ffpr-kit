@@ -115,7 +115,7 @@
    "where": {
     "pr/tools/port.py": 1,
     "pr/tools/port_ai.py": 2,
-    "pr/tools/port_chests.py": 2,
+    "pr/tools/port_chests.py": 1,
     "pr/tools/port_effects.py": 1
    }
   },

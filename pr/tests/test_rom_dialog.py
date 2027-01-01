@@ -50,6 +50,13 @@ def rom(reader, size):
     return d
 
 
+class MovedLines(unittest.TestCase):
+    def test_a_line_said_a_few_bytes_away_is_no_other_line(self):
+        was = {0x1000: 7, 0x1010: 8, 0x5000: 9}
+        now = {0xFF0: 7, 0x1000: 8, 0x5000: 10, 0x9000: 9}
+        self.assertEqual(R.moved_lines(was, now, {7: 8, 9: 10}), {7})      # (9: said again, but in another scene)
+
+
 class Reader(unittest.TestCase):
     def test_vanilla_layout(self):
         d = rom(VANILLA, 0x300000)
@@ -154,6 +161,42 @@ class Place(unittest.TestCase):
         caps = {1: "Go?<C>One<C>Two<C>Three"}
         lines, extra = self.place().options(caps, collections.Counter(), {"E0001_00_001_c": ["MOD_c_03"]})
         self.assertEqual((lines["E0001_00_001_c_02"], extra), (["Two"], {"MOD_c_03": ["", "Three"]}))
+
+    def test_a_message_in_the_place_of_another(self):
+        p = self.place(dialogues={"E0001_00_001_a_02": 2})
+        self.assertEqual(p.stand_ins({(1, 2): 4, (9, 1): 3}), ["E0001_00_001_a_02"])
+        got = p.lines({**self.CAPS, 4: "Now the fun begins!"}, collections.Counter(), reused={4})
+        self.assertEqual(got["E0001_00_001_a_02"], ["Now the fun begins!"])
+        self.assertEqual(self.place().stand_ins({(1, 1): 4}), [])      # the second page of one message
+
+    def test_the_same_answers_in_another_order(self):
+        """The mod asks No/Yes where vanilla asks Yes/No: the scene's first branch is still Yes."""
+        p = self.place()
+        p._van = {1: "Go?<C>Yes<C>No"}
+        lines, _ = p.options({1: "Go on?<C>No!<C>Yes!"}, collections.Counter())
+        self.assertEqual(lines, {"E0001_00_001_c_01": ["Yes!"], "E0001_00_001_c_02": ["No!"]})
+        lines, _ = p.options({1: "Go on?<C>Stay<C>Leave"}, collections.Counter())
+        self.assertEqual(lines["E0001_00_001_c_01"], ["Stay"])          # (other answers are the mod's own)
+
+    def test_a_touch_hint_says_what_the_gamepads_does(self):
+        both = {"touch": {"E0001_00_001_a_01": "E0001_00_001_a_02"}, "place": {}, "speech": []}
+        with mock.patch.object(DP.M, "corrections", lambda: both):
+            p = self.place()
+            got = p.lines({1: "<A0>: One.<EOP><A1>: Two."}, collections.Counter())
+        self.assertEqual(got["E0001_00_001_a_01"], got["E0001_00_001_a_02"])
+        self.assertIn("Two.", got["E0001_00_001_a_02"])
+
+    def test_what_no_line_says(self):
+        p = self.place()
+        p.options(self.CAPS, collections.Counter())
+        self.assertEqual(p.silent({1: "Hi there", 7: "<A0>: Nobody<EOP>says this", 8: "Got [Potion]!", 9: "<D>_"}),
+                         {7: ": Nobody says this"})
+
+    def test_the_last_word_of_a_speech_is_not_a_caption(self):
+        pre = {"S_a_01": "You are a...", "S_a_02": "<CT>BRAT!", "S_a_03": "<CT>Later...", "T_a_01": "<CT>BRAT!"}
+        dmap = {"S_a_01": [5, 0, 0, 1.0, "jp"], "S_a_02": [5, 1, 1, 1.0, "jp"], "S_a_03": [5, 2, 2, 1.0, "jp"], "T_a_01": [5, 1, 1, 1.0, "jp"]}
+        self.assertEqual(DP.centered_speech(dmap, pre, {k: DP.mode_of(v) for k, v in pre.items()}, set(),
+                                            {k: "Kefka" for k in pre if k != "S_a_03"}), ["S_a_02"])
 
 
 if __name__ == "__main__":

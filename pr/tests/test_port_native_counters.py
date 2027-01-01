@@ -63,6 +63,39 @@ class TestCoralPort(unittest.TestCase):
         self.assertIsNone(C.apply({"Mnemonics": [Sc.op("Nop")]}, 7, 15, True, log=seen.append))
 
 
+FISH = next(r for r in C.rules("ff6") if "amounts" in r)
+
+
+class TestAmounts(unittest.TestCase):
+    """What a choice adds to a counter: the fish on the island."""
+
+    def rom(self, *worth):
+        rom = E.Rom.__new__(E.Rom)
+        rom.data = bytearray(0x300000)
+        rom.size = len(rom.data)
+        rom.tables = E.Tables(code_ranges=[(0, 0x360000)])
+        rom.dialect = E.US_DIALECT
+        for (at, _, _), n in zip(FISH["amounts"], worth):
+            start = E.event_file(int(at, 16), rom.size)
+            rom.data[start:start + 4] = bytes((0xE9 if n > 0 else 0xEA, FISH["word"])) + abs(n).to_bytes(2, "little")
+        return rom
+
+    def test_reads_the_roms_amounts(self):
+        self.assertEqual(C.amounts(self.rom(64, 32, -4, -16), FISH), [64, 32, -4, -16])
+        self.assertIsNone(C.amounts(self.rom(64, 32), FISH))     # the other two commands are gone
+
+    def test_writes_them_over_the_remasters_own(self):
+        sign = {True: "＋", False: "－"}
+        ops = [Sc.op("Calc", i=[FISH["pr_variable"], abs(own)], s=["ScenarioVariable", sign[own > 0], "imm"])
+               for _, _, own in FISH["amounts"]]
+        self.assertIsNotNone(C.apply_amounts({"Mnemonics": ops}, FISH, [64, 32, -4, 16]))
+        self.assertEqual([(o["operands"]["sValues"][1], o["operands"]["iValues"][1]) for o in ops],
+                         [("＋", 64), ("＋", 32), ("－", 4), ("＋", 16)])
+        seen = []
+        self.assertIsNone(C.apply_amounts({"Mnemonics": ops[:2]}, FISH, [64, 32, -4, -16], log=seen.append))
+        self.assertEqual(len(seen), 1)
+
+
 class TestRomInMemory(unittest.TestCase):
     """A ROM-free generator keeps its output in ff6snes.MEMORY (no file): the event reader takes it from there."""
 

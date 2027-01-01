@@ -1,13 +1,18 @@
 """What can be done from here, on the SNES game: every door, trigger, person and chest within reach is tried on a copy of the
 machine's state, and what came of it told. `explore` goes on by itself from what it finds: the way that got the story furthest
 first, so it drafts a route."""
+import hashlib
 import heapq
 import itertools
 import os
+import pickle
+import re
 import time
+import zlib
 from concurrent.futures import ProcessPoolExecutor
 
 from . import tape
+from .route import Route
 
 _game = None
 
@@ -21,7 +26,60 @@ def _start(make):
 def offers(game, state, everything=False):
     game.snes.restore(state)
     game.frames(2)
-    return game.offers(everything)
+    return offered(game, everything)
+
+
+def offered(game, everything=False):
+    """What is on offer in the next second or two: somebody who walks about may stand in the only way at first."""
+    out = game.offers(everything)
+    for _ in range(4):
+        game.frames(30)
+        out += [t for t in game.offers(everything) if t not in out]
+    return out
+
+
+def after(make, state, lines, out=print, shot=None, keep=None):
+    """The machine's state after these lines of a route, each told; None where one can't be played (shot: where the
+    screen it stopped at goes). keep: a folder that holds where each line got to, so that the same way isn't played twice."""
+    stops = Route("\n".join(["leg then", *lines])).legs[0].stops
+    names = [os.path.join(keep, hashlib.sha1(repr((zlib.crc32(pickle.dumps(state)), made(), [s.line for s in stops[:n + 1]])).encode()).hexdigest()[:20])
+             for n in range(len(stops))] if keep else []
+    done = next((n + 1 for n in reversed(range(len(names))) if os.path.exists(names[n])), 0)
+    for name in names[:done]:
+        with open(name, "rb") as f:
+            told, state = pickle.load(f)
+        out(told)
+    if done == len(stops):
+        return state
+    g = make()
+    try:
+        g.snes.run(5)
+        g.snes.restore(state)
+        g.frames(2)
+        for n, stop in enumerate(stops[done:], done):
+            g.wanted = [stop.parties] if stop.parties else []
+            rec = g.play(stop.target, stop.options, stop.answers)
+            told = f"  {stop.line}: {tape.tell(rec)}"
+            out(told)
+            if rec["how"] != "done":
+                if shot:
+                    g.snes.screenshot(shot, scale=2)
+                    out(f"  the screen: {shot}")
+                return None
+            if keep:
+                os.makedirs(keep, exist_ok=True)
+                with open(f"{names[n]}.{os.getpid()}", "wb") as f:
+                    pickle.dump((told, g.snes.state()), f)
+                os.replace(f.name, names[n])
+        return g.snes.state()
+    finally:
+        g.close()
+
+
+def made():
+    """What the player that plays the lines is made of: another one may get elsewhere."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    return [zlib.crc32(open(os.path.join(here, f), "rb").read()) for f in sorted(os.listdir(here)) if re.fullmatch(r"snes\.py|ff\d\.py", f)]
 
 
 def loose(game):
@@ -35,9 +93,15 @@ def _try(job):
     g.snes.restore(state)
     g.frames(2)
     g.wanted = []
-    rec = g.play(target, ("secs=300", *loose(g)), answers)
+    words = target.split()                      # (what is on offer may say from which side)
+    try:
+        rec = g.play(words[0], (*words[1:], "secs=300", *loose(g)), answers)
+    except ValueError:                          # (somebody to talk to, and the party stands on the world by now)
+        return target, answers, {"how": "failed", "why": "no longer there", "log": []}, 0, state, None, []
     asked = max((x[1] for x in rec["log"] if x[0] == "choice"), default=0)
-    return target, answers, rec, asked, g.snes.state(), g.standing() if rec["how"] == "done" else None, g.offers() if rec["how"] == "done" else []
+    if rec["how"] != "done":
+        return target, answers, rec, asked, g.snes.state(), None, []
+    return target, answers, rec, asked, g.snes.state(), g.standing(), offered(g)
 
 
 class Scout:
@@ -76,7 +140,7 @@ class Scout:
                 if then is None or then.key in seen:
                     continue
                 seen.add(then.key)
-                line = target + (" loose" if "switch" in targets and target[0] == "e" else "") + (f" answer {' '.join(map(str, answers))}" if answers else "")
+                line = target + (" loose" if "switch" in targets and target[0] in "ace" else "") + (f" answer {' '.join(map(str, answers))}" if answers else "")
                 now, story = [*way, line], moved | {(b, b in then.bits) for b in then.bits ^ at.bits if b in then.bits or b not in then.fleeting}
                 if len(story) > best[0]:
                     best = (len(story), now, after)

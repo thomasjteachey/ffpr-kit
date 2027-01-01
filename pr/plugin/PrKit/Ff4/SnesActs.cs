@@ -112,9 +112,10 @@ namespace PrKit.Ff4
             var report = new HookGroup(h, typeof(SnesActs), "FF IV SNES acts")
                 .Add(typeof(BattleActExection), "InitFinishingState", prefix: nameof(Finishing_Prefix), postfix: nameof(Finished_Postfix))
                 .Add(typeof(Last.Battle.Function.TargetFunction), "ExtractTarget", prefix: nameof(MonsterSide_Prefix))
-                .Add(typeof(BattleProgressATB), "ActLimitEnemey", prefix: nameof(Limit_Prefix), finalizer: nameof(Limit_Finalizer))
                 .Add(typeof(ActSelectAuto), "CreateActDataAuto", postfix: nameof(AutoTarget_Postfix), args: new[] { typeof(BattleActData) })
                 .Apply();
+            // a scripted opening holds the party's gauges: nobody's turn ends the limit, so that sequence keeps it
+            Ai.EnemyTurnLimit.KeepWhile(() => SnesHeld.Waiting);
             bool swaps = instead.Count + aims.Count > 0 && BattleActCreation.Observe(h, Swap);
             SnesFight.OwnAmount = Amount;
             return $"{report}; {casts.Count} weapons cast after {castAfter.Count} acts, {ownHp.Count} spells of own HP, {prices.Count} prices, " +
@@ -123,40 +124,6 @@ namespace PrKit.Ff4
 
         // whom a fighter's last act was for; null when it has not acted
         internal static HashSet<IntPtr> TargetsOf(BattleUnitData who) => who != null && aimed.TryGetValue(who.Pointer, out var at) ? at : null;
-
-        // The PR discards excess consecutive enemy turns unless the ability is
-        // on its retry list. The SNES script has already advanced by this point.
-        // A discarded act can leave a jumper in the air or lose a scripted exit.
-        // Preserve the PR's turn limit and let it retry the original act and target.
-        public static void Limit_Prefix(BattleProgressATB __instance,
-            out (global::Misc.MiscAssetDesc.AbilityNoContinuouseActTimesLimit Rule, Il2CppStructArray<int> Ids) __state)
-        {
-            __state = default;
-            var ready = __instance.readyAct;
-            // During a scripted opening the party's gauges are held. There is
-            // no player turn to clear the limit, so leave that sequence alone.
-            if (ready == null || ready.Count == 0 || SnesHeld.Waiting) return;
-            if (!(Ai.SnesAiPort.Dialect is SnesAiFf4 ai) || !CombatRules.Snes) return;
-            List<int> extra = null;
-            foreach (var act in ready)
-            {
-                var monster = act?.AttackUnitData?.TryCast<BattleEnemyData>()?.GetMonster();
-                if (monster == null || !ai.Runs(monster.Id)) continue;
-                int id = AbilityOf(act);
-                if (id > 0) (extra ??= new List<int>()).Add(id);
-            }
-            if (extra == null) return;
-            var rule = global::Misc.MiscAssetDescAccessor.Desc?.ability_no_continuous_act_times_limit;
-            if (rule?.ability_ids == null) return;
-            __state = (rule, rule.ability_ids);
-            rule.ability_ids = __state.Ids.Union(extra).ToArray();
-        }
-
-        public static void Limit_Finalizer(
-            (global::Misc.MiscAssetDesc.AbilityNoContinuouseActTimesLimit Rule, Il2CppStructArray<int> Ids) __state)
-        {
-            if (__state.Rule != null) __state.Rule.ability_ids = __state.Ids;
-        }
 
         // Auto repeats a previous Fight through GetDefaultTarget. When the last
         // enemy jumps, it can fall back to a party member. Keep the attack on

@@ -80,7 +80,8 @@ namespace PrKit
         static void Touch() => Interlocked.Exchange(ref lastActivity, Environment.TickCount64);
 
         // the press under way: its key (by pointer) and a second one held with it, first frame, release frame, quiet-until frame
-        static IntPtr pressKey = IntPtr.Zero, pressWith = IntPtr.Zero;
+        static IntPtr pressKey = IntPtr.Zero;
+        static IntPtr[] pressWith = Array.Empty<IntPtr>();
         static int pressFrom, pressUntil, quietUntil, waitUntil;
 
         // in a class of its own: the game's Key type loads on the first press, not with Harness, so code that only
@@ -96,6 +97,9 @@ namespace PrKit
                 ["shortcut"] = () => Key.Shortcut, ["stickl"] = () => Key.StickL, ["stickr"] = () => Key.StickR,
             };
         }
+
+        // the word a press takes for a key of the game's own (null: none)
+        internal static string KeyName(Key key) => KeyNames.All.Where(n => n.Value() == key).Select(n => n.Key).FirstOrDefault();
 
         public static void Register(string name, Func<string[], string> run, string help) =>
             Register(name, (args, tick) => tick == 0 ? run(args) ?? "" : "", help);
@@ -315,6 +319,7 @@ namespace PrKit
             MeasureClock();
             KeepAliveTick();
             HarnessTasks.Tick();
+            CloseLeftBox();
 #if FF4_BUILD || FF5_BUILD || FF6_BUILD
             HarnessFights.Update();
 #endif
@@ -435,14 +440,13 @@ namespace PrKit
 
         static string StartPress(string[] parts, int frame)
         {
-            // "cancel+right": two keys at once
+            // "cancel+right": up to three keys at once
             var names = parts.Length < 2 ? new[] { "" } : parts[1].Split('+');
-            Func<Key> with = null;
-            if (!KeyNames.All.TryGetValue(names[0], out var key) || names.Length > 2 || (names.Length == 2 && !KeyNames.All.TryGetValue(names[1], out with)))
-                return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}, or two of them as KEY+KEY";
+            if (names.Length > 3 || names.Any(x => !KeyNames.All.ContainsKey(x)))
+                return $"error: keys are {string.Join(" ", KeyNames.All.Keys)}, or up to three of them as KEY+KEY";
             int hold = parts.Length > 2 && int.TryParse(parts[2], out var hv) ? Math.Max(1, hv) : 3;
-            pressKey = key().Pointer;
-            pressWith = with?.Invoke().Pointer ?? IntPtr.Zero;
+            pressKey = KeyNames.All[names[0]]().Pointer;
+            pressWith = names.Skip(1).Select(x => KeyNames.All[x]().Pointer).ToArray();
             pressFrom = frame + 1;
             pressUntil = pressFrom + hold;
             quietUntil = pressUntil + 3;
@@ -1440,6 +1444,14 @@ namespace PrKit
             }
         }
 
+        // "turbo" at one sixtieth a frame for a while (a battle that stands: see HarnessFights), then back at its own pace
+        internal static bool EaseTurbo(bool ease)
+        {
+            if (turboK < 2) return false;
+            Time.captureDeltaTime = (ease ? 1 : turboK) / 60f;
+            return true;
+        }
+
         static string Turbo(string[] a)
         {
             if (a.Length == 0) return (turboK > 0 ? $"turbo on (k {turboK}: {turboK}/60 s a frame)" : "turbo off") + "; " + ClockText();
@@ -1914,6 +1926,7 @@ namespace PrKit
             Last.Defaine.ConditionType.Paralysis, Last.Defaine.ConditionType.Stop, Last.Defaine.ConditionType.Kappa,
             Last.Defaine.ConditionType.Frog, Last.Defaine.ConditionType.Pig, Last.Defaine.ConditionType.Zombie,
             Last.Defaine.ConditionType.Blind, Last.Defaine.ConditionType.Doom, Last.Defaine.ConditionType.Manipulate,
+            (Last.Defaine.ConditionType)671,        // DoomZonbie: its count makes the whole party zombies at one moment, and the battle is lost before the next cure
         };
 
         // a party member stood back up, those statuses cured and the HP full; whether anything changed
@@ -1956,6 +1969,9 @@ namespace PrKit
         static void KeepAliveTick()
         {
             if (!keepAlive || Time.frameCount % 15 != 0 || !InBattle) return;
+#if FF4_BUILD || FF5_BUILD || FF6_BUILD
+            if (HarnessFights.ToLose) return;
+#endif
             try
             {
                 // (a fallen fighter raised while the battle still sets its units up leaves it in phase InBattle for good)
@@ -2101,15 +2117,23 @@ namespace PrKit
             catch (Exception e) { Kit.Warn($"[harness] Message.Msg not hooked: {e.Message}"); }
         }
 
+        // the script messages a plugin passes over without showing them: not in the log as said
+        internal static Func<string, bool> UnsaidMessage;
+
+        // the message a script showed last: a menu without names has its question's own answers (HarnessStory)
+        internal static string LastMessage;
+
         public static bool Msg_Prefix(Last.Interpreter.Core __0, ref int __result)
         {
+            if (__0?.op?.sValues is { Length: > 0 } said && !string.IsNullOrEmpty(said[0])) LastMessage = said[0];
             if (!SkipMessages)
             {
                 messageUp = true;
                 return true;
             }
-            if (logScriptMessages && __0?.op?.sValues is { Length: > 0 } values)
+            if (logScriptMessages && __0?.op?.sValues is { Length: > 0 } values && UnsaidMessage?.Invoke(values[0]) != true)
                 Kit.Info("[script message] " + values[0]);
+            if (!messageUp) messageUp = BoxOpen();
             if (messageUp)
             {
                 ConfirmMessage();
@@ -2122,7 +2146,30 @@ namespace PrKit
         // A box that was up when skipping came on: only the last message of a run closes it, and closing it is what lets
         // the field's people move again (a walk after a dropped box never ended: Zozo's bridge, Sabin at Gerad's). So
         // that run plays to its end, each page confirmed as soon as it waits for the button.
+        // The same for a box a scene opened empty for its next line (the fight where Relm joins): a battle stands still while
+        // a box is open.
         static bool messageUp;
+
+        static bool BoxOpen()
+        {
+            try { return Last.Management.MessageWindowClient.Instance()?.IsPlaying() == true; }
+            catch (Exception e) { Kit.Warn("[harness] skipmsg: " + e.Message); return false; }
+        }
+
+        // A box that stays up in a fight while lines are skipped: nobody is there to close it, and the fight waits for that.
+        static float boxSince = -1f;
+
+        static void CloseLeftBox()
+        {
+            if (!SkipMessages || !InBattle || !BoxOpen()) { boxSince = -1f; return; }
+            float now = Time.realtimeSinceStartup;
+            if (boxSince < 0f) boxSince = now;
+            if (now - boxSince < 4f) { if (now - boxSince > 1f) ConfirmMessage(); return; }
+            var box = Last.Management.MessageWindowClient.Instance();
+            Kit.Info($"[harness] a message window nobody closes in a fight: shut (waits for a page {box.IsNewPageInputWaiting()}, for its end {box.IsEndWaiting()}, whole {box.IsCompleteMessage()})");
+            box.Stop();
+            boxSince = -1f;
+        }
 
         static void ConfirmMessage()
         {
@@ -2231,7 +2278,7 @@ namespace PrKit
 
         // --- the injected presses ---------------------------------------------------------------------
 
-        static bool Is(Key key) => pressKey != IntPtr.Zero && key != null && (key.Pointer == pressKey || key.Pointer == pressWith);
+        static bool Is(Key key) => pressKey != IntPtr.Zero && key != null && (key.Pointer == pressKey || Array.IndexOf(pressWith, key.Pointer) >= 0);
 
         public static bool KeyDown_Prefix(Key key, ref bool __result)
         {

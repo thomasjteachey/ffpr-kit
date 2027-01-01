@@ -5,22 +5,52 @@
     c38,38                                  step onto the cell (a door, a trigger, a stair)
     c14,12 side=below                       ... from that side
     e3 answer 1                             talk to person 3 of the room, answer the second choice
+    p6                                      talk to a character of the story who stands there and isn't with the party (FF VI: 6 is Celes)
     a20,14                                  the action key at a cell (a chest, a sign)
     ride | fly90,60 | land                  the airship
+    deck                                    ... from the air down to its deck
     switch                                  the next of the parties a scene split the characters into
     free                                    only wait until the party is the player's again
+    veldt                                   fights on the Veldt until one brings Gau (FF VI), who gets dried meat
+    hunt                                    fights where the party stands until one takes it somewhere else (FF VI's Zone Eater)
+    wait                                    do nothing until something begins by itself (a scene on a clock), and watch it
+    wait idle=110                           do nothing for so many seconds of the game's clock (somebody's health runs down)
+    c13,13 tame                             ... with the room's people gone (a hack's own broken script stops the SNES game at a touch)
+    c13,13 over                             ... over a floor whose tiles come and go
     e5 party=0,4,5,6                        the party a party menu is to make (groups divided by /)
-    e2 loose                                enemies walk into the party on the way: fought, and not compared
+    e2 loose                                enemies walk into the party on the way: the port fights the same ones
+    e0 does=5                               the party does this in the stop's battles, no blows: a SNES command (5: Steal), or a
+                                            command and its attack (2:16)
+    e0 buy=254x3,232                        a shop's keeper: this is bought (SNES items; every shop's goods and prices are compared)
     c5,6 port=c7,9                          where the port's cell isn't the one the room table gives
     c5,6 skip=port why the port has no such stop
+    c5,8 lose                               the stop's first battle is one the story wants lost: nobody is kept from harm in it
+    e3 with                                 the port played this with the stop before it, in one scene: both are compared there
     port do fights on                       a step of the port's batch language, there only
 
 There is nothing to expect in it: what the SNES game does is what the port must do."""
 import hashlib
 import re
 
-TARGET = re.compile(r"[ca]\d+,\d+$|e\d+$|fly\d+,\d+$|ride$|land$|free$|switch$")
-OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|loose)$")
+TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|deck$|land$|free$|wait$|veldt$|hunt$|switch$")
+OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|bet=\d+(:\d)?|idle=\d+|loose|lose|over|tame|with)$")
+
+
+def does(options):
+    words = next((o[5:] for o in options if o.startswith("does=")), "").split(":")
+    return (int(words[0]), int(words[1]) if words[1:] else 0xFF) if words[0] else None
+
+
+def buys(options):
+    """[(item, how many)] a stop buys."""
+    words = next((o[4:] for o in options if o.startswith("buy=")), "")
+    return [(int(i), int(n or 1)) for i, _, n in (x.partition("x") for x in words.split(",") if x)]
+
+
+def bets(options):
+    """(item, which of the party fights: 0 the first) a stop bets at the Coliseum, or None."""
+    words = next((o[4:] for o in options if o.startswith("bet=")), "").split(":")
+    return (int(words[0]), int(words[1]) if words[1:] else 0) if words[0] else None
 
 
 class Stop:
@@ -47,6 +77,11 @@ class Stop:
         return next((o.partition("=")[2] for o in self.options if o.startswith(name + "=")), None)
 
     @property
+    def does(self):
+        """(command, attack) the party is to use in the stop's battles, or None."""
+        return does(self.options)
+
+    @property
     def skip(self):
         return self.option("skip")
 
@@ -70,7 +105,7 @@ class Leg:
     @property
     def text(self):
         """What the SNES game plays of it: a change here makes its tape stale."""
-        return "\n".join(s.line for s in self.stops)
+        return "\n".join(re.sub(r" with$", "", s.line) for s in self.stops)
 
 
 class Route:

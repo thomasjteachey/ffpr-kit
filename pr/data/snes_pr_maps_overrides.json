@@ -164,6 +164,30 @@
     "dx": 0,
     "dy": 3,
     "note": "2026-11-21: a mod's event spots no pair placed; South Figaro old man's house, WoR (ted-events); WoB twin Map_20071_23 at -22,3, same 103 walkable cells"
+   },
+   {
+    "pr": "Map_20071_19",
+    "dx": 1,
+    "dy": -20,
+    "note": "2026-12-31: as the build has it, named here so that the World of Balance room comes before its twin"
+   },
+   {
+    "pr": "Map_20071_20",
+    "dx": 1,
+    "dy": -43,
+    "note": "2026-12-31: as the build has it, named here so that the World of Balance room comes before its twin"
+   },
+   {
+    "pr": "Map_20361_19",
+    "dx": 1,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the World of Ruin twin of Map_20071_19 (the SNES's own grid), 97% of its floor"
+   },
+   {
+    "pr": "Map_20361_20",
+    "dx": 1,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the World of Ruin twin of Map_20071_20 (the SNES's own grid), all of its floor"
    }
   ],
   "92": [
@@ -245,12 +269,46 @@
     "note": "2026-12-24: The Phantom Train leaving the platform (CB/BE7F, the PR's sc_e_0214): arrival (12,10) = (13,9), the person at (15,11) = (16,10)"
    }
   ],
+  "141": [
+   {
+    "pr": "Map_30440",
+    "dx": -21,
+    "dy": -3,
+    "note": "2026-12-31: as the build has it, named here so that it comes before its twin"
+   },
+   {
+    "pr": "Map_30440_1",
+    "dx": -21,
+    "dy": -3,
+    "note": "2026-12-31, played beside the SNES game: the Phantom Train's roofs at (117,8), where the way back from map 149 leads, are this room's (96,5)"
+   }
+  ],
+  "145": [
+   {
+    "pr": "Map_30441_1",
+    "dx": 3,
+    "dy": 3,
+    "note": "2026-12-31: as the build has it, named here so that it comes before its twin"
+   },
+   {
+    "pr": "Map_30441_5",
+    "dx": 3,
+    "dy": 3,
+    "note": "2026-12-31, played beside the SNES game: the third car on the train's first half; the SNES has one map for three alike"
+   }
+  ],
   "146": [
    {
     "pr": "Map_30441_14",
     "dx": 1,
     "dy": 0,
     "note": "2026-11-21: a mod's event spots no pair placed; tiles 0.82/0.66, coverage 0.94"
+   },
+   {
+    "pr": "Map_30441_15",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31, played beside the SNES game: the engine's cabin"
    }
   ],
   "151": [
@@ -259,9 +317,21 @@
     "dx": 3,
     "dy": 2,
     "note": "2026-11-21: the 11-20 table's tiles pair, which the door-pass rebuild dropped because 321 owns the room by exits (321 has other layouts, the same graphics). 151 is an event-only scene map (no exits); at (3,2): tiles 0.87/0.75, coverage 0.81, walk 0.98 over 108 cells, 6 of 12 SNES entities on PR objects (a merchant CB/AD3A, NPC 3)"
+   },
+   {
+    "pr": "Map_30441_8",
+    "dx": 3,
+    "dy": 2,
+    "note": "2026-12-31, played beside the SNES game: the car before the last, entered from map 141 at (100,8); Map_30441_11 is the same car further on"
    }
   ],
   "153": [
+   {
+    "pr": "Map_30441_10",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31, played beside the SNES game: the left compartment of the last car but one, entered from map 151 at (9,7); it is also map 146's"
+   },
    {
     "pr": "Map_30441_9",
     "dx": 0,
@@ -273,6 +343,18 @@
     "dx": 0,
     "dy": 0,
     "note": "2026-11-21 room pass: a sibling room of the map's pairs at their offset; places 5 of the 8 SNES entities no pair placed; PR-side tiles 0.73, coverage 1.0, walk 1.0 over 26 cells"
+   },
+   {
+    "pr": "Map_30441_12",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31, played beside the SNES game: the upper right compartment of the second car (Map_30441_11's left door); the first car's is Map_30441_10"
+   },
+   {
+    "pr": "Map_30441_15",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31, played beside the SNES game: the engine's cabin"
    }
   ],
   "159": [
@@ -426,6 +508,38 @@
     "note": "Gogo inside the Zone Eater: his native recruitment and the return door agree with (+2,+3). Pixel Remaster inserts more rooms before this chamber."
    }
   ],
+  "293": [
+   {
+    "pr": "Map_30871_1",
+    "dx": 0,
+    "dy": 0,
+    "note": "2027-01-01: the remaster joined map 293's hall (west, (27..33, 44..58)) and map 339's (east, x 36..41)"
+   }
+  ],
+  "339": [
+   {
+    "pr": "Map_30871_1",
+    "dx": 0,
+    "dy": 0,
+    "note": "as 293"
+   }
+  ],
+  "410": [
+   {
+    "pr": "Map_30871_2",
+    "dx": 0,
+    "dy": 0,
+    "note": "2027-01-01: the remaster joined map 410's first part (Inferno's hall, (25..49, 12..28)) and map 296"
+   }
+  ],
+  "283": [
+   {
+    "pr": "Map_30771_4",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: Umaro's den: the four caves of Map_30771 share one layout. The fall through the skull (281, 40,11) leads to 283 at (58,21), and sc_e_0788 to Map_30771_4 at the same cell; its esper, its sculpture (57,15) and Umaro are in this one"
+   }
+  ],
   "297": [
    {
     "pr": "Map_30650",
@@ -526,6 +640,14 @@
     "note": "2026-11-21 (maps a mod gives songs): Thamasa: a SNES door lands on a PR door to it; tiles 0.83/0.37, coverage 1.0, walk 0.99 over 1173 cells, 19 of 36 entities on PR objects"
    }
   ],
+  "351": [
+   {
+    "pr": "Map_30541_1",
+    "dx": 3,
+    "dy": 3,
+    "note": "2026-12-31: by its doors, all of its floor (28 cells); was a door room only"
+   }
+  ],
   "354": [
    {
     "pr": "Map_30871_8",
@@ -623,6 +745,12 @@
     "dx": 0,
     "dy": 0,
     "note": "Cid’s hut: island doorway enters (100,45) in both games; same position of Cid’s bed."
+   },
+   {
+    "pr": "Map_20291_2",
+    "dx": -8,
+    "dy": 3,
+    "note": "2026-12-31: the build paired no SNES map with this room, where only a scene leads: the hut again as Cid is ill, 4 lines are the same, 97% of its floor"
    }
   ],
   "398": [
@@ -717,6 +845,74 @@
     "dx": 0,
     "dy": 0,
     "note": "2026-11-21 coverage pass (build's edge peaks over every PR map, no size limit): its other-world twin"
+   }
+  ],
+  "89": [
+   {
+    "pr": "Map_20071_11",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; South Figaro's prison basement, World of Balance: the way back to map 83 at (105,53) is its door, 97% of its floor is the SNES floor; twin of Map_20361_11"
+   }
+  ],
+  "237": [
+   {
+    "pr": "Map_20160",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the opera house's hall: the doors at (60,52) and (82,32), all of its floor"
+   },
+   {
+    "pr": "Map_20440",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the opera house's hall in the World of Ruin, drawn as Map_20160"
+   }
+  ],
+  "238": [
+   {
+    "pr": "Map_20161_1",
+    "dx": 0,
+    "dy": 3,
+    "note": "2026-12-31: the build paired no SNES map with this room; the opera's room behind the hall's door at (82,32): the way back at (100,23) is its door at (100,26), all of its floor"
+   },
+   {
+    "pr": "Map_20441_1",
+    "dx": 0,
+    "dy": 3,
+    "note": "2026-12-31: the build paired no SNES map with this room; the World of Ruin's, drawn as Map_20161_1"
+   }
+  ],
+  "173": [
+   {
+    "pr": "Map_20351_2",
+    "dx": 0,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the chocobo stable behind map 169 (Map_20350)'s door: the way back at (87..88,47), 98% of its floor"
+   }
+  ],
+  "272": [
+   {
+    "pr": "Map_30521_9",
+    "dx": 5,
+    "dy": -41,
+    "note": "2026-12-31: the build paired no SNES map with this room; the Magitek factory's mine cart, where only a scene leads: 5 lines are the same, all of its floor"
+   }
+  ],
+  "332": [
+   {
+    "pr": "Map_20181_7",
+    "dx": 1,
+    "dy": -5,
+    "note": "2026-12-31: the build paired no SNES map with this room, where only a scene leads: 25 lines are the same, all of its floor"
+   }
+  ],
+  "245": [
+   {
+    "pr": "Map_20221_1",
+    "dx": 2,
+    "dy": 0,
+    "note": "2026-12-31: the build paired no SNES map with this room; the inn behind map 242 (Map_20220)'s door at (30,50): the SNES enters at (7,57), the PR at (9,57), all of its floor"
    }
   ]
  },

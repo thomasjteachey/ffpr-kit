@@ -1429,11 +1429,8 @@ class LearningPorter:
                     continue
                 ids_by_job = {learner + 1: moved}
                 self.log(f"  {who}'s natural magic -> SNES character {learner} (job {learner + 1})")
-            if learner == 0 and not seed_rules.now().random_magic:
-                # PR gives Terra her lv1 spell up front. Not in a seed with
-                # random lists: a level-1 spell needs its row there, and the
-                # plugin drops the PR's built-in Cure/Fire where the seed doesn't teach them
-                spells = [x for x in spells if x[1] > 1]
+            # (level 1 too: the PR creates Terra with Cure and Fire whatever the table says, and the plugin takes away what
+            # the rows don't give her: SnesNaturalMagic)
             for job, ids in ids_by_job.items():
                 ids = list(ids)
                 while len(ids) < len(spells):

@@ -376,7 +376,21 @@ class Rom:
         self.data = ff6snes.rom_bytes(path) if data is None else data
         self.dialect, self.tables = dialect, tables or Tables()
         self.size = len(self.data)
-        self.dialog_choices = None      # dialogue number -> choice count (set by load())
+
+    _choices = False
+
+    @property
+    def dialog_choices(self):
+        """Dialogue number -> choice count: the ROM's own (dialog_choices), unless set. A script is only read right past a
+        question with it: without, the table of a question's jumps is guessed at, and what follows can be lost."""
+        if self._choices is False:
+            whole = type(self.dialect) is Dialect and self.dialect.name in ("us", "jp") and self.size >= 0x300000
+            self._choices = dialog_choices(self, kanji=(0x1C, 0x1D, 0x1E, 0x1F) if self.dialect.name == "jp" else ()) if whole else None
+        return self._choices
+
+    @dialog_choices.setter
+    def dialog_choices(self, choices):
+        self._choices = choices
 
     def ev(self, off, n=1):
         a = event_file(off, self.size)
@@ -795,7 +809,7 @@ class Program:
                 continue
             # an NPC that is a decoration keeps a leftover address (mid-script or data): its "talk
             # event" never runs; such entries (and the odd unused tile) are listed, not walked
-            if not self._falls_into_code(off, m, None, mode, depth=400, strict=True):
+            if not self._falls_into_code(off, m, None, mode, depth=2000, strict=True):
                 self.bad_entries.append((off, kind, m, det))
                 continue
             todo.append((off, m, None, mode))
@@ -843,7 +857,7 @@ class Program:
             return nm
         tries = ("field", "vehicle") if nm == "either" else ("vehicle",)
         for t in tries:
-            if self._falls_into_code(off, m, last, t, strict=True):
+            if self._falls_into_code(off, m, last, t, depth=2000, strict=True):
                 return t
         return None
 
@@ -869,6 +883,8 @@ class Program:
                 if self._falls_into_code(off + ins.size, m, last, nm, depth, True, _nest + 1):
                     return True
                 return self._falls_into_code(ins.targets[0][1], m, last, mode, depth, True, _nest + 1)
+            if ins.next_mode in ("either", "vehicle?"):      # a map load: the event may end there (_next_mode)
+                return True
             off += ins.size
             mode = {"either": "field", "vehicle?": "vehicle"}.get(ins.next_mode, ins.next_mode)
         return not strict

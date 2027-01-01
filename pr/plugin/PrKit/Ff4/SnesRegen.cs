@@ -29,6 +29,7 @@ namespace PrKit.Ff4
             if (r.TryGetProperty("more", out var m)) (more, times) = (SnesBattle.Number(m, "when", -1), SnesBattle.Number(m, "times", 1));
             else more = -1;
             BattleLifecycle.Entered += _ => amount = 0;
+            TicksHoldNoTurn.Patch(h, () => cycle > 0);
             return new HookGroup(h, typeof(SnesRegen), "FF IV SNES Regen")
                 .Add(typeof(RegenerationConditionFunction), "Start", postfix: nameof(Start_Postfix))
                 .Add(typeof(RegenerationConditionFunction), "GenerateRegeneHeal", prefix: nameof(Heal_Prefix)).Apply().ToString();

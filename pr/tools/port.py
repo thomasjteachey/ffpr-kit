@@ -146,6 +146,16 @@ def natural_commands(mod, tables, naturals):
     return changed
 
 
+# The guests of the ROM's list the remaster has as well: two Ghosts, ten Moogles, Wedge and Biggs
+GUESTS = (*range(16, 28), 32, 33)
+
+
+def guest_changed(was, now):
+    """Whether a mod changed a guest's numbers or gear (a new name or command is no reason to write the rest)."""
+    return any(getattr(was, k) != getattr(now, k) for k in
+               ("hp", "mp", "vigor", "speed", "stamina", "magic", "attack", "defense", "mdef", "evade", "mblock", "equip"))
+
+
 def port_characters(van, mod, tables, messages=None):
     cs, armor = tables["character_status"], tables.get("armor") or P.Table("armor")
     changed = set()
@@ -156,10 +166,11 @@ def port_characters(van, mod, tables, messages=None):
     seed = seed_rules.now()
     start_level = seed.first_level or (mod.data[0x9FC6] if seed.start_level and 1 <= mod.data[0x9FC6] <= 99 else None)
     exp_at = {int(r["lv"]): int(r["total_exp"]) for r in P.Table("exp_table") if r["group_id"] == "1"}
-    # profile.guest_stats: the guests' own numbers and gear too (SNES 16-27, PR rows 17-28: vanilla's rows hold the
-    # SNES's values, but for the second Ghost's)
-    guests = getattr(PROFILE, "guest_stats", False)
-    for cv, cb in zip(S.characters(van)[:28 if guests else 16], S.characters(mod)):
+    # The guests too, where the mod changed them (vanilla's rows hold the SNES's values, but for the second Ghost's): the
+    # Ghosts and Moogles, the opening's two soldiers. Their commands: below
+    for cv, cb in zip(S.characters(van), S.characters(mod)):
+        if cb.id >= 16 and (cb.id not in GUESTS or not guest_changed(cv, cb)):
+            continue
         row = cs[M.character(cb.id)]
         if start_level and cb.id < 14 and int(row["lv"]) != start_level:
             setv(row, "lv", start_level, changed)
@@ -178,7 +189,7 @@ def port_characters(van, mod, tables, messages=None):
         setv(row, "mp", cb.mp + sum(mp_b[:lv - 1]), changed)
         port_starting_gear(cv, cb, row, changed, armor)
         if cb.id >= 16:
-            continue   # their commands: guest_commands below
+            continue   # their commands: below
         if cv.commands != cb.commands:
             unknown = Counter()
             vpr = [int(row[f"command_id{k}"]) for k in range(1, 7)]
@@ -189,23 +200,17 @@ def port_characters(van, mod, tables, messages=None):
             port_misses.REC.add_unknown("commands", {f"character {cb.id} command {c:#x}": n for c, n in unknown.items()})
         if messages is not None and cb.name and cb.name.lower() != cv.name.lower():
             messages[f"MSG_CHAR_NAME_{cb.id + 1:02d}"] = cb.name
-    # profile.guest_commands (a mod's `o`): the guests' commands too (SNES 16-27: Ghosts, Moogles, ...;
-    # PR rows 17-28); profile.guest_gear: their starting equipment
-    guest_gear, guest_commands = (getattr(PROFILE, f"guest_{k}", False) for k in ("gear", "commands"))
-    if guest_gear or guest_commands:
-        for cv, cb in zip(S.characters(van)[16:28], S.characters(mod)[16:28]):
-            row = cs.rows.get(M.character(cb.id))
-            if row is not None and guest_gear:
-                port_starting_gear(cv, cb, row, changed, armor)
-            if row is None or not guest_commands or cv.commands == cb.commands:
-                continue
-            unknown = Counter()
-            vpr = [int(row[f"command_id{k}"]) for k in range(1, 7)]
-            for k, cid in enumerate(pr_commands(cb.commands, vpr, unknown), 1):
-                setv(row, f"command_id{k}", cid, changed)
-            for c in unknown:
-                log(f"  guest {cb.id}: command {c} has no PR equivalent (dropped)")
-            port_misses.REC.add_unknown("commands", {f"guest {cb.id} command {c:#x}": n for c, n in unknown.items()})
+    for cv, cb in zip(S.characters(van), S.characters(mod)):
+        row = cs.rows.get(M.character(cb.id))
+        if row is None or cb.id not in GUESTS or cv.commands == cb.commands:
+            continue
+        unknown = Counter()
+        vpr = [int(row[f"command_id{k}"]) for k in range(1, 7)]
+        for k, cid in enumerate(pr_commands(cb.commands, vpr, unknown), 1):
+            setv(row, f"command_id{k}", cid, changed)
+        for c in unknown:
+            log(f"  guest {cb.id}: command {c} has no PR equivalent (dropped)")
+        port_misses.REC.add_unknown("commands", {f"guest {cb.id} command {c:#x}": n for c, n in unknown.items()})
     log(f"characters: {len(changed)} changed")
 
     g = tables["growth_curve"]
@@ -1026,6 +1031,21 @@ def story_lines(mod, van, profile, story, cha):
     log("dialogue: " + ", ".join(f"{k} {v}" for k, v in res.stats.items()) + f" ({path})")
     if clash:
         log(f"  {len(clash)} dialogue keys left to the battle/reward lines: {sorted(clash)[:5]}")
+    return res
+
+
+def scenes_as_the_mods(profile, said):
+    """What a port from the ROM alone changes in the remaster's own scenes, after every other step that writes scripts (a mod
+    with a build of its own calls these from there): the gear of whoever leaves goes back to the bag, the mod's extra
+    message boxes are in and the remaster's extra ones out. The mod's plugin: FieldEquip.Enable, StoryBoxes.Apply and Load."""
+    import dialog_boxes
+    import port_unequip
+    import snes_events
+    port_unequip.port(OUT, snes_events.Rom(profile.rom, snes_events.US_DIALECT, name=profile.mod_name), log)
+    dialog_boxes.name_answers(OUT, {k: v if isinstance(v, list) else [v] for k, v in said.story.items()}, log)
+    hide = dialog_boxes.port(OUT, said.boxes, said.hide, log, said.story, said.only, said.parted)
+    with open(os.path.join(OUT, dialog_boxes.FILE), "w", encoding="utf-8") as f:
+        json.dump({"boxes": sorted({dialog_boxes.key(*b[2:]) for b in said.boxes}), "hide": hide}, f, indent=1)
 
 
 def write_mod(tables, changed):
@@ -1056,6 +1076,21 @@ STAT_CAPS = {"MAX_STRNGTH": None, "MAX_VITALITY": None, "MAX_AGILITY": "agility"
 EXP_TABLE = 0x2D8220   # ED/8220: 16-bit EXP per level up (level L -> L+1), x8 in battle (C2)
 
 
+def imp_gear_rows(van, mod, log):
+    """Says which PR rows are Imp gear in the mod where they aren't the remaster's (its lists are fixed in the game's
+    code): the mod's plugin hands them to PrKit's ImpGear, or gear in the old rows is worth 1 on everybody."""
+    marked = {name: S.imp_gear(rom) for name, rom in (("vanilla", van), ("mod", mod))}
+    if marked["mod"] is None:
+        log("Imp gear: the mod's equipment load isn't one this reads; check ParameterProvider's lists by hand")
+        return None
+    rows = {name: {kind: sorted(M.item(i)[1] for i in ids or () if M.item(i) and M.item(i)[0] == kind) for kind in ("weapon", "armor")}
+            for name, ids in marked.items()}
+    if rows["mod"] != rows["vanilla"]:
+        log(f"Imp gear: weapons {rows['mod']['weapon']}, armor {rows['mod']['armor']} (the game's own: "
+            f"{rows['vanilla']['weapon']}, {rows['vanilla']['armor']}): the plugin must call PrKit.Ff6.ImpGear.Apply")
+    return rows["mod"]
+
+
 def port_exp_table(van, mod, tables, log):
     """The mod's character EXP curve (SNES ED/8220, 99 words, EXP to the next level / 8) onto the PR's
     exp_table (group 1: total_exp per level): total(L) = 8 x the sum of the first L-1 entries. Levels past
@@ -1081,7 +1116,12 @@ def port_exp_table(van, mod, tables, log):
             by_lv[later]["total_exp"] = str(total)
             ch.add(int(by_lv[later]["id"]))
     log(f"exp table: {len(ch)} levels set to the mod's curve (level 2 at {8 * words(mod)[0]}, last {lv} at {total})")
-    return {"exp_table": ch}
+    # whoever starts above level 1 starts with that level's EXP: the game reads the level from it
+    start = set()
+    for row in tables.get("character_status") or ():
+        if int(row["lv"]) > 1 and int(row["lv"]) in by_lv:
+            setv(row, "exp", by_lv[int(row["lv"])]["total_exp"], start)
+    return {"exp_table": ch, "character_status": start}
 
 
 def battle_constants(tables, profile, log):
@@ -1669,6 +1709,7 @@ def _main(profile):
     import port_backdrops   # the battle backgrounds of a profile that registers the mod's table; else nothing
     for name, ids in port_backdrops.port(van, mod, tables, OUT, log).items():
         changed.setdefault(name, set()).update(ids)
+    imp_gear_rows(van, mod, log)
     import port_encounters
     encounters = port_encounters.EncounterPorter(van, mod, tables, log)
     for name, ids in encounters.port().items():
@@ -1768,7 +1809,7 @@ def _main(profile):
     story.update(gil_gift)
     cha = {k: "" for k in list(battle) + list(gil_gift)}
     if getattr(profile, "rom_dialogue", False):
-        story_lines(mod, van, profile, story, cha)
+        said = story_lines(mod, van, profile, story, cha)
     write_messages(messages, extra={"story_mes_en": story, "story_cha_en": cha})
     import port_native_counters
     import port_native_bits
@@ -1776,8 +1817,12 @@ def _main(profile):
     native = tuple(port_native_counters.port(profile.rom, OUT, log))
     # SNES bits the remaster keeps natively (a battle rule, an important item): data/snes_native_bits.json
     if getattr(profile, "native_bits", True):
-        native += tuple(port_native_bits.port(profile.rom, OUT, log))
+        native += tuple(port_native_bits.port(profile.rom, OUT, log, scene_checks=getattr(profile, "scene_checks", True)))
     bind_events(profile, native)
+    if getattr(profile, "native_bits", True):
+        port_misses.gifts(profile.rom, OUT, M)
+    if getattr(profile, "rom_dialogue", False):
+        scenes_as_the_mods(profile, said)
     # what the port kept from its templates or left behind (tools/port_misses.py): the list a gate compares
     port_misses.finish(OUT, profile.mod_name, sp, tables, log, M, P)
     with open(os.path.join(OUT, "port_report.txt"), "w", encoding="utf-8") as f:
@@ -1823,6 +1868,8 @@ if __name__ == "__main__":
         prof.mod_media, prof.sprite_images = True, "snes"
         prof.port_maps = not a.no_maps
         prof.bind_events = prof.port_maps and not a.no_events
+        for name, value in profiles.FROM_ROM.items():
+            setattr(prof, name, value)
     if not prof.rom or not os.path.exists(prof.rom):
         sys.exit(f"ROM not found for profile {a.profile}: {prof.rom}")
     if a.ignore_moved:

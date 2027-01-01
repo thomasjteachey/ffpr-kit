@@ -266,13 +266,10 @@ class SpecialBytes(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_TABLES and os.path.exists(P.VANILLA_ROM), "needs the PR's tables and the US ROM")
 class GuestGear(unittest.TestCase):
-    """port.port_characters with profile.guest_gear: the Ghosts' and Moogles' starting equipment (SNES 16-27)."""
+    """port.port_characters: the guests a mod changed (SNES 16-27, and the opening's soldiers 32 and 33)."""
 
-    def port(self, on):
+    def port(self):
         import port
-        import profiles
-        was, port.PROFILE = port.PROFILE, type("Guests", (profiles.Profile,), {"guest_gear": on})()
-        self.addCleanup(setattr, port, "PROFILE", was)
         van, mod = S.Rom(P.VANILLA_ROM), S.Rom(P.VANILLA_ROM)
         data = bytearray(mod.data)
         base, size, _ = S.CHAR_INIT
@@ -283,6 +280,7 @@ class GuestGear(unittest.TestCase):
         data[base + size * 21 + 18] = 222        # for armor a relic,
         data[base + size * 21 + 20] = 232        # and for a relic a Tonic: the slots don't take them
         data[base + size * 21 + 16] = 90         # (a shield in the other hand they do)
+        data[base + size * 32] = 77              # Wedge's HP
         mod.data = bytes(data)
         tables = {n: P.Table(n) for n in ("character_status", "growth_curve")}
         port.port_characters(van, mod, tables)
@@ -296,7 +294,7 @@ class GuestGear(unittest.TestCase):
             self.assertEqual(rows[M.character(c.id)]["content_id1"], str(weapon), c.id)
 
     def test_changed_slots(self):
-        port, rows = self.port(True)
+        port, rows = self.port()
         van = P.Table("character_status")
         self.assertEqual(rows[19]["content_id1"], str(M.item_content(2)))
         self.assertEqual(rows[19]["content_id4"], str(port.PR_EMPTY_SLOT[4]))
@@ -304,7 +302,52 @@ class GuestGear(unittest.TestCase):
         self.assertEqual([rows[22][f"content_id{k}"] for k in (2, 3, 4, 6)],
                          [str(c) for c in (M.item_content(90), *(port.PR_EMPTY_SLOT[k] for k in (3, 4, 6)))])
         self.assertEqual(rows[20], van[20])
-        self.assertEqual(self.port(False)[1][19], van[19])
+        self.assertEqual((rows[31]["hp"], rows[31]["strength"], rows[33]), ("77", "40", van[33]))
+        self.assertEqual(rows[32], van[32])
+
+    def test_who_starts_higher_starts_with_that_levels_experience(self):
+        import port
+        van, mod = S.Rom(P.VANILLA_ROM), S.Rom(P.VANILLA_ROM)
+        data = bytearray(mod.data)
+        data[port.EXP_TABLE:port.EXP_TABLE + 4] = bytes((10, 0, 20, 0))
+        mod.data = bytes(data)
+        tables = {"character_status": P.Table("character_status")}
+        changed = port.port_exp_table(van, mod, tables, lambda _: None)
+        self.assertEqual(tables["character_status"][1]["exp"], str(8 * 30))
+        self.assertEqual(changed["character_status"], {1})
+
+
+@unittest.skipUnless(HAVE_TABLES and os.path.exists(P.VANILLA_ROM), "needs the PR's tables and the US ROM")
+class MarkedGearAndSureHits(unittest.TestCase):
+    """Imp gear by the ROM's own marks, and what can't miss."""
+
+    def test_the_games_own_imp_gear(self):
+        rom = S.Rom(P.VANILLA_ROM)
+        game = {("weapon", 38), ("armor", 16), ("armor", 46), ("armor", 71)}       # (ParameterProvider's two lists)
+        self.assertEqual({M.item(i) for i in S.imp_gear(rom)}, game)
+
+    def test_a_mod_that_marks_none_or_skips_the_check(self):
+        rom = S.Rom(P.VANILLA_ROM)
+        rom.data = bytearray(rom.data)
+        for i in S.imp_gear(rom):
+            rom.data[0x185000 + 30 * i + 2] &= 0xBF
+        at = rom.data.find(S.IMP_LOAD, 0x20F00, 0x21100)
+        self.assertEqual(S.imp_gear(rom), [])
+        rom = S.Rom(P.VANILLA_ROM)
+        rom.data = bytearray(rom.data)
+        rom.data[at - 5:at - 3] = b"\x80\x10"
+        self.assertEqual(S.imp_gear(rom), [])
+
+    def test_a_physical_attack_that_always_hits(self):
+        import port_flags as F
+        spell = S.spells(S.Rom(P.VANILLA_ROM))[93]
+        spell.flags1, spell.flags3, spell.accuracy = 0x01, 0, 255
+        self.assertTrue(F.wants(spell, "1", "flags3", 0x20))
+        self.assertFalse(F.wants(spell, "3", "flags2", 0x08) and not spell.flags2 & 8)
+        spell.flags1 = 0                                    # (a magic one: the PR rolls nothing for 255)
+        self.assertFalse(F.wants(spell, "1", "flags3", 0x20))
+        spell.flags1, spell.accuracy = 1, 100
+        self.assertFalse(F.wants(spell, "1", "flags3", 0x20))
 
 
 if __name__ == "__main__":

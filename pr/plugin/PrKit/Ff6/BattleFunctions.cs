@@ -14,7 +14,8 @@ namespace PrKit.Ff6
         public const int Recover = 1, AddStatus = 9, AddStatuses = 10, CureStatus = 11, CureStatuses = 12, Absorb = 13,
                          Leave = 16, Sneeze = 66;
         const int Physical = 2, Magic = 3;
-        const int LeaveBattle = 2, RecoverHp = 2, RecoverMp = 3, AbsorbHp = 1, AbsorbMp = 2;
+        internal const int LeaveBattle = 2;
+        const int RecoverHp = 2, RecoverMp = 3, AbsorbHp = 1, AbsorbMp = 2;
 
         static readonly HashSet<ConditionType> NoStatus = new HashSet<ConditionType>();
         static readonly Dictionary<int, BattleFunctions> cache = new Dictionary<int, BattleFunctions>();

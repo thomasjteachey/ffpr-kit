@@ -5,7 +5,8 @@ attempt; the remaster plays the scene in its own map script, with the count in a
 changes the threshold or keeps partial counts gets that native script changed to match, and its triggers need no
 event binding. Anything else the ROM changed (another routine, moved triggers, a native script that no longer has
 the rule's shape) is logged and left to the regular event binder. FF6's Ebot's Rock hungry chest is one such rule:
-the coral it takes, and whether coral fed in installments counts.
+the coral it takes, and whether coral fed in installments counts. What each choice adds to a counter or takes from it
+("amounts": the fish that heal or hurt Cid) is carried the same way.
 """
 import json
 from collections import defaultdict
@@ -103,6 +104,36 @@ def apply(script, variable, required, cumulative, log=print):
     return script
 
 
+def amounts(rom, spec):
+    """What the ROM's commands add to the rule's word (less than 0: take from it), or None when one isn't such a
+    command any more."""
+    out = []
+    for at, _, _ in spec["amounts"]:
+        op = E.decode(rom, _int(at))
+        if op is None or op.name not in ("word_add", "word_sub") or op.args["word"] != spec["word"]:
+            return None
+        out.append(op.args["value"] if op.name == "word_add" else -op.args["value"])
+    return out
+
+
+def apply_amounts(script, spec, worth, log=print):
+    """The native script with the ROM's amounts, or None (logged) when it lacks one of the rule's Calcs."""
+    sign = {True: "＋", False: "－"}
+    found = []
+    for _, _, own in spec["amounts"]:
+        hits = [op for op in script["Mnemonics"] if op["mnemonic"] == "Calc"
+                and op["operands"]["iValues"][:2] == [spec["pr_variable"], abs(own)]
+                and op["operands"]["sValues"][:3] == ["ScenarioVariable", sign[own >= 0], "imm"]]
+        if len(hits) != 1:
+            log(f"events: native script has {len(hits)} changes of ScenarioVariable {spec['pr_variable']} by {own}")
+            return None
+        found.append(hits[0])
+    for op, n in zip(found, worth):
+        op["operands"]["iValues"][1] = abs(n)
+        op["operands"]["sValues"][1] = sign[n >= 0]
+    return script
+
+
 def port(rom_path, out, log=print, game="ff6"):
     """Stage the native scripts of the game's rules the ROM changed; return the SNES triggers they handle
     [(SNES map, entry)] (the event binder leaves those alone)."""
@@ -113,8 +144,29 @@ def port(rom_path, out, log=print, game="ff6"):
     points = None
     handled, keys = [], defaultdict(lambda: ([], []))
     out = Path(out)
+
+    def native(spec):
+        original = Sc.path(spec["pr_script"])
+        dest = out / Sc.rel(spec["pr_script"])
+        return original, Sc.load_path(dest if dest.is_file() else original)
+
+    def save(script, original):
+        group, value = Sc.save_path(script, out, original).removesuffix(".json").split("/", 1)
+        keys[group][0].append(port_chests.asset_keys()[group, value])
+        keys[group][1].append(value)
+
     for spec in specs:
         name = spec["name"]
+        if "amounts" in spec:
+            worth = amounts(rom, spec)
+            if worth is None:
+                log(f"events: {name}: a changed routine goes through event binding")
+            elif worth != [v for _, v, _ in spec["amounts"]]:
+                original, script = native(spec)
+                if apply_amounts(script, spec, worth, log=lambda m, n=name: log(f"{m} ({n}): left as it is")):
+                    save(script, original)
+                    log(f"events: {name}: {', '.join(f'{n:+d}' for n in worth)}")
+            continue
         setting = rule(rom, spec)
         if setting is None:
             log(f"events: {name}: a changed routine goes through event binding")
@@ -130,18 +182,13 @@ def port(rom_path, out, log=print, game="ff6"):
         if found != {(kind, (x, y)) for kind, x, y in spec["triggers"]}:
             log(f"events: {name}: moved triggers go through event binding")
             continue
-        original = Sc.path(spec["pr_script"])
-        dest = out / Sc.rel(spec["pr_script"])
-        script = Sc.load_path(dest if dest.is_file() else original)
+        original, script = native(spec)
         required, cumulative = setting
         changed = apply(script, spec["pr_variable"], required, cumulative,
                         log=lambda m, n=name: log(f"{m} ({n}): it goes through event binding"))
         if changed is None:
             continue
-        rel = Sc.save_path(changed, out, original)
-        group, value = rel.removesuffix(".json").split("/", 1)
-        keys[group][0].append(port_chests.asset_keys()[group, value])
-        keys[group][1].append(value)
+        save(changed, original)
         handled.append((snes_map, E.fmt(entry)))
         log(f"events: {name}: {required} {'across attempts' if cumulative else 'at once'}")
     for group, (k, v) in keys.items():

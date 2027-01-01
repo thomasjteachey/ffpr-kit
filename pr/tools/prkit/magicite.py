@@ -154,6 +154,8 @@ def validate(folder, game_data=None, ignore=()):
         gdir = os.path.join(folder, group)
         if not os.path.isdir(gdir) or group in ignore:
             continue
+        if os.path.isfile(gdir + ".json"):          # (a plugin's own pictures, listed in the table of the same name)
+            continue
         kdir = os.path.join(gdir, "keys")
         files = {}
         for root, _, names in os.walk(gdir):

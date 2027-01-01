@@ -13,6 +13,9 @@ ways the event binder can't see (the remaster's scene stays, with its own rule o
         the party may already carry (an important item is one of a kind);
       - else in the remaster's script for the same scene: the one showing the first dialogue after the instruction
         (event_translate's dialogue pairing), which gets GetItem / RemoveItem at its start.
+  * story conditions: a check of one bit that vanilla's scene has and the mod blanked out (nops in its place), so what it
+    guarded always happens. The remaster's own check of it goes too: the Branch around the first dialogue the check
+    guarded, or, where it guarded no dialogue, the scripts the data names for the bit (story_bits).
 Anything it can't place is logged (the event binder's to handle). tools/event_diff.py lists such changes whole
 (state_added / state_removed).
 """
@@ -29,7 +32,6 @@ import pr_script as Sc
 import snes_events as E
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "snes_native_bits.json"
-CODE_END = 0x360000   # the event code the reader walks: the vanilla banks and a mod's expanded bank
 KEYS_FILE = "port_native_bits.json"
 BATTLE_SCRIPTS = os.path.join(P.VANILLA, "battle_script", "Assets", "GameAssets", "Serial", "Res", "Battle", "BattleScript")
 
@@ -44,11 +46,14 @@ def rules(game="ff6", path=DATA):
 
 def program(rom_path):
     """Every event instruction reachable from the ROM's entry points (entries kept for scene lookups)."""
-    rom = E.Rom(rom_path, E.US_DIALECT, E.Tables(code_ranges=[(0, CODE_END)])) if rom_path else E.load("us")
-    prog = E.Program(rom)
-    prog.entries = list(E.entry_points(rom))
-    prog.walk(prog.entries)
-    return prog
+    if not rom_path:
+        return E.Program(E.load("us")).walk_all()
+    import event_diff
+    from event_layout import grow_code_ranges
+
+    rom = event_diff.rom_for(rom_path)          # (with the commands the mod added, and its own code in other banks:
+    grow_code_ranges(rom)                       #  a walk that stops at the first of either misses what comes after)
+    return E.Program(rom).walk_all()
 
 
 def battle_bits_set(prog):
@@ -66,6 +71,41 @@ def item_changes(van, mod, bits):
             continue
         out.append((off, ins.args["bit"][0], ins.args["bit"][1]))
     return out
+
+
+def conditions_gone(van, mod):
+    """[(address, bit, value, end)]: vanilla's checks of one bit that the mod blanked out with nops, the rest of the scene
+    standing; what they guarded (up to `end`) now runs as if the bit had that value."""
+    out = []
+    for (off, mode), ins in sorted(van.code.items()):
+        if ins.flow != "cond" or len(ins.args.get("bits", ())) != 1 or not ins.targets:
+            continue
+        gone = [mod.code.get((off + k, mode)) for k in range(ins.size)]
+        after, there = van.code.get((off + ins.size, mode)), mod.code.get((off + ins.size, mode))
+        if any(i is None or i.name != "nop" for i in gone) or there is None or after is None or there.name != after.name:
+            continue
+        bit, taken = ins.args["bits"][0]
+        out.append((off, bit, int(not taken), ins.targets[0][1]))
+    return out
+
+
+def assume(script, category, index, value, near=None):
+    """The script as if the story flag had the value: its checks of it always, or never, jump. near: only the last check
+    before that instruction that leads past it (of any flag: category and index None). -> how many checks it was."""
+    ms, found = script["Mnemonics"], []
+    for i, m in enumerate(ms):
+        if m["mnemonic"] != "Branch":
+            continue
+        ints, words = m["operands"]["iValues"], m["operands"]["sValues"]
+        if words[1:3] != ["＝", "imm"] or not words[0].startswith(category or "ScenarioFlag") or index is not None and ints[0] != index or ints[1] not in (0, 1):
+            continue
+        if near is None or i < near < ints[2]:
+            found.append(i)
+    for i in found if near is None else found[-1:]:
+        ints = ms[i]["operands"]["iValues"]
+        op = Sc.op("Jump", i=[ints[2]]) if ints[1] == value else Sc.op("Nop")
+        ms[i] = {**op, "label": ms[i].get("label", ""), "type": ms[i].get("type", op.get("type"))}
+    return len(found if near is None else found[-1:])
 
 
 def _load(out, f):
@@ -153,7 +193,7 @@ def rule_until(bit, flag, game="ff6", script=None):
     return r["pr_script"], script
 
 
-def port(rom_path, out, log=print, game="ff6", van_rom=None):
+def port(rom_path, out, log=print, game="ff6", van_rom=None, scene_checks=True):
     """Stage the remaster's scripts and chests for the mod's native-bit changes; return the SNES triggers handled
     [(SNES map, entry)] (the event binder leaves those alone)."""
     spec = rules(game)
@@ -193,6 +233,38 @@ def port(rom_path, out, log=print, game="ff6", van_rom=None):
         Sc.save_path(script, out, f)
         written(f)
         log(f"events: battle bit {r['bit']} never set: {r['what']} off ({r['pr_script']})")
+
+    # story conditions the mod took out: the remaster's scene doesn't ask either
+    gone = conditions_gone(van, mod) if scene_checks else []
+    if gone and not os.path.exists(T.DIALOG_MAP):
+        log(f"events: {len(gone)} checks the mod took out of its scenes stay: no line map here (tools/dialog_map.py)")
+        gone = []
+    if gone:
+        scenes, known = Scenes(van), {int(r["bit"], 16): r for r in spec.get("story_bits", ())}
+        for off, bit, value, end in gone:
+            done, r = [], known.get(bit)
+            if r:
+                for name in r["pr_scripts"]:
+                    f = _script_file(name)
+                    script = _load(out, f)
+                    if assume(script, *r["flag"], value):
+                        Sc.save_path(script, out, f)
+                        written(f)
+                        done.append(name)
+            else:
+                said = [E.dialog_key(i) for *_, sc in scenes.reaching(off)[:1] for i in sc if "dlg" in i.args and off < i.off < end]
+                for key in scenes.dk.get(said[0], []) if said else ():
+                    for name in sorted(scenes.ks.get(key, ())):
+                        f = _script_file(name)
+                        script = _load(out, f)
+                        at = next((i for i, m in enumerate(script["Mnemonics"]) if m["mnemonic"] == "Msg"
+                                   and key in m["operands"]["sValues"]), None)
+                        if at is not None and assume(script, None, None, value, near=at):
+                            Sc.save_path(script, out, f)
+                            written(f)
+                            done.append(name)
+            log(f"events: the check of bit {bit:03X} at SNES {E.fmt(off)} is gone: " +
+                (", ".join(done) if done else "no check of the remaster's found for it (left to event binding)"))
 
     # item bits: the mod's sets and clears go to the remaster's chest or scene
     items = {int(r["bit"], 16): r for r in spec.get("item_bits", ())}

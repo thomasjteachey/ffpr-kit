@@ -5,7 +5,8 @@ missing only when neither has it.
             over to (ChangeScript, the script after a map change, a fight or a timer) that no file holds; a line
             (Msg) whose key has no text in any message file; a fight whose party has no row in monster_party.csv; a
             payment (RemoveGil, SetGilTag) whose product group no row of product.csv is in (it takes a group, not an
-            amount of gil: the game throws and never gives the player the field back); an item no content row has
+            amount of gil: the game throws and never gives the player the field back); an item no content row has; a
+            question of the port's own whose cursor doesn't start on the first choice
   object    an object of a room file the port wrote: a script id with no row in script.csv, a line key with no text
   glide     a script that glides one of its room's people (Lerp) in an animation their sprite lacks and the script
             doesn't bring: the engine throws, that walk never ends, and what the scene asks of them next is lost
@@ -138,6 +139,9 @@ def run(port):
             if op in AFTER and strs and strs[0].startswith("sc_") and strs[0] not in names:
                 out.append(finding(AUDIT, "script", f"{short(path)}:{i}:script", "high",
                                    f"{rel(path)} command {i} ({op}): no script {strs[0]}"))
+            if op == "Select" and any(ints[2:3]) and (strs or (op, None) not in theirs):       # (without a name: its line's own answers)
+                out.append(finding(AUDIT, "script", f"{short(path)}:{i}:cursor", "medium",
+                                   f"{rel(path)} command {i} (Select): a question the game doesn't have starts on choice {ints[2] + 1}; the SNES's all start on the first"))
             if op in LINES and strs and strs[0] not in texts:
                 out.append(finding(AUDIT, "script", f"{short(path)}:{i}:line", "medium",
                                    f"{rel(path)} command {i} ({op}): the line {strs[0]} has no text"))

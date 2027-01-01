@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using HarmonyLib;
@@ -49,7 +50,24 @@ namespace PrKit
                 Kit.Warn($"[patch] {type?.Name}.{method} not found");
                 return false;
             }
+            if (args == null) original = TheGamesOwn(type, original);
             return Patch(h, original, hooks, prefix, postfix, priority, transpiler, finalizer);
+        }
+
+        // Il2CppInterop gives a method that takes an array a second overload for a managed one (Play(params string[]) beside
+        // Play(Il2CppStringArray)). A search by name may find that one: a hook on it goes in without a word and never runs,
+        // as the game calls its own (OperaMessageSelectClient.Play, 2026-12-31). The game's own overload is taken instead.
+        static MethodInfo TheGamesOwn(Type type, MethodInfo found)
+        {
+            try
+            {
+                if (!typeof(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase).IsAssignableFrom(type) || MethodInfoPtr(found) != IntPtr.Zero) return found;
+                var own = found.DeclaringType.GetMethods(AccessTools.all).Where(m => m.Name == found.Name && m != found && MethodInfoPtr(m) != IntPtr.Zero).ToList();
+                if (own.Count == 1) return own[0];
+                if (own.Count > 1) Kit.Warn($"[patch] {type.Name}.{found.Name}: the overload found is the interop's, and the game has {own.Count}: name the parameters");
+            }
+            catch (Exception e) { Kit.Warn($"[patch] can't look for the game's own {type?.Name}.{found?.Name}: {e.Message}"); }
+            return found;
         }
 
         // The same for a method found some other way (an overload picked by its parameters). priority: Harmony's

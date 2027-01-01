@@ -1053,7 +1053,7 @@ def port(van, mod, out_dir, log, tables=None, deleted_gifts=None):
                 name = script_name(e["script"]) if e["script"] else None
                 if name in miab:
                     pr_party[miab_party(van, c["contents"])] = miab[name][0]
-    skipped = Counter()
+    skipped, unmatched = Counter(), []
     boxes = []                 # (SNES chest, the mod's box) for item chests the mod made boxes
     fills = {}                 # scripted chest's script -> the seed's [(content_id, num)]
     for bit, b in bc.items():
@@ -1070,7 +1070,11 @@ def port(van, mod, out_dir, log, tables=None, deleted_gifts=None):
         if bit in MERGED:
             continue                               # joins its neighbour's pick-up (below)
         if bit not in flags:
-            skipped["no PR chest (new in BNW or unmatched)"] += 1
+            skipped["no PR chest (new in the mod or unmatched)"] += 1
+            # (gone from another cell of its map, or the same treasure stands in another copy of the room, matched there)
+            if not any(k[0] == bit[0] and c["bit"] == b["bit"] and same_chest(c, b) for k, c in vc.items() if k not in bc) \
+                    and not any(k in flags and c["bit"] == b["bit"] and same_chest(c, b) for k, c in bc.items()):
+                unmatched.append(f"SNES map {bit[0]} at {bit[1]},{bit[2]} ({'changed' if v else 'new'}: type {b['type']:#x}, {b['contents']})")
             continue
         if b["type"] == ITEM:
             new = (M.item_content(b["contents"]), 1)
@@ -1250,4 +1254,6 @@ def port(van, mod, out_dir, log, tables=None, deleted_gifts=None):
         with open(os.path.join(out_dir, group, "keys", f"{P.file_tag()}_chests.json"), "w", encoding="utf-8") as fh:
             json.dump({"keys": [k for k, _ in items], "values": [v for _, v in items]}, fh, indent=1)
     log(f"chests: {n} PR chests changed in {len(set(edits) | set(removals))} map files; skipped {dict(skipped)}")
+    if unmatched:       # (what these hold can't be had in the port: each needs a look)
+        log("  treasures of the mod the remaster has no chest for: " + "; ".join(unmatched))
     return {"monster_party": made, "script": new_ids, **prices}

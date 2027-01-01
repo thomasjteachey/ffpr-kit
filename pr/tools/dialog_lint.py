@@ -40,7 +40,7 @@ SCENE_SPREAD = 15              # dialogue numbers a weak match may lie outside i
 
 @dataclass
 class Finding:
-    kind: str                  # pages | speaker | scene
+    kind: str                  # pages | speaker | scene | icon | unsaid
     level: str                 # error | warning
     key: str
     detail: str
@@ -51,12 +51,58 @@ def pr_pages(text):
     return len(PAGE_BREAK.findall(text or "")) + 1
 
 
+# a control hint that lost its button: the SNES font's icon was dropped ("Press  to switch") or left as a stray character
+ICON = re.compile(r"\b(?:press|hold|push|tap)(?:ing)?(?:\s*[^\w\s\x22'(<\[.,!?\u2026-]+|\s+(?:to|twice|when)\b|\s\s)", re.I)
+
+
+def unsaid(changed, where=None, reviewed=None, closest=None):
+    """A finding for each changed dialogue the mod shows just where vanilla does and no line of the PR's says: the PR's scene
+    keeps its own words there. {dialogue: the mod's text}; reviewed {"dialogue N": why}; closest (dialog_map.closest): the line that may be its own."""
+    guess = lambda d: f"; {closest[d][0]} is the most like it ({closest[d][1]:.0%})" if closest and d in closest else ""  # noqa: E731
+    return [Finding("unsaid", "warning", f"dialogue {d}", f"no line of the remaster is mapped to it: {text[:70]!r}{guess(d)}",
+                    (reviewed or {}).get(f"dialogue {d}", "")) for d, text in sorted(changed.items())]
+
+
 def scene(key):
     """The scene a story key belongs to (dialog_map.scene's grouping)."""
     return key.rsplit("_", 1)[0] if key[:1] == "E" else key.rsplit("_", 2)[0]
 
 
+def passed_over(dmap, turns, lines, weak=0.35):
+    """[(key, dialogue, turn)]: a line without a dialogue of its own (or on a weak guess) right after a line whose dialogue goes
+    on: the turn nobody says is most often this line's (the remaster gives each speaker a line, the SNES has them in one
+    dialogue). Left so, a port says the turn twice, or the guess in its place. turns: jp_turns.json; lines {key: text}."""
+    from dialog_align import keyorder
+    scenes, said, out = collections.defaultdict(list), collections.defaultdict(set), []
+    for k in lines:
+        scenes[scene(k)].append(k)
+    for d, a, b, *_ in dmap.values():
+        said[d].update(range(a, b + 1))
+    for keys in scenes.values():
+        keys.sort(key=keyorder)
+        for before, k in zip(keys, keys[1:]):
+            d, _, last, *_ = dmap.get(before, (-1, 0, 0))
+            own = dmap.get(k)
+            if 0 <= d < len(turns) and last + 1 < len(turns[d]) and last + 1 not in said[d] and \
+                    not (own and (own[3] >= weak or own[0] == d)):
+                out.append((k, d, last + 1))
+    return out
+
+
 _doubled = None
+
+
+def strangers(dmap, pre, original):
+    """[(key, dialogue)]: a line on a mere guess that has hardly a word of the original dialogue it was placed on ("These wounds
+    are awful" on somebody's "I-it was awful" in another town). pre: the PR's lines, original: the original game's dialogues."""
+    def words(t):
+        return set(re.findall(r"[a-z]{3,}", re.sub(r"<[^>]*>|\(\w+\)", " ", t).lower()))
+    out = []
+    for k, (d, _, _, score, how) in sorted(dmap.items()):
+        a = words(pre.get(k, ""))
+        if score < 0.3 and how != "corrected" and len(a) > 1 and 3 * len(a & words(original.get(d, ""))) <= len(a):
+            out.append((k, d))
+    return out
 
 
 def doubled_keys(root=None):
@@ -125,6 +171,11 @@ def check(lines, pre, cha, dmap, speakers=None, reviewed=None, doubled=None, nam
             out.append(Finding("scene", "warning", k,
                                f"{v[4]} match ({v[3]}) on dialogue {v[0]}, its scene's strong matches "
                                f"are {min(nums)}-{max(nums)}"))
+    for k, pages in lines.items():
+        for page in pages:
+            if ICON.search(page):
+                out.append(Finding("icon", "warning", k, f"a control hint without its button's name: {page[:70]!r}"))
+                break
     shared = shared_reviewed()
     for f in out:
         f.reviewed = reviewed.get(f.key, "") or (shared.get(f.key, "") if f.kind == "scene" else "")

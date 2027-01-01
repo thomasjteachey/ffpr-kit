@@ -109,6 +109,17 @@ class Table(unittest.TestCase):
         self.assertEqual(SM.to_pr(358, 8, 10), ("Map_30601_1", 9, 13))
         self.assertFalse(SM.pr_maps(358)[0].scene)
 
+    @unittest.skipUnless(os.path.isdir(os.path.join(P.VANILLA, "master")), "no PR extract (pr/vanilla)")
+    def test_no_room_behind_a_door_is_left_out(self):
+        """A mod's changes to a room no SNES map is paired with are lost without a word."""
+        joined = {"Map_30871_1", "Map_30871_32"}     # (the halls of SNES maps 293 and 339 in one: door_rooms)
+        self.assertEqual([r for r in SM.unpaired(us_rom()) if r[1] not in joined], [])
+
+    @unittest.skipUnless(os.path.exists(os.path.join(P.ROOT, "build", "dialog", "dialog_map.json")), "no dialogue map built")
+    def test_a_room_only_a_scene_leads_to_is_paired(self):
+        """... and where no door leads, the lines tell (the factory's mine cart)."""
+        self.assertEqual(SM.unpaired_scenes(us_rom()), [])
+
     def test_unused_maps(self):
         """No exit of any map leads to an unused map, and the new game doesn't start on one."""
         rom, unused = us_rom(), set(SM.unused())

@@ -221,8 +221,9 @@ def claims(rows):
 
 
 def confident(row, claimed=None):
-    """(PR target, None) for one trigger the row can be bound to with confidence, else (None, why). A PR trigger
-    other triggers propose too goes to the one standing nearest it (`claimed`: claims()), if just one does."""
+    """([PR target], None) for the triggers the row can be bound to with confidence, else (None, why). One room of the
+    mod can be several of the PR's (a train's car before and after a scene): the trigger at the same spot of each. A PR
+    trigger other triggers propose too goes to the one standing nearest it (`claimed`: claims()), if just one does."""
     status = row["status"]
     if status in ("removed", "undecoded"):
         return None, status
@@ -235,17 +236,18 @@ def confident(row, claimed=None):
         cands = [c for c in cands if c.get("distance", 0) == best]
     if not cands:
         return None, "no PR trigger at its spot" + (" (only in lookalike rooms)" if row["candidates"] else "")
-    if len(cands) > 1:
+    if len(cands) > 1 and (row["source"]["kind"] == "entrance" or len({c["target"]["room"] for c in cands}) < len(cands)):
         return None, f"{len(cands)} PR triggers fit ({', '.join(sorted({c['target']['room'] for c in cands}))})"
-    target = cands[0]["target"]
-    clash = [c for c in row["conflicts"] if EB._target_key(c["target"]) == EB._target_key(target)]
-    if clash:
-        mine = cands[0].get("distance", 0)
-        others = [d for d, k in (claimed or {}).get(EB._target_key(target), ())
-                  if k != EB._source_key(row["source"])]
-        if claimed is None or not others or min(others) <= mine:
-            return None, "its PR trigger is claimed by another trigger too"
-    return target, None
+    out = []
+    for c in cands:
+        target = c["target"]
+        if any(EB._target_key(o["target"]) == EB._target_key(target) for o in row["conflicts"]):
+            others = [d for d, k in (claimed or {}).get(EB._target_key(target), ())
+                      if k != EB._source_key(row["source"])]
+            if claimed is None or not others or min(others) <= c.get("distance", 0):
+                continue
+        out.append(target)
+    return (out, None) if out else (None, "its PR trigger is claimed by another trigger too")
 
 
 def confident_arrivals(row):
@@ -255,8 +257,10 @@ def confident_arrivals(row):
         cands = a["candidates"]
         paired = [c for c in cands if c["paired_scene"]]
         plain = [c for c in cands if _plain(c["map"])]
+        there = [c for c in plain if c["distance"] == 0]
+        first = [c for c in there if c["target"]["room"] == there[0]["target"]["room"]]     # (of twin rooms the first: best match first)
         pick = (paired if len(paired) == 1 else cands if len(cands) == 1
-                else [c for c in plain if c["distance"] == 0] if len([c for c in plain if c["distance"] == 0]) == 1
+                else first if len(first) == 1
                 else plain if len(plain) == 1 else [])
         if len(pick) != 1:
             return None, f"warp to SNES {tuple(a['source'])}: {len(cands)} PR points fit" if cands else \
@@ -266,15 +270,16 @@ def confident_arrivals(row):
     return out, None
 
 
-def script_name(prefix, source):
+def script_name(prefix, source, twin=None):
+    """The scene of a trigger; `twin`: the further PR room it is bound in too."""
     sel = source["selector"]
     tail = "e" if source["kind"] == "entrance" else source["kind"][0] + "_".join(map(str, (sel or [])[:2]))
-    return f"sc_{prefix}_m{source['map']}_{tail}".lower()
+    return f"sc_{prefix}_m{source['map']}_{tail}{'_' + twin.removeprefix('Map_') if twin else ''}".lower()
 
 
 def _removal_targets(rows, index, rooms, vanilla_prog):
-    """{source key: PR trigger} for the triggers the mod removed: the one PR trigger of the vanilla trigger's spot in
-    a room the mod still uses, claimed by no other."""
+    """{source key: [PR trigger]} for the triggers the mod removed: the one PR trigger of the vanilla trigger's spot in
+    each room the mod still uses, claimed by no other."""
     spots = {(m, kind, tuple(d.values()) if isinstance(d, dict) else d): d
              for _, kind, m, d in vanilla_prog.entries}
     out, why = {}, {}
@@ -295,8 +300,8 @@ def _removal_targets(rows, index, rooms, vanilla_prog):
             except FileNotFoundError:
                 continue
         key = EB._source_key(s)
-        if len(found) == 1:
-            out[key] = found[0]["target"]
+        if found and len({c["target"]["room"] for c in found}) == len(found):
+            out[key] = [c["target"] for c in found]
         else:
             why[key] = "no PR trigger at its spot" if not found else f"{len(found)} PR triggers at its spot"
     return out, why
@@ -334,7 +339,7 @@ def show_bits(rom, prog):
 class Spawner:
     """NPCs and step-on tiles a mod's changed triggers and bound scenes need that their PR room lacks, added to the
     room's entity_default (staged on the MagiciteMod, so event_bindings sees them as the room's own). An NPC goes in
-    the one PR room of its SNES map (not another place's lookalike or another world's) where its spot can be walked
+    each PR room of its SNES map (not another place's lookalike or another world's) where its spot can be walked
     on; it is shown as its SNES show bit says (hide_ops). The translator finds it through `created`."""
 
     def __init__(self, rom, prog, rooms, mod, index_factory, looks):
@@ -357,9 +362,10 @@ class Spawner:
     def index(self):
         return self.index_factory()
 
-    def room_for(self, index, m, x, y):
-        """(PR room, its tile) of SNES map m's tile: its one plain PR room (not another place's lookalike or another
-        world's), or of several the one drawing the tile walkable (a split SNES map); else (None, why)."""
+    def rooms_for(self, index, m, x, y):
+        """([(PR room, its tile)], None) of SNES map m's tile: its one plain PR room (not another place's lookalike or
+        another world's), or of several those drawing the tile walkable (a split SNES map has one, a room the PR keeps
+        once per scene each of them); else (None, why)."""
         found = []
         for match in self.rooms.matches(m):
             if match.pr in index.rooms and not match.lookalike and not match.cross:
@@ -368,8 +374,8 @@ class Spawner:
         if len(found) > 1:
             found = [(r, (sx, sy)) for r, (sx, sy) in found
                      if any((sx + a, sy + b) in SM.pr_walkable(r) for a in (-1, 0, 1) for b in (-1, 0, 1))]
-        if len(found) == 1:
-            return found[0]
+        if found and len({r for r, _ in found}) == len(found):
+            return found, None
         return None, ("no PR room" if not found else f"{len(found)} PR rooms")
 
     def _ids(self, index, room):
@@ -417,17 +423,18 @@ class Spawner:
         return eid
 
     def npc(self, index, m, n, room=None, spot=None):
-        """Add SNES map m's NPC n (in `room` at `spot`, else the room room_for picks) -> its entity id, or None with
-        the reason counted in `skipped`."""
+        """Add SNES map m's NPC n (in `room` at `spot`, else the rooms rooms_for names) -> its entity id (the first
+        room's), or None with the reason counted in `skipped`."""
         rec = self.records(m).get(n)
         if rec is None:
             self.skipped["no NPC record"] += 1
             return None
         if room is None:
-            room, spot = self.room_for(index, m, rec["x"], rec["y"])
-            if room is None:
-                self.skipped["NPC: " + spot] += 1
+            found, why = self.rooms_for(index, m, rec["x"], rec["y"])
+            if found is None:
+                self.skipped["NPC: " + why] += 1
                 return None
+            return next((e for e in [self.npc(index, m, n, *there) for there in found] if e is not None), None)
         if (room, m, n) in self.created:
             return self.created[(room, m, n)]
         if (rec["x"], rec["y"]) == (0, 0) or rec["no_face"]:
@@ -451,11 +458,12 @@ class Spawner:
         return eid
 
     def tile(self, index, m, x, y, entry):
-        """A trigger (no script yet) for SNES map m's event tile (x, y) running `entry`, where its PR room has none: to
-        step on, or to examine (event_bindings.tile_object) -> (PR room, entity id) or (None, why)."""
-        room, spot = self.room_for(index, m, x, y)
-        if room is None:
-            return None, spot
+        """A trigger (no script yet) for SNES map m's event tile (x, y) running `entry`, where its PR rooms have none: to
+        step on, or to examine (event_bindings.tile_object) -> [(PR room, entity id)] or [(None, why)]."""
+        found, why = self.rooms_for(index, m, x, y)
+        return [self._tile(index, m, x, y, entry, *there) for there in found] if found else [(None, why)]
+
+    def _tile(self, index, m, x, y, entry, room, spot):
         if (room, m, x, y) in self.tiles:
             return room, self.tiles[(room, m, x, y)]
         if self._occupied(index, room, spot, 0, entities=False):
@@ -682,9 +690,9 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
         if s["kind"] == "npc":
             spawner.npc(index, s["map"], s["source_detail"]["npc"])
         else:
-            room, why = spawner.tile(index, s["map"], *s["source_detail"], E.parse_addr(s["source_entry"]))
-            if room is None:
-                spawn_why["tile: " + why] += 1
+            for room, why in spawner.tile(index, s["map"], *s["source_detail"], E.parse_addr(s["source_entry"])):
+                if room is None:
+                    spawn_why["tile: " + why] += 1
     spawn_why.update(spawner.skipped)
     log(f"events: added {len(spawner.created)} NPCs and {len(spawner.tiles)} event tiles their PR rooms lack")
     index = index_now()
@@ -700,8 +708,8 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
     claimed = claims(review["entries"])
     for row in review["entries"]:
         key = EB._source_key(row["source"])
-        target, why = confident(row, claimed)
-        if target is None:
+        targets, why = confident(row, claimed)
+        if targets is None:
             if row["status"] != "removed":
                 left.append({"source": row["source"], "why": why})
             continue
@@ -709,27 +717,29 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
         if arrivals is None:
             left.append({"source": row["source"], "why": why})
             continue
-        decision = {"target": target, "script_name": script_name(prefix, row["source"]), "arrivals": arrivals}
-        if row["source"]["kind"] != "entrance":
-            if key not in ids:
-                ids[key] = next(i for i in range(FIRST_SCRIPT_ID, FIRST_SCRIPT_ID + 100000) if i not in used_ids)
-                used_ids.add(ids[key])
-            decision["script_id"] = ids[key]
-        manifest = {"schema": EB.SCHEMA, "rom_sha256": inventory["rom_sha256"],
-                    "base_sha256": inventory["base_sha256"], "entries": [{"source": row["source"], "decision": decision}]}
-        s = row["source"]
-        # the scene's actors the room lacks (NPCs it moves, shows or hides)
-        actors += spawner.scene_npcs(index_now(), Base, s["map"], target["room"],
-                                     target.get("asset", "entity_default") if s["kind"] != "entrance"
-                                     else "entity_default", E.parse_addr(s["source_entry"]), s["mode"])
-        try:
-            review_notes = EB.stage(mod, inventory, manifest, prog, rooms=rooms.rooms, package_root=out,
-                                    make_translator=make, drafts=cosmetic_nops)
-        except (ValueError, KeyError, StopIteration) as error:
-            left.append({"source": row["source"], "why": "translation: " + str(error).split("\n", 1)[-1][:300]})
-            continue
-        notes.update(review_notes)
-        bound.append({"source": row["source"], "decision": decision})
+        for target in targets:
+            twin = target["room"] if target is not targets[0] else None
+            decision = {"target": target, "script_name": script_name(prefix, row["source"], twin), "arrivals": arrivals}
+            if row["source"]["kind"] != "entrance":
+                if (own := f"{key} {twin}" if twin else key) not in ids:
+                    ids[own] = next(i for i in range(FIRST_SCRIPT_ID, FIRST_SCRIPT_ID + 100000) if i not in used_ids)
+                    used_ids.add(ids[own])
+                decision["script_id"] = ids[own]
+            manifest = {"schema": EB.SCHEMA, "rom_sha256": inventory["rom_sha256"],
+                        "base_sha256": inventory["base_sha256"], "entries": [{"source": row["source"], "decision": decision}]}
+            s = row["source"]
+            # the scene's actors the room lacks (NPCs it moves, shows or hides)
+            actors += spawner.scene_npcs(index_now(), Base, s["map"], target["room"],
+                                         target.get("asset", "entity_default") if s["kind"] != "entrance"
+                                         else "entity_default", E.parse_addr(s["source_entry"]), s["mode"])
+            try:
+                review_notes = EB.stage(mod, inventory, manifest, prog, rooms=rooms.rooms, package_root=out,
+                                        make_translator=make, drafts=cosmetic_nops)
+            except (ValueError, KeyError, StopIteration) as error:
+                left.append({"source": row["source"], "why": "translation: " + str(error).split("\n", 1)[-1][:300]})
+                continue
+            notes.update(review_notes)
+            bound.append({"source": row["source"], "decision": decision})
     taken = {EB._target_key(b["decision"]["target"]) for b in bound}
     dropped = spawner.drop_unbound_tiles(index_now(), {(t[0], t[2]) for t in taken})
     # triggers the mod removed: the PR's vanilla scene there switched off (unless a bound trigger took the object)
@@ -737,7 +747,7 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
     off = []
     edits = set()
     idx2 = index_now()
-    for key, target in sorted(removals.items()):
+    for key, target in ((k, t) for k, ts in sorted(removals.items()) for t in ts):
         if EB._target_key(target) in taken:
             continue
         edits.add(_disable(idx2, target))
@@ -750,7 +760,7 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
     reasons = collections.Counter(re.sub(r"\d+|\(.*\)|SNES .*", "#", x["why"])[:80] for x in left)
     report = {"_about": __doc__.split("\n\n")[0], "rom_sha256": inventory["rom_sha256"],
               "base_sha256": inventory["base_sha256"], "schema": EB.SCHEMA,
-              "counts": {"triggers": len(review["entries"]), "bound": len(bound), "switched_off": len(off),
+              "counts": {"triggers": len(review["entries"]), "bound": len({EB._source_key(b["source"]) for b in bound}), "switched_off": len(off),
                          "left": len(left), "removed_left": len(unremoved), "npcs_added": len(spawner.created),
                          "scene_actors_added": actors, "tiles_added": len(spawner.tiles),
                          "tiles_dropped_unbound": dropped, "npcs_hidden_by_show_bit":
@@ -766,7 +776,7 @@ def bind(rom_path, out, name, *, dialect="us", log=print, dialogue=None, songs=N
               "notes": notes, "script_ids": ids}
     with open(os.path.join(out, REPORT), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=1)
-    log(f"events: {len(bound)} of {len(review['entries'])} changed triggers bound, {len(off)} removed ones switched "
+    log(f"events: {report['counts']['bound']} of {len(review['entries'])} changed triggers bound, {len(off)} removed ones switched "
         f"off; {len(left)} left ({os.path.join(out, REPORT)})")
     for why, n in reasons.most_common(8):
         log(f"  left: {n} {why}")

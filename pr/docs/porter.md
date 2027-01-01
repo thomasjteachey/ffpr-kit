@@ -160,6 +160,14 @@ the routine builds.
   `_c_NN`. They are listed in `build/port_checks/<Mod>_dialogue.json` for the event translator.
 - A turn a mod writes in quotes loses them (`unquote`), as the PR writes speech.
 
+- A turn the PR has no box for gets a box in the PR's scene, and a line the mod's scene doesn't have stays away
+  (`Placement.boxes`, `tools/dialog_boxes.py`). The port lists them in `story_boxes.json`; the mod's plugin calls
+  `StoryBoxes.Apply(harmony, tag)` and `StoryBoxes.Load(MagiciteDir.FolderPath("<Mod>"))`.
+- The gear of whoever leaves the party goes back to the bag, where the mod's events still do that (`tools/port_unequip.py`);
+  the plugin calls `FieldEquip.Enable`.
+
+Before a new port, read [port-lessons.md](port-lessons.md): what earlier ones got wrong and what stops it now.
+
 The step runs when `profile.rom_dialogue` is true, which is the default for a new mod. BNW (its
 scripts), T-Edition (`ted_dialog`), BC and WC turn it off.
 

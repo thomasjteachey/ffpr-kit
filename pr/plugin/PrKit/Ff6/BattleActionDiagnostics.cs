@@ -18,7 +18,7 @@ namespace PrKit.Ff6
             try
             {
                 var state = execution.stateMachine?.Current;
-                summary = $"executor {state}, auto-battle {BattleUIManager.Instance?.IsAuto()}, scale {Time.timeScale:0.00}, " +
+                summary = $"executor {state}{(Last.Management.MessageWindowClient.Instance()?.IsPlaying() == true ? ", which waits for an open message window" : "")}, auto-battle {BattleUIManager.Instance?.IsAuto()}, scale {Time.timeScale:0.00}, " +
                           $"queue {execution.BattleActDataStack?.Count}, interrupts {execution.BattleActDataStackInterrupt?.Count}";
                 var function = execution.GetActFunction();
                 var action = function?.BattleActData ?? execution.InStagingBattleActData;
@@ -51,6 +51,7 @@ namespace PrKit.Ff6
                         _ => null
                     };
                     if (phase != null) summary += $", phase {phase}";
+                    if (phase == "LoadEffect") summary += " (" + Loads(effect.ActEffectData) + ")";
                     summary += $", effect timer {effect.coolTime:0.00}s, action timer {execution.mesViewTime:0.00}s";
                 }
                 summary += "; actor " + Animation(actor);
@@ -58,6 +59,17 @@ namespace PrKit.Ff6
                 return summary + $"; targets [{targetNames}]";
             }
             catch (Exception error) { return $"{summary}; action details unread: {error.GetType().Name}"; }
+        }
+
+        // what an attack that never begins is still loading
+        static string Loads(ActEffectData data)
+        {
+            if (data == null) return "no effects";
+            string One(string what, Last.Data.EffectAssetLoader loader) =>
+                loader == null || loader.IsCompleted() ? "" : $"{what} {(string.IsNullOrEmpty(loader.AssetName) ? "without a name" : loader.AssetName)} ";
+            string open = One("chant before", data.ChantingBeforeEffectAsset) + One("chant", data.ChantingEffectAsset) + One("attack", data.AttackEffectAsset) +
+                          One("left attack", data.LeftAttackEffectAsset) + One("reflect", data.ReflectEffectAsset) + One("battle", data.BattleEffectAsset);
+            return open.Length > 0 ? "not loaded: " + open.Trim() : $"effects {data.AttackEffectAssetId}/{data.LeftAttackEffectAssetId} loaded, so a weapon's pictures are not";
         }
 
         static string Name(BattleUnitData unit)

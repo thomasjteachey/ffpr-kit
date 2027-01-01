@@ -108,6 +108,7 @@ namespace PrKit.Ff6
                 new List<(BattleEnemyData, int, int, List<SnesAiAction>, double)>();
             // members coming in, one at a time (InBattleEnemy keeps one pending load: a second call drops the first)
             public readonly Queue<(int prId, int cell, bool untargetable, int animation, int morphFrom)> Creating = new Queue<(int, int, bool, int, int)>();
+            public float CreateWaits; // seconds the next one has waited for a blow on the one it replaces
             public double CreateAt;   // Clock: not before (the late half of a wave, SnesAiHostFormations.cs)
             public int InFlightCell, InFlightAnimation, InFlightMorphFrom;
             public bool InFlightUntargetable;

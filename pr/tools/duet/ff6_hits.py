@@ -1,8 +1,9 @@
 """FF VI: how often each attack takes on real monsters, by the ROM's own battle code and by the port's.
 
 The SNES side runs the ROM (romjudge.ff6) with its hit roll as it is and dice thrown `TRIES` times: the attack took when it
-isn't among the missed targets ($3A5A), dealt something or left a status. The port side is the harness's `skillhits`: the game's
-own check asked a hundred times in a battle with the same monster, nothing applied.
+dealt something or left a status. A throw that isn't among the missed targets ($3A5A) and did neither says nothing (Escape, or
+Dispel on a monster with nothing to lose: the remaster calls that a miss), so an attack that mostly ends like that isn't compared. The port side
+is the harness's `skillhits`: the game's own check asked a hundred times in a battle with the same monster, nothing applied.
 
 The two are samples, so only a gap that chance doesn't explain is a difference (`apart`)."""
 import math
@@ -14,6 +15,7 @@ import idmap as M
 from romjudge.ff6 import FORMATION_COUNT, Attack, Game, Unit
 
 TRIES = 128
+RECORDS = 0x046AC0                       # the attacks, 14 bytes each
 MISSED, STATUS = 0x3A5A, (0x3EE4, 0x3EF8)
 ATTACKS = [*range(0, 54), *range(81, 85), *range(85, 93), *range(93, 101), *range(131, 163), *range(163, 238)]
 LINE = re.compile(r"skillhits (\d+): (.*)$")
@@ -45,6 +47,9 @@ def monsters(game, parties, few=3):
 def rom_rates(rom_path, fights, caster, attacks=ATTACKS, tries=TRIES, seed=1):
     """{(attack, monster): (share that took, {status bits left: share})}. caster: a Unit with an actor."""
     game = Game(rom_path)
+    with open(rom_path, "rb") as f:
+        data = f.read()
+    attacks = [a for a in attacks if any(data[RECORDS + 14 * a:RECORDS + 14 * a + 9])]                   # (a blank record is no attack)
     game.rom.stubs = {k: v for k, v in game.rom.stubs.items() if v != "clc"}          # (the hit roll is the question)
     dice, out = random.Random(seed), {}
     for monster, formation, _ in fights:
@@ -72,16 +77,19 @@ def rom_rates(rom_path, fights, caster, attacks=ATTACKS, tries=TRIES, seed=1):
                 r = next(answers)
                 if r.error:
                     continue
-                fine += 1
                 now = r.read[0] + r.read[1]
                 dealt = any(struct.unpack_from("<H", c[0], at + side)[0] != 0xFFFF for c in r.captured for side in (0, 20))
                 missed = r.read[2][1] >> (at - 8) // 2 & 1
-                if (dealt or now != was) or not missed and r.captured and not dealt:
-                    took += 1
+                if not (dealt or now != was or missed):
+                    continue
+                fine += 1
+                took += dealt or now != was
                 for k in range(32):
                     if (now[k // 8] ^ was[k // 8]) >> k % 8 & 1:
                         left[k] = left.get(k, 0) + 1
-            if fine:
+            # (a pure kill on somebody protected from it: the ROM calls that a miss, the remaster a hit that does nothing)
+            kill = data[RECORDS + 14 * a + 2] & 2 and not data[RECORDS + 14 * a + 6]
+            if fine > tries // 2 and not (kill and not took):
                 out[a, monster] = took / fine, {k: v / fine for k, v in left.items()}
     game.rom.ram = {}
     return out

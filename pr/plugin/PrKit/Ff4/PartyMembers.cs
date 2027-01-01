@@ -8,6 +8,8 @@ using Last.Defaine;
 using Last.Defaine.User;
 using Last.Management;
 using PrKit.Events;
+using static PrKit.Engine.Wardrobe;
+using Wardrobe = PrKit.Engine.Wardrobe;
 using Character = Last.Interpreter.Instructions.External.Character;
 using Corps = Last.Interpreter.Instructions.External.Corps;
 using Native = Last.Interpreter.Instructions.SystemCall.Current;
@@ -141,7 +143,7 @@ namespace PrKit.Ff4
             {
                 var p = who.Parameter;
                 return new Numbers { Id = who.characterStatusId, Job = who.JobId, Level = p.AddtionalLevel, Exp = who.AdditionalExp, Hp = p.CurrentHP, Mp = p.CurrentMP,
-                    More = Raised.Select(s => (int)PartyMembers.More(s).GetValue(p)).ToArray(), Worn = PartyMembers.Worn(who).Select(w => (w.Slot, w.Item.ContentId)).ToList() };
+                    More = Raised.Select(s => (int)PartyMembers.More(s).GetValue(p)).ToArray(), Worn = Wardrobe.Worn(who).Select(w => (w.Slot, w.Item.ContentId)).ToList() };
             }
 
             public void Back()
@@ -258,45 +260,6 @@ namespace PrKit.Ff4
 
         static System.Reflection.PropertyInfo Own(string stat) => AccessTools.Property(typeof(Last.Data.CharacterParameterBase), "Base" + stat);
         static System.Reflection.PropertyInfo More(string stat) => AccessTools.Property(typeof(Last.Data.PlayerCharacterParameter), "Addtional" + stat);
-
-        // New gear on, what was worn is gone.
-        static void Dress(OwnedCharacterData who, int[] gear)
-        {
-            var worn = Worn(who).Select(w => w.Item.ContentId).ToList();
-            Undress(who);
-            foreach (int content in worn) if (!Bare(content)) new OwnedItemClient().RemoveOwnedItem(content, 1);
-            Put(who, gear);
-        }
-
-        static void Undress(OwnedCharacterData who) => new OwnedCharacterClient().RemoveAllEquip(who.Id);        // (into the bag)
-
-        // new pieces on, by slot
-        static void Put(OwnedCharacterData who, int[] gear)
-        {
-            for (int k = 0; k < gear.Length; k++)
-            {
-                if (gear[k] == 0 || Bare(gear[k])) continue;
-                new OwnedItemClient().AddOwnedItem(gear[k], 1);
-                Wear(who, (EquipSlotType)(k + 1), gear[k]);
-            }
-            who.UpdateEquipParameter();
-        }
-
-        static void Wear(OwnedCharacterData who, EquipSlotType slot, int content)
-        {
-            if (UserDataManager.Instance().SearchOwnedItem(content) is { } item) new OwnedCharacterClient().SetEquip(who.Id, slot, item);
-            who.UpdateEquipParameter();
-        }
-
-        // what a slot holds with nothing in it: the game's own "Empty" pieces, which are no item of the bag's
-        static bool Bare(int content) => UserDataManager.Instance().SearchOwnedItem(content) is { IsRemoveItem: true };
-
-        static IEnumerable<(EquipSlotType Slot, OwnedItemData Item)> Worn(OwnedCharacterData who)
-        {
-            if (who.EquipmentData is not { } worn) yield break;
-            for (var slot = EquipSlotType.Slot1; slot <= EquipSlotType.Slot6; slot++)
-                if (worn.ContainsKey(slot) && worn[slot] is { IsRemoveItem: false } item) yield return (slot, item);
-        }
 
         static void Turn(OwnedCharacterData who, int job)
         {

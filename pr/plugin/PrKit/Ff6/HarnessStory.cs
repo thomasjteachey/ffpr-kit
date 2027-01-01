@@ -29,20 +29,36 @@ namespace PrKit.Ff6
         static readonly Dictionary<(string cat, int index), int> before = new Dictionary<(string, int), int>();
         static List<int> partyBefore;    // the active party before the fixture's first join/leave (undo puts it back)
 
-        // h: the plugin's Harmony, for `answer` (its Select hook goes in only in a harness run, never a player's game)
+        static HarmonyLib.Harmony harmony;
+
+        // h: the Harmony for `answer`, else one of its own (its Select hook goes in when a run first asks for it, never in a player's game)
         public static void Register(HarmonyLib.Harmony h = null)
         {
             if (registered) return;
             registered = true;
-            if (h != null && Harness.Active)
-                answers = Hooks.Patch(h, HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.External.Message), "Select"),
-                                      typeof(HarnessStory), prefix: nameof(Select_Prefix)) ? new Queue<int>() : null;
-            Harness.Register("answer", Answer, "answer [N ...]: the next script menus (Select) answered N... at once, as the player " +
-                "would pick (0 = the first choice); no argument: the menus answered so far and the answers left");
+            harmony = h;
+            Events.SnesEventStory.LeaveScript = e => e.TryCast<Last.Entity.Field.EventSwitchTriggerEntity>()?.LeaveScriptId ?? 0;
+            Events.SnesEventStory.LeftFloor = e => e.TryCast<Last.Entity.Field.EventSwitchTriggerEntity>()?.LeaveTriggerFinished();
+            Events.SnesEventStory.VeldtStep = () => VeldtWalk(Array.Empty<string>());
+            Events.SnesEventStory.HandsOff = () => Last.UI.ColosseumWindowManager.Instance?.IsOpen == true;
+            Events.SnesEventStory.PartyMenu = (make, parties) =>
+            {
+                var menu = PartySettingClient.Instance;
+                if (menu == null || !menu.IsOpen) return null;
+                if (!make) return "";
+                if (parties != null) FieldParty.SetParties(parties, 0);
+                menu.Close();
+                return string.Join("/", FieldParty.Parties().Select(p => string.Join(",", p)));
+            };
+            HarnessFights.WhyStill = SnesActionFreeze.Why;
+            HarnessPicture.Parties = FieldParty.Parties;
+            Harness.Register("answer", Answer, "answer [N[:KEY+KEY] ...]: the next script menus (Select) answered N... at once, as the player " +
+                "would pick (0 = the first choice; with KEYs: the choice one of these messages is, wherever the menu has it); no argument: the menus answered so far and the answers left");
             Harness.Register("story", Story, "story [flags CAT:I=V ... | undo | join ID ... | leave ID ...]: a story-state fixture: set story flags " +
                 "(the values before remembered; undo puts them back) and party members, then warp into a room (tools/story_layers.py). " +
                 "Who left is away until they join: a scene that forms a party with them (OrganizePartySlot) doesn't change that, and the next fight fails");
             Harness.Register("veldtopen", VeldtOpen, "veldtopen: every fight the Veldt can have, as after meeting each party elsewhere (a new game's Veldt has none)");
+            Harness.Register("timers", _ => { try { return Timers(); } catch (Exception e) { return e.ToString().Replace("\n", " | "); } }, "timers: the time left of the scene's clock and of the timers behind it, and the cells of the edge where Shadow is waited for");
             Harness.Register("veldtgau", VeldtGau, "veldtgau [ask]: in a Veldt fight, what the game asks before Gau may show up after it (Current.SetGauMode), " +
                 "and its answer (mode 2: he will, 7 times of 10); ask: put the question again, 20 times at most");
             Harness.Register("storyteach", Teach, "storyteach <character status id> <ability id> [level]: teach an ability to a recruited character in memory (a level under 100: partly learned)");
@@ -197,6 +213,26 @@ namespace PrKit.Ff6
 
         // Everything SetGauMode looks at, as it stands in the fight: he must be known and not to be had for a party, a place in
         // the party free, the ground the Veldt's and the party on foot (transportation 1), and no back or side attack.
+        static unsafe string Timers()
+        {
+            var all = Last.Management.TimerInstanceManager.Instance;
+            var said = new List<string> { all?.GrobalTimer?.Timer is { } t ? $"clock {t.RemainingSeconds:0.0} of {t.RequiredSeconcds:0.0} s" : "no clock" };
+            if (all?.updatedGimmickTimerList is { } list)
+                foreach (var key in list.Keys) said.Add($"{key} " + (list[key]?.Timer is { } one ? $"{one.RemainingSeconds:0.0} of {one.RequiredSeconcds:0.0} s" : "without a time"));
+            // (an int[,], which the interop's own property can't read)
+            var line = Il2CppInterop.Runtime.IL2CPP.GetIl2CppField(Il2CppInterop.Runtime.Il2CppClassPointerStore.GetNativeClassPointer(typeof(Last.Interpreter.Instructions.SystemCall.Current)), "kShadowOkLine");
+            IntPtr cells = IntPtr.Zero;
+            if (line != IntPtr.Zero) Il2CppInterop.Runtime.IL2CPP.il2cpp_field_static_get_value(line, &cells);
+            if (cells != IntPtr.Zero)
+            {
+                byte* at = (byte*)cells;
+                long n = *(long*)(at + 0x18);
+                said.Add("edge " + string.Join(" ", Enumerable.Range(0, (int)n / 2).Select(i => $"{((int*)(at + 0x20))[2 * i]},{((int*)(at + 0x20))[2 * i + 1]}")));
+            }
+            said.Add($"party {Events.SnesEventRunner.PlayerCell()}, flag 2:40 {Last.Interpreter.DataStorage.instance?.Get((Last.Interpreter.DataStorage.Category)1, 40)}");
+            return string.Join("; ", said);
+        }
+
         static string VeldtGau(string[] args)
         {
             var beast = Last.Map.Encount.BeastFieldEncount.Instance();
@@ -311,27 +347,70 @@ namespace PrKit.Ff6
         }
 
         // --- answer: a scene's menus picked from a queue (a mod's bcanswer, for any FF6 mod) ---------------------------
-        static Queue<int> answers;      // null: the mod gave Register no Harmony, so nothing answers here
+        static Queue<(int Pick, string[] Keys)> answers;      // null: nothing asked yet, the hook isn't in
         static readonly List<string> answered = new List<string>();
 
         static string Answer(string[] a)
         {
-            if (answers == null) return "error: answer isn't hooked in this mod (HarnessStory.Register without its Harmony): use the mod's own";
+            answers ??= Hooks.Patch(harmony ?? new HarmonyLib.Harmony("prkit.harness.story"),
+                                    HarmonyLib.AccessTools.Method(typeof(Last.Interpreter.Instructions.External.Message), "Select"),
+                                    typeof(HarnessStory), prefix: nameof(Select_Prefix)) ? new Queue<(int, string[])>() : null;
+            if (answers == null) return "error: answer's hook on the scenes' menus isn't in";
+            HarnessOpera.Install(harmony ?? new HarmonyLib.Harmony("prkit.harness.story"), () => answers.Count > 0 ? answers.Dequeue().Pick : null);
             if (a.Length == 0) return $"answer: menus answered {(answered.Count == 0 ? "none" : string.Join(" | ", answered))}; left {answers.Count}";
             answers.Clear();
+            if (a[0] == "none") return "answer: the menus are the game's own";
             foreach (var x in a)
-                if (int.TryParse(x, out int n) && n >= 0) answers.Enqueue(n);
+                if (int.TryParse(x.Split(':')[0], out int n) && n >= 0) answers.Enqueue((n, x.Contains(':') ? x.Split(':')[1].Split('+') : Array.Empty<string>()));
                 else return $"error: '{x}' is not a choice number";
-            return $"answer: the next {answers.Count} menus answered {string.Join(" ", answers)}";
+            return $"answer: the next {answers.Count} menus answered {string.Join(" ", answers.Select(x => x.Pick))}";
         }
+
+        const int Thinking = 10;
+        const string LeaveQuestion = "S0012_999_a_01";
+        static int askedAt = -2, askedSince;
 
         public static bool Select_Prefix(Last.Interpreter.MainCore mc, ref int __result)
         {
-            if (answers.Count == 0) return true;   // the game's own menu
-            int pick = answers.Dequeue();
+            // (the SNES asks nothing here: the remaster's own question before a way out, which its player would just answer. The
+            // direction still held from the last step moves that cursor now and then)
+            bool wayOut = answers.Count == 0 && Harness.LastMessage == LeaveQuestion && Events.SnesEventStory.Running;
+            if (answers.Count == 0 && !wayOut) return true;   // the game's own menu
+            // (nobody answers in the frame they are asked, and a scene may count on that: one takes a timer off, asks, and sets it
+            // again, and the old one goes a frame later. 1: the same instruction again next frame)
+            int frame = UnityEngine.Time.frameCount;
+            if (frame != askedAt + 1) askedSince = frame;
+            askedAt = frame;
+            if (frame - askedSince < Thinking) { __result = 1; return false; }
+            askedAt = -2;
+            if (wayOut)
+            {
+                Last.Interpreter.DataStorage.Instance?.SetMessageSelection(0);
+                Kit.Info($"[harness] the way out taken (script {MapScripts.Current})");
+                __result = 0;
+                return false;
+            }
+            var (pick, keys) = answers.Dequeue();
+            var choices = new List<string>();
+            try { if (mc?.op?.sValues is { } keyed) for (int i = 0; i < keyed.Length; i++) if (!string.IsNullOrEmpty(keyed[i])) choices.Add(keyed[i]); }
+            catch (Exception e) { Kit.Warn("[harness] the menu's choices: " + e.Message); }
+            // (a menu without names: the answers of its question, by the question's number, or the plain "Yes / No")
+            if (choices.Count == 0 && Harness.LastMessage is { } question && question.LastIndexOf('_') is > 2 and int cut)
+            {
+                for (int i = 1; i < 10; i++)
+                {
+                    string own = question.Substring(0, cut - 1) + $"c_{i:00}";
+                    if (string.IsNullOrEmpty(Last.Management.MessageManager.Instance?.GetMessage(own, false))) break;
+                    choices.Add(own);
+                }
+                // (that window's first answer is always Yes; some questions' texts list No first, as the SNES does)
+                if (choices.Count == 2 && Last.Management.MessageManager.Instance?.GetMessage(choices[0], false) == "No") choices.Reverse();
+            }
+            // (the remaster lists some choices the other way round)
+            if (choices.FindIndex(keys.Contains) is >= 0 and int at) pick = at;
+            Events.SnesEventStory.Note($"asked {string.Join("/", choices)} {pick}");
             Last.Interpreter.DataStorage.Instance?.SetMessageSelection(pick);
-            try { answered.Add(string.Join("/", (mc?.op?.sValues ?? new string[0]).Where(v => !string.IsNullOrEmpty(v))) + $" -> {pick}"); }
-            catch (Exception) { }
+            answered.Add(string.Join("/", choices) + $" -> {pick}");
             Kit.Info($"[harness] menu answered {pick} (script {MapScripts.Current})");
             __result = 0;
             return false;

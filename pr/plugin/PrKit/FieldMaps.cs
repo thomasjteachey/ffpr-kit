@@ -107,6 +107,14 @@ namespace PrKit
             return true;
         }
 
+        // The party's own menu, as the player's button opens it (FieldMenuStop: out of a scene). -> false without a field
+        internal static bool OpenMainMenu()
+        {
+            if (MainGameManager is not { } main) return false;
+            main.ChangeState(SubSceneManagerMainGame.State.Menu);
+            return true;
+        }
+
         // Leaving the player's state stops everyone where they are, in the middle of a step too, until the state is back: a step
         // someone is taking ends, and nobody starts one of their own. -> whether anyone was on the way
         internal static bool LetStepsEnd()

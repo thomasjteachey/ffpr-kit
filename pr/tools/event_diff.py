@@ -16,10 +16,13 @@ by its index on the map). A mod's event code outside vanilla's area is decoded w
 given (for example event addresses 0x230000-0x260000, its code in bank ED).
 
     .venv/Scripts/python tools/event_diff.py <mod.sfc> [--ranges 230000-260000] [--json out.json]
+    .venv/Scripts/python tools/event_diff.py <mod.sfc> --effects [--port pr/mods/<Mod>]   every gift, price, counter, fight,
+                          level and party the mod's events change, one line each, and the gifts the port lacks
 """
 import argparse
 import collections
 import difflib
+import glob
 import hashlib
 import json
 import os
@@ -32,12 +35,15 @@ import snes_events as E  # noqa: E402
 STATE_COMMANDS = ("bit_set", "bit_clear", "battle_bit_set", "battle_bit_clear", "item_add", "item_remove")
 
 ADDRESS_ARGS = ("event",)
+GIL = 1                 # the content that is money (GetItem [1, amount])
 
 
-def rom_for(path, extra_ranges=(), name=None):
+def rom_for(path, extra_ranges=(), name=None, data=None):
     tables = E.Tables(code_ranges=[(0, 0x2E600)] + list(extra_ranges))
-    rom = E.Rom(path, E.US_DIALECT, tables=tables, name=name or os.path.basename(path))
+    rom = E.Rom(path, E.US_DIALECT, tables=tables, name=name or os.path.basename(path), data=data)
     rom.dialog_choices = E._choices_us(rom)
+    from event_layout import grow_commands
+    grow_commands(rom)                      # (a script is only read up to a command nobody knows)
     return rom
 
 
@@ -241,17 +247,112 @@ def diff(van_rom, mod_rom, *, programs=None, decoded_only=False):
     return rows
 
 
+# what a command does to the game for good, or to a counter the story asks: a mod that changes one of these in the
+# middle of a scene has changed the game, however much the scene around it looks like a change of pace only
+EFFECTS = ("item_", "gil_", "esper_", "word_", "timer_", "battle", "char_unequip", "char_props", "char_level", "mod_", "optimize",
+           "party_set", "party_menu", "shop", "status_", "hp_", "mp_")
+
+
+def effects(prog):
+    """{(command, its operands): [addresses]} of every effect an event of the ROM has."""
+    out = collections.defaultdict(list)
+    for (off, _), ins in prog.code.items():
+        if ins.name.startswith(EFFECTS):
+            out[ins.name, tuple(sorted((k, v) for k, v in ins.args.items() if k not in ADDRESS_ARGS and not isinstance(v, (list, dict))))].append(off)
+    return out
+
+
+def effect_changes(van, mod):
+    """[(command, operands, where only the original has it, where only the mod has it, how many more the mod has)]: short
+    enough to go through one by one, which a list of changed scenes never is."""
+    a, b = effects(van), effects(mod)
+    return [(*k, sorted(set(a.get(k, ())) - set(b.get(k, ()))), sorted(set(b.get(k, ())) - set(a.get(k, ()))), len(b.get(k, ())) - len(a.get(k, ())))
+            for k in sorted({*a, *b}, key=str) if len(a.get(k, ())) != len(b.get(k, ()))]
+
+
+def _gives(path):
+    """[(content, how many)] of a script's GetItems."""
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    for m in doc.get("Mnemonics", ()) if isinstance(doc, dict) else ():
+        if m["mnemonic"] == "GetItem":
+            what, n = m["operands"]["iValues"][:2]
+            yield (what, n) if what == GIL else (what,)
+
+
+def given_by(folder, vanilla=None):
+    """Everything some script of the port gives, the remaster's own scripts it leaves alone among them."""
+    import prdata as P
+    vanilla, out = vanilla or P.VANILLA, set()
+    mine = {os.path.relpath(p, folder): p for p in glob.glob(os.path.join(folder, "**", "sc_*.json"), recursive=True)}
+    theirs = {os.path.relpath(p, vanilla): p for p in glob.glob(os.path.join(vanilla, "**", "sc_*.json"), recursive=True)}
+    for path in {**theirs, **mine}.values():
+        out.update(_gives(path))
+    return out
+
+
+def gifts(folder, vanilla=None):
+    """{(content, how many, None or the amount of gil): how many more of these GetItems the port's scripts have than the remaster's}."""
+    import prdata as P
+    vanilla, out = vanilla or P.VANILLA, collections.Counter()
+    for path in glob.glob(os.path.join(folder, "**", "sc_*.json"), recursive=True):
+        for file, sign in ((path, 1), (os.path.join(vanilla, os.path.relpath(path, folder)), -1)):
+            if os.path.exists(file):
+                for key in _gives(file):
+                    out[key] += sign
+    return out
+
+
+def not_ported(changes, folder, content, vanilla=None, esper=None, given=None):
+    """The mod's gifts (items, money, espers) that no script of the port gives: [(command, operands, addresses)].
+    content(item), esper(esper) -> the port's id. What the mod took away is not told: the remaster may never have given it.
+    given: the mod's effects(). A gift the port took out of the remaster's scripts, and no script of its own gives, while the
+    mod's events still give it as often as the original's is told too."""
+    have, out, fewer = gifts(folder, vanilla), [], set()
+
+    def key(name, a):
+        return ((content(a["item"]),) if name == "item_add" else (GIL, a["gil"]) if name == "gil_add"
+                else (esper(a["esper"]),) if esper and name == "esper_add" else None)
+    for name, args, _, new, more in changes:
+        k = key(name, dict(args))
+        if k and more > 0 and have[k] <= 0:
+            out.append((name, dict(args), [E.fmt(x) for x in new]))
+        elif more < 0:
+            fewer.add((name, args))
+    told = {key(name, a) for name, a, _ in out}
+    lost = [(k, name, args, at) for (name, args), at in (given or {}).items() for k in [key(name, dict(args))]
+            if k and have[k] < 0 and (name, args) not in fewer and k not in told]
+    left = given_by(folder, vanilla) if lost else ()
+    out += [(name, dict(args), [E.fmt(x) for x in sorted(set(at))]) for k, name, args, at in lost if k not in left]
+    return out
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("mod")
     ap.add_argument("--ranges", default="", help="extra event-code ranges (event addresses), e.g. 230000-260000")
     ap.add_argument("--json")
+    ap.add_argument("--effects", action="store_true", help="what the mod's events give, take, count and fight otherwise than the original's")
+    ap.add_argument("--port", help="with --effects: the port's folder; a gift of the mod's that no script there gives is named")
     a = ap.parse_args(argv)
     ranges = [tuple(int(x, 16) for x in r.split("-")) for r in a.ranges.split(",") if r]
     from event_layout import grow_code_ranges
 
     mod = rom_for(a.mod, ranges)
     grow_code_ranges(mod)
+    if a.effects:
+        changes = effect_changes(*(E.Program(rom).walk_all() for rom in (E.load("us"), mod)))
+        for name, args, gone, new, more in changes:
+            print(f"{name} {' '.join(f'{k}={v}' for k, v in args)}: {more:+d}" + "".join(
+                f"; {word} {', '.join(map(E.fmt, where[:6]))}" for word, where in (("no longer at", gone), ("now at", new)) if where))
+        if a.port:
+            import idmap
+
+            missing = not_ported(changes, a.port, idmap.item_content)
+            print(*(f"NOT IN THE PORT: {name} {args} ({', '.join(at)})" for name, args, at in missing), sep="\n")
+            print(f"{len(missing)} gift(s) of the mod's that the port doesn't give")
+            return missing
+        return changes
     rows = diff(E.load("us"), mod)
     c = collections.Counter(r["status"] for r in rows)
     print(dict(c))

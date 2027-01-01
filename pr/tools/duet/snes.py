@@ -61,7 +61,7 @@ class Player:
     def note(self, kind, *what):
         self.log.append((kind, *what))
 
-    def settle(self, seconds=600, quiet=20):
+    def settle(self, seconds=1800, quiet=20):
         """Play on until the party has been the player's for `quiet` frames."""
         calm = 0
         for _ in range(int(seconds * FPS)):
@@ -74,18 +74,34 @@ class Player:
         raise Failed(f"never over: {self.busy()}")
 
     def play(self, target, options=(), answers=()):
-        """A stop -> its record: {"how": "done" | "failed", "why", "from", "at", "change": {...}, "log": [...]}."""
+        """A stop -> its record: {"how": "done" | "failed", "why", "from", "at", "came", "change": {...}, "log": [...]}."""
         self.answers, self.log = list(answers), []
-        secs = next((float(o[5:]) for o in options if o.startswith("secs=")), 600)
+        secs = next((float(o[5:]) for o in options if o.startswith("secs=")), 1800)
         began = self.snes.frame
         out = {"how": "done"}
         before = None
         try:
             self.settle(secs)
             before = self.picture()
-            if target != "free":
-                self.go(target, options)
+            if target == "wait":
+                idle = next((int(o[5:]) for o in options if o.startswith("idle=")), None)
+                for _ in range((idle or 300) * FPS):
+                    if self.busy():
+                        break
+                    self.frame()
+                else:
+                    if idle is None:
+                        raise Failed("nothing begins by itself")
                 self.settle(secs)
+            elif target != "free":
+                for _ in range(8):
+                    led = self.go(target, options)
+                    # (the battles somebody walked into the party for, before the stop's own began)
+                    out["came"] = sum(x[0] == "battle" for x in self.log) - (led == "beaten")
+                    self.settle(secs)
+                    # (a word to somebody who had just walked on: nothing said, nothing changed. Once more)
+                    if target[0] not in "ep" or any(x[0] != "person" for x in self.log) or differ(before, self.picture()):
+                        break
         except Failed as e:
             out.update(how="failed", why=str(e))
         finally:

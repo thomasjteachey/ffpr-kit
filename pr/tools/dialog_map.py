@@ -52,6 +52,14 @@ def jp_rom_path():
 # D0/FC00 (bank D0), in the US ROM at D0/D000; numbered like the US ROM's (and a mod's
 # btlBigCaption_script.txt) but for the first two. In the map they are dialogues BATTLE + n.
 BATTLE, BATTLE_COUNT, JP_BATTLE_PTRS, JP_BATTLE_BANK = 3084, 256, 0x10FC00, 0x100000
+# what a monster says from its own script where the remaster's battle scene says it: SPEECH + i, entry i of the corrections' "speech"
+SPEECH = BATTLE + BATTLE_COUNT
+
+
+def speech_captions(data):
+    """{dialogue: text} of those lines in a mod's ROM (its bytes)."""
+    import battle_text
+    return {SPEECH + i: t for i, t in battle_text.speech_captions(data, corrections()["speech"]).items()}
 
 
 def jp_dialogs(d):
@@ -155,8 +163,31 @@ def load_map(rebuild=False):
     return dmap
 
 
+def closest(dialogues, dmap, least=0.28):
+    """{dialogue: (PR key, how alike)}: for a dialogue no line is placed on, the remaster's line whose Japanese is most like it,
+    a line without a dialogue or on a weak guess before one that is sure of its own. {} without the built map."""
+    path = os.path.join(OUT, "jp_turns.json")
+    if not os.path.exists(path):
+        return {}
+    turns, out = json.load(open(path, encoding="utf-8")), {}
+    free = {k: grams(skeleton(clean_ja(v))) for k, v in pr_lines("ja").items() if k not in dmap or dmap[k][3] < 0.8}
+    for d in dialogues:
+        own = grams(skeleton("".join(turns[d]))) if d < len(turns) else set()
+        like, key = max(((len(own & g) / len(own | g), k) for k, g in free.items() if own and g), default=(0, None))
+        if like >= least:
+            out[d] = key, like
+    return out
+
+
 def scene(k):
     return k.rsplit("_", 1)[0] if k[0] == "E" else k.rsplit("_", 2)[0]
+
+
+def _with_its_event(key, dialogue, events, far=100):
+    """A match on the English alone counts only beside the other lines of its event: "Everyone's here..." was read as a
+    boss's taunt 1300 dialogues further on."""
+    near = events.get(key.split("_")[0])
+    return not near or any(abs(dialogue - d) <= far for d in near)
 
 
 def build(verbose=True):
@@ -324,8 +355,11 @@ def build(verbose=True):
             ok = (lo is None or lo - 1 <= i) and (hi is None or i <= hi + 1)
         if ok:
             match[k] = (i, cov, "en-seq")
+    events = collections.defaultdict(list)
+    for k, m in match.items():
+        events[k.split("_")[0]].append(m[0])
     for k in story:
-        if k not in match and k in en:
+        if k not in match and k in en and _with_its_event(k, en[k], events):
             match[k] = (en[k], 0.0, "en-only")
     # 3d. short lines ("クポ……", "！？": too few bigrams to match anywhere): between placed neighbours
     # of their scene (on one dialogue, or two next to each other), in the one turn that holds them

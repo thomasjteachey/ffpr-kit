@@ -474,6 +474,18 @@ namespace PrKit.Ff6
             return best > 0 ? best : snes + 1;
         }
 
+        const float CreateWaitSeconds = 6;
+
+        // the act on stage is somebody else's, and aims at the one in this cell
+        static bool UnderBlow(BattlePlugManager bm, int cell)
+        {
+            var act = ActStaged(bm) ? bm.BattleActExection?.InStagingBattleActData : null;
+            if (act?.TargetUnitDatas == null || act.AttackUnitData?.TryCast<BattleEnemyData>()?.UniqueId == cell) return false;
+            foreach (var t in act.TargetUnitDatas)
+                if (t?.TryCast<BattleEnemyData>()?.UniqueId == cell) return true;
+            return false;
+        }
+
         // the queued members, one at a time: the next once the last is on the field (or 3 s on)
         static void PumpCreations(Fight f)
         {
@@ -529,6 +541,15 @@ namespace PrKit.Ff6
                 }
             }
             if (f.Creating.Count == 0 || f.Clock < f.CreateAt) return;
+            // The blow that brought the dead one down still plays: the newcomer in its place would take the rest of it, and
+            // the game trips over the one that is gone. (Not for ever: an act can wait for a line of its own.)
+            if (f.CreateWaits < CreateWaitSeconds && f.Creating.Peek().morphFrom == 0 && UnderBlow(bm, f.Creating.Peek().cell))
+            {
+                f.CreateWaits += UnityEngine.Time.deltaTime;
+                Hold(f, bm, 15);
+                return;
+            }
+            f.CreateWaits = 0;
             var (prId, cell, untargetable, animation, morphFrom) = f.Creating.Dequeue();
             if (f.Next == null || LeftBehind(f, bm, cell))
             {
