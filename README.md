@@ -9,6 +9,11 @@ The mods have their own repositories and pin this one as their `kit/` git submod
 - [Worlds Collide](https://github.com/thomasjteachey/ff6pr-worlds-collide), the open-world randomizer, played in the Pixel Remaster
 - [Brave New World](https://github.com/thomasjteachey/ff6pr-brave-new-world) (in development)
 
+Also worth a look:
+
+- [Lost Chapters](https://github.com/sonofskywalker3/Lost-Chapters) by sonofskywalker3, a separate project: brings the
+  extra chapters of older versions to the Pixel Remasters, starting with Dawn of Souls' Soul of Chaos for FINAL FANTASY
+
 ## What's here
 
 - `pr/tools/port.py` and `port_*.py`: the porter. It diffs a modded FF6 ROM (US v1.0 layout)
