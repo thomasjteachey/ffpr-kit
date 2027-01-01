@@ -145,11 +145,37 @@ def _next(ms, n):
     return None
 
 
-def insert(sc, places):
+def _unasked(ms, n, places, told=None):
+    """The boxes of a menu the scene brings up without a line before it (the unmodified game's question there is its two
+    answers alone): the mod's question. told: {key: text} of the lines and boxes; a line before it that says something else
+    (the page of a diary, then "Keep reading?") is no question of the mod's either."""
+    if ms[n]["mnemonic"] != "Select":
+        return []
+    boxes = [b for k in (ms[n].get("operands") or {}).get("sValues") or [] for b in places.get(k, {}).get("before", [])]
+    for m in reversed(ms[max(0, n - 8):n] if boxes else []):
+        if m["mnemonic"] == "Msg":
+            line = _flat((told or {}).get(_said(m)))
+            return [b for b in boxes if line and _flat(told.get(b)) not in line]
+        if m["mnemonic"] in ("Exit", "Jump", "Branch", "Select", "Return"):
+            break
+    return boxes
+
+
+def _flat(text):
+    return " ".join(re.findall(r"\w+", re.sub(r"<[^>]*>|\\n", " ", " ".join(text) if isinstance(text, (list, tuple)) else text or "").lower()))
+
+
+def insert(sc, places, told=None):
     """The boxes of one script: places {PR key: {"before": [key...], "after": [key...]}} -> the keys put in, and the
     ones that would come between a question and its choices."""
     ms, done, left, last = sc["Mnemonics"], [], [], None
     for n in range(len(ms)):
+        asks = _unasked(ms, n, places, told)
+        if asks:
+            at = S.append(sc, f"boxes_{n}", [S.op("Msg", s=[k]) for k in asks] + [{**copy.deepcopy(ms[n]), "label": ""}, S.op("Jump", i=[n])])
+            ms[n] = S.op("Jump", i=[at], label=ms[n]["label"], kind=ms[n].get("type", 1))
+            done += asks
+            continue
         again, last = last, _said(ms[n])        # (a scene may show one line twice running: its boxes come once)
         want = places.get(last) if last != again else None
         if not want:
@@ -235,9 +261,9 @@ def name_answers(out_dir, lines, log=print):
     return done
 
 
-def port(out_dir, add, hide, log=print):
+def port(out_dir, add, hide, log=print, told=None):
     """Puts the boxes into the port's scripts (its own copy where an earlier step wrote one); returns the lines the
-    plugin may hide. Call it after everything else that changes scripts."""
+    plugin may hide. told: {key: text} of the lines and the boxes (_unasked). Call it after everything else that changes scripts."""
     places = {}
     for k, side, d, j in add:
         boxes = places.setdefault(k, {}).setdefault(side, [])
@@ -263,7 +289,7 @@ def port(out_dir, add, hide, log=print):
                     hide.discard(k)
             if k in want:
                 seen.add(k)
-        put, kept = insert(sc, places)
+        put, kept = insert(sc, places, told)
         done |= set(put)
         left |= set(kept)
         if not put:

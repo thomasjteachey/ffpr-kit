@@ -677,7 +677,7 @@ class Placement:
                             fresh.add(d)
                     ends[d, scene] = at
         # a choice whose question the remaster's scene may not have: the mod's, before the choice comes up (dialog_boxes.port
-        # puts it in only where a script shows the first option as its line, for want of a question)
+        # puts it in only where a script shows the first option as its line, or asks with no line before it)
         for ks in self.option_groups().values():
             d = self.dmap[ks[0]][0] if ks[0] in self.dmap else None
             scene = M.scene(ks[0])
@@ -690,6 +690,21 @@ class Placement:
                     self.named[d, j] = speaker_name(turn)
                     add.append((ks[0], "before", d, j))
                     shown[scene].add(flat(page))
+        # ... and one whose options were paired one by one (several questions in one group of them)
+        alone = collections.defaultdict(list)
+        for k, (d, a, b, score, how) in sorted(self.dmap.items()):
+            if how == "corrected" and k in self.option and k not in keep:
+                alone[d, M.scene(k)].append(k)
+        for (d, scene), ks in alone.items():
+            if not choices(caps.get(d, "")) or any(x[0] == d and M.scene(k) == scene for k, x in self.dmap.items() if k in self.pre and k not in self.option):
+                continue
+            for j, turn in enumerate(turns(caps[d])):
+                page = convert(turn)
+                if page and flat(page) and flat(page) not in shown[scene]:
+                    self.named[d, j] = speaker_name(turn)
+                    add.append((ks[-1], "before", d, j))
+                    shown[scene].add(flat(page))
+
         def left_over(k):
             """Whether the line right before this one says the rest of the dialogue, which a mod made shorter (a loose match by
             itself, but no other dialogue is between them)."""

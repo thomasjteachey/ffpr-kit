@@ -120,6 +120,8 @@ to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
 - **A tirade ended in the original's words.** Short centered lines are left alone, as signs and captions; the last word of a
   speech is centered too. `dialog_place.centered_speech` gives those the mod's page: somebody says them, and other lines of
   their scene say the same dialogue.
+- **A question without its words.** The original shows two answers alone where the mod asks first ("Keep reading?" under a page
+  of a diary). `dialog_boxes` puts the question's words in before the menu, where no line there says them.
 - **A question with answers of its own shows Yes and No.** Some scenes ask with a window that can only say those two, whatever
   the texts beside the question are: a riddle ("Geshtal" or "Gestahl") could not be answered. `dialog_boxes.name_answers`
   makes such a menu list the mod's answers, and turns the branches round where the SNES lists No first.
@@ -160,6 +162,8 @@ Look here before "fixing" one of these.
   comes when the escape's clock has nearly run down. A stop whose scene leads elsewhere waits for it now (`to=`). It also answered
   questions in the frame they were asked: that scene takes its timer off, asks and sets it again, and the game drops a timer a
   frame late, the new one with it. The player now takes ten frames to answer. `timers` shows what runs.
+- **Nobody waited on the island**: a scene still going on when the wait began counted as what the stop waited for. Time to let
+  pass (`idle=`) now starts once the scene is over.
 - **A guardian that only one command ends was hit until the clock ran out**: the player used that command only on a monster whose
   full HP is above 1, and the fight had been shortened by giving it 1 of 1. It now goes by the last point alone.
 - **A hook that is installed and never runs**: the game's class has a helper of the same name for managed arrays beside its own

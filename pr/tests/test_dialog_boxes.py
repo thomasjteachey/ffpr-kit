@@ -201,6 +201,25 @@ class Heard(unittest.TestCase):
         self.assertTrue({0x31, 0x105, DP.M.BATTLE + 3} <= heard)
         self.assertNotIn(0x32, heard)
 
+    def test_a_question_the_scene_has_no_line_for(self):
+        def scene(*ops):
+            return {"Mnemonics": [S.op("Msg", s=[x]) if isinstance(x, str) else S.op("Select", s=x) for x in ops], "Segments": []}
+        ask, told = {"c_02": {"before": ["BOX_1"]}}, {"A": ["Keep reading?"], "B": ["Dear diary"], "BOX_1": "Keep reading?"}
+        def shown(sc):
+            ms, n, out = sc["Mnemonics"], 0, []
+            while n < len(ms) and len(out) < 9:
+                if ms[n]["mnemonic"] == "Jump":
+                    n = ms[n]["operands"]["iValues"][0]
+                elif ms[n]["mnemonic"] in ("Msg", "Select"):
+                    out.append(ms[n]["operands"]["sValues"][0])
+                n += 1
+            return out
+        for ops, want in (([["c_01", "c_02"], "Z"], ["BOX_1", "c_01", "Z"]), (["B", ["c_01", "c_02"], "Z"], ["B", "BOX_1", "c_01", "Z"]),
+                          (["A", ["c_01", "c_02"], "Z"], ["A", "c_01", "Z"])):
+            sc = scene(*ops)
+            DB.insert(sc, ask, told)
+            self.assertEqual(shown(sc)[:len(want)], want)
+
     def test_a_message_in_the_place_of_another(self):
         was = {2: {1}, 3: {2}, 7: {3}}                                     # 1 2 3 7
         self.assertEqual(DB._stand_ins(was, {5: {1}, 3: {5}, 7: {3}}), {(1, 2): 5})          # 1 5 3 7

@@ -507,7 +507,7 @@ namespace PrKit.Events
             // while: pressed as the party arrives somewhere, it would work what stands there (a ship's wheel under its feet)
             // (a chest says what is in it in a state of the field's own)
             inScene = busy != null && Harness.FieldState() is SubSceneManagerMainGame.State.Event or SubSceneManagerMainGame.State.Message ? inScene + 1 : 0;
-            if (inScene > 90 && phase is Phase.Ready or Phase.Run && frames % 12 == 0 && !NamingWindow.IsOpen) Harness.HoldKey("action", 2);
+            if (inScene > 90 && (phase is Phase.Ready or Phase.Run || phase == Phase.Switch && idle > 0) && frames % 12 == 0 && !NamingWindow.IsOpen) Harness.HoldKey("action", 2);
             // a page over the whole screen (the controls' help that ends a New Game's opening) closes with Start
             noField = phase == Phase.Ready && busy == "no field map" ? noField + 1 : 0;
             if (noField > 150 && noField % 40 == 0) Harness.HoldKey("start", 2);
@@ -533,7 +533,8 @@ namespace PrKit.Events
                 case Phase.Switch:
                     if (target == "wait")       // a scene on a clock
                     {
-                        if (busy != null) { lines.Add("it began by itself"); Go(Phase.Run); }
+                        // (idle=: a scene that goes on first takes none of the time)
+                        if (busy != null) { if (idle <= 0) { lines.Add("it began by itself"); Go(Phase.Run); } }
                         else if (idle > 0) { if ((idled += Time.deltaTime) > idle) { lines.Add($"nothing done for {idle:0} s"); Finish(); } }
                         else if (waited > 300f) Fail("nothing begins by itself");
                         return;
