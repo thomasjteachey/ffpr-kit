@@ -106,13 +106,16 @@ def _orders(data):
     return out
 
 
+IN_PARTY = 0x1A0        # the case word's bits, a character each (after case_party: who is in the party)
+
+
 def party_only(data):
     """{dialogue: the character (the SNES's number)} of the messages a ROM's events show in one place alone, a script of their
-    own that runs when the character is in the party (a switch's case)."""
+    own that runs when the character is in the party (a switch's case), or a few lines passed over when they aren't."""
     code = _code(data)
     shown, jumps, before = {}, {}, {off + i.size: i for (off, _), i in code.items()}
 
-    def by_party(off):
+    def by_party(off, unknown=True):
         """Whether the switch there asks who is in the party: the last load of the case word before it in its script, or
         its caller's, which is taken for that (a comparison of a counter, the leader or the roster is another question)."""
         i = before.get(off)
@@ -120,7 +123,7 @@ def party_only(data):
             if i.name == "word_cmp" or i.name.startswith("case_"):
                 return i.name in ("case_party", "case_active_party")
             i = before.get(i.off)
-        return True
+        return unknown
     for (off, _), i in code.items():
         if "dlg" in i.args:
             shown.setdefault(i.args["dlg"] & 0x1FFF, set()).add(off)
@@ -139,6 +142,17 @@ def party_only(data):
                 if "dlg" in step.args and shown[step.args["dlg"] & 0x1FFF] == {at}:
                     out[step.args["dlg"] & 0x1FFF] = who
                 at, mode = at + step.size, step.next_mode
+    for (off, _), i in code.items():
+        test = i.args.get("bits", ())
+        if i.name != "if" or len(test) != 1 or not off < i.args["event"] <= off + 0x100:
+            continue
+        (bit, on), end = test[0], i.args["event"]
+        if on or not IN_PARTY <= bit < IN_PARTY + 14 or not by_party(off, unknown=False) or \
+                any(off + i.size < to < end and not off < at < end for to, at_all in jumps.items() for at in at_all):
+            continue
+        for d, places in shown.items():
+            if all(off < at < end for at in places):
+                out[d] = bit - IN_PARTY
     return out
 
 

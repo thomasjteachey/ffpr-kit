@@ -70,6 +70,8 @@ namespace PrKit.Ai
             var end = AccessTools.Method(typeof(BattleProgressATB), "ActExectionEndDelegate", new[] { typeof(BattleUnitData) });
             if (end != null) h.Patch(end, postfix: new HarmonyMethod(typeof(SnesAiPortHooks), nameof(ActEnd_Postfix)));
             else Log("no act end to hook: a turn's further acts come one gauge apart");
+            if (!EnemyTurnLimit.Lift(h, m => Snes && m.GetMonster() is { } mon && SnesAiPort.Dialect?.Runs(mon.Id) == true))
+                Log("no turn limit to lift: the PR throws a monster's further acts away");
         }
 
         public static void SyncAI_Prefix() => Passes++;

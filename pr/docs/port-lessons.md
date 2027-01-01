@@ -31,6 +31,8 @@ entry. Name no mod here.
 | Gear for imps works wrongly | It went by item number, and mods move items | Built in: it goes by the item's own mark | `mechanics` |
 | A skill that removes a target fails in some fights | The remaster refuses it in more fights than the SNES | Built in | the duet, in a fight ended that way |
 | A boss stands still for a long time under poison, sap or regen | The remaster starts no turn while a tick's effect and its three-second line are on screen, and with several of them that never ends | Built in: a tick holds no turn (`TicksHoldNoTurn`) | the duet, in long boss fights |
+| A boss says its last words again and again, and the fight never ends | The fight waits for lines still to be shown, and the count of them went on from fight to fight: one that had ended in the middle of a speech left it uneven until the game was closed | Built in: every fight counts its own, and the wait has an end | the duet, in a run of many fights without a restart |
+| A boss with two acts in a turn does only the first, and its line never shows | The remaster lets the monsters take only so many acts in a row before the party has one (one for a lone boss) and throws the rest away without a word | Built in: monsters on their SNES scripts are free of it (`Ai/EnemyTurnLimit.cs`) | the duet (speech); "0 acts" after a turn the log planned with two |
 | What bosses say is the remaster's | Their lines sit in the monsters' own scripts, which the line map left out | Data, and the porter reads them | the duet (speech) |
 
 ## Scenes
@@ -50,6 +52,7 @@ entry. Name no mod here.
 | A present arrives without a word | The notice and somebody's answer were one dialogue: the answer got its box, the line for the notice was hidden as said | Built in: a gift no other notice of the scene tells takes the line that gives way (`dialog_place.boxes`) | the duet ("the port never says") |
 | The room stays silent after a boss | The port sends the party to another room and back after the fight, and nothing starts the room's song again | Each mod: a script that brings the party back plays the room's song. Its number is in the map table, or in the map's own script where that is 0 | the duet ("another song plays at the end") |
 | A line that only a certain member of the party says is missing | The SNES calls a small script of its own for that character; the reader of the order of lines didn't look there | Built in: the box is put in with "if they are in the party" | `event_gaps.py --lines` |
+| A character who isn't there says something | The mod passes over the line when they aren't in the party: a second way to write the same condition, which the box ignored | Built in: `dialog_boxes.party_only` reads both | the duet ("only the port says") |
 | A line, room or treasure is right in one place and not in its copy | The remaster splits one SNES room into several, by place or by time of the story | Data: every copy is paired (below) | the duet, `test_snes_maps.py` |
 
 - A question the mod adds starts with the cursor on its first choice, as every one of the SNES game's does. Ours of "ready?" started

@@ -283,6 +283,29 @@ class Boxes(unittest.TestCase):
         self.assertEqual(sc["Mnemonics"][2]["operands"]["iValues"][:3], [0, 0, 5])
 
 
+class PartyOnly(unittest.TestCase):
+    """A script: an everyday line, "who is in the party", a jump past the next line when number 11 isn't, that line, the end."""
+    def read(self, ask, test=(0x1AB, False)):
+        from types import SimpleNamespace as Row
+        row = lambda off, name, size=1, flow="next", targets=(), **args: ((off, "field"), Row(  # noqa: E731
+            off=off, name=name, size=size, flow=flow, targets=targets, args=args, next_mode="field"))
+        code = dict([row(0, "dialog", 3, dlg=7), row(3, ask), row(4, "if", 6, "cond", [("cond", 13)], bits=[test], event=13),
+                     row(10, "dialog", 3, dlg=8), row(13, "return", flow="end")])
+        was, DB._code = DB._code, lambda data: code
+        try:
+            return DB.party_only(b"")
+        finally:
+            DB._code = was
+
+    def test_a_line_passed_over_without_the_character(self):
+        self.assertEqual(self.read("case_party"), {8: 11})
+
+    def test_another_question_is_no_party_member(self):
+        self.assertEqual(self.read("case_leader"), {})
+        self.assertEqual(self.read("case_party", (0x0B4, False)), {})
+        self.assertEqual(self.read("case_party", (0x1AB, True)), {})
+
+
 class Heard(unittest.TestCase):
     def test_the_dialogue_commands_of_the_event_code(self):
         rom = bytearray(0x0CE610)

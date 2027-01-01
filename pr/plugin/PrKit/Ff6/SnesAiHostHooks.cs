@@ -129,6 +129,7 @@ namespace PrKit.Ff6
             if (clearEnemies != null) h.Patch(clearEnemies, postfix: new HarmonyMethod(typeof(SnesAiHost), nameof(ClearEnemy_Postfix)));
             // what hits a monster (a mod's counter rules: was it a counterattack, did it take MP): the act as it starts
             BattleActCreation.Observe(h, ObserveAct);
+            Ai.EnemyTurnLimit.Lift(h, _ => Active);   // a turn's second act isn't one too many
             var actEnd = AccessTools.Method(typeof(BattleProgressATB), "ActExectionEndDelegate",
                 new[] { typeof(BattleUnitData), typeof(bool) });
             if (actEnd != null) h.Patch(actEnd, postfix: new HarmonyMethod(typeof(SnesAiHost), nameof(FinishScriptedAction)));
@@ -358,6 +359,8 @@ namespace PrKit.Ff6
             var bm = BattlePlugManager.Instance();
             int party = bm?.InstantiateManager?.battleEnemyInstanceData?.monsterParty?.Id ?? battleParty;
             var d = D;
+            // (a fight that ended in the middle of somebody's words left some unsaid: they aren't this fight's to wait for)
+            LinesShown = LinesQueued;
             var f = new Fight();
             fightSerial = battleSerial;
             Current = f;
@@ -602,8 +605,9 @@ namespace PrKit.Ff6
             }
             if (entries.RemoveAll(x => x.Op == SnesAiOp.Misc) > 0)
             {
+                // (asked again while its words still show: the wait goes on from the first time, or it would never be over)
+                if (!f.EndBattleRequested) f.EndBattleAt = f.Clock;
                 f.EndBattleRequested = true;
-                f.EndBattleAt = f.Clock;
                 entries.Clear();
                 if (attacksBeforeEnd == 1 && units[4 + slot] != null)
                 {

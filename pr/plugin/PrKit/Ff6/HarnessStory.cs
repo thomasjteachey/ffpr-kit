@@ -37,6 +37,8 @@ namespace PrKit.Ff6
             if (registered) return;
             registered = true;
             harmony = h;
+            Events.SnesEventStory.LeaveScript = e => e.TryCast<Last.Entity.Field.EventSwitchTriggerEntity>()?.LeaveScriptId ?? 0;
+            Events.SnesEventStory.LeftFloor = e => e.TryCast<Last.Entity.Field.EventSwitchTriggerEntity>()?.LeaveTriggerFinished();
             Events.SnesEventStory.VeldtStep = () => VeldtWalk(Array.Empty<string>());
             Events.SnesEventStory.PartyMenu = (make, parties) =>
             {

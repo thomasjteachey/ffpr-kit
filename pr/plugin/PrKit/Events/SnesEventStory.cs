@@ -414,11 +414,14 @@ namespace PrKit.Events
         static bool offFirst;
         // The floor switch on the target's cell whose script for stepping off answered the step onto it, and not its own: a scene
         // had carried the party across it (a fall). Somebody who walks there has that behind them.
-        static EventSwitchTriggerEntity Unpressed(FieldController fc)
+        // (the game's own: a floor switch with a script for stepping off, and the end of that step)
+        public static Func<FieldEntity, int> LeaveScript;
+        public static Action<FieldEntity> LeftFloor;
+        static FieldEntity Unpressed(FieldController fc)
         {
             bool ran(int id) => id > 0 && Master.Get<Last.Data.Master.Script>(id)?.ScriptName is { Length: > 0 } name && scripts.Contains(name);
             foreach (var e in OnCell(fc))
-                if (e.TryCast<EventSwitchTriggerEntity>() is { } floor && ran(floor.LeaveScriptId) && !(e.Property.TryCast<PropertyEvent>() is { } its && ran(its.ScriptId))) return floor;
+                if (LeaveScript != null && ran(LeaveScript(e)) && !(e.Property.TryCast<PropertyEvent>() is { } its && ran(its.ScriptId))) return e;
             return null;
         }
 
@@ -687,7 +690,7 @@ namespace PrKit.Events
                         var p = SnesEventRunner.PlayerCell();
                         bool there = p != null && p == cell;
                         // (that answer has been given: it isn't asked for again as the party is put beside the switch)
-                        if (offFirst && frames < 30) { if (!there) Unpressed(Field)?.LeaveTriggerFinished(); return; }
+                        if (offFirst && frames < 30) { if (!there && Unpressed(Field) is { } floor) LeftFloor?.Invoke(floor); return; }
                         if (Took(busy)) return;
                         if (!there && waited < 3f) { if (frames % 45 == 1) Harness.HoldKey(at.Key, Press()); return; }
                         if (there && quiet++ < 45) return;
