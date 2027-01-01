@@ -306,6 +306,50 @@ class PartyOnly(unittest.TestCase):
         self.assertEqual(self.read("case_party", (0x1AB, True)), {})
 
 
+class EitherOr(unittest.TestCase):
+    """The original says 7 and then 8; the mod asks first, and says one of them."""
+    def read(self, mod_too=False):
+        from types import SimpleNamespace as Row
+        row = lambda off, name, size=1, flow="next", targets=(), **args: ((off, "field"), Row(  # noqa: E731
+            off=off, name=name, size=size, flow=flow, targets=targets, args=args, next_mode="field"))
+        van = dict([row(0, "dialog", 3, dlg=7), row(3, "if", 6, "cond", [("cond", 12)], bits=[(5, True)], event=12),
+                    row(9, "dialog", 3, dlg=8), row(12, "return", flow="end")])
+        mod = dict([row(0, "if", 6, "cond", [("cond", 10)], bits=[(5, True)], event=10), row(6, "dialog", 3, dlg=8),
+                    row(9, "return", flow="end"), row(10, "dialog", 3, dlg=7), row(13, "return", flow="end")])
+        was, DB._code = DB._code, lambda data: {b"van": van, b"mod": van if mod_too else mod}[data]
+        try:
+            return DB.either_or(b"van", b"mod")
+        finally:
+            DB._code = was
+
+    def test_the_mod_says_one_or_the_other(self):
+        self.assertEqual(self.read(), {(7, 8)})
+        self.assertEqual(self.read(mod_too=True), set())
+
+    def test_the_question_comes_before_the_first_line(self):
+        for flag, want in ((0, ["B"]), (1, ["A"])):
+            sc = {"Mnemonics": [S.label("Main"), S.op("Msg", s=["A"]), S.op("Branch", i=[105, 1, 4], s=["ScenarioFlag2", "=", "imm"]),
+                                S.op("Msg", s=["B"]), S.label("End"), S.op("Exit")], "Segments": []}
+            self.assertEqual(DB.part(sc, {("A", "B")}), ["A"])
+            ms, n, out = sc["Mnemonics"], 0, []
+            for _ in range(30):
+                m = ms[n]
+                if m["mnemonic"] == "Exit":
+                    break
+                if m["mnemonic"] == "Msg":
+                    out.append(m["operands"]["sValues"][0])
+                if m["mnemonic"] == "Jump":
+                    n = m["operands"]["iValues"][0]
+                elif m["mnemonic"] == "Branch" and flag:
+                    n = m["operands"]["iValues"][2]
+                n += 1
+            self.assertEqual(out, want)
+
+    def test_a_line_with_no_question_after_it_stays(self):
+        sc = {"Mnemonics": [S.op("Msg", s=["A"]), S.op("Msg", s=["B"]), S.op("Exit")], "Segments": []}
+        self.assertEqual(DB.part(sc, {("A", "B")}), [])
+
+
 class Heard(unittest.TestCase):
     def test_the_dialogue_commands_of_the_event_code(self):
         rom = bytearray(0x0CE610)

@@ -761,6 +761,16 @@ class Placement:
             return False
         hide = {k for g in whole for k in groups[g] if free(k) and k.split("_")[-2] == "a" and (self.dmap[k][3] >= 0.6 or left_over(k))}
         hide |= {k for k in between if free(k) and k.split("_")[-2] == "a"}
+        # a centered heading of a dialogue the scene's other lines say ("Learning Spells" over the second half of a lesson),
+        # which the original's words have and the mod's no longer do
+        for k, (d, a, b, *_) in self.dmap.items():
+            if (d, M.scene(k)) not in whole or self.mode.get(k) is not None or not self.pre.get(k, "").startswith("<CT>") or \
+                    k in lines or k in keep or k in self.option or k.split("_")[-2] != "a" or re.search(r"\(ITEM_N\)|\(NUM\)|\u266a", self.pre[k]):
+                continue
+            old = [flat(convert(t) or "") for t in turns(self._vanilla().get(d, ""))[a:b + 1]]
+            now = flat(" ".join(convert(t) or "" for t in turns(caps.get(d, ""))))
+            if any(old) and not any(t and t in now for t in old):
+                hide.add(k)
         for k, before in sorted((asks or {}).items()):
             if k not in hide or before not in lines or self.said.get(before, (None,))[0] != self.dmap[k][0] or any(b[0] == before for b in add):
                 continue
@@ -794,6 +804,14 @@ class Placement:
                 self.news.add(k)
                 hide.discard(k)
         return [b for b in add if heard is None or b[2] in heard], hide
+
+    def parted(self, pairs):
+        """{(PR line, the PR line of its scene after it)} of the dialogues a mod says one or the other of (dialog_boxes.either_or)."""
+        by = collections.defaultdict(list)
+        for k, x in self.dmap.items():
+            if k in self.pre and k not in self.option:
+                by[x[0]].append(k)
+        return sorted((a, b) for x, y in pairs for a in by[x] for b in by[y] if M.scene(a) == M.scene(b))
 
     def _vanilla(self):
         """The original's captions."""

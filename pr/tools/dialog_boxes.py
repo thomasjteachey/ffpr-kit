@@ -156,6 +156,29 @@ def party_only(data):
     return out
 
 
+def either_or(van, mod):
+    """{(one dialogue, another)} a script of the unmodified game shows right after one another, and the mod's only one of: its
+    script asks something first, and each answer begins with one of them ("Black market? I have no idea..." is what the man
+    says after he has sold his goods, no longer before he offers them)."""
+    was, now, code = _orders(van), _orders(mod), _code(mod)
+
+    def first(at, mode="field"):
+        for _ in range(12):
+            i = code.get((at, mode)) or code.get((at, "field"))
+            if i is None or i.flow in ("end", "choice") or i.targets or i.name in ("call", "switch"):
+                return None
+            if "dlg" in i.args:
+                return i.args["dlg"] & 0x1FFF
+            at, mode = at + i.size, i.next_mode
+        return None
+    out = set()
+    for (off, _), i in code.items():
+        if i.name == "if":
+            a, b = first(off + i.size, i.next_mode), first(i.args["event"])
+            out |= {(x, y) for x, y in ((a, b), (b, a)) if None not in (x, y) and x != y and x in was.get(y, ()) and x not in now.get(y, ())}
+    return out
+
+
 def inserted(van, mod):
     """{dialogue: the one before it} of the messages a mod put into a scene: its script shows one right after another, and no
     script of the unmodified game shows that one after any the mod's still does."""
@@ -285,6 +308,33 @@ def insert(sc, places, told=None, only=None):
     return done, left
 
 
+def part(sc, pairs):
+    """The lines of one script the mod says one or the other of: pairs {(a line, the one after it)} (Placement.parted). Where one
+    question alone stands between the two, it is asked before the first as well, which is said only where the second won't
+    be. Returns the first lines changed."""
+    ms, done = sc["Mnemonics"], []
+    for n in range(len(ms)):
+        k, asks, after = _said(ms[n]), [], None
+        for m in ms[n + 1:n + 6] if k and any(k == a for a, _ in pairs) else ():
+            if m["mnemonic"] == "Msg":
+                after = _said(m)
+                break
+            if m["mnemonic"] == "Branch" and m["operands"]["sValues"][0] != "MessageSelection":
+                asks.append(m)
+            elif m["mnemonic"] != "Nop" or m.get("label"):       # (something happens between them, or a way from elsewhere)
+                asks = []
+                break
+        if (k, after) not in pairs or len(asks) != 1:
+            continue
+        ask, line = copy.deepcopy(asks[0]), copy.deepcopy(ms[n])
+        ask["label"] = line["label"] = ""
+        ask["operands"]["iValues"][2] = "@said"
+        at = S.append(sc, f"parted_{n}", [ask, S.op("Jump", i=[n]), S.label("said"), line, S.op("Jump", i=[n])])
+        ms[n] = S.op("Jump", i=[at], label=ms[n]["label"], kind=ms[n].get("type", 1))
+        done.append(k)
+    return done
+
+
 def named_answers(sc, lines, said):
     """The questions of one script the remaster asks with its own Yes / No window, though the mod's answers are others
     ("Geshtal" / "Gestahl", "Stay" / "Jump"): the menu lists the mod's then, in the SNES's order. lines: {PR key: [page]}, the
@@ -344,16 +394,16 @@ def name_answers(out_dir, lines, log=print):
     return done
 
 
-def port(out_dir, add, hide, log=print, told=None, only=None):
+def port(out_dir, add, hide, log=print, told=None, only=None, parted=()):
     """Puts the boxes into the port's scripts (its own copy where an earlier step wrote one); returns the lines the
     plugin may hide. told: {key: text} of the lines and the boxes (_unasked). only: {dialogue: character} of the
-    messages said with them in the party alone (party_only). Call it after everything else that changes scripts."""
+    messages said with them in the party alone (party_only). parted: the lines said one or the other of (part). Call it after everything else that changes scripts."""
     places, only = {}, {key(d, j): only[d] for _, _, d, j in add if d in (only or {})}
     for k, side, d, j in add:
         boxes = places.setdefault(k, {}).setdefault(side, [])
         if key(d, j) not in boxes:
             boxes.append(key(d, j))
-    want, hide = set(places) | set(hide), set(hide)
+    want, hide, split = set(places) | set(hide) | {a for a, _ in parted}, set(hide), []
     akeys, registered = C.asset_keys(), {}
     done, left, files, seen = set(), set(), 0, set()
     for rel in S._script_files():
@@ -373,10 +423,12 @@ def port(out_dir, add, hide, log=print, told=None, only=None):
                     hide.discard(k)
             if k in want:
                 seen.add(k)
+        cut = part(sc, {tuple(p) for p in parted})
+        split += cut
         put, kept = insert(sc, places, told, only)
         done |= set(put)
         left |= set(kept)
-        if not put:
+        if not put and not cut:
             continue
         S.save_path(sc, out_dir, f)
         group, value = rel.replace("\\", "/").split("/", 1)
@@ -388,5 +440,6 @@ def port(out_dir, add, hide, log=print, told=None, only=None):
     unsaid = sorted(k for k in set(places) - seen if k.split("_")[-2] != "c")
     log(f"dialogue boxes: {len(done)} added in {files} scripts, {len(hide & seen)} of the remaster's hidden" +
         (f"; {len(left - done)} not put between a question and its choices" if left - done else "") +
-        (f"; no script says {', '.join(unsaid)}" if unsaid else ""))
+        (f"; no script says {', '.join(unsaid)}" if unsaid else "") +
+        (f"; said only where the next line isn't: {', '.join(sorted(set(split)))}" if split else ""))
     return sorted(hide & seen)

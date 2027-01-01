@@ -122,9 +122,9 @@ def happened(ids, stop, snes, pr, loose=False):
         add("the battles differ", fought, seen)
     elif fought != seen:
         add(WALKED, fought[:came], seen[:len(seen) - len(fought) + came], grave=False)
-    for f in fights:
-        if f["over"] and f["end"] != "Win":
-            add(f"battle {f['party']} ended {f['end']}", grave=not f["end"].startswith("Forced"))   # (forced: its own scene ended it)
+    for n, f in enumerate(fights, 1):
+        if f["over"] and f["end"] != "Win":                             # (forced: its own scene ended it; held: one that began as the stop was over)
+            add(f"battle {f['party']} ended {f['end']}", grave=not (f["end"].startswith("Forced") or f["end"] == "Held" and n == len(fights)))
     # (a choice's options may show as a line of the port's: they are its list)
     pr = {**pr, "messages": [k for k in pr.get("messages") or [] if "_c_" not in k]}
     said = [ids.said(x[1] if x[0] == "text" else tuple(x[1:])) for x in snes["log"] if x[0] in ("text", "speech")]

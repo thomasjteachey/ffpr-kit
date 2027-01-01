@@ -90,6 +90,7 @@ namespace PrKit.Events
         }
         const int Chocobo = 3;
         static int Riding => SnesEventRunner.Host.Quantity(null, "riding") ?? 0;
+        internal static bool Running => Playing;
         static bool Playing => phase != Phase.Idle && phase != Phase.Done;
 
         // what the game's own part has to say about the stop under way

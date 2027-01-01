@@ -46,6 +46,7 @@ class Result:
     lint: list = field(default_factory=list)     # tools/dialog_lint.py findings on the placed lines
     boxes: list = field(default_factory=list)    # turns the PR has no box for, and the PR's lines the mod's scenes don't have
     only: dict = field(default_factory=dict)     # {dialogue: character} of the boxes one of the party has to be there for
+    parted: list = field(default_factory=list)   # [(line, the next one)] the mod says one or the other of (dialog_boxes.either_or)
     hide: set = field(default_factory=set)       # (dialog_place.Placement.boxes; dialog_boxes.port puts them into the scripts)
 
 
@@ -163,6 +164,7 @@ def build(mod, van, prefix, placement=None, reviewed=None):
     res.boxes, res.hide = place.boxes({**{d: mod_caps[d] for d in follows if d in mod_caps}, **caps}, lines,
                                       heard=dialog_boxes.heard(mod) | set(other), follows=follows, asks=dialog_boxes.questions())
     res.only = dialog_boxes.party_only(mod)
+    res.parted = place.parted(dialog_boxes.either_or(van, mod))
     for k, (who, page) in dialog_boxes.texts(mod_caps, res.boxes, place.named).items():
         res.story[k], res.speakers[k] = compose("", [unquote(page)]), who
     res.speakers.update(place.plates(caps, lines))

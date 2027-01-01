@@ -33,6 +33,7 @@ entry. Name no mod here.
 | A boss stands still for a long time under poison, sap or regen | The remaster starts no turn while a tick's effect and its three-second line are on screen, and with several of them that never ends | Built in: a tick holds no turn (`TicksHoldNoTurn`) | the duet, in long boss fights |
 | A boss says its last words again and again, and the fight never ends | The fight waits for lines still to be shown, and the count of them went on from fight to fight: one that had ended in the middle of a speech left it uneven until the game was closed | Built in: every fight counts its own, and the wait has an end | the duet, in a run of many fights without a restart |
 | A boss with two acts in a turn does only the first, and its line never shows | The remaster lets the monsters take only so many acts in a row before the party has one (one for a lone boss) and throws the rest away without a word | Built in: monsters on their SNES scripts are free of it (`Ai/EnemyTurnLimit.cs`) | the duet (speech); "0 acts" after a turn the log planned with two |
+| The game logs errors, and a monster stands half drawn, when a boss calls its partner back | The partner comes back in the very place of the one that fell, while the blow that felled it still plays: the rest of the blow looks for the one that is gone | Built in: the newcomer waits until that blow is over (`SnesAiHostEntries.cs`, `UnderBlow`) | the duet ("the port logs an error"), with an attacker strong enough to fell one of the two |
 | What bosses say is the remaster's | Their lines sit in the monsters' own scripts, which the line map left out | Data, and the porter reads them | the duet (speech) |
 
 ## Scenes
@@ -53,6 +54,8 @@ entry. Name no mod here.
 | The room stays silent after a boss | The port sends the party to another room and back after the fight, and nothing starts the room's song again | Each mod: a script that brings the party back plays the room's song. Its number is in the map table, or in the map's own script where that is 0 | the duet ("another song plays at the end") |
 | A line that only a certain member of the party says is missing | The SNES calls a small script of its own for that character; the reader of the order of lines didn't look there | Built in: the box is put in with "if they are in the party" | `event_gaps.py --lines` |
 | A character who isn't there says something | The mod passes over the line when they aren't in the party: a second way to write the same condition, which the box ignored | Built in: `dialog_boxes.party_only` reads both | the duet ("only the port says") |
+| A heading of the remaster's in the middle of the mod's words ("Learning Spells") | Short centred lines are kept as the remaster's (place names, signs), also where they head a part of a speech the mod rewrote without it | Built in: a heading the original's dialogue has and the mod's no longer does is hidden (`dialog_place.boxes`) | the duet ("only the port says") |
+| Somebody says two lines that contradict each other ("I have no idea what you mean", then the offer) | The mod says one or the other, by a question its script asks first; the original said both in a row, and so does the remaster's scene | Built in: the question is asked before the first line too (`dialog_boxes.either_or`, `part`) | the duet ("only the port says") |
 | A line, room or treasure is right in one place and not in its copy | The remaster splits one SNES room into several, by place or by time of the story | Data: every copy is paired (below) | the duet, `test_snes_maps.py` |
 
 - A question the mod adds starts with the cursor on its first choice, as every one of the SNES game's does. Ours of "ready?" started
@@ -288,6 +291,11 @@ Look here before "fixing" one of these.
 - **"The step does something on the SNES"** where it only sets a bit the remaster has no flag for.
 - **"No vehicle on this map"** beside an airship one can see: a ship a scene has parked is a picture until its next scene begins,
   with an event beneath it that answers the action key. `ride` goes to that event.
+
+- **"A battle ended Held"**: a monster that walks about caught the party after the stop was done, and the next stop began in the
+  middle of that fight. Only a note now.
+- **The way out isn't taken**, now and then: the remaster asks "Leave?" there, and the direction still held from the last step moved
+  the cursor to "No". The player answers that question itself now.
 
 ## Still found only by playing
 

@@ -366,11 +366,15 @@ namespace PrKit.Ff6
         }
 
         const int Thinking = 10;
+        const string LeaveQuestion = "S0012_999_a_01";
         static int askedAt = -2, askedSince;
 
         public static bool Select_Prefix(Last.Interpreter.MainCore mc, ref int __result)
         {
-            if (answers.Count == 0) return true;   // the game's own menu
+            // (the SNES asks nothing here: the remaster's own question before a way out, which its player would just answer. The
+            // direction still held from the last step moves that cursor now and then)
+            bool wayOut = answers.Count == 0 && Harness.LastMessage == LeaveQuestion && Events.SnesEventStory.Running;
+            if (answers.Count == 0 && !wayOut) return true;   // the game's own menu
             // (nobody answers in the frame they are asked, and a scene may count on that: one takes a timer off, asks, and sets it
             // again, and the old one goes a frame later. 1: the same instruction again next frame)
             int frame = UnityEngine.Time.frameCount;
@@ -378,6 +382,13 @@ namespace PrKit.Ff6
             askedAt = frame;
             if (frame - askedSince < Thinking) { __result = 1; return false; }
             askedAt = -2;
+            if (wayOut)
+            {
+                Last.Interpreter.DataStorage.Instance?.SetMessageSelection(0);
+                Kit.Info($"[harness] the way out taken (script {MapScripts.Current})");
+                __result = 0;
+                return false;
+            }
             var (pick, keys) = answers.Dequeue();
             var choices = new List<string>();
             try { if (mc?.op?.sValues is { } keyed) for (int i = 0; i < keyed.Length; i++) if (!string.IsNullOrEmpty(keyed[i])) choices.Add(keyed[i]); }
