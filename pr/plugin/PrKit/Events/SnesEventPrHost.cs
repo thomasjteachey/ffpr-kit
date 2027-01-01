@@ -713,6 +713,7 @@ namespace PrKit.Events
         {
             Room = vm.Package.ByPrMap(warp.PrMap, warp.SnesMap)?.Pr;
             Together();
+            vm.State.OnMap.Clear();         // (who the event hid or showed in the room before: this one's objects have the same numbers)
             SnesEventRouter.Arrived(warp.PrMap, warp.SnesMap);
             SnesEventRouter.Settle();
             Landing = SnesEventRunner.PlayerCell() is { } cell ? (warp.SnesMap, ins.Arg("x"), ins.Arg("y"), cell) : null;
