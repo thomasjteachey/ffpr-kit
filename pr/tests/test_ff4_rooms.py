@@ -92,6 +92,43 @@ class BlackTest(unittest.TestCase):
             self.assertEqual(FR.RoomModel.dark(model(**black)), want)
 
 
+class RedrawnTest(unittest.TestCase):
+    """What counts as another drawing: how a tile looks, not what one does on it."""
+
+    def side(self, tiles, props):
+        source = types.SimpleNamespace(tile=lambda _k, _layer, n: tiles.get(n, tiles[0]))
+        maps = types.SimpleNamespace(tile_props=lambda _ts: [props.get(n, (0, 0)) for n in range(128)])
+        return types.SimpleNamespace(source=source, plain=source, maps=maps)
+
+    def setUp(self):
+        clear = np.zeros((16, 16, 4), np.uint8)
+        full = lambda v: np.full((16, 16, 4), (v, v, v, 255), np.uint8)  # noqa: E731
+        dim = full(0)
+        dim[:4, :, :3] = 40                     # (a black tile with a dim pattern: near black, and yet another drawing)
+        self.van = {0: (full(0), clear), 1: (full(100), clear), 2: (full(150), clear), 3: (full(120), clear)}
+        self.mod = {**self.van, 0: (dim, clear), 3: (full(200), clear)}
+
+    def test_a_tile_with_only_other_properties_keeps_its_name(self):
+        van, mod = self.side(self.van, {1: (1, 0)}), self.side(self.mod, {1: (1, 2), 0: (0, 2)})
+        mod.van, mod.learned = van, types.SimpleNamespace(palette=lambda _ts, _pal: 0)
+        names = FR.Rooms.names.__wrapped__(mod, 0)
+        self.assertEqual((names[1], names[2]), (1, 2))
+        self.assertEqual((names[0], names[3]), (0 + FR.NEW, 3 + FR.NEW))
+
+    def test_cells_that_look_different(self):
+        def rooms(tiles, cells):
+            bg = [[2] * FR.SIZE for _ in range(FR.SIZE)]
+            for (x, y), n in cells.items():
+                bg[y][x] = n
+            look = FR.Look(lambda n: tiles[n])
+            return types.SimpleNamespace(look=lambda _m: look, cells=lambda _m: (bg, None, None))
+        over = (self.mod[2][1], self.mod[2][0])     # (the same picture, but over the walkers)
+        mod = {**self.van, FR.NEW: self.mod[0], 4: self.mod[2], 5: over}      # (as `names` calls them)
+        port = types.SimpleNamespace(learned=types.SimpleNamespace(van=rooms(self.van, {(9, 9): 0})),
+                                     rooms=rooms(mod, {(9, 9): FR.NEW, (3, 3): 1, (5, 5): 4, (7, 7): 5}))
+        self.assertEqual(MP.MapPort._redrawn(port, 0), {(9, 9), (3, 3), (7, 7)})
+
+
 class LevelsTest(unittest.TestCase):
     def same_walk(self, lv):
         room, number = room_of(lv), {"Bottom": 0, "Ground": 1}

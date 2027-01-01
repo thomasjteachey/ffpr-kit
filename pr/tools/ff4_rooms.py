@@ -273,6 +273,7 @@ class Rooms:
     @functools.lru_cache(maxsize=None)
     def names(self, ts):
         """{the mod's tile: what it is called here}."""
+        import numpy as np
         if not self.learned:
             return {n: n for n in range(128)}
         k = ts, self.learned.palette(ts, None)
@@ -285,10 +286,11 @@ class Rooms:
         out = {}
         for n in range(128):
             same = redrawn(own.pixels(n, None), van.pixels(n, None))
+            exact = np.array_equal(own.pixels(n, None), van.pixels(n, None))
             if mine[n] == vans[n] and (mine[n][0] & SAVE or same):
                 out[n] = n
             else:       # (a tile with only other properties, such as where monsters come, is still vanilla's drawing)
-                out[n] = have.get(kind(own, mine, n), saves[0] if saves and mine[n][0] & SAVE else n if same else n + NEW)
+                out[n] = have.get(kind(own, mine, n), saves[0] if saves and mine[n][0] & SAVE else n if exact else n + NEW)
         return out
 
     def scenery(self, m):

@@ -610,7 +610,7 @@ class MapPort:
                 if (was[1:], now[1:]) not in known:
                     parts = [look.tile(n) for look, *tiles in (was, now) for n in tiles if n is not None]
                     half = len(parts) // 2
-                    known[was[1:], now[1:]] = was[1:] == now[1:] or FR.redrawn(now[0].pixels(*now[1:]), was[0].pixels(*was[1:])) and \
+                    known[was[1:], now[1:]] = was[1:] == now[1:] or np.array_equal(now[0].pixels(*now[1:]), was[0].pixels(*was[1:])) and \
                         (was[2] is None) == (now[2] is None) and \
                         all(np.array_equal(p[..., 3] > 0, q[..., 3] > 0) for a, b in zip(parts[:half], parts[half:]) for p, q in zip(a, b))
                 if not known[was[1:], now[1:]]:
