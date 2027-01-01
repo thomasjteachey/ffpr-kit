@@ -544,6 +544,7 @@ launch ~30 s to the title, then a fixed 25 s, New Game, the warp: ~90 s before a
   has the party run, `fights step` walks it one cell. The fight runner uses them (docs/port-audit.md).
 - `film N EVERY sheet.png W each REGEX` takes one picture EVERY frames after each battle log line that matches (a
   battle's forms: `fight \d+ form`); `film end` writes the sheet with what it has.
+  `when` and `each` hear a ported event's log lines too (`when warp: SNES map 122`: a room from the moment it is asked for).
 - `fadeinfo`: the screen fade a script waits for. `FadeOut` and `Flash` end once the renderer's alpha is the picture's,
   `FadeIn` once it is 0; two fades at once (the field's own on the way back from a battle, `FieldMaps.Resuming`) leave
   the first one waiting for good.

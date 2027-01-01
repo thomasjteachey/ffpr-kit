@@ -79,6 +79,7 @@ static class Program
         Test("event scenes and vehicles by the story", SceneChecks.ByTheStory);
         Test("event rooms: set up behind the curtain, seen from the first thing to see", SceneChecks.Curtain);
         Test("event rooms: a warp out of the dark lights the room, or leaves that to the curtain", SceneChecks.WarpFromBlack);
+        Test("event rooms: a game whose commands each say what they do to the light", SceneChecks.LightByCommand);
         Test("where Teleport returns to on a world map, and its place in the save", WorldReturnSpot);
         Test("event VM: the bits the game clears itself at a step and a map load", EventVmOwnClears);
         Test("event VM: a leap makes the object's next step two cells long", EventVmLeap);

@@ -147,9 +147,9 @@ namespace PrKit.Events
         public void EndEventState()
         {
             ReturnView();
+            LiftNow();
             if (!eventState) return;
             eventState = false;
-            LiftNow();
             try { FieldMaps.EndEventState(); }
             catch (Exception e) { Hooks.WarnOnce("snesev-eventstate", e); }
         }
@@ -188,11 +188,11 @@ namespace PrKit.Events
         {
             var was = viewed;
             viewed = null;
-            if (!(vm.Dialect.ActorFrames > 0) || Scripts == scriptsBefore || away != null || FieldMaps.Active is not { } room || FieldMaps.Controller is not { } fc) return;
+            if (!vm.Dialect.RoomsOpenBlack || Scripts == scriptsBefore || away != null || FieldMaps.Active is not { } room || FieldMaps.Controller is not { } fc) return;
             var fade = Il2CppSystem.Fade.FadeManager.Instance;
             if (fade == null) return;
             if (curtain.Down && fade.IsStateFadeIn()) Fault(vm, $"PR map {room.MapId} is seen before the event has set it up");
-            if (curtain.Down || !fade.IsStateFadeIn() || fc.cameraFollowing is not { } view || view.TargetEntity == null
+            if (!(vm.Dialect.ActorFrames > 0) || curtain.Down || !fade.IsStateFadeIn() || fc.cameraFollowing is not { } view || view.TargetEntity == null
                 || fc.scrollDummy != null && view.TargetEntity.Pointer == fc.scrollDummy.Pointer) return;
             var at = view.targetPosition;
             viewed = (at.x, at.y, room.Revision);
@@ -302,10 +302,11 @@ namespace PrKit.Events
         {
             if (ins.Prim == "fade")
             {
+                if (!ins.Name.Contains("in")) return true;      // (black already)
                 curtain.Lift();
-                return !ins.Name.Contains("in");        // (black already)
+                return false;
             }
-            bool seen = curtain.Shows(ins);
+            bool seen = curtain.Shows(ins, vm.Dialect.SetUp);
             if (seen && vm.Dark && SnesEventCurtain.Asks(ins)) Log?.Invoke($"{ins.Prim} at {ins.Addr:X6} on a black screen: the room is shown");
             else if (vm.Dark) return false;
             if (seen) Open();
@@ -666,7 +667,11 @@ namespace PrKit.Events
                 return true;
             }
             if (ops.AfterWarp >= 0) afterWarp[ops.AfterWarp] = ops;
-            else if (ops.Main.Count > 0 || ops.Blocks.Count > 0) Raw(vm, ops, $"SNES {ins.Name} {ins.Addr:X6}");
+            else if (ops.Main.Count > 0 || ops.Blocks.Count > 0)
+            {
+                if (curtain.Down && ops.Main.Exists(o => o.Mnemonic is "FadeIn" or "ChangeMap")) curtain.Lift();     // (lights the room itself, or leaves it)
+                Raw(vm, ops, $"SNES {ins.Name} {ins.Addr:X6}");
+            }
             Write(vm, ops.Bits);
             if (ops.Ends)
             {
@@ -810,16 +815,17 @@ namespace PrKit.Events
                 return row.Scenes.Count > 0 ? Play(vm, ins, row) : null;
             }
             return ToMap(vm, w, $"SNES {ins.Name} {ins.Addr:X6}", ins.Arg("parent") == 0, () => { Arrive(vm, ins, w); Onstage(vm); },
-                OwnRow(vm, ins)?.View ?? 0);
+                OwnRow(vm, ins)?.View ?? 0, ins.Op?.Light != "in");
         }
 
         // the PR map change to a package's arrival, once what gathered has played; then arrived() in the new room.
-        // keep: Teleport's world spot stays the one noted before; view: the ViewType the map opens in
-        SnesEventWait ToMap(SnesEventVm vm, (int PrMap, int Point, int SnesMap) w, string why, bool keep, Action arrived, int view = 0)
+        // keep: Teleport's world spot stays the one noted before; view: the ViewType the map opens in; curtained: not for a
+        // command that lights the room by itself before the event goes on
+        SnesEventWait ToMap(SnesEventVm vm, (int PrMap, int Point, int SnesMap) w, string why, bool keep, Action arrived, int view = 0, bool curtained = true)
         {
             int stage = 0, frame = 0, from = -1;
             float asked = 0;
-            bool off = false, dark = false, blind = vm.Dialect.RoomsOpenBlack;
+            bool off = false, dark = false, blind = vm.Dialect.RoomsOpenBlack && curtained;
             return new SnesEventWait(() =>
             {
                 frame++;
@@ -852,6 +858,7 @@ namespace PrKit.Events
                         if (keep) WorldReturn.Keep();
                         ep.EventGotoMap(ld, blind, false);          // (skipFade: the room stays black, as for the game's own scenes)
                         if (blind) curtain.Lower();
+                        else curtain.Lift();                        // (the one before it may have been left unseen)
                         Log?.Invoke($"warp: SNES map {w.SnesMap} -> PR map {w.PrMap} point {w.Point}" +
                             (black >= BlackTime ? $": the screen wasn't black after {black:0.0} s: {Harness.FadeInfo()}" : ""));
                         stage = 1; frame = 0; asked = Time.realtimeSinceStartup;
