@@ -171,7 +171,7 @@ OPS = {
     0xBA: ("status_remove", "status", [_a("char", mask=7), _a("status")], 3),
     0xBB: ("status_set", "status", [_a("char", mask=7), _a("status")], 3),
     0xBC: ("status_toggle", "status", [_a("char", mask=7), _a("status")], 3),
-    0xBD: ("battle", "battle", [_a("pack", mask=0x7F), _a("bg")], 3),
+    0xBD: ("battle", "battle", [_a("pack", mask=0x7F), _a("bg"), _a("dark", at=1, mask=0x80)], 3),
     0xBE: ("shake", "shake", [_a("mode")], 2),
     0xBF: ("special", "unsupported", [_a("sub")], 2),
     0xC0: ("circle_mask", "unsupported", [_a("size")], 2),
@@ -215,7 +215,7 @@ OPS = {
                            _a("y", at=4), _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
     0xE1: ("map_cut", "warp", [_a("map", "w", mask=0x3FF), _a("parent", at=2, mask=0x40, shift=6), _a("x", at=3, mask=0x3F), _a("dir", at=3, mask=0xC0, shift=6),
                                _a("y", at=4), _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
-    0xE2: ("battle_can_lose", "battle", [_a("pack", mask=0x7F), _a("bg")], 3),
+    0xE2: ("battle_can_lose", "battle", [_a("pack", mask=0x7F), _a("bg"), _a("dark", at=1, mask=0x80)], 3),
     0xE3: ("map_fade_out", "warp", [_a("map", "w", mask=0x3FF), _a("parent", at=2, mask=0x40, shift=6), _a("x", at=3, mask=0x3F),
                                     _a("dir", at=3, mask=0xC0, shift=6), _a("y", at=4),
                                     _a("vehicle", at=5, mask=0xE0, shift=5)], 6),
@@ -275,6 +275,13 @@ ROW_FIELDS = {
     0xBC: {"characters": CHARACTERS, "statuses": STATUSES},
     0xE7: {"stride": FIT_STRIDE, "fit": FIT}, 0xF1: {"stride": 4},
 }
+# What a command does to the screen's light ($43 the fade's step, $45 the brightness): the events say it each time. E0 fades out,
+# loads the map and fades in before the event goes on; E3 leaves the new map black and E1 the screen as it was, until C3. A menu,
+# a shop and a fight come back with the screen lit (a fight whose number has bit 7: black, the event fades in), as does the map's title.
+LIGHT = {"in": (0xC3, 0xE0, 0xBD, 0xE2, 0xEA, 0x7A, 0xDC, 0xA1, 0xEB), "out": (0xC4, 0xE3), "keep": (0xE1,)}
+for _light, _codes in LIGHT.items():
+    for _code in _codes:
+        ROW_FIELDS.setdefault(_code, {})["light"] = _light
 # what a command does on the SNES that the port leaves out, and why ("limit" of its row; the port audit lists a command a
 # player can reach that has no primitive, no PR command and no reason here)
 _VIEW = "a picture effect of the SNES's own (it changes nothing in the story): "
@@ -339,6 +346,9 @@ def dialect(ext=None):
         "frame_rate": FRAME_RATE,
         "keep_song_bit": KEEP_SONG_BIT,
         "cell_after_event": 1,        # the field looks at the cell the party rests on every turn (C0/0147 -> C0/061A)
+        # a room an event warps to stays black until the event lights it (LIGHT); on a lit screen it is seen with the first command
+        # that takes time (changing the map's tiles takes none)
+        "rooms_open_black": {"set_up": ["tiles"]},
         "view_follows_party": 1,      # the party's object is what the view follows, also while it is hidden
         "queue": {"first": -1, "last": -1, "party_first": PARTY, "camera": -1, "npc_first": 0},
         "actions": {"dirs": DIRS},

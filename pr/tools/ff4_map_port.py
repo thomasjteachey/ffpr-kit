@@ -552,17 +552,23 @@ class MapPort:
             mdl = self.learned.model(self.rooms, m, group=room.group)
             new, old = mdl.sees(self.rooms, m), mdl.sees(self.learned.van, m)
             put, lv, was = {}, self.world.levels(m), self.old.levels(m)
+            redrawn = self._redrawn(m)
+
+            def laid(stack, levels, c):     # (a wall that stands in water keeps the bed and the water: nobody walks there)
+                return stack if stack[1] and stack[2] and not levels.p[c[1]][c[0]] & 7 else FR.under_head(stack)
             inside = {(x, y) for x in range(-1, SIZE + 1) for y in range(-1, SIZE + 1) if 0 <= x + dx < w and 0 <= y + dy < h and 0 <= x < SIZE and 0 <= y < SIZE}
             for x, y in sorted(inside):
                 at = x + dx, y + dy
                 under = at in low
+                if not redrawn & {(x, y), (x, y - 1), (x, y + 1), (x - 1, y), (x + 1, y)}:
+                    continue        # (the SNES shows what it did, whatever one does there: so does the remaster)
                 if new[x, y] is None:
                     self.stats["cells left as they were"] += (x, y) in cells
                     continue
-                mine = FR.under_head(new[x, y]) if under else new[x, y]
+                mine = laid(new[x, y], lv, (x, y)) if under else new[x, y]
                 if (x, y) not in cells:         # a cell that only looks different beside the changed ones
                     have = pr[at[1]][at[0]][0]
-                    theirs = old[x, y] and (FR.under_head(old[x, y]) if under else old[x, y])
+                    theirs = old[x, y] and (laid(old[x, y], was, (x, y)) if under else old[x, y])
                     if new[x, y] == old[x, y] or have != theirs:
                         continue
                 put[at] = mine
@@ -592,6 +598,24 @@ class MapPort:
                 final = [[put.get((x, y), pr[y][x][0]) for x in range(w)] for y in range(h)]
                 self.colors(m, room, room.group, final, dx, dy)
         self.place[m] = rows
+
+    def _redrawn(self, m):
+        """The cells of map m that don't look as in the game: another picture, or another part of it over the walkers."""
+        import numpy as np
+        out, sides = set(), [(rooms.look(m), *rooms.cells(m)[:2]) for rooms in (self.learned.van, self.rooms)]
+        known = {}
+        for y in range(SIZE):
+            for x in range(SIZE):
+                was, now = ((look, bg1[y][x], bg2[y][x] if bg2 else None) for look, bg1, bg2 in sides)
+                if (was[1:], now[1:]) not in known:
+                    parts = [look.tile(n) for look, *tiles in (was, now) for n in tiles if n is not None]
+                    half = len(parts) // 2
+                    known[was[1:], now[1:]] = was[1:] == now[1:] or np.array_equal(now[0].pixels(*now[1:]), was[0].pixels(*was[1:])) and \
+                        (was[2] is None) == (now[2] is None) and \
+                        all(np.array_equal(p[..., 3] > 0, q[..., 3] > 0) for a, b in zip(parts[:half], parts[half:]) for p, q in zip(a, b))
+                if not known[was[1:], now[1:]]:
+                    out.add((x, y))
+        return out
 
     def redraw(self, m):
         """Map m drawn whole after all: its patched room can't be walked as the SNES's."""

@@ -45,6 +45,7 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 
 - `SeedLibrary.SavesPerSeed` gives each seed its own save list. A mod that takes seeds in itself, so that one can be waiting for a restart, sets `Playing` to the seed the running game has: the list follows that one. `UnrecordedSaves` says which seed the saves from before the lists belong to.
 - `OptionRules` lets one mod decide another's settings, for any game: a randomizer's seed says which gameplay settings of an options mod are the player's and which are held, so that everyone on a seed plays the same game. The randomizer calls `Give(settings, help)` when a run starts and `Give(null)` when it ends; the options mod calls `Follow(gameplay)` at load, `Poll()` once a frame and reads `Held(key)`. The names and the text the two share are only in that file. `Followed` is 0 while no options mod that follows rules is installed.
+- `BoosterLock.Patch(harmony, when)` with `BoosterLock.Update()` once a frame holds the game's own boosters (EXP, gil, ability point, magic and stat multipliers, random battles off) at the plain game while `when` holds: the Config menu has no Boost entry, the field's random battle button does nothing, and a save made with boosters is put back. Harness: `boosters`.
 
 ### Seed runs: timer, LiveSplit, tracker, race, summary, soft reset, practice
 

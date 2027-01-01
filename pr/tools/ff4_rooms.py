@@ -230,6 +230,7 @@ def drifts(props):
 class Rooms:
     """The maps of a ROM as cells: the tiles' numbers and looks. Vanilla's own (learned None), or a mod's as vanilla's
     tiles: its tile n is the vanilla tile that looks the same and has the same properties (its own number first; `redrawn`), else
+    its own number if it looks the same, else
     n + NEW; both looks in vanilla's colors (`look`), as the mod may give a place another palette (`seen`: its true
     colors). A cell of the second layer that shows water has + WET."""
 
@@ -272,6 +273,7 @@ class Rooms:
     @functools.lru_cache(maxsize=None)
     def names(self, ts):
         """{the mod's tile: what it is called here}."""
+        import numpy as np
         if not self.learned:
             return {n: n for n in range(128)}
         k = ts, self.learned.palette(ts, None)
@@ -283,10 +285,12 @@ class Rooms:
             have.setdefault(kind(van, vans, n), n)
         out = {}
         for n in range(128):
-            if mine[n] == vans[n] and (mine[n][0] & SAVE or redrawn(own.pixels(n, None), van.pixels(n, None))):
+            same = redrawn(own.pixels(n, None), van.pixels(n, None))
+            exact = np.array_equal(own.pixels(n, None), van.pixels(n, None))
+            if mine[n] == vans[n] and (mine[n][0] & SAVE or same):
                 out[n] = n
-            else:
-                out[n] = have.get(kind(own, mine, n), saves[0] if saves and mine[n][0] & SAVE else n + NEW)
+            else:       # (a tile with only other properties, such as where monsters come, is still vanilla's drawing)
+                out[n] = have.get(kind(own, mine, n), saves[0] if saves and mine[n][0] & SAVE else n if exact else n + NEW)
         return out
 
     def scenery(self, m):

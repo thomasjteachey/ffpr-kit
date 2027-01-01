@@ -13,6 +13,7 @@ namespace PrKit
     // in the game's own frames, from the battle log line that starts it. With `turbo on` a frame is always 1/60 s of game
     // time, however long a picture takes, so two runs' films show the same moments.
     //   film 40 3 C:\shots\cast.png 240 when uses ability \[31\]
+    //   film 90 4 C:\shots\room.png 160 when warp: SNES map 122      (a line of a ported event's log)
     // `each` instead of `when`: one picture `every` frames after each line that matches (a battle's forms); `film end`
     // writes the sheet with what it has.
     //   film 12 40 C:\shots\forms.png 480 each fight \d+ form
@@ -51,7 +52,7 @@ namespace PrKit
             return filmState = $"filming {filmLeft} pictures" + (filmCue == null ? "" : $" from \"{filmCue}\"");
         }
 
-        static void FilmCue(string line)
+        internal static void FilmCue(string line)
         {
             if (filmLeft == 0 || filmCue == null || !filmCue.IsMatch(line)) return;
             if (filmEach) { filmNext = Time.frameCount + filmEvery; return; }

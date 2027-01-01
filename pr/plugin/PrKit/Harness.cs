@@ -94,7 +94,7 @@ namespace PrKit
                 ["up"] = () => Key.Up, ["down"] = () => Key.Down, ["left"] = () => Key.Left, ["right"] = () => Key.Right,
                 ["pageup"] = () => Key.PageUp, ["pagedown"] = () => Key.PageDown, ["switchleft"] = () => Key.SwitchLeft,
                 ["switchright"] = () => Key.SwitchRight, ["start"] = () => Key.Start, ["select"] = () => Key.Select,
-                ["shortcut"] = () => Key.Shortcut,
+                ["shortcut"] = () => Key.Shortcut, ["stickl"] = () => Key.StickL, ["stickr"] = () => Key.StickR,
             };
         }
 
@@ -1629,6 +1629,7 @@ namespace PrKit
         }
         static readonly List<(Func<bool> Open, Action Draw)> guiPages = new List<(Func<bool>, Action)>();
         static ObjectGUIState guiState;
+        static readonly HashSet<int> drawnLayers = new HashSet<int>();     // the off-screen layers the last picture drew
         static Event guiEvent;              // kept: the engine holds its pointer
 
         // a screen a plugin draws in its OnGUI: "shot" shows it too while it is open
@@ -1705,18 +1706,29 @@ namespace PrKit
                 // 1. the layers
                 var layerRts = new List<RenderTexture>();
                 int offCams = 0;
-                foreach (var c in cams)
+                // A room's overlay (a cave's embers, a castle's fog) is a layer the field's camera draws from, and its own
+                // camera comes after the field's. A windowless game draws its cameras only here, so a layer no picture has
+                // drawn yet holds whatever the video memory had: the layers are drawn once more, and the field sees it drawn.
+                bool settled = cams.All(c => c.targetTexture == null || drawnLayers.Contains(c.targetTexture.GetInstanceID()));
+                for (int pass = settled ? 1 : 0; pass < 2; pass++)
                 {
-                    var t = c.targetTexture;
-                    if (t == null) continue;
-                    if (!layerRts.Any(l => l.Pointer == t.Pointer))
+                    layerRts.Clear();
+                    offCams = 0;
+                    foreach (var c in cams)
                     {
-                        layerRts.Add(t);
-                        Clear(t);
+                        var t = c.targetTexture;
+                        if (t == null) continue;
+                        if (!layerRts.Any(l => l.Pointer == t.Pointer))
+                        {
+                            layerRts.Add(t);
+                            Clear(t);
+                        }
+                        c.Render();
+                        offCams++;
                     }
-                    c.Render();
-                    offCams++;
                 }
+                drawnLayers.Clear();
+                foreach (var t in layerRts) drawnLayers.Add(t.GetInstanceID());
                 // 2. the screen cameras
                 bool first = true;
                 int screenCams = 0;
