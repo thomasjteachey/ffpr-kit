@@ -242,7 +242,7 @@ namespace PrKit.Events
         }
 
         static readonly string[] DeckKeys = { "shortcut", "menu", "select", "pageup", "pagedown", "cancel" };   // (cancel lands the ship)
-        static readonly string[] SwitchKeys = { "shortcut", "select", "pageup", "pagedown" };
+        static readonly string[] SwitchKeys = { "pageup", "switchleft", "pagedown", "switchright", "select" };
         static string walkers;
         static string Walkers() => string.Join(",", PartyState.Members().Select(c => c.characterStatusId));
 
@@ -552,8 +552,16 @@ namespace PrKit.Events
                     }
                     // the next of the parties a scene split the characters into: the game's own key for it
                     if (busy == null && Walkers() != walkers) { lines.Add("party " + Walkers()); Go(Phase.Run); return; }
-                    if (busy == null && frames % 60 == 1) Harness.HoldKey(SwitchKeys[frames / 180 % SwitchKeys.Length], 3);
-                    if (waited > 20f) Fail("no other party to switch to");
+                    if (busy == null && frames % 60 == 1)
+                    {
+                        // (the key that leads down to the deck of an airship does this on foot; then the others)
+                        int n = frames / 120 % (SwitchKeys.Length + 1);
+                        string key = n == 0 && FieldMaps.Current is { } here && Harness.KeyName(here.keyTransitionInboard) is { } its ? its : SwitchKeys[Math.Max(0, n - 1)];
+                        if (!tried.Contains(key)) tried.Add(key);
+                        Harness.HoldKey(key, 3);
+                    }
+                    else if (FieldMaps.Current == null && frames % 60 == 31) Harness.HoldKey("cancel", 3);      // (that key opened the map)
+                    if (waited > 20f) Fail($"no other party to switch to ({string.Join(", ", tried)})");
                     return;
                 case Phase.Act:
                     if (target == "deck")

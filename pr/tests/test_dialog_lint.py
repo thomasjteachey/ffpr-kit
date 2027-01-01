@@ -109,6 +109,21 @@ class SharedCorrections(unittest.TestCase):
         # (a name asked for before the SNES dialogue's six pages of names: none of them is it)
         self.assertEqual([k for k, *_ in found], ["E0956_00_600_a_04"])
 
+    def test_no_line_is_guessed_onto_words_of_another_kind(self):
+        pre = {"E1_00_001_a_01": "These wounds are awful...", "E1_00_001_a_02": "That was awful of them."}
+        dmap = {"E1_00_001_a_01": [1, 0, 0, 0.0, "en-only"], "E1_00_001_a_02": [1, 0, 0, 0.0, "en-only"]}
+        self.assertEqual(L.strangers(dmap, pre, {1: "That was_ <D>so awful of them_"}), [("E1_00_001_a_01", 1)])
+        import dialog_map as M
+        import prdata as P
+        import snes_dialog
+        if not os.path.exists(os.path.join(M.OUT, "jp_turns.json")) or not os.path.exists(P.VANILLA_ROM):
+            self.skipTest("no line map or ROM here")
+        with open(P.VANILLA_ROM, "rb") as f:
+            rom = f.read()
+        original = snes_dialog.captions(rom[len(rom) % 1024:])
+        found = [k for k, _ in L.strangers(M.load_map(), M.pr_lines("en"), original)]
+        self.assertEqual([k for k in found if k not in L.shared_reviewed()], [])
+
     def test_an_unsaid_dialogue_names_the_line_most_like_it(self):
         import dialog_map as M
         with tempfile.TemporaryDirectory() as d:

@@ -86,6 +86,7 @@
   "E0062_01_067_a_47": [311, 2, 2],
   "E0648_00_212_a_07": [2258, 1, 1],
   "E0709_01_207_a_06": [2294, 1, 1],
+  "E7044_00_492_a_02": [2578, 0, 0],
   "E0242_00_378_a_05": [789, 1, 1],
   "E0330_00_114_a_03": [1228, 1, 1],
   "E0558_04_119_a_06": [2119, 4, 4],
@@ -816,6 +817,7 @@
   ]
  },
  "keep_pr": {
+  "E0018_03_322_a_11": "Locke's \"No... I failed her...\" in Terra's rescue, which the SNES scene doesn't have: mapped to a goodbye in Figaro (71)",
   "E0344_01_114_b_13": "Ultros's \"You called?\": mapped to a Figaro scholar (83); what he says in battle comes from his script",
   "E0394_00_398_b_05": "an esper's \"We're...\" in battle: mapped to Setzer's line in the crane scene (1419)",
   "E0790_00_999_b_01": "a monster's \"Grrr...\" in battle: mapped to Kefka on the Floating Continent (2148)",
@@ -828,6 +830,11 @@
   "E0318_00_118_a_02": "the opera script's \"The next line is...\": mapped to the Phoenix Cave bone carving (1524)"
  },
  "reviewed_scene": {
+  "E0062_01_067_a_22": "Terra's doubt is the remaster's own, answered by dialogue 349",
+  "E0062_01_067_a_23": "the same answer in other words",
+  "E0413_01_606_a_02": "Madonna's plea in other words",
+  "E0639_00_201_a_06": "the same relief in other words",
+  "E1055_00_111_a_01": "the remaster's Angel Ring is the Hero Ring",
   "E0120_00_081_a_06": "Cyan's \"The Empire must pay!\" is 562",
   "E0161_00_356_a_05": "Sabin's \"Don't worry!\" is 722",
   "E0256_04_019_a_01": "Kefka's \"I won't forget this!\" is 887",

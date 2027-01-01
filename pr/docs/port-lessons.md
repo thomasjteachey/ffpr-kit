@@ -297,6 +297,8 @@ Each of these should become a check:
   again for a while, as somebody would.
 - **A ride "goes nowhere"**: the turtle's spot stands on the cell of another exit, and the player took that exit's door instead. A
   door on another SNES exit's own cell isn't this exit's (`ff6_ids.door`).
+- **No second party to switch to**: the key that was tried opened the map. The player asks the field for its own key first, and
+  leaves a map it opened by mistake.
 - **Followed a doorway instead of the person**: several things of a remaster room have no number of their own (0). The player
   keeps hold of the very one it found.
 - **A battle the story wants lost never ends**: the test player keeps its party alive, and some scenes only go on once it has

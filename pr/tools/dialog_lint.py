@@ -92,6 +92,19 @@ def passed_over(dmap, turns, lines, weak=0.35):
 _doubled = None
 
 
+def strangers(dmap, pre, original):
+    """[(key, dialogue)]: a line on a mere guess that has hardly a word of the original dialogue it was placed on ("These wounds
+    are awful" on somebody's "I-it was awful" in another town). pre: the PR's lines, original: the original game's dialogues."""
+    def words(t):
+        return set(re.findall(r"[a-z]{3,}", re.sub(r"<[^>]*>|\(\w+\)", " ", t).lower()))
+    out = []
+    for k, (d, _, _, score, how) in sorted(dmap.items()):
+        a = words(pre.get(k, ""))
+        if score < 0.3 and how != "corrected" and len(a) > 1 and 3 * len(a & words(original.get(d, ""))) <= len(a):
+            out.append((k, d))
+    return out
+
+
 def doubled_keys(root=None):
     """{key: [script, ...]}: keys a vanilla event script shows with two Msg in a row."""
     global _doubled
