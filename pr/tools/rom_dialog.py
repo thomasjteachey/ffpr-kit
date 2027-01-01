@@ -161,7 +161,7 @@ def build(mod, van, prefix, placement=None, reviewed=None):
     lines.update(place.captions(caps, van_caps, kept & same, pst))
     follows = {d: p for d, p in dialog_boxes.inserted(van, mod).items() if d not in {x for x, _ in place.said.values()}}
     res.boxes, res.hide = place.boxes({**{d: mod_caps[d] for d in follows if d in mod_caps}, **caps}, lines,
-                                      heard=dialog_boxes.heard(mod) | set(other), follows=follows)
+                                      heard=dialog_boxes.heard(mod) | set(other), follows=follows, asks=dialog_boxes.questions())
     res.only = dialog_boxes.party_only(mod)
     for k, (who, page) in dialog_boxes.texts(mod_caps, res.boxes, place.named).items():
         res.story[k], res.speakers[k] = compose("", [unquote(page)]), who

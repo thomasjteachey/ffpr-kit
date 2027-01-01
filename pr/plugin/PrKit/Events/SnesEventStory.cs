@@ -59,7 +59,7 @@ namespace PrKit.Events
         static Phase phase = Phase.Idle;
         static string id = "", target = "", result = "";
         static int[] entities = Array.Empty<int>();
-        static (int X, int Y)? cell, stand;
+        static (int X, int Y)? cell, stand, home;    // home: where the other game's room has the person who was met far from there
         static string side, face;
         static float limit, since, started;
         static int frames, quiet, fights, tries, routed, ridingThen, inScene, noField, engineErrors;
@@ -118,11 +118,11 @@ namespace PrKit.Events
                     return result;
             }
             if (Playing) return $"error: play {id} runs";
-            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [idle=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [door=MAP:X,Y:MAP ..] [or=X,Y/..] [by=SCRIPT/..] | status | stop";
+            if (a.Length < 3) return "error: snesev play on|off | ID TARGET [side=..] [stand=X,Y] [face=..] [follow] [secs=N] [idle=N] [buy=CONTENT[xN],..] [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [door=MAP:X,Y:MAP ..] [or=X,Y/..] [by=SCRIPT/..] [home=X,Y] | status | stop";
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; goal = Array.Empty<int>(); rooms.Clear(); starts.Clear(); within.Clear(); lead = null; taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
+            cell = stand = home = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; goal = Array.Empty<int>(); rooms.Clear(); starts.Clear(); within.Clear(); lead = null; taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -141,6 +141,7 @@ namespace PrKit.Events
                 else if (x.StartsWith("buy="))
                     foreach (var one in v.Split(',')) { var c = one.Split('x'); buys.Add((int.Parse(c[0]), c.Length > 1 ? int.Parse(c[1]) : 1)); }
                 else if (x.StartsWith("by=")) mine = v.Split('/').Select(int.Parse).ToArray();
+                else if (x.StartsWith("home=")) home = Cell(v);
                 else if (x.StartsWith("to=")) goal = v.Split('/').Select(int.Parse).ToArray();
                 else if (x.StartsWith("or=")) others = v.Split('/').Select(Cell).ToArray();
                 else if (x.StartsWith("party=")) parties = v.Split('/').Select(g => g.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray()).ToArray();
@@ -798,6 +799,7 @@ namespace PrKit.Events
             if (target[0] == 'n' && again == 0)
             {
                 who = Nearest(fc, cell.Value);
+                if (who == null && home is { } lives && (who = Nearest(fc, lives)) != null) cell = lives;
                 if (who == null && lead == null && within.Where(d => d.Map == MapScripts.MapId && rooms.ContainsKey(d.To)).ToArray() is { Length: > 0 } ways)
                 {
                     lead = (target, cell, ways[0].To);

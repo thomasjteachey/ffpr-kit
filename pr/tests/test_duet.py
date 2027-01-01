@@ -390,6 +390,15 @@ class Batch(unittest.TestCase):
         self.assertEqual(sum(s.startswith("fights skill") for s in steps), 1)
         self.assertTrue(any("play a.2 n9,8" in s for s in steps))      # (a step off his place in the room: that place)
 
+    def test_who_strolls_is_looked_for_at_home(self):
+        def stop(at, walks):
+            ids = types.SimpleNamespace(home=lambda m, k: (9, 8), strolls=lambda m, k: walks)
+            return port.person({"from": [7, 1, 1], "log": [["person", *at]]}, types.SimpleNamespace(target="e0"), ids)
+        far = types.SimpleNamespace(home=lambda m, k: (9, 8), place=lambda m, x, y: (70, x + 1, y))
+        self.assertEqual([port.lives(types.SimpleNamespace(target="e0"), {"from": [7, 1, 1], "log": [["person", *at]]}, far) for at in ((9, 40), (9, 9))],
+                         [["home=10,8"], []])
+        self.assertEqual([stop((14, 9), False), stop((14, 9), True), stop((9, 40), False)], ["14,9", "9,8", "9,40"])
+
     def test_who_a_party_menu_took(self):
         s = Route("leg a A\ne0\ne0 party=4,5").legs[0].stops
         self.assertEqual(port.groups(s[0], {"log": [("party menu", [1, 6, 255, 255])]}), [[1, 6]])

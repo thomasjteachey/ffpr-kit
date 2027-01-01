@@ -191,6 +191,25 @@ def _next(ms, n):
     return None
 
 
+def questions():
+    """{a line of the remaster's that its scene asks a choice with: the line right before it}."""
+    out = {}
+    for rel in S._script_files():
+        with open(os.path.join(P.VANILLA, rel), encoding="utf-8") as f:
+            raw = f.read()
+        if '"Select"' not in raw:
+            continue
+        ms = json.loads(raw)["Mnemonics"]
+        for n, m in enumerate(ms):
+            k, b = _said(m), _next(ms, n)
+            if k and b is not None and _said(b) and _said(b) != k:
+                a = next(i for i in range(len(ms)) if ms[i] is b)
+                c = _next(ms, a)
+                if c is not None and c["mnemonic"] == "Select":
+                    out.setdefault(_said(b), k)
+    return out
+
+
 def _unasked(ms, n, places, told=None):
     """The boxes of a menu the scene brings up without a line before it (the unmodified game's question there is its two
     answers alone): the mod's question. told: {key: text} of the lines and boxes; a line before it that says something else

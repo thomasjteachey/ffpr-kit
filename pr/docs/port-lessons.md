@@ -72,6 +72,8 @@ All of these looked the same in play: one vanilla sentence in the middle of a ch
 | "Food! Chop chop!" | The mod's event shows another number's line at that spot; the old number is left over in the ROM | Built in: `rom_dialog.other_lines` reads both games' events. A mod with its own text step has to call it |
 | "Hold it right there!", a gravestone, "Two years later..." | Short centered lines stayed the remaster's, taken for its own signs and names | Built in: `dialog_place.captions` gives one the mod's words when the mod changed them and the same command still says it |
 | One person says the other's half | One box for a dialogue of two speakers | Built in: the box keeps its speaker's part, the other gets a box |
+| The remaster asks a question of its own ("Send the letter for Lola?") right after the mod's | Its scenes put a question of their own before some choices, which no line of the SNES is | Built in: `dialog_boxes.questions` finds them, and the mod's last words before the choice go there | `event_gaps.py --lines`; the duet ("only the port says") |
+| A notice speaks of "Rust-Rid" where the mod says "Bought lubricant!" | Item notices stay the remaster's, whose script names its item | Built in: a notice in words of the mod's own is shown (`dialog_place.captions`) | the duet ("the port never says") |
 | One box holds a whole talk of two people, under one name | The remaster has one line for the dialogue, the mod made a talk of it: every turn went into that line | Built in: a box keeps one speaker's turns, the others get boxes with their own names (`dialog_place.one_voice`; 20 scenes) | `dialog_place` itself; the duet can't see it (the words are all there) |
 | The mod's character has the remaster's name on his box, or nobody's name is on it | The SNES writes the speaker into the text ("LEEROY: ..."), the remaster shows him on a plate of its own file, which stayed the remaster's | Built in: `dialog_place.plates` gives the plate the mod's name (309 lines in one mod) | `dialog_lint` "speaker" |
 | A scene ends with a sentence that belongs elsewhere, or says its last line twice | The remaster gives each speaker a line, the SNES has them in one dialogue: a short answer ("Where's she?", "What!?") found no pair or a weak guess, and its half of the dialogue became an extra box | Data: 35 lines placed. The dialogue check names the likeliest line for each "unsaid" dialogue. Built in: `dialog_lint.passed_over` finds a line beside a turn nobody says; its test keeps the shared map clean |
@@ -285,6 +287,8 @@ Each of these should become a check:
 - A scene of the mod's that the remaster runs in another order.
 - A room copy that is paired already, but with another SNES room as well as the one it is missing for (the train's compartments).
 - A place where the mod walks, waits or plays music otherwise than the remaster's scene.
+- **The wrong person again**: a dragon at large was met nineteen cells from where the room has it, and a stroller answered in the
+  place of another one. Strollers are looked for at home now, and anybody met far from home there as a second try (`home=`).
 - **Everybody a zombie at once**: a boss's curse counts down on the whole party, and the battle is lost the moment it ends, full HP
   or not. `keepalive fit` cures the curse itself now. A run also stops at the Game Over window at once: the game still calls that a
   battle, and the run used to wait there for half an hour.

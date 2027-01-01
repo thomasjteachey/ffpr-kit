@@ -499,7 +499,9 @@ class Placement:
                 if alone and speech and all(map(turn_speaker, speech)) and not any(map(turn_speaker, old)) and \
                         (speech == now or not self.mode.get(k)):
                     self.spoken[k] = d
-            if "<CT>" not in pr or self.mode.get(k) or not (score or sure) or k in self.option or k in self.touch or not (d in kept or sure) or \
+            # (an item's notice stays the PR's, whose script gives its own item, but for one in words of the mod's own: "Bought lubricant!")
+            own = self.mode.get(k) == "obtained" and "[" not in caps.get(d, "") and not self.ITEM_NOTICE.match(caps.get(d, "")) and k not in self.said
+            if "<CT>" not in pr or self.mode.get(k) and not own or not (score or sure) or k in self.option or k in self.touch or not (d in kept or sure) or \
                     "(ITEM_N)" in pr or "(NUM)" in pr or "\u266a" in pr:
                 continue
             now, old = turns(caps.get(d, "")), turns(was.get(d, ""))
@@ -511,7 +513,7 @@ class Placement:
                 st["short centered lines"] += 1
         return lines
 
-    def boxes(self, caps, lines, reused=(), keep=(), heard=None, follows=None):
+    def boxes(self, caps, lines, reused=(), keep=(), heard=None, follows=None, asks=None):
         """What the remaster's boxes don't show of the mod's scenes, after lines() (whose answer is completed here).
         A dialogue's turns that no line says, in order:
           * go to the lines beside them that still have the PR's own text and the turn's speaker;
@@ -524,7 +526,9 @@ class Placement:
         gives with a notice of its own.
         keep: PR keys left as they are. heard: the dialogues the mod's events show (dialog_boxes.heard), None for all: no box
         for a text its ROM holds and no scene says. follows: the messages the mod's scenes have more (dialog_boxes.inserted):
-        one no line of the PR's scene says comes after the line that says the one before it. Returns (add, hide): tools/dialog_boxes.py puts them into the scripts."""
+        one no line of the PR's scene says comes after the line that says the one before it. asks: {a line a choice is asked
+        with: the one before it} (dialog_boxes.questions()): one of its own the remaster asks with ("Send the letter?") says the
+        mod's last words before the choice instead. Returns (add, hide): tools/dialog_boxes.py puts them into the scripts."""
         def number(k):
             m = re.match(r"(.+_)(\d+)$", k)
             return (m.group(1), int(m.group(2))) if m else (k, 0)
@@ -751,6 +755,19 @@ class Placement:
                 for x in (f"{stem}{i:0{len(k) - len(stem)}d}" for i in (n - 1, n + 1)))
         hide = {k for g in whole for k in groups[g] if free(k) and k.split("_")[-2] == "a" and (self.dmap[k][3] >= 0.6 or left_over(k))}
         hide |= {k for k in between if free(k) and k.split("_")[-2] == "a"}
+        for k, before in sorted((asks or {}).items()):
+            if k not in hide or before not in lines or self.said.get(before, (None,))[0] != self.dmap[k][0] or any(b[0] == before for b in add):
+                continue
+            d, idx = self.said[before]
+            idx = [j for j in idx if convert(turns(caps.get(d, ""))[j])]
+            if len(idx) != len(lines[before]) or not choices(caps.get(d, "")):
+                continue
+            lines[k], lines[before] = lines[before][-1:], lines[before][:-1]
+            self.said[k], self.said[before] = (d, idx[-1:]), (d, idx[:-1])
+            hide.discard(k)
+            if not lines[before]:
+                del lines[before]
+                hide.add(before)
         for k, d in sorted(self.spoken.items()):
             if k in keep or k in lines or k.split("_")[-2] != "a":
                 continue

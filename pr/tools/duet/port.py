@@ -29,13 +29,26 @@ class Unplaced(Exception):
     """A stop whose cell no room of the remaster stands for: the route has to say where (port=)."""
 
 
+FAR = 12        # cells: further than that from home somebody was led by a scene, or is at large
+
+
+def lives(stop, rec, ids):
+    """["home=<x>,<y>"]: where the room has the person who was met far from there (a dragon at large), for the port's own."""
+    at = next((x[1:3] for x in rec["log"] if x[0] == "person"), None)
+    home = at and stop.target[0] == "e" and ids.home(rec["from"][0], int(stop.target[1:]))
+    cell = home and max(abs(a - b) for a, b in zip(home, at)) > FAR and ids.place(rec["from"][0], *home)
+    return [f"home={cell[1]},{cell[2]}"] if cell else []
+
+
 def person(rec, stop=None, ids=None):
     """Where the person a stop talks to stood, "x,y"; None when the tape doesn't say. A step away from the place the room
-    gives them, it is that place: of three stones side by side that a scene moved a little, the port's must be the same one."""
+    gives them, it is that place: of three stones side by side that a scene moved a little, the port's must be the same one. And for who strolls about near there: the
+    port's has strolled elsewhere, and somebody else stands where the SNES one was met."""
     at = next((x[1:3] for x in rec["log"] if x[0] == "person"), None)
     if at and stop is not None and stop.target[0] == "e":
         home = ids.home(rec["from"][0], int(stop.target[1:]))
-        if home and max(abs(a - b) for a, b in zip(home, at)) <= 1:
+        off = home and max(abs(a - b) for a, b in zip(home, at))
+        if home and (off <= 1 or off <= FAR and ids.strolls(rec["from"][0], int(stop.target[1:]))):
             at = home
     return at and f"{at[0]},{at[1]}"
 
@@ -187,6 +200,8 @@ def translated(route, tapes, ids):
             if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):
                 stop.options += ["or=" + "/".join(f"{x},{y}" for x, y in other)]
             stop.options += begins(rec, ids) + (ends(rec, ids) if where != "wait" else [])
+            if where[0] == "n" and rec:
+                stop.options += lives(step, rec, ids)
             if where[0] == "n" and "," in where:
                 stop.options += between(rec, ids, stop.options) if rec else []
             if where[0] == "n" and (own := ids.doers(rec["from"], ((rec.get("change") or {}).get("flags") or {}).get("+", ()))):

@@ -394,6 +394,11 @@ class Ids:
         people = SM.npcs(self.rom, m)
         return (people[k]["x"], people[k]["y"]) if k < len(people) else None
 
+    def strolls(self, m, k):
+        """Whether the room lets its person k walk about by themselves."""
+        people = SM.npcs(self.rom, m)
+        return k < len(people) and people[k]["movement"] != 0
+
     def held_back(self, formation, monsters):
         """Those of a battle's monsters that aren't there when it starts: somebody has to call them in, if the fight lasts."""
         there = self.rom[FORMATIONS + FORMATION * formation + 1] if formation < BATTLES else 0x3F
