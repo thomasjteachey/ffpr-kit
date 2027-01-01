@@ -811,6 +811,8 @@ namespace PrKit.Events
                     Go(Phase.Step);
                     return;
                 }
+                // (somebody at large comes by sooner or later)
+                if (who == null && Time.realtimeSinceStartup - started < 40f) { quiet = 0; return; }
                 if (who == null) { Fail("nobody near " + target.Substring(1)); return; }
                 entities = new[] { who.Property.EntityId };
                 cell = SnesEventRunner.CellOf(fc, who.transform.position);

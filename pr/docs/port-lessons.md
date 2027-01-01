@@ -288,7 +288,8 @@ Each of these should become a check:
 - A room copy that is paired already, but with another SNES room as well as the one it is missing for (the train's compartments).
 - A place where the mod walks, waits or plays music otherwise than the remaster's scene.
 - **The wrong person again**: a dragon at large was met nineteen cells from where the room has it, and a stroller answered in the
-  place of another one. Strollers are looked for at home now, and anybody met far from home there as a second try (`home=`).
+  place of another one. Strollers are looked for at home now, and anybody met far from home there as a second try (`home=`),
+  for a while: a dragon at large isn't always near.
 - **Everybody a zombie at once**: a boss's curse counts down on the whole party, and the battle is lost the moment it ends, full HP
   or not. `keepalive fit` cures the curse itself now. A run also stops at the Game Over window at once: the game still calls that a
   battle, and the run used to wait there for half an hour.
