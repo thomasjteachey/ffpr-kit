@@ -87,7 +87,9 @@ def rom_rates(rom_path, fights, caster, attacks=ATTACKS, tries=TRIES, seed=1):
                 for k in range(32):
                     if (now[k // 8] ^ was[k // 8]) >> k % 8 & 1:
                         left[k] = left.get(k, 0) + 1
-            if fine > tries // 2:
+            # (a pure kill on somebody protected from it: the ROM calls that a miss, the remaster a hit that does nothing)
+            kill = data[RECORDS + 14 * a + 2] & 2 and not data[RECORDS + 14 * a + 6]
+            if fine > tries // 2 and not (kill and not took):
                 out[a, monster] = took / fine, {k: v / fine for k, v in left.items()}
     game.rom.ram = {}
     return out

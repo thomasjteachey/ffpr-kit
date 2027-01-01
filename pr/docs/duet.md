@@ -91,7 +91,8 @@ compared until both are in the same room again.
 - **Growth**: max HP, max MP and experience of every character at a few levels, up to the last one the ROM has.
 - **Hit rates**: every attack on three ordinary monsters both games have, 128 throws of the dice through the ROM's own battle code, 100 through the
   port's own check. Only a gap that chance doesn't explain is told. An attack that can do nothing to that monster (Escape,
-  or Dispel with nothing to dispel) isn't compared: the ROM reports no miss, the remaster does.
+  or Dispel with nothing to dispel) isn't compared: the ROM reports no miss, the remaster does. Nor is a pure kill on a
+  monster protected from it, which the ROM calls a miss and the remaster a hit without effect.
 
 What attacks deal is the ROM judge's (`docs/rom-judge.md`): offline, for every attack.
 

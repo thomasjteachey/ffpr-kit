@@ -273,7 +273,8 @@ Look here before "fixing" one of these.
 - **A boss that plain blows can't end** (it dodges them all, or comes back twice): `does=` with a spell.
 - **The original game goes black**: a mod's own script can be broken where it was never tried. Three guards in one room point
   two bytes before their script, and the first touch stops the SNES. `tame` keeps out of it; the port does what was meant.
-- **The last stop "never ends"**: the ending runs for over half an hour. `secs=5000`.
+- **The last stop "never ends"**: the ending runs for over half an hour. `secs=5000`. It is done when the game offers its
+  "Completed Game Save"; the player used to answer that window "No" for ever.
 - **A fight stands still after a scene in it**: the game lets nobody act while its message window is open. A scene had opened an
   empty one for its next line, and the test player skips lines. It plays them out now when a window is open already. The
   report of a stuck fight names what an attack is still loading; if it names nothing, look at the window.

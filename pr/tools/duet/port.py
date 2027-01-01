@@ -195,6 +195,8 @@ def translated(route, tapes, ids):
             stop.skills = [s for x in (rec or {"log": []})["log"] if x[0] == "skill" and (s := ids.skill(*x[1:]))]
             if step.does:
                 stop.skills = ["first", *filter(None, [ids.skill(*step.does)])]
+            if stop.skills and not step.option("secs"):
+                stop.options.append("secs=600")         # (a boss that heals itself: how long that goes on is chance)
             stop.options += ["buy=" + ",".join(f"{ids.item(i)}x{n}" for i, n in buys(step.options))] * bool(step.option("buy"))
             cell = [rec["from"][0], *map(int, step.target[1:].split(","))] if rec and where[0] == "c" and not step.option("port") else None
             if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):

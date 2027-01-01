@@ -506,6 +506,13 @@ namespace PrKit.Events
 
         static float? stumbled;
 
+        // the save window after the ending: the last thing a game shows
+        static bool Won()
+        {
+            try { return Last.UI.SaveWindowManager.Instance is { IsOpen: true, isCompleted: true }; }
+            catch (Exception) { return false; }
+        }
+
         // each frame (SnesEventRunner.Update)
         public static void Update()
         {
@@ -538,6 +545,7 @@ namespace PrKit.Events
             // (a trap that throws the party back never leaves it on its cell: what the cell sets off has happened all the same)
             if (target[0] == 'c' && !string.IsNullOrEmpty(script) && !script.StartsWith("sc_map_", StringComparison.Ordinal) && SnesEventRunner.PlayerCell() == cell) onCell = true;
             if (script == "sc_game_over") { Fail("the party lost: Game Over"); return; }
+            if (Won()) { lines.Add("the story is over, its last save offered"); Finish(); return; }
             float waited = now - since;
             if (!NamingWindow.IsOpen) namingSince = now;
             else if (offered && now - namingSince > 1.5f)
