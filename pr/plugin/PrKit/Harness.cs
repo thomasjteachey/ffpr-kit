@@ -93,7 +93,7 @@ namespace PrKit
                 ["up"] = () => Key.Up, ["down"] = () => Key.Down, ["left"] = () => Key.Left, ["right"] = () => Key.Right,
                 ["pageup"] = () => Key.PageUp, ["pagedown"] = () => Key.PageDown, ["switchleft"] = () => Key.SwitchLeft,
                 ["switchright"] = () => Key.SwitchRight, ["start"] = () => Key.Start, ["select"] = () => Key.Select,
-                ["shortcut"] = () => Key.Shortcut,
+                ["shortcut"] = () => Key.Shortcut, ["stickl"] = () => Key.StickL, ["stickr"] = () => Key.StickR,
             };
         }
 
