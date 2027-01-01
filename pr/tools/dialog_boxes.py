@@ -103,6 +103,29 @@ def inserted(van, mod):
     return {d: min(before) for d, before in now.items() if not before & was.get(d, set())}
 
 
+def replaced(van, mod):
+    """{(the dialogue before, the unmodified game's): the mod's} where a mod's script says a message it put there (inserted)
+    in the place of another: both stand between the same two."""
+    was, now = _orders(van), _orders(mod)
+    return _stand_ins(was, now)
+
+
+def _stand_ins(was, now):
+    after, out = {}, {}
+    for d, before in was.items():
+        for b in before:
+            after.setdefault(b, set()).add(d)
+    for new, before in now.items():
+        if before & was.get(new, set()):
+            continue
+        ends = {q for q, b in now.items() if new in b}
+        for p in before:
+            old = [o for o in after.get(p, ()) if o != new and after.get(o, set()) & ends and p not in now.get(o, set()) - {o}]
+            if len(old) == 1:
+                out[p, old[0]] = new
+    return out
+
+
 def _said(m):
     """The line a Msg shows, else None."""
     values = (m.get("operands") or {}).get("sValues") or [None]

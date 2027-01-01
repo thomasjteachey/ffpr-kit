@@ -19,7 +19,8 @@ namespace PrKit.Events
     //   snesev play names on|off              on: a window that names a character takes the name it offers (off: the run's own
     //                                         steps type one)
     //   snesev play ID TARGET [side=above|below|left|right] [stand=X,Y] [face=up|down|left|right] [follow] [loose] [secs=N] [idle=N] [buy=CONTENT[xN],..]
-    //     [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y[/X,Y..]]
+    //     [party=WHO,WHO/WHO,..] [in=MAP:X,Y ..] [from=MAP:X,Y ..] [or=X,Y[/X,Y..]] [to=MAP[/MAP..]]
+    //     to: the rooms it ends in: a party that is still where it began waits there for what comes on a clock (Expect seconds)
     //     from: the rooms the stop begins in: a party an earlier stop left elsewhere is taken to the first ("taken to")
     //                                         the next stop, started once the field is the player's. Cells are the room's
     //                                         tilemap cells. TARGET:
@@ -120,7 +121,7 @@ namespace PrKit.Events
             id = sub;
             target = a[2].ToLowerInvariant();
             entities = Array.Empty<int>();
-            cell = stand = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
+            cell = stand = null; side = face = null; limit = 90f; idle = 0f; misses = 0; follow = loose = onCell = false; again = 0; goal = Array.Empty<int>(); rooms.Clear(); starts.Clear(); taken = null; buys.Clear(); inShop = inParties = 0; parties = null; others = Array.Empty<(int, int)>(); mine = Array.Empty<int>();
             if (target[0] is 'c' or 'a' or 'n' && target.Contains(',')) cell = Cell(target.Substring(1));
             else if (target.StartsWith("fly") && target.Contains(',')) cell = Cell(target.Substring(3));
             else if (target[0] == 'e' && target.Length > 1 && char.IsDigit(target[1])) entities = target.Substring(1).Split('/').Select(int.Parse).ToArray();
@@ -138,6 +139,7 @@ namespace PrKit.Events
                 else if (x.StartsWith("buy="))
                     foreach (var one in v.Split(',')) { var c = one.Split('x'); buys.Add((int.Parse(c[0]), c.Length > 1 ? int.Parse(c[1]) : 1)); }
                 else if (x.StartsWith("by=")) mine = v.Split('/').Select(int.Parse).ToArray();
+                else if (x.StartsWith("to=")) goal = v.Split('/').Select(int.Parse).ToArray();
                 else if (x.StartsWith("or=")) others = v.Split('/').Select(Cell).ToArray();
                 else if (x.StartsWith("party=")) parties = v.Split('/').Select(g => g.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray()).ToArray();
                 else if (x.StartsWith("idle=")) { idle = float.Parse(v, System.Globalization.CultureInfo.InvariantCulture); idled = 0f; }
@@ -148,7 +150,7 @@ namespace PrKit.Events
             if (mine.Length > 0 && entities.Length > 0 && stand == null) (follow, misses) = (true, 5);     // (they roam; out of reach at the start is no reason to wait)
             if (follow && (entities.Length == 0 || stand != null)) return "error: play: follow needs an entity and no fixed stand";
             lines.Clear(); scripts.Clear(); stands.Clear(); tried.Clear(); at = default; floor = null; doors = 0;
-            fights = 0; inFight = failed = false; result = "";
+            fights = 0; inFight = failed = expecting = false; result = "";
             On = true;
             Harness.SkipMessages = true;
             engineErrors = HarnessUnityErrors.Distinct;
@@ -628,6 +630,13 @@ namespace PrKit.Events
                     return;
                 case Phase.Run:
                     quiet = busy == null && !Carried() ? quiet + 1 : 0;
+                    if (expecting)
+                    {
+                        if (busy != null) { expecting = false; goal = Array.Empty<int>(); lines.Add($"it went on by itself after {waited:0} s"); Go(Phase.Run); return; }
+                        if (waited < Expect) return;
+                        expecting = false;
+                        goal = Array.Empty<int>();
+                    }
                     // (the way aboard can leave the field the player's for a moment first)
                     // A flight event can take the party directly into a room on foot.
                     if (target == "ride" && busy == null && Riding == 0 &&
@@ -654,10 +663,15 @@ namespace PrKit.Events
                         Approach();
                         return;
                     }
+                    if (goal.Length > 0 && MapScripts.MapId == before.Map && !goal.Contains(before.Map) && busy == null) { expecting = true; Go(Phase.Run); return; }
                     Finish();
                     return;
             }
         }
+
+        const float Expect = 150f;
+        static int[] goal = Array.Empty<int>();     // to=
+        static bool expecting;
 
         // whether a loose stop is still to be done: whoever it is for still stands there, or the party isn't on its cell
         static bool Waiting(FieldController fc) =>

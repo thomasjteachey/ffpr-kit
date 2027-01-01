@@ -114,6 +114,9 @@ to the bag. All of it is in the porter now (`port.scenes_as_the_mods`).
 - **An answer does another one's thing.** Two mods list the airship's choices in another order and word them anew, so "Lift off"
   stood on the answer that flies to the Floating Continent. `dialog_place.as_asked` puts a mod's answers back into vanilla's
   order, whose branches the remaster's scene has; it knows reworded ones by their words now.
+- **A line the mod took out was said beside the one it put there.** The new message got a box of its own, and the remaster's line
+  for the old one stayed. `dialog_boxes.replaced` finds a message that stands between the same two as the one it replaces, and
+  the remaster's line says it (`Placement.stand_ins`).
 - **A tirade ended in the original's words.** Short centered lines are left alone, as signs and captions; the last word of a
   speech is centered too. `dialog_place.centered_speech` gives those the mod's page: somebody says them, and other lines of
   their scene say the same dialogue.
@@ -153,6 +156,10 @@ Look here before "fixing" one of these.
 
 ## Mistakes in the testing itself
 
+- **Somebody who comes at the last moment never came**: the player went on to the next stop as soon as the field was free, and he
+  comes when the escape's clock has nearly run down. A stop whose scene leads elsewhere waits for it now (`to=`). It also answered
+  questions in the frame they were asked: that scene takes its timer off, asks and sets it again, and the game drops a timer a
+  frame late, the new one with it. The player now takes ten frames to answer. `timers` shows what runs.
 - **A guardian that only one command ends was hit until the clock ran out**: the player used that command only on a monster whose
   full HP is above 1, and the fight had been shortened by giving it 1 of 1. It now goes by the last point alone.
 - **A hook that is installed and never runs**: the game's class has a helper of the same name for managed arrays beside its own

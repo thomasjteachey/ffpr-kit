@@ -201,6 +201,11 @@ class Heard(unittest.TestCase):
         self.assertTrue({0x31, 0x105, DP.M.BATTLE + 3} <= heard)
         self.assertNotIn(0x32, heard)
 
+    def test_a_message_in_the_place_of_another(self):
+        was = {2: {1}, 3: {2}, 7: {3}}                                     # 1 2 3 7
+        self.assertEqual(DB._stand_ins(was, {5: {1}, 3: {5}, 7: {3}}), {(1, 2): 5})          # 1 5 3 7
+        self.assertEqual(DB._stand_ins(was, {5: {1}, 2: {5}, 3: {2}, 7: {3}}), {})           # 1 5 2 3 7: one more
+
 
 if __name__ == "__main__":
     unittest.main()

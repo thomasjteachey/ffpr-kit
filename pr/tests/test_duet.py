@@ -388,6 +388,9 @@ class Batch(unittest.TestCase):
                 return {40: (1, 2), 41: (3, 4)}
         self.assertEqual(port.begins({"from": [7, 1, 1]}, Here()), ["from=41:3,4", "from=40:1,2"])
         self.assertEqual(port.begins({"from": [0, 1, 1]}, Here()), [])
+        self.assertEqual(port.ends({"from": [6, 1, 1], "at": [7, 1, 1], "log": [["text", 5]]}, Here()), ["to=40/41"])
+        self.assertEqual(port.ends({"from": [7, 1, 1], "at": [7, 2, 2], "log": [["text", 5]]}, Here()), [])
+        self.assertEqual(port.ends({"from": [6, 1, 1], "at": [7, 1, 1], "log": []}, Here()), [])      # a door
 
     def test_a_scene_that_starts_a_cell_away(self):
         """The port may start a scene on a neighbour of the SNES's cell: the walk is given both."""

@@ -133,11 +133,14 @@ def build(mod, van, prefix, placement=None, reviewed=None):
         else:
             own.append(n)
     place = placement or DP.Placement()
+    import dialog_boxes
+    st["PR lines for a message the mod says another for"] = len(place.stand_ins(dialog_boxes.replaced(van, mod)))
+    same |= {place.dmap[k][0] for k in place.instead}
+    own = [n for n in own if n not in same]
     caps = {n: mod_caps[n] for n in same}
     pst = collections.Counter()
     lines = place.lines(caps, pst, dialogues=same)
     lines.update(place.captions(caps, van_caps, kept & same, pst))
-    import dialog_boxes
     follows = {d: p for d, p in dialog_boxes.inserted(van, mod).items() if d not in {x for x, _ in place.said.values()}}
     res.boxes, res.hide = place.boxes({**{d: mod_caps[d] for d in follows if d in mod_caps}, **caps}, lines,
                                       heard=dialog_boxes.heard(mod) | set(other), follows=follows)

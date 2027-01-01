@@ -55,6 +55,7 @@ namespace PrKit.Ff6
                 "(the values before remembered; undo puts them back) and party members, then warp into a room (tools/story_layers.py). " +
                 "Who left is away until they join: a scene that forms a party with them (OrganizePartySlot) doesn't change that, and the next fight fails");
             Harness.Register("veldtopen", VeldtOpen, "veldtopen: every fight the Veldt can have, as after meeting each party elsewhere (a new game's Veldt has none)");
+            Harness.Register("timers", _ => { try { return Timers(); } catch (Exception e) { return e.ToString().Replace("\n", " | "); } }, "timers: the time left of the scene's clock and of the timers behind it, and the cells of the edge where Shadow is waited for");
             Harness.Register("veldtgau", VeldtGau, "veldtgau [ask]: in a Veldt fight, what the game asks before Gau may show up after it (Current.SetGauMode), " +
                 "and its answer (mode 2: he will, 7 times of 10); ask: put the question again, 20 times at most");
             Harness.Register("storyteach", Teach, "storyteach <character status id> <ability id> [level]: teach an ability to a recruited character in memory (a level under 100: partly learned)");
@@ -209,6 +210,26 @@ namespace PrKit.Ff6
 
         // Everything SetGauMode looks at, as it stands in the fight: he must be known and not to be had for a party, a place in
         // the party free, the ground the Veldt's and the party on foot (transportation 1), and no back or side attack.
+        static unsafe string Timers()
+        {
+            var all = Last.Management.TimerInstanceManager.Instance;
+            var said = new List<string> { all?.GrobalTimer?.Timer is { } t ? $"clock {t.RemainingSeconds:0.0} of {t.RequiredSeconcds:0.0} s" : "no clock" };
+            if (all?.updatedGimmickTimerList is { } list)
+                foreach (var key in list.Keys) said.Add($"{key} " + (list[key]?.Timer is { } one ? $"{one.RemainingSeconds:0.0} of {one.RequiredSeconcds:0.0} s" : "without a time"));
+            // (an int[,], which the interop's own property can't read)
+            var line = Il2CppInterop.Runtime.IL2CPP.GetIl2CppField(Il2CppInterop.Runtime.Il2CppClassPointerStore.GetNativeClassPointer(typeof(Last.Interpreter.Instructions.SystemCall.Current)), "kShadowOkLine");
+            IntPtr cells = IntPtr.Zero;
+            if (line != IntPtr.Zero) Il2CppInterop.Runtime.IL2CPP.il2cpp_field_static_get_value(line, &cells);
+            if (cells != IntPtr.Zero)
+            {
+                byte* at = (byte*)cells;
+                long n = *(long*)(at + 0x18);
+                said.Add("edge " + string.Join(" ", Enumerable.Range(0, (int)n / 2).Select(i => $"{((int*)(at + 0x20))[2 * i]},{((int*)(at + 0x20))[2 * i + 1]}")));
+            }
+            said.Add($"party {Events.SnesEventRunner.PlayerCell()}, flag 2:40 {Last.Interpreter.DataStorage.instance?.Get((Last.Interpreter.DataStorage.Category)1, 40)}");
+            return string.Join("; ", said);
+        }
+
         static string VeldtGau(string[] args)
         {
             var beast = Last.Map.Encount.BeastFieldEncount.Instance();
@@ -342,9 +363,19 @@ namespace PrKit.Ff6
             return $"answer: the next {answers.Count} menus answered {string.Join(" ", answers.Select(x => x.Pick))}";
         }
 
+        const int Thinking = 10;
+        static int askedAt = -2, askedSince;
+
         public static bool Select_Prefix(Last.Interpreter.MainCore mc, ref int __result)
         {
             if (answers.Count == 0) return true;   // the game's own menu
+            // (nobody answers in the frame they are asked, and a scene may count on that: one takes a timer off, asks, and sets it
+            // again, and the old one goes a frame later. 1: the same instruction again next frame)
+            int frame = UnityEngine.Time.frameCount;
+            if (frame != askedAt + 1) askedSince = frame;
+            askedAt = frame;
+            if (frame - askedSince < Thinking) { __result = 1; return false; }
+            askedAt = -2;
             var (pick, keys) = answers.Dequeue();
             var choices = new List<string>();
             try { if (mc?.op?.sValues is { } keyed) for (int i = 0; i < keyed.Length; i++) if (!string.IsNullOrEmpty(keyed[i])) choices.Add(keyed[i]); }

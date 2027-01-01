@@ -155,6 +155,13 @@ class Place(unittest.TestCase):
         lines, extra = self.place().options(caps, collections.Counter(), {"E0001_00_001_c": ["MOD_c_03"]})
         self.assertEqual((lines["E0001_00_001_c_02"], extra), (["Two"], {"MOD_c_03": ["", "Three"]}))
 
+    def test_a_message_in_the_place_of_another(self):
+        p = self.place(dialogues={"E0001_00_001_a_02": 2})
+        self.assertEqual(p.stand_ins({(1, 2): 4, (9, 1): 3}), ["E0001_00_001_a_02"])
+        got = p.lines({**self.CAPS, 4: "Now the fun begins!"}, collections.Counter(), reused={4})
+        self.assertEqual(got["E0001_00_001_a_02"], ["Now the fun begins!"])
+        self.assertEqual(self.place().stand_ins({(1, 1): 4}), [])      # the second page of one message
+
     def test_the_same_answers_in_another_order(self):
         """The mod asks No/Yes where vanilla asks Yes/No: the scene's first branch is still Yes."""
         p = self.place()

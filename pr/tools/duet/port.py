@@ -90,6 +90,15 @@ def elsewhere(stop, rec, ids, where):
     return [f"in={m}:{x},{y}" for m, (x, y) in sorted(cells.items()) if f"{kind}{x},{y}" != where]
 
 
+def ends(rec, ids):
+    """["to=<map>/<map>"]: the remaster's rooms a scene leads to, where it leaves the one it began in. What the party waits for
+    after an answer (somebody who comes when the escape's clock has nearly run down) isn't over because nothing happens."""
+    if rec is None or rec["at"][0] == rec["from"][0] or not any(x[0] == "text" for x in rec["log"]):
+        return []
+    leads = ids.everywhere(False, *rec["at"])
+    return ["to=" + "/".join(map(str, sorted(leads)))] if leads else []
+
+
 def begins(rec, ids):
     """["from=<map>:<x>,<y>"]: the remaster's rooms the stop begins in, the usual one first. A party that an earlier stop left
     in another one is taken there, so one stop that went wrong isn't the end of the play. A world map has no such place."""
@@ -170,7 +179,7 @@ def translated(route, tapes, ids):
             cell = [rec["from"][0], *map(int, step.target[1:].split(","))] if rec and where[0] == "c" and not step.option("port") else None
             if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):
                 stop.options += ["or=" + "/".join(f"{x},{y}" for x, y in other)]
-            stop.options += begins(rec, ids)
+            stop.options += begins(rec, ids) + (ends(rec, ids) if where != "wait" else [])
             if where[0] == "n" and (own := ids.doers(rec["from"], ((rec.get("change") or {}).get("flags") or {}).get("+", ()))):
                 stop.options += ["by=" + "/".join(map(str, own))]
             stop.options += ["party=" + "/".join(",".join(str(ids.who(c)) for c in g) for g in groups(step, rec))] * bool(groups(step, rec))

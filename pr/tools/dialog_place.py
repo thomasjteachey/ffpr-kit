@@ -392,6 +392,26 @@ class Placement:
             if k in pre and mode.get(k) and k not in option and k not in self.touch:
                 by_dlg[d].append((a, b, k))
         self.pre, self.mode, self.option, self.cha, self.by_dlg = pre, mode, option, cha, by_dlg
+        self.instead = set()          # stand_ins(): these say a dialogue of another scene's on purpose
+
+    def stand_ins(self, instead):
+        """instead: dialog_boxes.replaced. The PR's line for a message the mod's scene says another in the place of takes that
+        one: the line whose scene says, just before, the message before it. -> those lines."""
+        moved = {}
+        for k, (d, *_rest) in sorted(self.dmap.items()):
+            m = re.match(r"(.+_a_)(\d+)$", k)
+            before = self.dmap.get(f"{m[1]}{int(m[2]) - 1:02d}") if m else None
+            if before and before[0] == d and _rest[0] > before[1]:
+                continue                      # (the next page of one message, not the message once more)
+            if before is None or (new := instead.get((before[0], d))) is None:
+                continue
+            self.by_dlg[d] = [x for x in self.by_dlg[d] if x[2] != k]
+            if k in self.pre and self.mode.get(k) and k not in self.touch:
+                self.by_dlg[new].append((0, 0, k))
+            moved[k] = [new, 0, 0, 1.0, "stand-in"]
+        self.dmap.update(moved)
+        self.instead |= set(moved)
+        return sorted(moved)
 
     def lines(self, caps, st, reused=(), dialogues=None):
         """{PR key: [page, ...]} from caps ({dialogue: caption text}); dialogues: only these numbers; reused: numbers
@@ -438,7 +458,7 @@ class Placement:
                         rows = [r for p in pages for r in p.split("\n")]
                         pages = ["\n".join(rows[i:i + 2]) for i in range(0, len(rows), 2)]
                         pages = [re.sub(r"^(\(FULL_SPACE\))+", "", p) for p in pages]
-                    if pages and d in reused:
+                    if pages and d in reused and k not in self.instead:
                         a, b = set(DA.toks(self.pre[k])), set(DA.toks(" ".join(pages)))
                         if 2 * len(a & b) / max(1, len(a) + len(b)) < 0.3:
                             st["repurposed: PR's kept"] += 1
@@ -531,7 +551,7 @@ class Placement:
             return None
         groups, lost = collections.defaultdict(list), collections.defaultdict(list)
         for k, (d, idx) in self.said.items():
-            if d not in reused:
+            if d not in reused or k in self.instead:
                 (lost if k in self.unsaid else groups)[d, M.scene(k)].append(k)
         for (d, scene), keys in groups.items():      # the PR's same line once per way through its scene: the same words
             for k in keys:
