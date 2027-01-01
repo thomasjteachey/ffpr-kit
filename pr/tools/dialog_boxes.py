@@ -186,6 +186,8 @@ def insert(sc, places, told=None):
             left += after
             after = []
         before = want.get("before", [])
+        if before and again and "_c_" in last:      # (the question's words before answers shown as lines: the line before may say them)
+            before = [b for b in before if not (told and _flat(told.get(b)) in _flat(told.get(again)))]
         if not before and not after:
             continue
         line = copy.deepcopy(ms[n])

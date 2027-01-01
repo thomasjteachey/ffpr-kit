@@ -204,7 +204,7 @@ class Heard(unittest.TestCase):
     def test_a_question_the_scene_has_no_line_for(self):
         def scene(*ops):
             return {"Mnemonics": [S.op("Msg", s=[x]) if isinstance(x, str) else S.op("Select", s=x) for x in ops], "Segments": []}
-        ask, told = {"c_02": {"before": ["BOX_1"]}}, {"A": ["Keep reading?"], "B": ["Dear diary"], "BOX_1": "Keep reading?"}
+        ask, told = {"c_02": {"before": ["BOX_1"]}, "x_c_02": {"before": ["BOX_1"]}}, {"A": ["Keep reading?"], "B": ["Dear diary"], "BOX_1": "Keep reading?"}
         def shown(sc):
             ms, n, out = sc["Mnemonics"], 0, []
             while n < len(ms) and len(out) < 9:
@@ -215,7 +215,8 @@ class Heard(unittest.TestCase):
                 n += 1
             return out
         for ops, want in (([["c_01", "c_02"], "Z"], ["BOX_1", "c_01", "Z"]), (["B", ["c_01", "c_02"], "Z"], ["B", "BOX_1", "c_01", "Z"]),
-                          (["A", ["c_01", "c_02"], "Z"], ["A", "c_01", "Z"])):
+                          (["A", ["c_01", "c_02"], "Z"], ["A", "c_01", "Z"]), (["A", "x_c_02", "Z"], ["A", "x_c_02", "Z"]),
+                          (["B", "x_c_02", "Z"], ["B", "BOX_1", "x_c_02"])):
             sc = scene(*ops)
             DB.insert(sc, ask, told)
             self.assertEqual(shown(sc)[:len(want)], want)
