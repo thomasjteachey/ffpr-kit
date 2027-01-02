@@ -1198,6 +1198,11 @@ unsupported); nothing is compiled any more (`sc_ai_bnw_NNN` are all shims). What
 - **Monsters only the mod's own parties field** (`BossPolicy.add_own_parties`): a vanilla monster no PR party has (unused, or
   brought in by another fight) that the mod puts in its new formations counts as fighting there. Before, it had no fight,
   so it kept the PR row's AI: a monster of another number's, or none.
+- **A script the port keeps** (a boss whose fight needs the PR's own routine) still gets the mod's numbers
+  (`port_ai.kept_numbers`, `ai_kept.rewrite`): the two SNES scripts are laid side by side, and where they have one shape the
+  mod's spells, HP limits and timers are written into the rows of a copy of the PR's script. A turn the mod took out goes, and
+  the rows after it keep their numbers, since jumps count rows. A PR ability that casts a spell and also counts the fight's
+  turns keeps its vanilla spell. The log names what has no place: "monster N's kept script: ...".
 - A story fight that goes on with the PR's battle script also keeps the PR's cells (`port_monster_ext.in_their_cells`): the
   script names a monster by its cell.
 - **Fights whose PR routine decides who is on screen** (Chadarnook, Air Force, Number 128,

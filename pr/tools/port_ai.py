@@ -680,6 +680,50 @@ def battle_ability(ab, doc):
     return counts.most_common(1)[0][0] if counts else 1
 
 
+def ability_names(ab):
+    """PR ability -> its name's key, for the ones that have one."""
+    return {int(r["type_value"]): r["mes_id_name"] for r in P.Table("content").rows.values()
+            if r["type_id"] == "4" and r["mes_id_name"] not in ("", "None") and int(r["type_value"]) in ab.rows}
+
+
+def kept_numbers(van, mod, ab, vmo, scripts, compiled, slots):
+    """Every monster whose AI the mod changed and the port kept the PR's for: (SNES id, its script with the mod's
+    numbers (ai_kept), what has no place in it)."""
+    import ai_kept
+    import ff6snes as _S
+    import idmap as M
+    names = ability_names(ab)
+    alike = {}
+    for i, n in names.items():
+        alike.setdefault(n, []).append(i)
+    for e in range(384):
+        old, new = A.script(van, e), A.script(mod, e)
+        if e in compiled or old == new or _S.blank_enemy(mod, e):
+            continue
+        sid = int(vmo[e + 1]["script_id"])
+        doc = ai_corpus.load_pr(scripts[sid]["script_name"]) if sid in scripts.rows else None
+        if doc is None:
+            continue
+        battle = battle_ability(ab, doc)
+        before = AC.Context(e, battle, port_specials.special_of(van, van, e, battle), slots.get(e, {}))
+        after = AC.Context(e, battle, port_specials.special_of(van, mod, e, battle), slots.get(e, {}))
+
+        def attack(mods, a):
+            if mods:
+                return [after.ability(a)]
+            if a >= 0xEE:
+                return [before.ability(a)]
+            i = M.spell(a)
+            if i is None or i not in ab.rows:
+                return []
+            # ...and the PR's copies of it, but for those that also keep the fight's count (a variable)
+            return [i] + [x for x in alike.get(names.get(i), ())
+                          if x != i and ab[x]["process_prog"] == ab[i]["process_prog"]]
+        rows, notes = ai_kept.rewrite(doc, old, new, attack)
+        if rows != doc["Mnemonics"]:
+            yield e, dict(doc, Mnemonics=rows), notes
+
+
 def port(van, mod, tables, out_dir, log, battle_messages=False):
     """battle_messages: compiled scripts show the mod's monster battle lines (battle_text);
     the lines they use are left in port.battle_texts {story_mes key: text}."""
@@ -892,6 +936,27 @@ def port(van, mod, tables, out_dir, log, battle_messages=False):
             if ctx.pr_entrances:
                 stats["bosses compiled as hybrids"] += 1
     stats["boss (kept PR script)"] = len(boss_kept)
+
+    # pass 4: the scripts kept above, with the mod's own numbers (spells, HP limits, timers) in their rows
+    for e, doc, notes in kept_numbers(van, mod, ab, vmo, scripts, compiled, slots):
+        name, new_sid = f"sc_ai_{P.file_tag()}_{e:03d}", 3000 + e
+        doc["Name"] = name + ".json"
+        with open(os.path.join(dest_dir, name + ".json"), "w", encoding="utf-8") as f:
+            f.write(json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
+        scripts.rows[new_sid] = {"id": str(new_sid), "script_name": name}
+        changed["monster_ai_script"].add(new_sid)
+        was = vmo[e + 1]["script_id"]
+        # the monster and the game's own copies of it (ids past 384, the same name)
+        for i in [e + 1] + [i for i, row in vmo.rows.items() if i > 384 and row["script_id"] == was
+                            and row["mes_id_name"] == vmo[e + 1]["mes_id_name"]]:
+            if i in mo.rows and mo[i]["script_id"] == was:
+                mo[i]["script_id"] = str(new_sid)
+                changed["monster"].add(i)
+        keys.append(name)
+        values.append(f"{AI_PATH}/{name}")
+        stats["kept PR script, the mod's numbers"] += 1
+        for line in notes:
+            log(f"  monster {e}'s kept script: {line}")
     # the PR's own copies of a monster (ids past 384, the original's name: Chaser's 551 in party 124)
     # that a formation's battles field: the original's shim, so the plugin runs its seed mod's script
     copies = {}
