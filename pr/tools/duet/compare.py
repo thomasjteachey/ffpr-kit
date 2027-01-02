@@ -15,6 +15,7 @@ SHORT = 10                                                   # ... and it is no 
 WALKED = "others walked into the party"
 FAR = 2             # cells the party may stand elsewhere: rooms were redrawn a little here and there
 GLIMPSE = 0.5       # seconds: a character shown for less is no part of a scene
+STIR = 4                        # cells a scene may walk people on one side only: somebody steps aside
 
 
 class Difference:
@@ -176,7 +177,7 @@ def happened(ids, stop, snes, pr, loose=False):
         plays = next((x.split()[1] for x in pr["lines"] if x.startswith("song ")), None)
         if plays is not None and int(plays) != ids.song(song):
             add("another song plays at the end", ids.song(song), plays)
-    for what in cast(ids, snes, pr):
+    for what in [*cast(ids, snes, pr), *crowd(snes, pr)]:
         add(*what)
     for x in pr["errors"]:
         add("the port logs an error: " + x)
@@ -209,6 +210,19 @@ def cast(ids, snes, pr):
             out.append((f"{who} takes part in the scene on one side only", shown(a), shown(b)))
         elif a and b and (a[1] > FAR) != (b[1] > FAR) and abs(a[1] - b[1]) > FAR:
             out.append((f"{who} walks in the scene on one side only", shown(a), shown(b)))
+    return out
+
+
+def crowd(snes, pr):
+    """[(what, SNES, port)] when a scene walks the room's own people about on one side only, or the leader."""
+    a, b = snes.get("crowd"), pr.get("crowd")
+    if a is None or b is None:
+        return []
+    out = []
+    if bool(a["people"][1] > STIR) != bool(b["people"][1] > STIR) and min(a["people"][1], b["people"][1]) <= FAR:
+        out.append(("the scene walks the room's people about on one side only", *("{} of them, {} cells".format(*x["people"]) for x in (a, b))))
+    if bool(a["leader"] > STIR) != bool(b["leader"] > STIR) and min(a["leader"], b["leader"]) <= FAR:
+        out.append(("the scene walks the party's leader on one side only", *(f"{x['leader']} cells" for x in (a, b))))
     return out
 
 

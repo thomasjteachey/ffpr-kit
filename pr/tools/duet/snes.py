@@ -25,6 +25,7 @@ class Player:
         self.rom_path = rom_path
         self.snes = Snes(rom_path)
         self.cast = {}                          # who of the characters a scene showed: {who: [frames, cells walked, first, last cell]}
+        self.crowd = {}                         # the room's people a scene walks about, and "leader": {who: [cells walked, last cell]}
         self.answers, self.log = [], []         # the answers still to give; what happened in the stop under way
         self.watchers = [self.watch]
 
@@ -80,7 +81,7 @@ class Player:
 
     def play(self, target, options=(), answers=()):
         """A stop -> its record: {"how": "done" | "failed", "why", "from", "at", "came", "change": {...}, "log": [...]}."""
-        self.answers, self.log, self.cast = list(answers), [], {}
+        self.answers, self.log, self.cast, self.crowd = list(answers), [], {}, {}
         secs = next((float(o[5:]) for o in options if o.startswith("secs=")), 1800)
         began = self.snes.frame
         out = {"how": "done"}
@@ -115,7 +116,9 @@ class Player:
         before = before or after
         out.update({"from": [before["map"], *before["cell"]], "at": [after["map"], *after["cell"]], "change": differ(before, after),
                     "log": [list(x) for x in self.log],
-                    "cast": {str(k): list(v) for k, v in self.cast.items()}, "frames": self.snes.frame - began})
+                    "cast": {str(k): list(v) for k, v in self.cast.items()},
+                    "crowd": {"people": [sum(v[0] > 0 for k, v in self.crowd.items() if k != "leader"), sum(v[0] for k, v in self.crowd.items() if k != "leader")],
+                              "leader": self.crowd.get("leader", [0])[0]}, "frames": self.snes.frame - began})
         return out
 
     def close(self):

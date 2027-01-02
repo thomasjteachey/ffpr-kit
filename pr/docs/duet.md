@@ -96,6 +96,8 @@ compared until both are in the same room again.
 
 **Who is on screen during a scene** is compared too. At every line, fight and choice both sides note who stands where; a scene in which
 the party splits up on one side only is told, even if both end alike.
+So is **how far the scene walks the room's own people and the leader**: a scene the port cuts short, where the SNES game has thieves
+run off before the fight, leaves no other trace ("the scene walks the room's people about on one side only").
 
 ## The mechanics pass
 

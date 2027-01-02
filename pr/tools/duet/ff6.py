@@ -21,7 +21,7 @@ from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
 ROAM = re.compile(r"roam(\d+)([ec])([\d,/e]+)$")
-DRIVER = "ff6.17"                 # raise it when the driver plays a stop another way: every tape is made again
+DRIVER = "ff6.18"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867
@@ -166,7 +166,16 @@ class Ff6(Player):
         s = self.snes
         if s.frame % self.CAST or self.event() == NO_EVENT or s.rd(0x4C) < 0x80:
             return
-        leader = s.rd16(0x0803) // STRIDE
+        leader, pc = s.rd16(0x0803) // STRIDE, self.event()
+        # (a walk's own steps are data in the scene's script, just behind where it is: whoever goes his own way there, or flies
+        # about in a loop since the room's start, reads them elsewhere)
+        for who, p in [("leader", leader * STRIDE), *((n, (FIRST_NPC + n) * STRIDE) for n in range(32))]:
+            at = self.object(who if who != "leader" else f"p{leader}")
+            if at is None or s.rd(0x087C + p) & 15 != 1 or abs((s.rd16(0x0883 + p) | s.rd(0x0885 + p) << 16) - pc) > 0x300:
+                continue
+            one = self.crowd.setdefault(who, [0, at])
+            step = abs(at[0] - one[1][0]) + abs(at[1] - one[1][1])
+            one[0], one[1] = one[0] + (step if step <= 2 else 0), at
         for i in range(16):
             at = self.object(f"p{i}") if i != leader else None
             if at is None:

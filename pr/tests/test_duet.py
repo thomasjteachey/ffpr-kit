@@ -223,6 +223,15 @@ class Compare(unittest.TestCase):
         self.assertEqual(both({"6": walks}, {"7": [3.0, 0, [1, 1], [1, 1], 0]}), ["character 7 walks in the scene on one side only"])
         self.assertEqual(both({}, {"5": [3.0, 2, [1, 1], [1, 1], 2.0]}), ["character 5 is on the screen twice, as the leader and beside them"])
 
+    def test_a_scene_of_the_rooms_own_people(self):
+        s = {"map": 1, "cell": [1, 1], "party": [5, 7]}
+        both = lambda mine, theirs: self.run_it([{**stop([1, 1, 1], s), "crowd": mine}], [{**seen([1, 1, 1], s), "crowd": theirs}])[0]  # noqa: E731
+        none, few, many = ({"people": p, "leader": n} for p, n in (([0, 0], 0), ([1, 2], 3), ([5, 30], 9)))
+        self.assertEqual(both(none, few), [])
+        self.assertEqual(both(many, many), [])
+        self.assertEqual(both(many, none), ["the scene walks the room's people about on one side only", "the scene walks the party's leader on one side only"])
+        self.assertEqual(both(none, {**many, "leader": 0}), ["the scene walks the room's people about on one side only"])
+
     def test_what_is_said_in_a_battle(self):
         s = {"map": 1, "cell": [1, 1]}
         scene = [stop([1, 1, 1], s, [("speech", "scene", "don t attack the shell")])]

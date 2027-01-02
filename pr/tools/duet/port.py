@@ -14,6 +14,7 @@ from audit import story
 from .route import bets, buys
 
 PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
+CROWD = re.compile(r"\[crowd\] (\S+) (\{.*\})\s*$")
 CAST = re.compile(r"\[cast\] (\S+) (\{.*\})\s*$")
 MESSAGE = re.compile(r"\[(?:script|person) message\] (\S+)")
 OWN = ["scriptmessages on", "snesev play names on", "kitmenu off", "fights wear on"]    # (nobody closes a menu a scene opens)
@@ -405,6 +406,10 @@ def read(path):
             m = CAST.search(line)
             if m:
                 more[m.group(1)]["cast"] = json.loads(m.group(2))
+                continue
+            m = CROWD.search(line)
+            if m:
+                more[m.group(1)]["crowd"] = json.loads(m.group(2))
                 continue
             m = MESSAGE.search(line)
             if m:
