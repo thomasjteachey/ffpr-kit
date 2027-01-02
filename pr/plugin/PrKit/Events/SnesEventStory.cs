@@ -700,7 +700,9 @@ namespace PrKit.Events
                         if (Took(busy)) return;
                         if (!there && waited < 3f) { if (frames % 45 == 1) Harness.HoldKey(at.Key, Press()); return; }
                         if (there && quiet++ < 45) return;
-                        if (there) { lines.Add("stepped, nothing answers"); Go(Phase.Run); return; }
+                        // (something waits there for a step and this one didn't set it off: the next side, before it counts as silent)
+                        if (there && Field is { } quietRoom && Waits(quietRoom, cell.Value) && Next(quietRoom, null)) { lines.Add($"silent from that side ({There(quietRoom)})"); Go(Phase.Step); return; }
+                        if (there) { lines.Add("stepped, nothing answers"); lines.Add(There(Field)); Go(Phase.Run); return; }
                         if (Next(Field, null)) { Go(Phase.Step); return; }
                         Fail($"no step onto {cell?.X},{cell?.Y} (stopped at {p?.X},{p?.Y}: {string.Join(", ", tried)})");
                         return;

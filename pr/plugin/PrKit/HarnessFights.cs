@@ -91,7 +91,12 @@ namespace PrKit
         // shorter than a frame of "turbo 3", and nobody ever acts: so the clock takes small frames until somebody does.
         const float StillEase = 15f;
         static bool eased;
+#if FF6_BUILD
+        // (FF VI's own auto battle repeats the last command: after a place where nobody can fight, all of them Defend from then on)
+        const float Unhurt = 15f;
+#else
         const float Unhurt = 40f;           // game seconds of blows that hurt nobody before the party hits everybody
+#endif
         const float SlideIn = 12f;          // ... a monster may take to slide into the picture the first time
         const float RaiseShown = 12f;       // ... a monster raised in battle may stand undrawn (its HP is back before its raise is shown)
         const float Between = 4f;           // ... between two of those attacks in a battle fought without blows, once somebody else has acted
@@ -277,7 +282,9 @@ namespace PrKit
                 if (p == null) continue;
                 int hp = p.CurrentHP, most = p.ConfirmedMaxHp(), mark = most / 20 >> Math.Min(16, (int)(Math.Max(0f, f.Game - WearLower) / WearStep));
                 int worn = Math.Max(hp - Math.Max(1, most / 16), mark + 1);
-                if (hp > worn) p.CurrentHP = worn;
+                if (hp <= worn) continue;
+                p.CurrentHP = worn;
+                if (hp > 0) f.Hp -= hp - worn;      // (what the test itself takes is nobody's blow)
             }
         }
 
