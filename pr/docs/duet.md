@@ -114,7 +114,8 @@ What attacks deal is the ROM judge's (`docs/rom-judge.md`): offline, for every a
 `--beside ZIP` lays another mod's plugins over the player's zip, as players run them. It also replaces what a test copy still
 holds of one.
 
-`dialog`: where the player's zip holds the mod's lines. Without it, any `story_mes_en.txt` and `system_en.txt` in the zip are read. `without`: harness commands
+`dialog`: where the player's zip holds the mod's lines. Without it, any `story_mes_en.txt` and `system_en.txt` in the zip are read. `notes`: `[[768, 895]]`, chest flags the mod keeps
+notes of its own in, which are no chests. `without`: harness commands
 the mod's plugin doesn't have, left out of its runs. `items`: a function that sets the mod's own item numbers, from a module in
 `tools`. `run`: what its test batches need beside the usual. `"rooms"`: the
 rooms the port adds to the remaster's: `{SNES map: {"pr": name, "id": number, "like": the remaster's room it is a copy of}}`. The last

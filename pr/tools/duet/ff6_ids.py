@@ -57,6 +57,7 @@ class Ids:
         """doc: the duet's file: "items" names a function that sets the mod's own item rows ("module:function"), "dialog" the
         file and part of the player's zip that hold its lines, "spells" the attacks the port gives rows of their own, "rooms" the rooms it
         adds to the remaster's ({SNES map: {"pr", "id", "like": the remaster's room it is a copy of, "dx", "dy"}})."""
+        self.notes = doc.get("notes", ())      # [[first, last]]: chest flags the mod keeps notes of its own in
         self.rom_path = rom_path
         with open(rom_path, "rb") as f:
             self.rom = f.read()
@@ -368,7 +369,7 @@ class Ids:
 
     def pr_facts(self, state, strangers=()):
         out = {"gil": state["gil"], "party": sorted(state["party"]),
-               "chests opened": sum(int(c) < SCRIPTS_OWN for c in state["chests"])}
+               "chests opened": sum(int(c) < SCRIPTS_OWN and not any(a <= int(c) <= b for a, b in self.notes) for c in state["chests"])}
         # (the remaster's bag holds what is worn too, and its bare hands)
         # (the guests' rows keep their gear when they leave the party, and the game has taken it by then)
         with_us = {int(i) for i in (*state["party"], *(i for p in state.get("parties") or () for i in p))}

@@ -167,6 +167,17 @@ def draws(rec, ids):
     return out
 
 
+def lasts(leg, step, stops):
+    """How many seconds a stop took on the SNES, with the ones after it that the port plays in the same scene."""
+    steps = [x for x in leg.steps if not isinstance(x, str)]
+    frames = 0
+    for x in steps[steps.index(step):]:
+        if x is not step and "with" not in x.options:
+            break
+        frames += (stops.get(x.id) or {}).get("frames", 0)
+    return frames // 60
+
+
 def translated(route, tapes, ids):
     """The route as the story runner's: (Route, [problem])."""
     out, bad = story.Route(""), []
@@ -200,6 +211,8 @@ def translated(route, tapes, ids):
                 stop.options.append("secs=600")         # (a boss that heals itself: how long that goes on is chance)
             elif (many := len([x for x in (rec or {"log": []})["log"] if x[0] == "battle"])) > 2 and not step.option("secs"):
                 stop.options.append(f"secs={210 + 60 * many}")      # (a row of fights with no step between them, on a slow machine)
+            elif (long := lasts(leg, step, tapes[leg.id]["stops"])) > 60 and not step.option("secs"):
+                stop.options.append(f"secs={150 + 3 * long}")       # (a long scene, more so where the remaster plays several stops in one)
             stop.options += ["buy=" + ",".join(f"{ids.item(i)}x{n}" for i, n in buys(step.options))] * bool(step.option("buy"))
             cell = [rec["from"][0], *map(int, step.target[1:].split(","))] if rec and where[0] == "c" and not step.option("port") else None
             if cell and not ids.door(*cell, near=rec["from"][1:], to=rec["at"][0]) and (other := ids.also(*cell)):
