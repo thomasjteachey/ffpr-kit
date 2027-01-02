@@ -142,7 +142,8 @@ class Duet:
         seen = {k for path in logs for k in port.read(path)}
         ids = [leg.id for leg in self.route.legs]
         first, last = ids.index(getattr(a, "from") or ids[0]), ids.index(a.to or ids[-1])
-        return [s.id for leg in self.route.legs[first:last + 1] for s in leg.stops if s.id not in seen]
+        return [s.id for leg in self.route.legs[first:last + 1] for s in leg.stops
+                if s.id not in seen and s.skip != "port" and "with" not in s.options]
 
     def state(self, leg):
         """The machine's state at the end of a leg (None: where a New Game gives the party to the player)."""
