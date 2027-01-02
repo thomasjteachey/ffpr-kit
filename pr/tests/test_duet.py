@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from duet import compare, ff6_growth, ff6_hits, ff6_ids, page, port, snes  # noqa: E402
+from duet import compare, ff6_growth, ff6_hits, ff6_ids, page, port, snes, tape  # noqa: E402
 from duet.route import Route, bets  # noqa: E402
 
 ROUTE = """# how it starts
@@ -59,6 +59,30 @@ class Routes(unittest.TestCase):
         plain, port = (Route("leg a A\ne9 answer 0 1" + x).keys(b"rom", "1") for x in ("", " skip=port it has no such person"))
         self.assertEqual(plain, port)
         self.assertEqual(Route("leg a A\ne9 answer 0 1 skip=port no such person").legs[0].stops[0].answers, [0, 1])
+
+
+class Tapes(unittest.TestCase):
+    def test_a_whole_run_reaches_its_goals(self):
+        tapes = {"a": {"stops": {"a.1": {"change": {"flags": {"+": [0xD2], "-": [0xD3]}, "items": {"209": 1, "7": -1}, "gil": 5}},
+                                 "a.2": {"change": {"espers": {"+": [10]}, "characters": {"3": {"level": [1, 2]}}}}}}}
+        goals = {"the mountain": "flag 0xD2", "the glove": "items 209", "the esper": "espers 10", "the cave": "flag 0xD3", "the lot": "items 7"}
+        self.assertEqual(tape.missed(tapes, goals), ["the cave", "the lot"])
+
+    def test_a_stop_of_chance_is_played_until_it_brings_what_is_wanted(self):
+        class Game:
+            log, lot, tries = [], 0, []
+            class snes:
+                frame = 0
+                state = restore = save_state = screenshot = staticmethod(lambda *a, **k: None)
+            def picture(self): return {"map": 1, "cell": (1, 1)}
+            def frames(self, n): pass
+            def reroll(self, n): self.lot = n
+            def play(self, *a):
+                self.tries.append(self.lot)
+                return {"how": "done", "from": [1, 1, 1], "at": [1, 1, 1], "log": [], "change": {"items": {str(90 + self.lot): 1}}}
+        with tempfile.TemporaryDirectory() as work:
+            t = tape.play(Game(), Route("leg a A\ne1 gain=93").legs[0], "key", work, log=lambda x: None)
+        self.assertEqual((t.get("failed"), Game.tries, t["stops"]["a.1"]["change"]["items"]), (None, [0, 1, 2, 3], {"93": 1}))
 
 
 class Differ(unittest.TestCase):

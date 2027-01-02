@@ -55,8 +55,13 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     c13,13 tame                             the room's people are taken away first (on the port those who walk about): guards
                                             that throw the party out, or a mod's own broken script that stops the original game
     e1 loose does=2:21                      the party does this command with this attack (Magic, spell 21)
+    e11 gain=96                             what it brings is drawn by lot (an auction): the SNES plays it over, a moment later each
+                                            time, until it brings this item; the port is told its draw, on the line before:
     port do snesev play rolls 1             on a line of its own: a harness command on the port, before the next stop (here: a draw)
     a21,7 skip=port one chest there         a stop only the SNES has, and why
+
+A run meant to do everything there is names it in the mod's duet file, `"goals": {"Mount Zozo": "flag 0xD2", "the Veldt": "espers 10"}`
+(SNES numbers; `items 209` too): `tape` then tells which the route never reaches.
 
 The rest is in `tools/duet/route.py`. `answer` comes last on its line. A door is found on the port by where it leads (an event that is a door too, and a room's whole edge), and
 a cell is told for each of the rooms the remaster has for the SNES one, so a redrawn room rarely needs a cell of its own.

@@ -184,6 +184,10 @@ def main(argv=None):
             game.close()
         bad = next((t["failed"] for t in tapes.values() if t.get("failed")), None)
         print(f"duet: {sum(len(t['stops']) for t in tapes.values())} stops of {len(tapes)} legs on tape" + (f"; stopped: {bad}" if bad else ""))
+        goals = d.doc.get("goals")
+        if goals and not bad and not a.to:
+            missed = tape.missed(tapes, goals)
+            print(f"duet: {len(goals) - len(missed)} of {len(goals)} goals reached" + (": never " + ", ".join(missed) if missed else ""))
         return int(bool(bad))
     if a.do == "mechanics":
         if not a.zip:

@@ -23,6 +23,8 @@
                                             command and its attack (2:16)
     roam404e0/e1 skip=port why              through rooms whose ways on are drawn by lot, until both people of room 404 are spoken to
                                             (until=7:22: or word 7 of the story is 22); roam405c23,19: until that cell is in reach
+    e11 gain=96                             what it brings is drawn by lot: played over, a moment later each time, until it brings this
+                                            (SNES) item. The port is told what to draw (`port do snesev play rolls N` before it)
     e0 buy=254x3,232                        a shop's keeper: this is bought (SNES items; every shop's goods and prices are compared)
     c5,6 port=c7,9                          where the port's cell isn't the one the room table gives
     c5,6 skip=port why the port has no such stop
@@ -35,7 +37,12 @@ import hashlib
 import re
 
 TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|deck$|land$|free$|wait$|veldt$|hunt$|switch$|roam\d+(c\d+,\d+|e\d+(/e\d+)*)$")
-OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|bet=\d+(:\d)?|idle=\d+|until=\d+:\d+|loose|lose|over|tame|with)$")
+OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|bet=\d+(:\d)?|idle=\d+|gain=\d+|until=\d+:\d+|loose|lose|over|tame|with)$")
+
+
+def gain(options):
+    """The item a stop of chance has to bring, or None."""
+    return next((int(o[5:]) for o in options if o.startswith("gain=")), None)
 
 
 def does(options):

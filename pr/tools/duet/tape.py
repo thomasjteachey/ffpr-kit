@@ -6,6 +6,8 @@ import os
 import shutil
 import time
 
+from .route import gain
+
 
 def folder(work, leg):
     return os.path.join(work, "tape", leg)
@@ -55,6 +57,7 @@ def resume(game, work, leg):
 
 
 LATER, BACK = (20, 45, 75, 110, 150, 200, 260), 3     # how many frames later a stop that chance spoiled is tried again, and how many stops back
+LOTS = 60                                              # how often a stop with gain= is played over
 CHANCE = "Game Over", "no way to"
 
 
@@ -80,6 +83,17 @@ def play(game, leg, key, work, log=print):
             continue
         done.append((stop, game.snes.state()))
         rec = one(stop)
+        # (the lot wasn't the one wanted)
+        want = gain(stop.options)
+        for n in range(1, LOTS + 1) if want is not None else ():
+            if rec["how"] == "failed" or rec["change"].get("items", {}).get(str(want), 0) > 0:
+                break
+            game.snes.restore(done[-1][1])
+            game.reroll(n)
+            rec = one(stop)
+        else:
+            if want is not None and not rec["change"].get("items", {}).get(str(want), 0) > 0:
+                rec.update(how="failed", why=f"item {want} never came up in {LOTS + 1} draws")
         # (killed under something that comes down on a clock of its own, or shut in by people who walk about: this stop a moment
         # later, then the one before, ...)
         for back, later in ((b, n) for b in range(1, min(BACK, len(done)) + 1) for n in (LATER if b == 1 else LATER[::3])):
@@ -103,6 +117,19 @@ def play(game, leg, key, work, log=print):
     log(f"{leg.id}: {len(tape['stops'])} stops, {tape['seconds'][1]} s of play in {tape['seconds'][0]} s" +
         (f"; STOPPED at {tape['failed']}" if "failed" in tape else ""))
     return tape
+
+
+def missed(tapes, goals):
+    """The goals of a whole run ({name: "flag 0xD2" | "items 209" | "espers 10"}: the SNES numbers) that no stop of these tapes
+    reached."""
+    got = set()
+    for t in tapes.values():
+        for rec in t["stops"].values():
+            for kind, v in rec["change"].items():
+                if isinstance(v, dict):
+                    got |= {(kind, str(x)) for x in (v.get("+", ()) if set(v) <= {"+", "-"} else [k for k, n in v.items() if isinstance(n, int) and n > 0])}
+    want = {name: words.split() for name, words in goals.items()}
+    return [name for name, (kind, n) in want.items() if ({"flag": "flags"}.get(kind, kind), str(int(n, 0))) not in got]
 
 
 def plain(picture):

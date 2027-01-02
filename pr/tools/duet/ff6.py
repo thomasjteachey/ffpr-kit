@@ -233,6 +233,10 @@ class Ff6(Player):
     # --- a busy game ------------------------------------------------------------------------------------------------
     asking, told = None, False                  # the choice on the screen: (options, cursor); answered
 
+    def reroll(self, n):
+        # (the field draws from a table, and only a draw moves the place in it: waiting in a room where nobody walks changes nothing)
+        self.snes.wr(0x1F6D, self.snes.rd(0x1F6D) + n)
+
     def tend(self):
         s, mode, tick = self.snes, self.mode(), self.snes.frame % 8
         if mode == BATTLE:

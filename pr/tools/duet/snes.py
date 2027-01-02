@@ -59,6 +59,10 @@ class Player:
         for _ in range(n):
             self.frame(*buttons)
 
+    def reroll(self, n):
+        """Before the n-th try of a stop whose outcome is drawn by lot: whatever makes this game draw something else."""
+        self.frames(37 * n)
+
     def note(self, kind, *what):
         self.log.append((kind, *what))
 
