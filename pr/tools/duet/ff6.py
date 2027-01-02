@@ -8,6 +8,7 @@ import functools
 import heapq
 import math
 import os
+import re
 import sys
 import types
 
@@ -19,6 +20,7 @@ from .route import bets, buys, does  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
+ROAM = re.compile(r"roam(\d+)([ec])([\d,/e]+)$")
 DRIVER = "ff6.17"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
@@ -937,6 +939,8 @@ class Ff6(Player):
             return self.veldt()
         if target == "hunt":
             return self.hunt()
+        if target.startswith("roam"):
+            return self.roam(target, next((o[6:] for o in options if o.startswith("until=")), None))
         self.loose = "loose" in options
         if "tame" in options:
             self.tame()
@@ -1018,6 +1022,48 @@ class Ff6(Player):
             if self.busy() and not self.nothing(told):
                 return
         raise Failed(f"nothing answers at {target}")
+
+    @functools.cache
+    def drawn(self, event):
+        """Whether a script draws lots."""
+        import event_translate as T
+        return any(i.name == "random_jump" for i in T.scene(self.program, (event & 0x3FFFFF) - 0x0A0000))
+
+    def roam(self, target, until=None):
+        """Through rooms whose ways on are drawn by lot, until all of `target` is done: roam404e0/e2 a word with those
+        people of room 404 (the chests of a cave), roam405c23,19 until that cell is in reach (the way out, left to a stop
+        of its own). until 7:22: or until the story's word 7 has come to 22 (enough of what they give). Each draw goes its own way and takes the same lots every time the tape is made, but what comes before
+        changes them: a list of steps would be good for one tape only."""
+        room, kind, rest = ROAM.match(target).groups()
+        room, people = int(room), [f"{kind}{x}".replace("ee", "e") for x in rest.split("/")] if kind == "e" else []
+        cell = tuple(int(v) for v in rest.split(",")) if kind == "c" else None
+        used = collections.Counter()
+        for _ in range(400):
+            m = self.map()
+            tiles = [(e["x"], e["y"]) for e in self.placed(m)["events"] if self.drawn(e["event"])]
+            wires = self.tripwires()
+            near = {n[:2] for n in self.reach(wires)}
+            if m == room and cell in near:
+                return
+            if until and self.snes.rd16(0x1FC2 + 2 * int(until.split(":")[0])) >= int(until.split(":")[1]):
+                return
+            if m == room and people:
+                who = next((e for e in people if (c := self.object(e)) and near & set(self.beside(c))), None)
+                if who:
+                    self.go(who, ("loose",))
+                    people.remove(who)
+                    self.settle()
+                    continue
+            if not people and cell is None:
+                return
+            tiles = [c for c in tiles if c in near]
+            if not tiles:
+                raise Failed(f"no drawn way on from {self.cell()} on map {m}")
+            to = min(tiles, key=lambda c: (used[m, c], c))
+            used[m, to] += 1
+            self.walk({to}, wires, f"the draw at {to}")
+            self.settle()
+        raise Failed(f"400 draws and {target} isn't done")
 
     def nothing(self, before):
         """Whether the event that runs ends at once with all as it was: one that asks for something that isn't there just

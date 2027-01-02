@@ -49,6 +49,8 @@ CONFIG is the mod's own file (`pr/data/duet/<mod>.json` in its repository), the 
     wait idle=110                           do nothing for so many seconds of the game's clock (somebody's health runs down meanwhile)
     veldt                                   fight on the Veldt until Gau turns up (FF VI), and give him dried meat
     hunt                                    fight where the party stands until a fight takes it elsewhere (the Zone Eater)
+    roam404e0/e1 until=7:22 skip=port why   walk through rooms whose ways on are drawn by lot until those people are met (or event word 7 is 22);
+                                            roam405c23,19: until that cell is in reach
     e9 bet=41                               bet an item (its SNES id) at the Coliseum; `bet=41:2` sends the third of the party
     c13,13 tame                             the room's people are taken away first (on the port those who walk about): guards
                                             that throw the party out, or a mod's own broken script that stops the original game

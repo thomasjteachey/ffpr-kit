@@ -21,6 +21,8 @@
     e2 loose                                enemies walk into the party on the way: the port fights the same ones
     e0 does=5                               the party does this in the stop's battles, no blows: a SNES command (5: Steal), or a
                                             command and its attack (2:16)
+    roam404e0/e1 skip=port why              through rooms whose ways on are drawn by lot, until both people of room 404 are spoken to
+                                            (until=7:22: or word 7 of the story is 22); roam405c23,19: until that cell is in reach
     e0 buy=254x3,232                        a shop's keeper: this is bought (SNES items; every shop's goods and prices are compared)
     c5,6 port=c7,9                          where the port's cell isn't the one the room table gives
     c5,6 skip=port why the port has no such stop
@@ -32,8 +34,8 @@ There is nothing to expect in it: what the SNES game does is what the port must 
 import hashlib
 import re
 
-TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|deck$|land$|free$|wait$|veldt$|hunt$|switch$")
-OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|bet=\d+(:\d)?|idle=\d+|loose|lose|over|tame|with)$")
+TARGET = re.compile(r"[ca]\d+,\d+$|[ep]\d+$|fly\d+,\d+$|ride$|deck$|land$|free$|wait$|veldt$|hunt$|switch$|roam\d+(c\d+,\d+|e\d+(/e\d+)*)$")
+OPTION = re.compile(r"(side=(above|below|left|right)|secs=\d+|port=\S+|skip=(port|snes)|party=[\d,/]+|does=\d+(:\d+)?|buy=\d+(x\d+)?(,\d+(x\d+)?)*|bet=\d+(:\d)?|idle=\d+|until=\d+:\d+|loose|lose|over|tame|with)$")
 
 
 def does(options):

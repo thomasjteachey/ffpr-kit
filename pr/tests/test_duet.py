@@ -44,6 +44,12 @@ class Routes(unittest.TestCase):
         self.assertIn("tame", stops[2].options)
         self.assertEqual(bets(["bet=7"]), (7, 0))
 
+    def test_rooms_drawn_by_lot(self):
+        stops = Route("leg a A\nroam404e0/e2 until=7:22 skip=port a room of chance\nroam405c23,19 skip=port a room of chance").legs[0].stops
+        self.assertEqual([(s.target, s.skip) for s in stops], [("roam404e0/e2", "port"), ("roam405c23,19", "port")])
+        with self.assertRaises(ValueError):
+            Route("leg a A\nroam404")
+
     def test_a_tape_is_stale_from_the_change_on(self):
         a, b = Route(ROUTE).keys(b"rom", "1"), Route(ROUTE.replace("c5,6", "c5,7")).keys(b"rom", "1")
         self.assertEqual(a["one"], b["one"])
