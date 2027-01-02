@@ -19,7 +19,7 @@ from .route import bets, buys, does  # noqa: E402
 from .scout import Standing  # noqa: E402
 from .snes import Failed, Player  # noqa: E402
 
-DRIVER = "ff6.16"                 # raise it when the driver plays a stop another way: every tape is made again
+DRIVER = "ff6.17"                 # raise it when the driver plays a stop another way: every tape is made again
 NO_EVENT = 0xCA0000
 WORLDS = 3
 PARTY_OBJECTS = 0x0799          # which object each party character / NPC is: pointers of $29-byte records at $0867
@@ -1000,6 +1000,7 @@ class Ff6(Player):
                     break
                 self.frame(KEY[way])
             self.frames(4)
+            told = self.map(), self.cell(), len(self.log), self.bits(0x1E80, 0xDC) - TRANSIENT
             bits = self.bits(0x1E80, 0xDC) - TRANSIENT | self.bits(0x1E80, 0xDC) & ROOM
             self.frames(4, "a")
             for _ in range(5):                                     # (the press counts a few frames later)
@@ -1007,14 +1008,25 @@ class Ff6(Player):
                 now = self.object(target) if someone else cell
                 if self.busy() or self.bits(0x1E80, 0xDC) - TRANSIENT | self.bits(0x1E80, 0xDC) & ROOM != bits or now is None or abs(now[0] - cell[0]) + abs(now[1] - cell[1]) > 1:
                     # (or a short event, over already: a switch, a thing picked up, which is put out of the way at once)
+                    if target[0] == "a" and self.nothing(told):
+                        break
                     moved = now is None or abs(now[0] - cell[0]) + abs(now[1] - cell[1]) > 2
                     return "answered" if moved or self.bits(0x1E80, 0xDC) & ROOM != bits & ROOM else None
         for _ in range(300 if target[0] == "a" else 0):                # (what answers may only pass by: a turtle to ride on)
             self.frames(2, "a")
             self.frames(2)
-            if self.busy():
+            if self.busy() and not self.nothing(told):
                 return
         raise Failed(f"nothing answers at {target}")
+
+    def nothing(self, before):
+        """Whether the event that runs ends at once with all as it was: one that asks for something that isn't there just
+        now (the turtle to jump on)."""
+        for _ in range(12):
+            if not self.busy():
+                return before == (self.map(), self.cell(), len(self.log), self.bits(0x1E80, 0xDC) - TRANSIENT)
+            self.frame()
+        return False
 
     # --- the world map ----------------------------------------------------------------------------------------------
     PROPS = 0x2E9B14                    # EE/9B14: two bytes a tile, the World of Ruin's 0x200 on

@@ -50,6 +50,9 @@ class Routes(unittest.TestCase):
         self.assertNotEqual(a["two"], b["two"])
         self.assertNotEqual(a["one"], Route(ROUTE).keys(b"other", "1")["one"])
         self.assertEqual(a, Route(ROUTE.replace("port do fights off\n", "")).keys(b"rom", "1"))        # (the SNES game doesn't play it)
+        plain, port = (Route("leg a A\ne9 answer 0 1" + x).keys(b"rom", "1") for x in ("", " skip=port it has no such person"))
+        self.assertEqual(plain, port)
+        self.assertEqual(Route("leg a A\ne9 answer 0 1 skip=port no such person").legs[0].stops[0].answers, [0, 1])
 
 
 class Differ(unittest.TestCase):

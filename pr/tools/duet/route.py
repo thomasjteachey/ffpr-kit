@@ -108,7 +108,8 @@ class Leg:
     @property
     def text(self):
         """What the SNES game plays of it: a change here makes its tape stale."""
-        return "\n".join(re.sub(r" with$", "", s.line) for s in self.stops)
+        ports = lambda o: o in ("with", "skip=port") or o.startswith("port=")
+        return "\n".join(" ".join([s.target, *(o for o in s.options if not ports(o)), *(["answer", *map(str, s.answers)] if s.answers else ())]) for s in self.stops)
 
 
 class Route:
