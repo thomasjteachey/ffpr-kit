@@ -60,10 +60,13 @@ class Stop:
         self.target, self.answers, self.why, self.options = words[0], [], "", []
         if not TARGET.match(self.target):
             raise ValueError(f"line {number}: {self.target}?")
+        answering = False
         for k, w in enumerate(words[1:], 1):
-            if w == "answer":
-                self.answers = [int(x) for x in words[k + 1:]]
-                break
+            if w == "answer" or answering and w.isdigit():
+                answering = True                                # (the numbers after it)
+                self.answers += [int(w)] if w != "answer" else []
+                continue
+            answering = False
             if not OPTION.match(w):
                 if self.skip:                               # (the rest is the reason)
                     self.why = " ".join(words[k:])
