@@ -785,6 +785,20 @@
     "note": "2026-11-21 (maps a mod gives songs): all 14 SNES entities on PR objects at this offset; tiles 0.84/0.66 (the PR redrew its floor: walk 0.68)"
    }
   ],
+  "405": [
+   {
+    "pr": "Map_30861_1",
+    "dx": 2,
+    "dy": 4,
+    "note": "2026-12-18: the cave the falls lead to (share 0.997)"
+   },
+   {
+    "pr": "Map_30861_2",
+    "dx": 2,
+    "dy": 5,
+    "note": "2027-01-01: the map's upper end is a room of its own here, the coral chest and Hidon: the SNES steps (23,19) and the man at (23,5) are sc_e_0943 at (25,24) and sc_e_0950 at (25,10)"
+   }
+  ],
   "406": [
    {
     "pr": "Map_30811_5",

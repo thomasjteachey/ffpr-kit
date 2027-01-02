@@ -130,7 +130,9 @@ def happened(ids, stop, snes, pr, loose=False):
     # (a choice's options may show as a line of the port's: they are its list)
     pr = {**pr, "messages": [k for k in pr.get("messages") or [] if "_c_" not in k]}
     said = [ids.said(x[1] if x[0] == "text" else tuple(x[1:])) for x in snes["log"] if x[0] in ("text", "speech")]
-    heard = [ids.pr_said(k) for k in pr.get("messages") or []]
+    # (a line the plugin filled in while playing says so itself: a reward's name, a price)
+    filled = pr.get("words") or {}
+    heard = [ids.words(filled[k]) if k in filled else ids.pr_said(k) for k in pr.get("messages") or []]
     # (a monster says some lines only when a fight goes on for long: one the SNES fight was too short for is no fault)
     chance = [line for k, line in zip(pr.get("messages") or [], heard) if ids.by_monster(k)]
     # (a chest's window isn't a script's: the chest tells. The story sets some without a word)

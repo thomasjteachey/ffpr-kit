@@ -515,6 +515,10 @@ class Ids:
         """What the remaster's own code shows on the screen, which no log has: the port's text for it."""
         return [self.pr_said(key) for key in DRAWN]
 
+    @staticmethod
+    def words(text):
+        return words(re.sub(r"\([A-Z]+\)", " ", text))
+
     def pr_said(self, key):
         pages = self.lines.get(key)
         if pages is None:

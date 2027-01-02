@@ -228,6 +228,22 @@ def recast_story(script, flag, people, cut=(), name="recast"):
     return base
 
 
+def boss_falls(script, at, unit, flag, name="boss_falls"):
+    """A battle script that ends its fight itself (BattleForceExit or BattleForceExitOnSave at `at`: the boss dives, flees
+    or is struck down in a scene) leaves no spoils: the remaster pays a fight only when its monsters die. While `flag` (an
+    instruction that goes to "@vanilla" otherwise) lets it, the monster `unit` (the battle's own number: 5 is the first)
+    dies there instead and the script lets go, so the fight is won as any other."""
+    assert script["Mnemonics"][at]["mnemonic"] in ("BattleForceExit", "BattleForceExitOnSave"), \
+        f"{script.get('Name')}[{at}] doesn't end the fight"
+    return hook(script, at, name, [
+        copy.deepcopy(flag),
+        op("BattleCondition", i=[2, unit, 5, 1]),
+        op("BattleInteractive", i=[1]),
+        op("BattlePause", i=[0]),
+        op("Exit"),
+    ])
+
+
 def dumps(script):
     out = [f"{script.get('Name')}  {script.get('Title', {}).get('main', '')}  segments "
            + ", ".join(f"{s['Label']}@{s['EntryPoint']}" for s in script["Segments"])]

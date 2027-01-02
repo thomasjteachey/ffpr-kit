@@ -364,10 +364,11 @@ class Port(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "run.log")
             with open(path, "w", encoding="utf-8") as f:
-                f.write("[script message] BEFORE\n[fight] case a.1\n[picture] a.1 before " + json.dumps({"gil": 1}) + "\n[script message] HELLO\n"
+                f.write("[script message] BEFORE\n[fight] case a.1\n[picture] a.1 before " + json.dumps({"gil": 1}) + "\n[script message] HELLO\n[script message] GIFT = <CT>A SWORD LIES HERE\n"
                         "[picture] a.1 after " + json.dumps({"gil": 2}) + "\n[play] play done a.1 | from 3 1,1; song 4; seconds 2.0\n")
             got = port.read(path)["a.1"]
-        self.assertEqual((got["how"], got["before"], got["after"], got["messages"]), ("done", {"gil": 1}, {"gil": 2}, ["HELLO"]))
+        self.assertEqual((got["how"], got["before"], got["after"], got["messages"], got["words"]),
+                         ("done", {"gil": 1}, {"gil": 2}, ["HELLO", "GIFT"], {"GIFT": "<CT>A SWORD LIES HERE"}))
 
 
 class Chance(unittest.TestCase):

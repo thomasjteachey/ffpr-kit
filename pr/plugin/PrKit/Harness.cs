@@ -2120,6 +2120,9 @@ namespace PrKit
         // the script messages a plugin passes over without showing them: not in the log as said
         internal static Func<string, bool> UnsaidMessage;
 
+        // a message whose words a plugin filled in while playing (a price, a reward's name): what it says now, else null
+        public static Func<string, string> FilledMessage;
+
         // the message a script showed last: a menu without names has its question's own answers (HarnessStory)
         internal static string LastMessage;
 
@@ -2132,7 +2135,7 @@ namespace PrKit
                 return true;
             }
             if (logScriptMessages && __0?.op?.sValues is { Length: > 0 } values && UnsaidMessage?.Invoke(values[0]) != true)
-                Kit.Info("[script message] " + values[0]);
+                Kit.Info("[script message] " + values[0] + (FilledMessage?.Invoke(values[0]) is { } words ? " = " + words.Replace('\n', ' ') : ""));
             if (!messageUp) messageUp = BoxOpen();
             if (messageUp)
             {

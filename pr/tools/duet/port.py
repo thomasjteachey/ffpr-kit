@@ -16,7 +16,7 @@ from .route import bets, buys
 PICTURE = re.compile(r"\[picture\] (\S+) (before|after) (\{.*\})\s*$")
 CROWD = re.compile(r"\[crowd\] (\S+) (\{.*\})\s*$")
 CAST = re.compile(r"\[cast\] (\S+) (\{.*\})\s*$")
-MESSAGE = re.compile(r"\[(?:script|person) message\] (\S+)")
+MESSAGE = re.compile(r"\[(?:script|person) message\] (\S+)(?: = (.*))?")
 OWN = ["scriptmessages on", "snesev play names on", "kitmenu off", "fights wear on"]    # (nobody closes a menu a scene opens)
 ANSWER = {"ff6": "answer"}                    # the harness's word for the choices to come; the others' events run on the kit's VM
 OPENING = ["snesev play opening.0 free secs=400", r"until play (done|failed) opening\.0\b 420 check snesev play status every 1",
@@ -394,7 +394,7 @@ def play(doc, work, workshop, machine, zip_path):
 def read(path):
     """A run's log -> {stop: {"how", "lines", "fights", "errors", "before", "after", "messages": [key]}}, in its order."""
     out = story.read_log(path)
-    more, pending = collections.defaultdict(dict), []
+    more, pending, words = collections.defaultdict(dict), [], {}
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             m = PICTURE.search(line)
@@ -414,10 +414,13 @@ def read(path):
             m = MESSAGE.search(line)
             if m:
                 pending.append(m.group(1))
+                if m.group(2):
+                    words[m.group(1)] = m.group(2).strip()
                 continue
             m = story.DONE.search(line)
             if m:
-                more[m.group(2)]["messages"], pending = pending, []
+                more[m.group(2)]["messages"], more[m.group(2)]["words"] = pending, words
+                pending, words = [], {}
     for k, v in more.items():
         if k in out:
             out[k].update(v)
