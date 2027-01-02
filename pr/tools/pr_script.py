@@ -177,6 +177,57 @@ def hook(script, at, name, ops):
     return start
 
 
+def recast_story(script, flag, people, cut=(), name="recast"):
+    """Another cast for a scene that moves the story's own characters (SetPuppet with a negative number puts that
+    character on the map whether or not he is in the party). While `flag` (an instruction that goes to "@vanilla" where
+    the scene stays as it is) lets it, the scene runs as a copy of itself in which `people` ({-2: -1001}: the leader
+    plays Locke) stand in, and the instructions `cut` don't run (lines, pauses). In a step that moves both the character
+    and his stand-in only one goes on: the stand-in's own move if it shows him (he comes back at the scene's end), else
+    the character's. Returns the copy's offset: vanilla instruction n is at offset + n."""
+    ms = script["Mnemonics"]
+    count, base = len(ms), len(ms) + 1
+    copied = copy.deepcopy(ms)
+    nothing = lambda m: op("Nop", kind=m.get("type", 1))
+
+    def routine(at):
+        out = []
+        for m in ms[at + 1:]:
+            if m["mnemonic"] in ("Exit", "Return"):
+                return out
+            out.append(m["mnemonic"])
+        return out
+    groups, group = [], []
+    for n, m in enumerate(ms):
+        if m["mnemonic"] == "SetPuppet":
+            group.append(n)
+        elif m["mnemonic"] == "ExecPuppet":
+            groups.append(group)
+            group = []
+    who = lambda n: ms[n]["operands"]["iValues"][1]
+    for group in groups:
+        for old, new in people.items():
+            his, theirs = [n for n in group if who(n) == old], [n for n in group if who(n) == new]
+            if his and theirs:
+                back = any("Show" in routine(ms[n]["operands"]["iValues"][2]) for n in theirs)
+                for n in his if back else theirs:
+                    copied[n] = nothing(ms[n])
+    for n in cut:
+        copied[n] = nothing(ms[n])
+    for m in copied:
+        iv = m["operands"]["iValues"]
+        for k in JUMP_OPERANDS.get(m["mnemonic"], ()):
+            iv[k] += base
+        if m["mnemonic"] == "SetPuppet":
+            iv[1] = people.get(iv[1], iv[1])
+        if m["mnemonic"] == "Nop" and m["label"]:
+            m["label"] = f"{name}_{m['label']}"
+    at = append(script, name, copied)
+    assert at + 1 == base and len(script["Mnemonics"]) == base + count
+    hook(script, next(n for n in range(1, count) if ms[n]["mnemonic"] != "Nop"), name + "_start",
+         [copy.deepcopy(flag), op("Jump", i=[base])])
+    return base
+
+
 def dumps(script):
     out = [f"{script.get('Name')}  {script.get('Title', {}).get('main', '')}  segments "
            + ", ".join(f"{s['Label']}@{s['EntryPoint']}" for s in script["Segments"])]
