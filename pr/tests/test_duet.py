@@ -544,6 +544,7 @@ class Batch(unittest.TestCase):
                                                    None, None, None, 1)["runs"][0]["requests"] for s in r["steps"]]
         steps = play("hunt")
         self.assertLess(steps.index("encount 41"), next(k for k, s in enumerate(steps) if s.startswith("snesev play a.1 wait")))
+        self.assertEqual(steps[steps.index("encount 41") - 1], "fights lose")
         self.assertNotIn("encount 40", steps)
         steps = play("free bet=5:1")
         at = next(k for k, s in enumerate(steps) if s.startswith("snesev play a.1 "))

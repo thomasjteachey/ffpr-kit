@@ -280,7 +280,7 @@ def batch(name, route, game, mod, first, last, shots, turbo, run=None, begun=Fal
             if s in drawn:
                 steps.append("fights next " + " ".join(drawn[s]))
             if s in hunts:
-                steps.append(f"encount {hunts[s]}")
+                steps += ["fights lose", f"encount {hunts[s]}"]  # (its monster keeps its HP: beaten, it would take nobody anywhere)
             if s.startswith("snesev play ") and (own := wagers.get(s.split()[2])):
                 steps += wager(*own)
             for party in before.get(s, ()):
